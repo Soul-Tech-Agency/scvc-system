@@ -2083,6 +2083,7 @@ fn every_operation_documents_the_responses_it_can_give() {
             } else if method == "delete"
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
+                    || path == "/cards/{id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2163,7 +2164,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 168);
+    assert_eq!(total, 173);
 }
 
 impl Api {
@@ -2231,6 +2232,24 @@ fn routes() -> Vec<Route> {
             Some("account:create"),
         ),
         route(Method::GET, "/accounts", None, Some("account:read")),
+        route(
+            Method::POST,
+            "/cards",
+            Some(json!({
+                "kind": "debit", "name": "X", "brand": "X", "last_digits": "0000",
+                "bank_account_id": "{a}"
+            })),
+            Some("account:create"),
+        ),
+        route(Method::GET, "/cards", None, Some("account:read")),
+        route(Method::GET, "/cards/{a}", None, Some("account:read")),
+        route(
+            Method::PATCH,
+            "/cards/{a}",
+            Some(json!({})),
+            Some("account:update"),
+        ),
+        route(Method::DELETE, "/cards/{a}", None, Some("account:delete")),
         route(Method::GET, "/accounts/{a}", None, Some("account:read")),
         route(
             Method::PATCH,
@@ -2700,7 +2719,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 97);
+    assert_eq!(routes.len(), 102);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -5072,7 +5091,7 @@ async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_sale_contract_starts_with_the_product_standard_and_changes_its_own_copy(pool: PgPool) {
+async fn a_sale_contract_never_copies_the_product_standard_and_takes_its_own_items(pool: PgPool) {
     let api = api(&pool).await;
     let standard_uri = format!("/quality-standards/{}", api.soybean);
     let standard = api
@@ -5115,8 +5134,9 @@ async fn a_sale_contract_starts_with_the_product_standard_and_changes_its_own_co
         json!({ "kind": "yes_no", "value": null, "unit": null, "allowed": false, "text": null })
     );
     assert_eq!(
-        contract["quality_items"], standard["data"]["items"],
-        "a new sale contract copies the standard"
+        contract["quality_items"],
+        json!([]),
+        "a new sale contract has only the items typed for it"
     );
     assert_eq!(
         changed["data"]["quality_items"],
@@ -6448,7 +6468,7 @@ mod contract_attachments {
     async fn a_photo_is_inline_with_its_preview(pool: PgPool) {
         let api = api(&pool).await;
         let contract_id = contract(&api).await;
-        let png = crate::application::usecases::contract_attachment::preview::tests::photo(
+        let png = crate::application::usecases::contract_attachment::test_photo::photo(
             64,
             48,
             image::ImageFormat::Png,
@@ -7879,6 +7899,9 @@ mod card_account_qa;
 
 #[path = "removed_account_tests.rs"]
 mod removed_accounts;
+
+#[path = "card_tests.rs"]
+mod card;
 
 #[sqlx::test(migrations = false)]
 async fn a_manual_salary_answers_what_it_did_to_the_automatic_launch_of_its_month(pool: PgPool) {

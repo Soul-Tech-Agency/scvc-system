@@ -10,13 +10,15 @@ import { server } from "@/test/msw/server";
 import { renderWithProviders } from "@/test/render";
 
 import type { Card } from "../api/types";
-import { aCatalog, aValue } from "./dashboard-factories";
+import { aCard, aCatalog, aValue } from "./dashboard-factories";
 import { CONFLICT_TEXT, EVALUATED_AT } from "./dashboard-server";
 
 export const COMPANY_A = aCompany({ id: "01960000-0000-7000-8000-00000000000a", name: "Cerealista A" });
 export const COMPANY_B = aCompany({ id: "01960000-0000-7000-8000-00000000000b", name: "Cerealista B" });
 
 type Stored = { version: number; cards: Card[] };
+export const READY_CARD = aCard(9, { title: "Card pronto" });
+
 type Save = { companyId: string; body: Stored };
 
 export function twoDashboards(cardsOfA: Card[], cardsOfB: Card[]) {
@@ -25,7 +27,8 @@ export function twoDashboards(cardsOfA: Card[], cardsOfB: Card[]) {
     [COMPANY_B.id]: { version: 1, cards: cardsOfB },
   };
   const saves: Save[] = [];
-  const gate = { save: Promise.resolve() };
+  const fills: string[] = [];
+  const gate = { save: Promise.resolve(), fill: Promise.resolve() };
   const companyOf = (request: Request) => request.headers.get("X-Company-Id") ?? "";
 
   server.use(
@@ -38,6 +41,13 @@ export function twoDashboards(cardsOfA: Card[], cardsOfB: Card[]) {
     }),
     http.get("/dashboard/catalog", ({ response }) => response(200).json({ data: aCatalog() })),
     http.post("/dashboard/preview", ({ response }) => response(200).json({ data: aValue() })),
+    http.post("/dashboard/suggestions", async ({ request, response }) => {
+      const companyId = companyOf(request);
+      fills.push(companyId);
+      await gate.fill;
+      stored[companyId] = { version: stored[companyId].version + 1, cards: [READY_CARD] };
+      return response(200).json({ data: stored[companyId], meta: { truncated: false } });
+    }),
     http.put("/dashboard", async ({ request, response }) => {
       const companyId = companyOf(request);
       const body = (await request.json()) as Stored;
@@ -53,10 +63,16 @@ export function twoDashboards(cardsOfA: Card[], cardsOfB: Card[]) {
 
   return {
     saves,
+    fills,
     titlesOf: (companyId: string) => stored[companyId].cards.map((card) => card.title),
     holdSaves() {
       let release = () => {};
       gate.save = new Promise<void>((resolve) => (release = resolve));
+      return () => release();
+    },
+    holdFills() {
+      let release = () => {};
+      gate.fill = new Promise<void>((resolve) => (release = resolve));
       return () => release();
     },
   };

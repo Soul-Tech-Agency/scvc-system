@@ -13,8 +13,11 @@ use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::usecases::dashboard::StoredLayout;
 use crate::application::usecases::dashboard::catalog::DashboardCatalog;
 use crate::application::usecases::dashboard::values::DashboardValues;
-use crate::enterprise::entities::card::{Card, NUMBER};
+use crate::enterprise::entities::card::{Card, NUMBER, Slot};
+use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::unit::Unit;
+
+const UNSUPPORTED: &str = "unsupported";
 
 #[derive(ToSchema)]
 #[schema(rename_all = "snake_case")]
@@ -177,18 +180,87 @@ impl From<&Card> for DashboardCardData {
     }
 }
 
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub enum DashboardUnsupportedKindData {
+    Unsupported,
+}
+
+/// A stored card this version cannot read. `title` and `width` are ignored.
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardUnsupportedCardInput {
+    id: Uuid,
+    kind: DashboardUnsupportedKindData,
+    #[schema(nullable = false)]
+    title: Option<String>,
+    #[schema(nullable = false)]
+    width: Option<i32>,
+}
+
+#[derive(ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub enum DashboardLayoutCardInput {
+    Card(DashboardCardInput),
+    Unsupported(DashboardUnsupportedCardInput),
+}
+
+/// A stored card this version cannot read: kept as it is and never evaluated.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardUnsupportedCardData {
+    id: Uuid,
+    #[schema(value_type = DashboardUnsupportedKindData)]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 1, maximum = 3)]
+    width: Option<u8>,
+}
+
+impl From<&UnsupportedCard> for DashboardUnsupportedCardData {
+    fn from(card: &UnsupportedCard) -> Self {
+        Self {
+            id: card.id(),
+            kind: UNSUPPORTED,
+            title: card.title(),
+            width: card.width(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum DashboardLayoutCardData {
+    Card(DashboardCardData),
+    Unsupported(DashboardUnsupportedCardData),
+}
+
+impl From<&Slot> for DashboardLayoutCardData {
+    fn from(slot: &Slot) -> Self {
+        match slot {
+            Slot::Readable(card) => Self::Card(card.into()),
+            Slot::Unsupported(card) => Self::Unsupported(card.into()),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardData {
     #[schema(minimum = 0)]
     version: i32,
-    cards: Vec<DashboardCardData>,
+    cards: Vec<DashboardLayoutCardData>,
 }
 
 impl From<&StoredLayout> for DashboardData {
     fn from(stored: &StoredLayout) -> Self {
         Self {
             version: stored.version,
-            cards: stored.layout.cards().iter().map(Into::into).collect(),
+            cards: stored.layout.slots().iter().map(Into::into).collect(),
         }
     }
 }
@@ -622,4 +694,16 @@ pub struct DashboardVersionInput {
     /// The version read; 0 without a stored dashboard.
     #[schema(minimum = 0)]
     pub version: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardSuggestionsInput {
+    /// The version read; 0 without a stored dashboard.
+    #[schema(minimum = 0)]
+    pub version: i32,
+    /// Whether the suggestions take the place of every stored card, the `unsupported` ones
+    /// included. Without it, a dashboard with cards is refused.
+    #[serde(default)]
+    pub replace: bool,
 }

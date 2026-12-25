@@ -988,9 +988,7 @@ impl Assistant {
                         .into_iter()
                         .flatten()
                         .filter(|(key, _)| key.as_str() != "version")
-                        .map(|(key, _)| {
-                            (key.clone(), record.get(key).cloned().unwrap_or(Value::Null))
-                        })
+                        .map(|(key, _)| (key.clone(), enrichers::saved_value(record, key)))
                         .collect(),
                 )),
                 (Some(record), false) => Some(record.clone()),
@@ -1586,6 +1584,7 @@ mod tests {
                 writes: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 rejected: crate::limits::Rejected::default(),
                 directory: crate::limits::Directory::default(),
+                work: crate::shutdown::Work::default(),
             }),
         }
     }

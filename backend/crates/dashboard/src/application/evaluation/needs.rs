@@ -49,14 +49,14 @@ pub fn most_source_calls<'a>(
     needs.len()
 }
 
-pub fn check_source_calls(
-    cards: &[Card],
+pub fn check_source_calls<'a>(
+    cards: impl IntoIterator<Item = &'a Card>,
     products: &HashMap<Uuid, Product>,
 ) -> Result<(), DomainError> {
     if most_source_calls(cards, products) > MAX_SOURCE_CALLS {
         return Err(invalid(
             CARDS,
-            "O painel tem dados demais para calcular de uma vez. Remova alguns cards.",
+            "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards.",
         ));
     }
     Ok(())

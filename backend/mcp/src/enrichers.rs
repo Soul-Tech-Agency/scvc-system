@@ -11,6 +11,19 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
+const NAMED_WITHOUT_CARD_NUMBER: [&str; 4] = [
+    "finance_account_register",
+    "finance_account_update",
+    "finance_card_register",
+    "finance_card_update",
+];
+const CARD_NUMBER_REFUSED: &str =
+    "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
+const CARD_NAME_REFUSED: &str =
+    "O nome parece ter um número de cartão. Use só um apelido, como Cartão do João.";
+const ACCOUNT_NAME_REFUSED: &str = "Este nome parece ter um número de cartão. Se for agência e conta, separe com letras: Ag 1234 CC 12345-6.";
+const BRAND_WITH_DIGITS: &str = "A bandeira não pode ter números.";
+const INVALID_LAST_DIGITS: &str = "Informe os 4 últimos dígitos do cartão.";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
@@ -174,8 +187,125 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
 
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
-    (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
-        .then_some(NO_PRODUCTION)
+    if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
+        return Some(NO_PRODUCTION);
+    }
+    if !NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id) {
+        return None;
+    }
+    let typed = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
+    if holds_card_number(&typed("name")) {
+        return Some(if operation_id.starts_with("finance_card_") {
+            CARD_NAME_REFUSED
+        } else {
+            ACCOUNT_NAME_REFUSED
+        });
+    }
+    if typed("brand").chars().any(char::is_numeric) {
+        return Some(BRAND_WITH_DIGITS);
+    }
+    refused_last_digits(&body["last_digits"])
+}
+
+/// The API's `LastDigits`: exactly 4 digits.
+fn refused_last_digits(value: &Value) -> Option<&'static str> {
+    if value.is_null() {
+        return None;
+    }
+    let typed = value.as_str().map(str::trim).unwrap_or_default();
+    let digits = typed.chars().filter_map(digit_of).count();
+    match digits {
+        4 if typed.len() == 4 => None,
+        5.. => Some(CARD_NUMBER_REFUSED),
+        _ => Some(INVALID_LAST_DIGITS),
+    }
+}
+
+/// The saved value of a field of the body. A payment answers its card as an object.
+pub fn saved_value(record: &Map<String, Value>, key: &str) -> Value {
+    match (record.get(key), key) {
+        (Some(value), _) => value.clone(),
+        (None, "card_id") => record
+            .get("card")
+            .map_or(Value::Null, |card| card["id"].clone()),
+        (None, _) => Value::Null,
+    }
+}
+
+/// The same rule as `finance`'s `card_number` (ADR 0053 D2), so the number reaches no preview.
+fn passes_check_digit(digits: &[u32]) -> bool {
+    digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(index, digit)| match index % 2 {
+            0 => *digit,
+            _ => digit * 2 / 10 + digit * 2 % 10,
+        })
+        .sum::<u32>()
+        .is_multiple_of(10)
+}
+
+fn digit_of(character: char) -> Option<u32> {
+    match character {
+        '\u{ff10}'..='\u{ff19}' => Some(u32::from(character) - 0xff10),
+        _ => character.to_digit(10),
+    }
+}
+
+fn joins_digits(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '-' | '.' | '_' | '\u{2010}'..='\u{2015}' | '\u{2212}'
+        )
+}
+
+/// Whether a run of digits holds 13 to 19 digits that pass the card check digit: neighbouring
+/// groups taken whole, the 16 digits that start at a group, 16 digits of a block of 17 to 19, or 13
+/// to 19 of a longer block. Spaces, dashes, dots and underscores join groups, invisible characters
+/// are ignored, and anything else, a slash included, ends the run.
+fn holds_card_number(text: &str) -> bool {
+    let text = text.replace(
+        [
+            '\u{ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}',
+        ],
+        "",
+    );
+    text.split(|character: char| digit_of(character).is_none() && !joins_digits(character))
+        .any(|run| {
+            let groups: Vec<Vec<u32>> = run
+                .split(joins_digits)
+                .map(|group| group.chars().filter_map(digit_of).collect::<Vec<u32>>())
+                .filter(|group| !group.is_empty())
+                .collect();
+            let in_a_block = groups.iter().any(|group| {
+                let sizes = match group.len() {
+                    17..=19 => 16..=16,
+                    20.. => 13..=19,
+                    _ => return false,
+                };
+                sizes
+                    .into_iter()
+                    .any(|size| group.windows(size).any(passes_check_digit))
+            });
+            in_a_block
+                || (0..groups.len()).any(|first| {
+                    let digits = groups[first..].concat();
+                    digits.get(..16).is_some_and(passes_check_digit)
+                })
+                || (0..groups.len()).any(|first| {
+                    let mut digits = Vec::new();
+                    groups[first..]
+                        .iter()
+                        .map_while(|group| {
+                            digits.extend(group);
+                            (digits.len() <= 19)
+                                .then(|| digits.len() >= 13 && passes_check_digit(&digits))
+                        })
+                        .any(|found| found)
+                })
+        })
 }
 
 /// Whether the generic preview reads the record the write starts from. An
@@ -1337,6 +1467,95 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_card_number_is_refused_before_the_preview() {
+        for (operation, name_refusal) in [
+            ("finance_account_register", ACCOUNT_NAME_REFUSED),
+            ("finance_account_update", ACCOUNT_NAME_REFUSED),
+            ("finance_card_register", CARD_NAME_REFUSED),
+            ("finance_card_update", CARD_NAME_REFUSED),
+        ] {
+            for (field, refusal) in [
+                ("name", name_refusal),
+                ("brand", BRAND_WITH_DIGITS),
+                ("last_digits", CARD_NUMBER_REFUSED),
+            ] {
+                let body = json!({ (field): "4111 1111-1111 1111" });
+                assert_eq!(refused_early(operation, &body), Some(refusal));
+            }
+            assert_eq!(
+                refused_early(
+                    operation,
+                    &json!({ "name": "Cartão", "last_digits": "1111" })
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            refused_early(TRANSACTION_UPDATE, &json!({ "name": "4111111111111111" })),
+            None
+        );
+    }
+
+    #[test]
+    fn a_card_number_is_found_as_the_api_finds_it() {
+        for text in [
+            "4111111111111111",
+            "4111\u{a0}1111\u{2013}1111 1111",
+            "4111.1111.1111.1111",
+            "4111_1111_1111_1111",
+            "４１１１ １１１１ １１１１ １１１１",
+            "4111 1111 1111 1111 12/28",
+            "4111 1111 1111 1111 1228",
+            "4111 1111 1111 1111 123",
+            "Cartão 1 - 4111 1111 1111 1111",
+            "2026 4111 1111 1111 1111",
+            "000041111111111111110000",
+            "4111111111111111123",
+            "14111111111111111",
+            "4111 1111 1111 11111228",
+            "41111111 11111111228",
+            "4111\u{200b}1111\u{ad}1111\u{2060}1111",
+            "4111\u{200c}1111\u{200d}1111\u{feff}1111",
+        ] {
+            assert!(holds_card_number(text), "{text}");
+        }
+        for text in [
+            "Cartão Exemplo",
+            "4111 1111 1111 1112",
+            "3782822463100051",
+            "12345678901234567",
+            "11.222.333/0001-81",
+            "(11) 90000-0000",
+            "+55 11 90000-0000",
+            "Ag. 0001 Conta 00012345-6",
+        ] {
+            assert!(!holds_card_number(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn last_digits_are_exactly_four_before_the_preview() {
+        let refusal =
+            |value: Value| refused_early("finance_card_update", &json!({ "last_digits": value }));
+
+        for value in [json!("0042"), json!(" 0042 "), Value::Null] {
+            assert_eq!(refusal(value), None);
+        }
+        for value in [
+            json!(""),
+            json!("42"),
+            json!("12a4"),
+            json!(42),
+            json!("１２３４"),
+        ] {
+            assert_eq!(refusal(value.clone()), Some(INVALID_LAST_DIGITS), "{value}");
+        }
+        for value in ["12345", "4111 1111 1111 1112"] {
+            assert_eq!(refusal(json!(value)), Some(CARD_NUMBER_REFUSED), "{value}");
+        }
+    }
 
     #[test]
     fn the_shareholder_switch_is_shown_in_words_only_when_sent() {

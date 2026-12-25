@@ -11,6 +11,8 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 
 import { accountListQueryOptions, accountQueryOptions, type Account } from "../api/accounts";
+import { useCards } from "../api/cards";
+import { CARD_TEXTS, debitedFrom } from "../lib/card-texts";
 import { ACCOUNTS_NO_PERMISSION, accountDetailText } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
 import { useOfferedAccounts } from "../shared-accounts/api/shared-accounts";
@@ -29,6 +31,9 @@ export type AccountSelectProps = PickerAriaProps & {
   label?: string;
   exclude?: string | null;
   offered?: boolean;
+  kind?: string;
+  cards?: boolean;
+  savedCard?: { id: string; name: string } | null;
   companyId?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -45,8 +50,11 @@ export function AccountSelect({
   label = "Conta",
   exclude = null,
   offered = false,
+  kind,
+  cards = false,
+  savedCard = null,
   companyId,
-  placeholder = ACCOUNT_PLACEHOLDER,
+  placeholder,
   disabled,
   className,
   ref,
@@ -64,9 +72,17 @@ export function AccountSelect({
   const offeredRows = offeredList.data ?? [];
   const accounts = list.data?.data ?? [];
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
+  const wantsCards = cards && canRead;
+  const cardList = useCards({ enabled: wantsCards, companyId });
+  const cardRows = wantsCards ? (cardList.data?.data ?? []) : [];
+  const cardChoice =
+    value === null
+      ? undefined
+      : (cardRows.find((card) => card.id === value) ?? (savedCard?.id === value ? savedCard : undefined));
+  const cardsLoading = wantsCards && cardList.isPending;
   const detail = useQuery({
     ...accountQueryOptions(value ?? "", companyId),
-    enabled: canRead && value !== null && !listed && !list.isPending && !offered,
+    enabled: canRead && value !== null && !listed && !list.isPending && !offered && !cardChoice && !cardsLoading,
     retry: false,
   });
 
@@ -78,12 +94,12 @@ export function AccountSelect({
       ? null
       : offeredChoice
         ? offeredAccountName(offeredChoice.account_name, offeredChoice.company_name)
-        : (listed?.name ?? detail.data?.name ?? null);
+        : (cardChoice?.name ?? listed?.name ?? detail.data?.name ?? null);
   const loadingName =
-    value !== null && name === null && (list.isPending || detail.isPending || (wantsOffered && offeredList.isPending));
+    value !== null && name === null && (list.isPending || detail.isPending || cardsLoading || (wantsOffered && offeredList.isPending));
   const shownValue = name === null && !loadingName ? null : value;
   const items = accounts
-    .filter((account) => account.id !== exclude)
+    .filter((account) => account.id !== exclude && (kind === undefined || account.kind === kind))
     .map((account) => ({
       value: account.id,
       label: account.name,
@@ -107,13 +123,21 @@ export function AccountSelect({
             </span>,
           ],
         }));
+  const cardItems = cardList.isError && wantsCards
+    ? [{ value: "__cards-error__", label: CARD_TEXTS.loadError, disabled: true }]
+    : cardRows.map((card) => ({
+        value: card.id,
+        label: card.name,
+        details: [debitedFrom(card.bank_account_name)],
+      }));
   const showOffered = wantsOffered && offeredItems.length > 0;
-  const groups: PickerGroup[] = showOffered
-    ? [
-        { key: "accounts", label: OFFERED_GROUP_TEXTS.own, items },
-        { key: "offered", label: OFFERED_GROUP_TEXTS.other, items: offeredItems },
-      ]
-    : [{ key: "accounts", label: null, items }];
+  const showCards = cardItems.length > 0;
+  const accountsLabel = showOffered ? OFFERED_GROUP_TEXTS.own : showCards ? CARD_TEXTS.accountsGroup : null;
+  const groups: PickerGroup[] = [
+    { key: "accounts", label: accountsLabel, items },
+    ...(showCards ? [{ key: "cards", label: CARD_TEXTS.section, items: cardItems }] : []),
+    ...(showOffered ? [{ key: "offered", label: OFFERED_GROUP_TEXTS.other, items: offeredItems }] : []),
+  ];
 
   return (
     <PickerSelect
@@ -126,11 +150,11 @@ export function AccountSelect({
       isPending={list.isPending}
       isError={list.isError}
       onRetry={() => void list.refetch()}
-      emptyText={ACCOUNT_EMPTY_TEXT}
+      emptyText={kind === "bank" ? CARD_TEXTS.noBankAccount : ACCOUNT_EMPTY_TEXT}
       variant={variant}
       label={label}
       allOptionLabel={ALL_ACCOUNTS_LABEL}
-      placeholder={placeholder}
+      placeholder={placeholder ?? (cardRows.length > 0 ? CARD_TEXTS.chooseAccountOrCard : ACCOUNT_PLACEHOLDER)}
       selectedName={name}
       loadingName={loadingName}
       action={

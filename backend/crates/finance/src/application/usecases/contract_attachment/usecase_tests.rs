@@ -6,12 +6,12 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::get_file::{GetContractAttachmentFileRequest, GetContractAttachmentFileUseCase};
-use super::preview::tests::photo;
 use super::remove::{RemoveContractAttachmentRequest, RemoveContractAttachmentUseCase};
 use super::send::{
     FileNameCell, SendContractAttachmentRequest, SendContractAttachmentResponse,
     SendContractAttachmentUseCase,
 };
+use super::test_photo::photo;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };

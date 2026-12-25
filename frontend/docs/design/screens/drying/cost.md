@@ -1,5 +1,7 @@
 # Custo da secagem e limpeza
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/`, the home of each person. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/secagem/custo` · **Layout:** App · **Users:** the cerealista's owner or manager (does the fee pay for drying?); the financial clerk who feeds the bills · **Permission to open:** owner or `drying_cost:read`; changing what counts needs `drying_cost:update` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7)
 
 Rules: `backend/crates/drying/docs/drying-cost.md` (DryingCostItem, The figures, Usecases: report, Errors), `backend/crates/drying/docs/integration.md` (Ports), `backend/crates/weighing/docs/linking.md` (DiscountAlias, the moisture mark), `backend/crates/finance/docs/board-price-and-settings.md` (Settings: the fee). Feature: `docs/product/features/drying-cost.md` (slice 1: AC-1 to AC-11). Contract: `GET /drying/reports/cost?from=&to=` (`drying_cost_report`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.2 (period), 6.6, 7.1, 7.2, 8, 9.

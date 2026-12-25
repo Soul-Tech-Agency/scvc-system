@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use shared_kernel::value_objects::MovementKind;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -34,6 +35,13 @@ pub fn account_kind(kind: AccountKind) -> &'static str {
         AccountKind::Bank => "Banco",
         AccountKind::Cash => "Caixa",
         AccountKind::Card => "Cartão",
+    }
+}
+
+pub fn card_kind(kind: CardKind) -> &'static str {
+    match kind {
+        CardKind::Debit => "Débito",
+        CardKind::Credit => "Crédito",
     }
 }
 

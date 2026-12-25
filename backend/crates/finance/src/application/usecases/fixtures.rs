@@ -220,6 +220,7 @@ pub struct Kit {
 pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
     Repositories {
         accounts: store.clone(),
+        cards: store.clone(),
         transactions: store.clone(),
         categories: store.clone(),
         titles: store.clone(),

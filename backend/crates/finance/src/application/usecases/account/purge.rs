@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, account_json};
+use super::{PERSONAL_FIELDS, account_json, check_without_card, has_card};
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::account::Account;
@@ -49,12 +49,22 @@ impl PurgeAccountUseCase {
             ));
         }
 
+        check_without_card(&self.repositories, actor.company_id(), account.id(), true).await?;
+
         let action = ActionPerformed::new(actor, "finance.account.purge", "account", account.id())
             .before(account_json(&account))
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.purged_accounts.push(account.clone());
-        self.repositories.unit_of_work.commit(changes).await?;
+        if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
+            return Err(has_card(
+                &self.repositories,
+                actor.company_id(),
+                account.id(),
+                error.into(),
+            )
+            .await);
+        }
 
         Ok(PurgeAccountResponse { data: account })
     }

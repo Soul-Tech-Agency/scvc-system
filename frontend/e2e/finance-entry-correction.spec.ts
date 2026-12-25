@@ -174,6 +174,48 @@ test.describe("Editar a baixa (S2)", () => {
     await expectAccessible(page);
   });
 
+  for (const { state, listed, account, field, keys, typed } of [
+    { state: "saved", listed: accounts, account: bb, field: "Valor recebido", keys: "4500000", typed: "45.000,00" },
+    {
+      state: "removed",
+      listed: [sicredi, caixa],
+      account: { ...bb, deleted_at: "2026-10-20T12:00:00Z" },
+      field: "Data da baixa",
+      keys: "03102026",
+      typed: "03/10/2026",
+    },
+  ]) {
+    test(`AC-19: Atualizar leaves the focus in ${field} when the account is ${state}`, async ({ page }) => {
+      let title = rk;
+      await open(page, `/financeiro/contas-a-receber/${TITLE_ID}?baixa=${SETTLEMENT_ID}`, {
+        "GET /accounts": () => ({ status: 200, body: pageOf(listed) }),
+        "GET /accounts/*": () => ({ status: 200, body: { data: account } }),
+        "GET /titles/*": () => ({ status: 200, body: { data: title } }),
+        "PATCH /settlements/*": () => {
+          title = { ...rk, version: 5, settlements: [{ ...settlement, amount: 4_700_000, net: 4_700_000, settled_on: "2026-09-28" }] };
+          return {
+            status: 409,
+            body: { error: { code: "conflict", message: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." } },
+          };
+        },
+      });
+      const dialog = page.getByRole("dialog", { name: /^Editar a baixa de/ });
+      const date = dialog.getByRole("textbox", { name: "Data da baixa" });
+      await expect(date).toBeVisible();
+      await expect(dialog.getByRole("textbox", { name: "Valor recebido" })).toHaveCount(state === "saved" ? 1 : 0);
+      await date.fill("");
+      await date.pressSequentially("01102026");
+      await dialog.getByRole("button", { name: "Salvar" }).click();
+      await dialog.getByRole("button", { name: "Atualizar" }).click();
+      await expect(date).toHaveValue("28/09/2026");
+      const focused = dialog.getByRole("textbox", { name: field });
+      await expect(focused).toBeFocused();
+      if (state === "removed") await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(keys);
+      await expect(focused).toHaveValue(typed);
+    });
+  }
+
   test("opens from the extrato's Editar a baixa (?baixa=)", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "desktop only");
     await open(page, `/financeiro/contas-a-receber/${TITLE_ID}?baixa=${SETTLEMENT_ID}`);

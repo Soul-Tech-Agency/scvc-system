@@ -25,7 +25,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
-import { financeSettingsKeys, receivingCapacityKeys } from "../api/keys";
+import { financeSettingsKeys } from "../api/keys";
 import { useUpdateFinanceSettings, type FinanceSettings, type UpdateSettingsBody } from "../api/settings";
 import {
   MAX_SHAREHOLDERS,
@@ -38,7 +38,9 @@ import {
 export const SETTINGS_SECTION_TEXTS = {
   shareholdersTitle: "Sócios",
   shareholdersSentence:
-    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na capacidade de recebimento nem na posição da safra.",
+    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros no fechamento de safra.",
+  farmShareholdersSentence:
+    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na posição da safra.",
   noShareholders: "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros.",
   noShareholdersReadOnly: "Nenhum sócio informado.",
   addShareholder: "Adicionar sócio",
@@ -108,7 +110,7 @@ export function shareholdersConfirmText(
   const entering = next.filter((item) => !storedIds.has(item.partner_id));
   const leaving = stored.filter((item) => !nextIds.has(item.partner_id));
   const where = grainMerchant
-    ? "na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra"
+    ? "na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra"
     : "na linha Terceiros da posição da safra";
   const consequence =
     leaving.length === 0
@@ -244,7 +246,6 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
     try {
       const saved = await update.mutateAsync({ shareholder_ids: list.map((item) => item.partner_id) });
       setList(saved.shareholders);
-      void queryClient.invalidateQueries({ queryKey: receivingCapacityKeys.all });
       notify.success(SETTINGS_SECTION_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && error.status === 404) {
@@ -265,7 +266,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
       <SectionHeading
         id={SHAREHOLDERS_SECTION_ID}
         title={SETTINGS_SECTION_TEXTS.shareholdersTitle}
-        sentence={SETTINGS_SECTION_TEXTS.shareholdersSentence}
+        sentence={grainMerchant ? SETTINGS_SECTION_TEXTS.shareholdersSentence : SETTINGS_SECTION_TEXTS.farmShareholdersSentence}
       />
       {stored.length === 0 ? (
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.noShareholders}</p>
@@ -397,7 +398,6 @@ function termLabel(label: string): ReactNode {
 
 export function TermsSection({ settings }: { settings: FinanceSettings }) {
   const update = useUpdateFinanceSettings();
-  const queryClient = useQueryClient();
   const form = useForm<TermsFormInput, unknown, TermsFormValues>({
     resolver: zodResolver(termsFormSchema),
     mode: "onTouched",
@@ -419,7 +419,6 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
     }
     if (Object.keys(body).length > 0) {
       await update.mutateAsync(body);
-      void queryClient.invalidateQueries({ queryKey: receivingCapacityKeys.all });
     }
     notify.success(SETTINGS_SECTION_TEXTS.saved);
   };
@@ -534,7 +533,7 @@ export function ShareholdersReadOnly({ settings, grainMerchant }: { settings: Fi
       <SectionHeading
         id={SHAREHOLDERS_SECTION_ID}
         title={SETTINGS_SECTION_TEXTS.shareholdersTitle}
-        sentence={SETTINGS_SECTION_TEXTS.shareholdersSentence}
+        sentence={grainMerchant ? SETTINGS_SECTION_TEXTS.shareholdersSentence : SETTINGS_SECTION_TEXTS.farmShareholdersSentence}
       />
       {settings.shareholders.length === 0 ? (
         <p>{SETTINGS_SECTION_TEXTS.noShareholdersReadOnly}</p>

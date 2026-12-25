@@ -37,6 +37,10 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   "participants.grain_merchant": "Cerealista",
   discounts: "Descontos",
   third_party: "Pesagem avulsa",
+  brand: "Bandeira",
+  last_digits: "4 últimos dígitos",
+  bank_account_id: "Conta do débito",
+  card_id: "Cartão",
 };
 
 export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {

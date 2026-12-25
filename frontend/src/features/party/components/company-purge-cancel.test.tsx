@@ -4,6 +4,7 @@ import { HttpResponse } from "msw";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -57,6 +58,24 @@ const confirm = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRol
 
 describe("the scheduled view of the active company, canceling", { timeout: 30_000 }, () => {
   beforeEach(() => resetNavigation());
+
+  it("cancels in the company shown, also after another one became the active one", async () => {
+    const companies: (string | null)[] = [];
+    servePurgeApi({ company: ACTIVE });
+    server.use(
+      http.post("/company/purge/cancel", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+    renderActive();
+
+    const { dialog } = await openActiveDialog();
+    setActiveCompanyId("another-company");
+    await confirm(dialog);
+
+    await waitFor(() => expect(companies).toEqual([ACTIVE.id]));
+  });
 
   it("says the request was already canceled on a 404, reads the company again, and returns to the explanation", async () => {
     const info = vi.spyOn(notify, "info").mockImplementation(() => 1);

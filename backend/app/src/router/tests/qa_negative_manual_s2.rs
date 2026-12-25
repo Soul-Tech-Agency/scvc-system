@@ -125,7 +125,7 @@ impl Assisted {
 
 /// Problem 2 (AC-14, AC-17): the user's swap as one assistant batch, the
 /// increase on B first and a decrease on the company's stock that fails.
-/// Nothing is written; the same token is then used and still writes
+/// Nothing is written; the same token then replays the refusal and still writes
 /// nothing; a fixed batch needs a new confirmation.
 #[sqlx::test]
 async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothing_and_replays(
@@ -147,8 +147,8 @@ async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothin
     assert_eq!(refused["error"]["balance"]["owner_id"], Value::Null);
     assert_eq!(written(&world.api.pool).await, before);
 
-    // The token's only item has finished: it is used (mcp-assistant AC-14),
-    // and a resend writes nothing.
+    // The token's only item has finished: a resend answers its stored refusal
+    // (mcp-assistant AC-14) and writes nothing.
     let (status, replayed) = mcp_send(
         &world.api.router,
         "POST",
@@ -158,8 +158,11 @@ async fn qa_s2_problem2_an_assistant_batch_whose_second_item_fails_writes_nothin
         &body,
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{replayed}");
-    assert_eq!(replayed["error"]["code"], "confirmation_used", "{replayed}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{replayed}");
+    assert_eq!(
+        replayed["error"],
+        json!({ "code": "insufficient_stock", "message": refused["error"]["message"] })
+    );
     assert_eq!(written(&world.api.pool).await, before);
 
     // The fixed swap (a decrease on A instead of company stock), on its own

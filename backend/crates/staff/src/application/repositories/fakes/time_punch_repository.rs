@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::time_punch_repository::{
-    PunchFilter, TimePunchRepository, ValidSpan,
+    PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
@@ -106,6 +106,23 @@ impl TimePunchRepository for FakeStore {
             }))
     }
 
+    async fn last_valid(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(self
+            .punches()
+            .iter()
+            .filter(|punch| {
+                punch.company_id() == company_id
+                    && punch.employee_id() == employee_id
+                    && !punch.disregarded()
+            })
+            .max_by_key(|punch| (punch.punched_at(), punch.id()))
+            .map(TimePunch::id))
+    }
+
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -184,9 +201,18 @@ impl TimePunchRepository for FakeStore {
         punch: &TimePunch,
         adjustment: Option<&TimePunchAdjustment>,
         closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         self.guard(punch.company_id(), punch.employee_id(), closed_months)?;
+        if let Some(expected) = last_punch
+            && self
+                .last_valid(punch.company_id(), punch.employee_id())
+                .await?
+                != expected
+        {
+            return Err(conflict(PUNCHES_CHANGED));
+        }
         self.add_punch(punch.clone());
         if let Some(adjustment) = adjustment {
             self.add_adjustment(adjustment.clone());

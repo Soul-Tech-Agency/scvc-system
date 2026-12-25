@@ -156,6 +156,7 @@ impl Pg {
             .handle(
                 &self.kit.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id,
                     version: None,
                     installment_number: 1,
@@ -308,6 +309,7 @@ async fn a_race_between_two_full_settlements_publishes_exactly_once_per_payable(
     for payable in &launched {
         let (a, b) = (pg.settle_use_case(), pg.settle_use_case());
         let request = |day: &str| RegisterSettlementRequest {
+            card_id: None,
             title_id: payable.title_id,
             version: None,
             installment_number: 1,
@@ -423,6 +425,7 @@ async fn a_date_only_correction_of_an_already_settled_payable_publishes_nothing(
         .handle(
             &pg.kit.owner(),
             UpdateSettlementRequest {
+                card_id: None,
                 id: settlement.id(),
                 version: None,
                 account_id: None,

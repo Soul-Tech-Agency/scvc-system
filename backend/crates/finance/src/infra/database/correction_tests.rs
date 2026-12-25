@@ -149,6 +149,7 @@ impl Pg {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -190,6 +191,7 @@ impl Pg {
 
 fn change(id: Uuid) -> UpdateSettlementRequest {
     UpdateSettlementRequest {
+        card_id: None,
         id,
         version: None,
         account_id: None,
@@ -405,6 +407,7 @@ async fn a_correction_racing_another_settlement_of_the_title_gets_a_conflict_or_
             register.handle(
                 &owner,
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,

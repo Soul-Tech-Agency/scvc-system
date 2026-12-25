@@ -9,6 +9,7 @@ const navigation = vi.hoisted(() => ({ bfcacheId: "_b_1_" }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ bfcacheId: navigation.bfcacheId }),
+  usePathname: () => "/estoque/produtos/novo",
 }));
 
 function NewItemForm() {

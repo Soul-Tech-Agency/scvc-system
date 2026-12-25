@@ -11,12 +11,12 @@ use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::document_repository::DocumentRepository;
-use crate::application::usecases::contract_attachment::preview::preview;
 use crate::application::usecases::unsaved_files::{delete_all, delete_unless_saved};
 use crate::enterprise::entities::document::VersionUpload;
 use crate::enterprise::value_objects::document_media::{
     DocumentMedia, photo_has_exif, photo_has_metadata,
 };
+use shared_kernel::photo::preview;
 
 const SNIFF_BYTES: usize = 64;
 const RECORD: &str = "document version";

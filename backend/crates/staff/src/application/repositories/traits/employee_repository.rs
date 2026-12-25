@@ -45,6 +45,13 @@ pub trait EmployeeRepository: Send + Sync {
         today: NaiveDate,
     ) -> Result<Option<Employee>, RepositoryError>;
 
+    async fn find_upcoming_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

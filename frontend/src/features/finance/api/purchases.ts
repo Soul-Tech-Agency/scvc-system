@@ -13,7 +13,6 @@ import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 import {
-  categoryReportKeys,
   commissionKeys,
   contractKeys,
   purchaseKeys,
@@ -80,7 +79,6 @@ function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
     queryClient.invalidateQueries({ queryKey: purchaseWithholdingKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),

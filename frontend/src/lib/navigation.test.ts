@@ -29,19 +29,16 @@ describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
+    ["Contratos", "Compras", "Vendas", "Posição da safra"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
     [
       "Contratos",
       "Lousa",
-      "Capacidade de recebimento",
       "Compras",
       "Vendas",
       "Retiradas",
-      "Posição da safra",
-      "Padrões de classificação",
     ],
   ];
   const FARM_FINANCE = [
@@ -57,8 +54,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Resumo por categoria",
-      "Relatório de gastos",
     ],
   ];
   const FINANCE = [
@@ -75,8 +70,6 @@ describe("visibleNavigation", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Resumo por categoria",
-      "Relatório de gastos",
       "Posição dos sócios",
       "Configurações",
     ],
@@ -96,7 +89,7 @@ describe("visibleNavigation", () => {
 
   it("shows every item to an owner, in group order, with the scale only for a cerealista", () => {
     expect(labels(visibleNavigation("farm", owner))).toEqual([
-      ["Geral", ["Resumo"]],
+      ["Geral", ["Dashboard"]],
       ["Lavoura", ["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]],
       STOCK,
       COMMERCIAL,
@@ -105,9 +98,8 @@ describe("visibleNavigation", () => {
       ...REST,
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
-      ["Geral", ["Resumo"]],
+      ["Geral", ["Dashboard"]],
       ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
-      ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
       MERCHANT_COMMERCIAL,
       FINANCE,
@@ -122,27 +114,32 @@ describe("visibleNavigation", () => {
       .map((item) => [item.href, item.requires ?? null]);
 
     expect(routes).toEqual([
-      ["/painel", null],
+      [
+        "/painel",
+        [
+          "account:read",
+          "title:read",
+          "stock_balance:read",
+          "contract:read",
+          "finance_report:read",
+          "receiving_capacity:read",
+          "board_price:read",
+        ],
+      ],
       ["/balanca/tickets", "ticket:read"],
       ["/balanca/revisao", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
-      ["/secagem/turnos", "drying_shift:read"],
-      ["/secagem/custo", "drying_cost:read"],
-      ["/secagem/secadores", "dryer:read"],
       ["/estoque/saldos", "stock_balance:read"],
       ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
-      ["/estoque/safras", "harvest:read"],
+      ["/estoque/safras", ["harvest:read", "finance_report:read"]],
       ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],
-      ["/comercial/capacidade-de-recebimento", "receiving_capacity:read"],
       ["/comercial/compras", ["purchase:read", "purchase_request:read"]],
       ["/comercial/vendas", "sale:read"],
       ["/comercial/retiradas", "withdrawal:read"],
-      ["/comercial/posicao-da-safra", "finance_report:read"],
-      ["/comercial/padroes-de-classificacao", "quality_standard:read"],
       ["/financeiro/contas-a-pagar", "title:read"],
       ["/financeiro/contas-a-receber", "title:read"],
       ["/financeiro/contas", "account:read"],
@@ -154,8 +151,6 @@ describe("visibleNavigation", () => {
       ["/financeiro/comissoes", "commission:read"],
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
-      ["/financeiro/resumo-por-categoria", "finance_report:read"],
-      ["/financeiro/relatorio-de-gastos", "finance_report:read"],
       ["/financeiro/posicao-de-socios", "shareholder_account:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
       ["/fiscal/notas", "invoice:read"],
@@ -201,7 +196,7 @@ describe("visibleNavigation", () => {
     expect(NAV_ITEMS.find((item) => item.href === "/financeiro/fechamento")?.icon).toBe(CalendarCheck);
   });
 
-  it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
+  it("keeps Posição da safra on the farm, for whoever reads the production or the contracts, and not on the grain merchant", () => {
     const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
       visibleNavigation(kind, restricted(...permissions))
         .find((section) => section.label === "Comercial")
@@ -211,8 +206,32 @@ describe("visibleNavigation", () => {
     expect(commercial("farm", "contract:read")).toContain("Posição da safra");
     expect(commercial("farm", "finance_report:read")).not.toContain("Posição da safra");
     expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
-    expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
-    expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
+    expect(commercial("grain_merchant", "field_cost:read", "contract:read", "finance_report:read")).not.toContain(
+      "Posição da safra",
+    );
+  });
+
+  it("keeps Safras in the menu of a grain merchant's member who only reads the reports", () => {
+    const stock = (kind: "farm" | "grain_merchant") =>
+      visibleNavigation(kind, restricted("finance_report:read"))
+        .find((section) => section.label === "Estoque")
+        ?.items.map((item) => item.label) ?? [];
+
+    expect(stock("grain_merchant")).toEqual(["Safras"]);
+    expect(stock("farm")).toEqual([]);
+  });
+
+  it.each(["farm", "grain_merchant"] as const)("leads to no removed screen in the menu of a %s", (kind) => {
+    const hrefs = visibleNavigation(kind, owner).flatMap((section) => section.items.map((item) => item.href));
+
+    for (const removed of [
+      "/secagem",
+      "/comercial/capacidade-de-recebimento",
+      "/comercial/padroes-de-classificacao",
+      "/financeiro/resumo-por-categoria",
+    ]) {
+      expect(hrefs.filter((href) => href.startsWith(removed))).toEqual([]);
+    }
   });
 
   it("shows Novo ticket manual to a clerk who creates manual tickets but cannot read the list", () => {
@@ -227,16 +246,6 @@ describe("visibleNavigation", () => {
     expect(weighing("ticket:read").map(([label]) => label)).not.toContain("Novo ticket manual");
     expect(
       visibleNavigation("farm", restricted("manual_ticket:create")).find((section) => section.label === "Balança"),
-    ).toBeUndefined();
-  });
-
-  it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {
-    expect(labels(visibleNavigation("grain_merchant", restricted("receiving_capacity:read")))).toContainEqual([
-      "Comercial",
-      ["Capacidade de recebimento"],
-    ]);
-    expect(
-      visibleNavigation("farm", restricted("receiving_capacity:read")).find((section) => section.label === "Comercial"),
     ).toBeUndefined();
   });
 
@@ -256,14 +265,12 @@ describe("visibleNavigation", () => {
 
   it("shows the finance settings to whoever works with sales or withdrawals", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("withdrawal:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Comercial", ["Retiradas"]],
       ["Financeiro", ["Configurações"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("withdrawal:read", "sale:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Comercial", ["Vendas"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
@@ -272,13 +279,11 @@ describe("visibleNavigation", () => {
 
   it("shows the withheld taxes to whoever reads purchases or the taxes", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("withholding_tax:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("grain_merchant", restricted("purchase:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Comercial", ["Compras"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
@@ -288,13 +293,11 @@ describe("visibleNavigation", () => {
 
   it("shows the scale codes with any of the three code permissions, and never to a farm", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("discount_alias:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Balança", ["Códigos da balança"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("ticket:read", "scale:read")))).toEqual([
-      ["Geral", ["Resumo"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
@@ -309,7 +312,6 @@ describe("visibleNavigation", () => {
         ),
       ),
     ).toEqual([
-      ["Geral", ["Resumo"]],
       ["Estoque", ["Movimentos", "Safras"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
@@ -321,7 +323,6 @@ describe("visibleNavigation", () => {
     expect(
       labels(visibleNavigation("grain_merchant", restricted("member:read"))),
     ).toEqual([
-      ["Geral", ["Resumo"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Membros", "Assistentes conectados"]],
     ]);
@@ -404,8 +405,8 @@ describe("homeHref", () => {
     expect(homeHref("farm", restricted("partner:read"))).toBe("/parceiros");
   });
 
-  it("falls back to Minhas tarefas when nothing else is visible", () => {
-    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+  it("goes to Início when the member has no permission", () => {
+    expect(homeHref("farm", restricted())).toBe("/inicio");
   });
 });
 

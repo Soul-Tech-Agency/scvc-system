@@ -19,6 +19,8 @@ pub struct EndedDashboard {
     pub user_id: Uuid,
     pub version: i32,
     pub layout: serde_json::Value,
+    /// The JSON pointers of the personal data in `layout`.
+    pub personal_fields: Vec<String>,
 }
 
 #[async_trait]

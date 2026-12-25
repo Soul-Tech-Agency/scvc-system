@@ -248,7 +248,7 @@ pub struct AccountListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -363,8 +363,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another account has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another account or card has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -409,7 +409,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The balance is not zero (`account_has_balance`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -521,7 +521,7 @@ pub async fn restore(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A transaction was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`)", body = ErrorBody),
+        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -493,7 +493,8 @@ describe("settlement dialog's comprovante in parts", () => {
     const success = vi.spyOn(notify, "success");
     await settle(fileOf(2 * PART_SIZE, "pix.pdf"));
     await userEvent.click(await screen.findByRole("button", { name: "Anexar mesmo assim" }));
-    await screen.findByText(/foi interrompido em 100%/);
+    const interrupted = await screen.findByText(/foi interrompido em 100%/);
+    await waitFor(() => expect(interrupted.closest("[role='alert']")).toHaveFocus());
     comeBack();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa registrada. Comprovante anexado."));
     expect(posted.map((each) => each.form.get("confirm_duplicate") ?? null)).toEqual([null, "true", "true"]);

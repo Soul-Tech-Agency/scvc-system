@@ -22,7 +22,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { entryAfterLogin, type Entry } from "@/lib/account/company-choice";
 import { companiesQueryOptions, meQueryOptions } from "@/lib/account/queries";
-import { getActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
+import { getActiveCompanyId, setActiveCompanyId, shareSessionUser } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
 import { formatContact } from "@/lib/formatters";
@@ -88,6 +88,7 @@ function wait(milliseconds: number): Promise<void> {
 async function waitForConfirmedAccount(queryClient: QueryClient): Promise<void> {
   for (let attempt = 0; attempt < CONFIRMATION_TRIES; attempt += 1) {
     const me = await queryClient.fetchQuery({ ...meQueryOptions(), staleTime: 0 });
+    shareSessionUser(me.id);
     if (me.confirmed_at) return;
     await wait(CONFIRMATION_INTERVAL_MS);
   }

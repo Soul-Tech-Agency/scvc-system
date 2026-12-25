@@ -3,6 +3,7 @@ pub mod account_offer;
 pub mod bank_statement;
 pub mod board_price;
 pub mod brokerage;
+pub mod card;
 pub mod category;
 pub mod commission;
 pub mod contract;

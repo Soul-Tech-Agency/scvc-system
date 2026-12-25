@@ -53,11 +53,10 @@ impl DeleteMemberDashboardUseCase {
             return Ok(DeleteMemberDashboardResponse { data: false });
         };
 
-        let cards = ended.layout["cards"].as_array().map_or(0, Vec::len);
         let action =
             ActionPerformed::new(actor, "dashboard.dashboard.delete", "dashboard", ended.id)
                 .before(ended.layout.clone())
-                .personal_fields((0..cards).map(|index| format!("/cards/{index}/title")))
+                .personal_fields(ended.personal_fields.clone())
                 .subject_ids([ended.id, request.user_id]);
         let deleted = self
             .dashboard_repository

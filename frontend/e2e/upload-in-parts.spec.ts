@@ -342,4 +342,36 @@ test.describe("Envio de arquivo em partes", () => {
     await expect.poll(() => state.canceled).toHaveLength(1);
     expect(state.records).toEqual([]);
   });
+
+  test("sends a receipt in parts with the value typed over the filled one", async ({ page }) => {
+    const state = uploadsState();
+    let sent: { amount?: number } = {};
+    await openPage(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, state, () => ({
+      "GET /titles/*": () => ({ status: 200, body: { data: aTitle() } }),
+      "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+      "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
+      "POST /settlements": (request) => {
+        sent = request.postDataJSON() as { amount?: number };
+        return { status: 201, body: { data: aSettlement() } };
+      },
+      "POST /documents": (request) => {
+        state.records.push(request.postData() ?? "");
+        return { status: 201, body: { data: aDocument({ id: "new" }) } };
+      },
+    }));
+    await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
+    const form = page.getByRole("dialog", { name: /Dar baixa em/ });
+    await form.getByRole("button", { name: /Comprovante \(opcional\)/ }).click();
+    await form.locator("input[type=file]").setInputFiles(pdf(2, "pix.pdf"));
+    const value = form.getByRole("textbox", { name: "Valor pago" });
+    await expect(value).not.toHaveValue("");
+    await value.click();
+    await page.keyboard.type("12345");
+    await expect(value).toHaveValue("123,45");
+    await form.getByRole("button", { name: "Dar baixa", exact: true }).click();
+
+    await expect.poll(() => state.records).toHaveLength(1);
+    expect(sent.amount).toBe(12_345);
+    expect(state.stored).toHaveLength(2);
+  });
 });

@@ -1,5 +1,7 @@
 # Definir ou editar o padrão de classificação de um produto
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/comercial/contratos`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Routes:** `/comercial/padroes-de-classificacao/novo` (define the standard of a product that has none) and `/comercial/padroes-de-classificacao/{produto_id}` (edit; also the read-only view) · **Layout:** App · **Users:** the owner and the member the owner trusts with it · **Permission to open:** `quality_standard:update` (new and edit), `quality_standard:read` (view); choosing the product needs `product:read` · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/docs/quality-standards.md` (QualityStandard, QualityItem, Usecases, Routes), `docs/product/features/sale-contract-quality-standard.md` (AC-1, AC-3, AC-4, AC-8, AC-10). Patterns: `design-system.md` 6.3, 6.12, 6.20 (a page: the count is below 6), 6.21 (`QualityItemsField`), 8, 9.

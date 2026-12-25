@@ -2,7 +2,7 @@
 
 How much grain the company can still receive from third parties ("Quantas sacas posso receber de terceiros"): the money it has and will receive, minus what it already owes producers and what it would owe if every third party sold his grain at today's lousa. Computed when asked, never stored. It ignores the silos' free space and whether the sold sacas are physically in the silo.
 
-A cerealista's figure: `finance` serves both company kinds, so the route answers both, and the frontend shows the screen only to a `GrainMerchant` company.
+A cerealista's figure: `finance` serves both company kinds, so the route answers both, and the frontend shows it only to a `GrainMerchant` company, as a card of the summary page (the screen of its own was removed: user, 2026-12-24).
 
 ## The capacity
 

@@ -101,6 +101,7 @@ pub trait AccountRepository: Send + Sync {
         from: NaiveDate,
     ) -> Result<Vec<NaiveDate>, RepositoryError>;
 
+    /// By another account or card of the company, neither removed (ADR 0053 D2).
     async fn name_taken(
         &self,
         company_id: Uuid,

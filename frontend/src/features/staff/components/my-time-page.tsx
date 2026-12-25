@@ -40,7 +40,7 @@ import {
   spokenDay,
   todayIn,
 } from "../lib/time";
-import { NotEmployee, isNotEmployee } from "./employee-home";
+import { NotAdmittedYet, NotEmployee, isNotAdmittedYet, isNotEmployee } from "./employee-home";
 import { MonthNav } from "./month-nav";
 import { ClosedMonthBadge, MARKS, MarkBadge, MarkBadges } from "./staff-badges";
 
@@ -190,7 +190,7 @@ function MyTime() {
   const [param, setParam] = useQueryState("mes", parseAsString);
   const [current] = useState(() => currentMonthInBrasilia());
   const month = isYearMonth(param) && param <= current ? param : current;
-  const sheet = useOwnTimeSheet(month, { enabled: employee.isSuccess });
+  const sheet = useOwnTimeSheet(month, { enabled: employee.data !== undefined });
   const [selected, setSelected] = useState<SheetDay | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -210,6 +210,14 @@ function MyTime() {
       <div className="mx-auto w-full max-w-lg">
         {header}
         <NotEmployee />
+      </div>
+    );
+  }
+  if (isNotAdmittedYet(employee.error)) {
+    return (
+      <div className="mx-auto w-full max-w-lg">
+        {header}
+        <NotAdmittedYet error={employee.error} />
       </div>
     );
   }

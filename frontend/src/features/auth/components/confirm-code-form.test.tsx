@@ -1,15 +1,21 @@
-import { screen, waitFor } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AccountShell } from "@/components/shared/account-shell";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { getActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
+import { api } from "@/lib/api/client";
+import { draftKey } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
 import { PublicFlowProvider, type PublicFlow } from "@/lib/public-flow";
+import { QueryProvider } from "@/lib/query-provider";
 import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation, router } from "@/test/navigation";
+import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { renderWithProviders } from "@/test/render";
 
 import { ConfirmCodeForm } from "./confirm-code-form";
@@ -308,5 +314,95 @@ describe("ConfirmCodeForm", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Muitas tentativas. Aguarde um minuto.");
     expect(screen.getByRole("button", { name: "Pedir novo código" })).toBeInTheDocument();
+  });
+});
+
+describe("another person signing in in the tab of a session that expired", () => {
+  const first = aCompany({ id: "c1" });
+  const second = aCompany({ id: "c2", name: "Fazenda Santa Luzia" });
+  const ana = aUser({ id: "01960000-0000-7000-8000-0000000000a1", name: "Ana Lima" });
+  const mariana = aUser({ id: "01960000-0000-7000-8000-0000000000b2", name: "Mariana Souza" });
+
+  function PartnersPage() {
+    const { data, refetch } = useQuery({
+      queryKey: ["partners"],
+      queryFn: async () => (await api.GET("/partners")).data?.data ?? null,
+      retry: false,
+    });
+    return (
+      <>
+        <h1>{data ? "Parceiros" : "Carregando parceiros"}</h1>
+        <button onClick={() => void refetch()}>Atualizar</button>
+      </>
+    );
+  }
+
+  const tab = (page: "app" | "confirm") => (
+    <QueryProvider>
+      <TooltipProvider>
+        {page === "app" ? (
+          <AccountShell>
+            <PartnersPage />
+          </AccountShell>
+        ) : (
+          <PublicFlowProvider initialFlow={login}>
+            <ConfirmCodeForm returnPath={null} />
+          </PublicFlowProvider>
+        )}
+      </TooltipProvider>
+    </QueryProvider>
+  );
+
+  function visit(path: string) {
+    setLocation(path);
+    window.history.pushState({}, "", path);
+  }
+
+  it("opens on that person's company, with nothing of the first one", async () => {
+    resetNavigation();
+    let user: typeof ana | null = ana;
+    const reads: (string | null)[] = [];
+    const lost = errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.");
+    server.use(
+      http.get("/me", ({ response }) => (user ? response(200).json({ data: user }) : response(401).json(lost))),
+      http.get("/companies", ({ response }) =>
+        user ? response(200).json(pageOf([user === ana ? first : second])) : response(401).json(lost),
+      ),
+      http.get("/company", ({ request, response }) =>
+        response(200).json({ data: request.headers.get("X-Company-Id") === "c2" ? second : first }),
+      ),
+      http.get("/partners", ({ request, response }) => {
+        if (!user) return response(401).json(lost);
+        reads.push(request.headers.get("X-Company-Id"));
+        return response(200).json(pageOf([]));
+      }),
+      http.post("/auth/sessions", ({ response }) => {
+        user = mariana;
+        return response(201).json({ data: aSession() });
+      }),
+    );
+    setActiveCompanyId("c1");
+    visit("/companhia");
+    const { rerender } = render(tab("app"));
+    await screen.findByRole("heading", { name: "Parceiros" });
+    window.sessionStorage.setItem(draftKey(ana.id, "c1", "parceiro"), "{}");
+
+    user = null;
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/entrar/)));
+    visit("/confirmar");
+    rerender(tab("confirm"));
+    await userEvent.type(code(), "012345");
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+
+    expect(getActiveCompanyId()).toBe("c2");
+    expect(window.sessionStorage.getItem(draftKey(ana.id, "c1", "parceiro"))).toBeNull();
+    visit("/companhia");
+    rerender(tab("app"));
+    await screen.findByRole("heading", { name: "Parceiros" });
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByRole("button", { name: "Mariana" })).toBeInTheDocument();
+    expect(header.getByRole("button", { name: /Fazenda Santa Luzia/ })).toBeInTheDocument();
+    expect(reads).toEqual(["c1", "c2"]);
   });
 });

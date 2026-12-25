@@ -333,6 +333,7 @@ mod flow_tests {
             .handle(
                 &kit.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id,
                     version: None,
                     installment_number: 1,

@@ -137,6 +137,7 @@ impl Pg {
             .handle(
                 &self.kit.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
                     title_id,
                     version,
                     installment_number: 1,
@@ -271,6 +272,7 @@ async fn a_correction_that_completes_the_payable_enqueues_it_with_the_settlement
         .handle(
             &pg.kit.owner(),
             UpdateSettlementRequest {
+                card_id: None,
                 id: partial.id(),
                 version: None,
                 account_id: None,

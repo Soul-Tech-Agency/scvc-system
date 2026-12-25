@@ -45,7 +45,7 @@ Register a place for money: a conta bancária, a caixa, or a cartão (the compan
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Tipo | `RadioGroup`: "Conta bancária" (`bank`), "Caixa" (`cash`, with the line "Dinheiro guardado na própria companhia."), "Cartão" (`card`, with the line "Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.") | yes | Conta bancária | "Escolha o tipo." | `kind` |
-| Nome | `Input`, text, max 200 characters (the API's limit) | yes | empty; autofocus (new) | "Informe o nome da conta." · from the API (`account_name_in_use`, 409, no `field`) when it is taken: "Já existe uma conta com este nome nesta companhia." | `name` |
+| Nome | `Input`, text, max 200 characters (the API's limit) | yes | empty; autofocus (new) | "Informe o nome da conta." · from the API (`account_name_in_use`, 409, no `field`) when it is taken: "Já existe uma conta ou um cartão com este nome nesta companhia." | `name` |
 | Código do banco | `Input`, text, `inputMode="numeric"`, `max-w-32`, placeholder "001"; no mask and no length rule, because the API takes any text up to 200 characters (7, "never stricter") | bank only | empty | "Informe o código do banco." | `bank.bank_code` |
 | Agência | `Input`, text, `inputMode="numeric"` (letters and a dash are kept) | bank only | empty | "Informe a agência." | `bank.branch` |
 | Número da conta | `Input`, text, `inputMode="numeric"` | bank only | empty | "Informe o número da conta." | `bank.number` |
@@ -104,7 +104,7 @@ Shown when the owner saves an account that has lançamentos with the opening bal
 | Loading (edit) | the real title area, then skeleton blocks |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field` (`bank` fields under theirs); a field not in the form goes to an `Alert` at the top. For a cartão the form never sends `bank`; if the API still answers `invalid` on `bank` ("Cartão não tem banco, agência e número."), it is a client bug and the message goes to the `Alert` at the top |
-| 409 `account_name_in_use` | under "Nome": the API's message, "Já existe uma conta com este nome nesta companhia.", with the focus on the field. The generic 409 `conflict` (two registrations at the same time) is a toast and the person tries again |
+| 409 `account_name_in_use` | under "Nome": the API's message, "Já existe uma conta ou um cartão com este nome nesta companhia.", with the focus on the field. The generic 409 `conflict` (two registrations at the same time) is a toast and the person tries again |
 | 422 `account_has_transactions` on the opening date (AC-26: a date after the first lançamento, which may have been registered meanwhile) | under "Data do saldo inicial", the API's message, "A data de abertura não pode ficar depois do primeiro lançamento ({data}).", with the focus on the field |
 | 422 `account_has_transactions` otherwise (the type, or the account got its first lançamento meanwhile and the member is not the owner) | `Alert` destructive at the top with the API's message and the button "Atualizar", which reloads the account (the fields lock as above) |
 | 403 `forbidden` on the opening (a member who is not the owner, after the account got a lançamento meanwhile; AC-27) | `Alert` destructive at the top: the API's message and the line "Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.", with "Atualizar" |

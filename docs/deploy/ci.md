@@ -9,7 +9,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
 | `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
-| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards) |
+| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit` |
 | `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -101,13 +101,21 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
 ## Nightly only (`e2e-nightly.yml`)
 
 - **The full Playwright suite**: every spec in `frontend/e2e`, the four projects (`desktop`, `desktop-dark`, `tablet`, `mobile`), in 8 shards, on `build/first-round`. On push, only the smoke subset above runs.
+- **WebKit, at a phone's size**: only the long lists (`long-lists.spec.ts`) and the public forms while the page loads (`auth-screens.spec.ts`), in one job beside the shards, with `frontend/playwright.webkit.config.ts`.
 - GitHub runs `schedule` only from the default branch: the nightly starts once this file is on `main`. It can be started by hand (`workflow_dispatch`) on any branch.
+
+## By hand only (`e2e-real-backend.yml`)
+
+- **The real-backend specs** (`frontend/e2e/real-backend*.spec.ts`, `desktop` project) in 4 shards, each with its own Postgres 16, the API built from the same commit (it runs the migrations when it starts) and the production build of the web. `workflow_dispatch` only: `gh workflow run e2e-real-backend.yml --ref <branch>`, once the file is on `main`.
+- One worker per shard: the API allows 20 authentication requests a minute per address, and `waitForAuthLimit` (`frontend/e2e/support/real-backend.ts`) reads the API's log and waits when a test would pass it.
+- `real-backend-employee-salary.spec.ts` is dated for November 2026: its job runs with the runner's clock set to 2026-11-05.
+- No secret: the API's keys are made in the job, and the people and companies are invented. When a shard fails, the Playwright report and the API's log are kept for 14 days, after a step checks that the API's keys are in neither. The log has the one-time codes of the invented people of a database that no longer exists.
 
 ## Not run in CI
 
 - **Docs-only pushes.** `backend.yml` and `frontend.yml` ignore a push whose changed files are all under `docs/**` (`paths-ignore`). The code of that commit equals the code of the previous push, which already ran. `backend/docs/**` and `frontend/docs/**` are not under `docs/**` and still run. `e2e-nightly.yml` and `tests-nightly.yml` keep their schedules.
 - **The same commit on `main` after a green `build/first-round` run.** Each run starts with a `dedupe` job (the only job with `actions: read`). On a push to `main`, it asks the Actions API for a `push` run of the same workflow file (`backend.yml` or `frontend.yml`) on `build/first-round` for that exact SHA that completed with conclusion `success`; when one exists, it skips every other job. A `build/first-round` run that failed, was cancelled, is still running, or never ran does not count, and any API error counts as no run: the `main` run then goes ahead (running twice is accepted, a false green is not). Pushes to `build/first-round` and `workflow_dispatch` always run everything. No workflow calls these with `workflow_call` today; in a called run `github.event_name` and `github.ref` are the caller's, so the same rule applies to the caller's event and branch. Push `build/first-round` first and wait for its run to go green before pushing the same commit to `main`, so the commit runs once. The triggers stay as ADR 0033 D14 sets them: `push` on `build/first-round` and `main`, plus `workflow_call`.
-- `frontend/e2e/real-backend*.spec.ts` skip themselves without `E2E_BACKEND_LOG` (they need a running API with its log and, for some, `E2E_PSQL` and a fixed month). They run in neither the push nor the nightly workflows. Running them needs a job that builds and starts the API against Postgres; that is a follow-up.
+- `frontend/e2e/real-backend*.spec.ts` skip themselves without `E2E_BACKEND_LOG` (they need a running API with its log). They run in neither the push nor the nightly workflows, only by hand in `e2e-real-backend.yml` (below).
 - `real_authorized_notes_verify_against_the_bundled_icp_brasil_chain` (`backend/crates/shared_kernel/src/nfe/signature_tests.rs`, line 2020) returns early with `SKIPPED` unless `NFE_REAL_FIXTURES_DIR` points at real authorized NF-e files, which stay outside the repository. It passes without checking anything in CI.
 - Three `#[ignore]` tests (measurements, run by hand with `-- --ignored`): `backend/app/src/router/tests/negative_manual.rs` line 992, `backend/crates/data_export/src/application/usecases/company_export/archive.rs` line 501, and `backend/crates/finance/src/infra/database/tests.rs` line 8519.
 - Backend end-to-end tests (`backend/tests/`) do not exist yet.

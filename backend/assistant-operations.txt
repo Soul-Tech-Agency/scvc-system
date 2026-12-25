@@ -126,6 +126,11 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_get                           read       -        Consultar cartão
+finance_card_list                          read       -        Listar cartões
+finance_card_register                      write      -        Cadastrar cartão
+finance_card_remove                        write      soft     Remover cartão
+finance_card_update                        write      -        Atualizar cartão
 finance_category_get                       read       -        Consultar categoria
 finance_category_list                      read       -        Listar categorias
 finance_category_register                  write      -        Cadastrar categoria

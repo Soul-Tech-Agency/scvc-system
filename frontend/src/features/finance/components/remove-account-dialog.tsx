@@ -62,7 +62,7 @@ export function RemoveAccountDialog({
       description={REMOVE_ACCOUNT_TEXTS.description}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["account_has_balance"]}
+      codes={["account_has_balance", "account_has_card"]}
       codeHints={{
         account_has_balance: target ? <BalanceHint accountId={target.id} /> : null,
       }}

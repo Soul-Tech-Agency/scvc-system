@@ -18,8 +18,10 @@ import { TextLink } from "@/components/shared/text-link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatDate } from "@/lib/formatters";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { usePartnerChipName, useProductChipName } from "@/lib/record-chip-names";
 
 import {
   useGrainDebtHistory,
@@ -211,6 +213,8 @@ export function GrainDebtHistory() {
     ...(filters.acao ? { action: filters.acao } : {}),
   };
   const history = useGrainDebtHistory(params);
+  const productName = useProductChipName(filters.produto);
+  const ownerName = usePartnerChipName(filters.dono);
 
   if (isForbidden(history.error)) return <ForbiddenState />;
 
@@ -311,6 +315,16 @@ export function GrainDebtHistory() {
             </FilterField>
           </>
         )}
+        chips={phoneChips([
+          { key: "produto", label: "Produto", value: productName, onRemove: () => setFilters({ produto: null }) },
+          { key: "dono", label: "Dono", value: ownerName, onRemove: () => setFilters({ dono: null }) },
+          {
+            key: "acao",
+            label: GRAIN_DEBT_TEXTS.actionFilter,
+            value: HISTORY_ACTION_OPTIONS.find((option) => option.value === filters.acao)?.label ?? null,
+            onRemove: () => setFilters({ acao: null }),
+          },
+        ])}
         filterCount={4}
         activeCount={activeKeys.length}
         isFiltered={isFiltered}

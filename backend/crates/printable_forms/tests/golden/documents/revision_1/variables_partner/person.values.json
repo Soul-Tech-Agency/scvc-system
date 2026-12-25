@@ -1,0 +1,111 @@
+{
+  "free_fields": {},
+  "record": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "label": "João da Silva",
+    "source": "partner"
+  },
+  "today": "2026-12-21",
+  "variables": {
+    "company.address": {
+      "group": "Empresa",
+      "label": "Endereço completo",
+      "text": "Avenida das Sementes, 1500, Galpão 3, Jardim Primavera, Rio Verde/GO, CEP 75901-000"
+    },
+    "company.city": {
+      "group": "Empresa",
+      "label": "Cidade",
+      "text": "Rio Verde"
+    },
+    "company.document": {
+      "group": "Empresa",
+      "label": "CPF/CNPJ",
+      "text": "11.222.333/0001-81"
+    },
+    "company.legal_name": {
+      "group": "Empresa",
+      "label": "Razão social",
+      "text": "Cerealista Rio Verde Comércio de Grãos Ltda."
+    },
+    "company.name": {
+      "group": "Empresa",
+      "label": "Nome",
+      "text": "Cerealista Rio Verde"
+    },
+    "company.state": {
+      "group": "Empresa",
+      "label": "UF",
+      "text": "GO"
+    },
+    "company.state_registration": {
+      "group": "Empresa",
+      "label": "Inscrição estadual",
+      "text": "123456789"
+    },
+    "company.trade_name": {
+      "group": "Empresa",
+      "label": "Nome fantasia",
+      "text": "Rio Verde Grãos"
+    },
+    "company.zip": {
+      "group": "Empresa",
+      "label": "CEP",
+      "text": "75901-000"
+    },
+    "date.today": {
+      "group": "Data",
+      "label": "Hoje",
+      "text": "21/12/2026"
+    },
+    "date.today_words": {
+      "group": "Data",
+      "label": "Hoje por extenso",
+      "text": "21 de dezembro de 2026"
+    },
+    "document.number": {
+      "group": "Documento",
+      "label": "Número do documento",
+      "text": "Nº 0001"
+    },
+    "partner.address": {
+      "group": "Produtor",
+      "label": "Endereço completo",
+      "text": "Avenida das Sementes, 1500, Jardim Primavera, Rio Verde/GO, CEP 75901-000"
+    },
+    "partner.city": {
+      "group": "Produtor",
+      "label": "Cidade",
+      "text": "Rio Verde"
+    },
+    "partner.document": {
+      "group": "Produtor",
+      "label": "CPF/CNPJ",
+      "text": "529.982.247-25"
+    },
+    "partner.name": {
+      "group": "Produtor",
+      "label": "Nome",
+      "text": "João da Silva"
+    },
+    "partner.phone": {
+      "group": "Produtor",
+      "label": "Telefone",
+      "text": "(64) 99999-1234"
+    },
+    "partner.state": {
+      "group": "Produtor",
+      "label": "UF",
+      "text": "GO"
+    },
+    "partner.state_registration": {
+      "group": "Produtor",
+      "label": "Inscrição estadual",
+      "text": "987654321"
+    },
+    "partner.zip": {
+      "group": "Produtor",
+      "label": "CEP",
+      "text": "75901-000"
+    }
+  }
+}

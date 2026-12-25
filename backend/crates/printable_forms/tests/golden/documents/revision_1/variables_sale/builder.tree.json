@@ -1,0 +1,743 @@
+{
+  "blocks": [
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.name: ",
+          0
+        ],
+        [
+          "[Empresa › Nome]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.document: ",
+          0
+        ],
+        [
+          "[Empresa › CPF/CNPJ]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.legal_name: ",
+          0
+        ],
+        [
+          "[Empresa › Razão social]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.trade_name: ",
+          0
+        ],
+        [
+          "[Empresa › Nome fantasia]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state_registration: ",
+          0
+        ],
+        [
+          "[Empresa › Inscrição estadual]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.address: ",
+          0
+        ],
+        [
+          "[Empresa › Endereço completo]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.city: ",
+          0
+        ],
+        [
+          "[Empresa › Cidade]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.state: ",
+          0
+        ],
+        [
+          "[Empresa › UF]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "company.zip: ",
+          0
+        ],
+        [
+          "[Empresa › CEP]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.name: ",
+          0
+        ],
+        [
+          "[Comprador › Nome]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.document: ",
+          0
+        ],
+        [
+          "[Comprador › CPF/CNPJ]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state_registration: ",
+          0
+        ],
+        [
+          "[Comprador › Inscrição estadual]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.address: ",
+          0
+        ],
+        [
+          "[Comprador › Endereço completo]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.city: ",
+          0
+        ],
+        [
+          "[Comprador › Cidade]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.state: ",
+          0
+        ],
+        [
+          "[Comprador › UF]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.zip: ",
+          0
+        ],
+        [
+          "[Comprador › CEP]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "partner.phone: ",
+          0
+        ],
+        [
+          "[Comprador › Telefone]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.number: ",
+          0
+        ],
+        [
+          "[Contrato › Número]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.date: ",
+          0
+        ],
+        [
+          "[Contrato › Data do contrato]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.product: ",
+          0
+        ],
+        [
+          "[Contrato › Produto]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.harvest: ",
+          0
+        ],
+        [
+          "[Contrato › Safra]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_sacks: ",
+          0
+        ],
+        [
+          "[Contrato › Quantidade (sacas)]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.quantity_kg: ",
+          0
+        ],
+        [
+          "[Contrato › Quantidade (kg)]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.pricing: ",
+          0
+        ],
+        [
+          "[Contrato › Forma de preço]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack: ",
+          0
+        ],
+        [
+          "[Contrato › Preço por saca]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.price_per_sack_words: ",
+          0
+        ],
+        [
+          "[Contrato › Preço por saca por extenso]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total: ",
+          0
+        ],
+        [
+          "[Contrato › Valor total]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.total_words: ",
+          0
+        ],
+        [
+          "[Contrato › Valor total por extenso]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_modality: ",
+          0
+        ],
+        [
+          "[Contrato › Modalidade de pagamento]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_condition: ",
+          0
+        ],
+        [
+          "[Contrato › Condição de pagamento]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_term_days: ",
+          0
+        ],
+        [
+          "[Contrato › Prazo (dias)]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.payment_due_on: ",
+          0
+        ],
+        [
+          "[Contrato › Data de vencimento]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_from: ",
+          0
+        ],
+        [
+          "[Contrato › Início da entrega]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_until: ",
+          0
+        ],
+        [
+          "[Contrato › Fim da entrega]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.delivery_period: ",
+          0
+        ],
+        [
+          "[Contrato › Período de entrega]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.notes: ",
+          0
+        ],
+        [
+          "[Contrato › Observações]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker: ",
+          0
+        ],
+        [
+          "[Contrato › Corretor]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "contract.broker_commission: ",
+          0
+        ],
+        [
+          "[Contrato › Comissão do corretor]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today: ",
+          0
+        ],
+        [
+          "[Data › Hoje]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "date.today_words: ",
+          0
+        ],
+        [
+          "[Data › Hoje por extenso]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    },
+    {
+      "align": "left",
+      "runs": [
+        [
+          "document.number: ",
+          0
+        ],
+        [
+          "[Documento › Número do documento]",
+          8
+        ],
+        [
+          ".",
+          0
+        ]
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "signatures": null
+}

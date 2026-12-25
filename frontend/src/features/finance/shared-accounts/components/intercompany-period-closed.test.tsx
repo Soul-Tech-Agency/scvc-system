@@ -56,7 +56,7 @@ async function payWithOffered(options: Parameters<typeof renderPage>[1] = {}) {
   renderPage(<Opener title={title} />, options);
   await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
   const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
-  await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
   await userEvent.click(await screen.findByRole("option", { name: /Cartão SCVC/ }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
   return { dialog, posts };
@@ -94,7 +94,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     expect(posts).toHaveLength(1);
     expect(success).not.toHaveBeenCalled();
     expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
-    expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC");
+    expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Cartão SCVC");
   });
 
   it("shows the same text to a member who is not an owner", async () => {
@@ -133,7 +133,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     await within(dialog).findByText(MESSAGE);
     server.use(http.post("/settlements", () => new Promise<never>(() => undefined)));
 
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com a conta" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Pagar com" }));
     await userEvent.click(await screen.findByRole("option", { name: /Sicredi Principal/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
@@ -157,7 +157,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
     await waitFor(() =>
-      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Sicredi Principal"),
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"),
     );
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));

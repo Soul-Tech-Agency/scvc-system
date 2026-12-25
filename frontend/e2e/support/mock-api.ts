@@ -77,6 +77,7 @@ export function signedIn({
       ended
         ? { status: 401, body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.") }
         : { status: 200, body: { data: user } },
+    "GET /cards": () => ({ status: 200, body: pageOf([]) }),
     "GET /companies": (request) =>
       new URL(request.url()).searchParams.get("removed") === "true"
         ? { status: 200, body: pageOf([]) }
@@ -86,6 +87,10 @@ export function signedIn({
     "GET /dashboard/catalog": () => ({
       status: 200,
       body: { data: { metrics: [], accounts: [], products: [], harvests: [] } },
+    }),
+    "POST /dashboard/suggestions": () => ({
+      status: 200,
+      body: { data: { version: 0, cards: [] }, meta: { truncated: false } },
     }),
     "GET /company": (request) => {
       const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
@@ -113,6 +118,9 @@ export const signedOut: Handlers = {
 
 export async function storeActiveCompany(page: Page, companyId: string): Promise<void> {
   await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  if (page.url() !== "about:blank") {
+    await page.evaluate((id) => window.sessionStorage.setItem("active_company_id", id), companyId);
+  }
 }
 
 export async function horizontalOverflow(page: Page): Promise<number> {

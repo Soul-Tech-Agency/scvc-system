@@ -4,13 +4,12 @@
 
 The product is desktop first (`frontend/CLAUDE.md`). A few screens are used outdoors, with one hand, by the people who do the work in the field: the farm hand, the weigher, the dryer's operator, the farm manager. A spec marks them **phone-first**. They follow every other rule of this system, plus these, which trade density for fewer decisions per screen (the team came from a tool they found confusing, Q108).
 
-**Which screens are phone-first** (Q141): the employees' own screens and the field screens of the tasks, as the user decided, and the drying log, which its specs design for the dryer's operator at the dryer (the user approved its dense reading form for that use, 6.3). Every other screen is desktop first, and works at 360 px as always.
+**Which screens are phone-first** (Q141): the employees' own screens and the field screens of the tasks, as the user decided (the drying log was one until its screens were removed, 2026-12-24). Every other screen is desktop first, and works at 360 px as always.
 
 | Module | Phone-first screens |
 |---|---|
 | `staff` | `screens/staff/employee-home.md` (Início), `my-time.md` (Meu ponto) |
 | `tasks` | `screens/tasks/today.md` (Hoje), `my-tasks.md` (Minhas tarefas), `task.md` (a task), `observation-form.md` (a new observation), `inspection-round.md` (the day's round), `routine-run.md` (a routine's run), and the components of `attachments.md` |
-| `drying` | `screens/drying/shifts.md` (the strip and the list), `shift-form.md`, `shift.md`, and `reading-form.md`, in their phone layout (see "Screens that are also tables", below) |
 
 1. **360 px is the design; the desktop is the same column.** The content is one column, `max-w-2xl`, centered; a list of work items does not turn into a table on a computer.
 2. **Few choices per screen.** One primary action at most; a sticky bar has two buttons at most (the secondary on the left, `outline`; the primary on the right); an item offers one next step, not a menu of five. What is rare goes in a `DropdownMenu` ("Mais ações").
@@ -27,9 +26,5 @@ The product is desktop first (`frontend/CLAUDE.md`). A few screens are used outd
 13. **A month on a phone** (`screens/staff/my-time.md`): a navigator of two 48 px `outline` icon buttons around the month's name (an `h2`), whose limits are disabled but keep their names; the list is newest first and one item per day, an empty day is one muted line, and a polite status announces the month and its totals when it changes.
 14. **Detail in a bottom `Sheet`.** A row that has more to say is a `button` named by what it says ("16 de outubro, quinta-feira, 8h04 trabalhadas, ajustado"); it opens a bottom `Sheet` (`max-h-[85dvh]`, scrolls inside) whose only button is "Fechar" at 48 px. The detail is written in sentences, never a table.
 15. **Numbers and times** the person must read are `text-lg`, `tabular-nums`, and `foreground` (never `text-muted-foreground`); a time is read as "Entrada às 07:58".
-
-#### Screens that are also tables
-
-Two screens of the drying log are read on a phone by the operator at the dryer and on a desktop by the office: the **list of shifts** and the **sheet of a shift**. They are phone-first in their phone layout and, from 768 px, turn into the tables the paper sheet is. This is the one exception to rule 1. The **reading form** (`screens/drying/reading-form.md`) is the dense numeric form approved in 6.3: rule 2 holds with its two buttons in the bar, and so does rule 7 (online only). The reading is always on a slot of the half-hour grid (no "Outro horário", Q135).
 
 The screens: the table above, and the components of `screens/tasks/attachments.md` (the choice, the list, the gallery, and the viewer of photos and videos).

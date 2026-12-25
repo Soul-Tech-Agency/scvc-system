@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
 
 use super::punch_json;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::repositories::traits::time_punch_repository::{
+    PUNCHES_CHANGED, TimePunchRepository,
+};
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::usecases::{closed_months_of, own_employee, subjects};
 use crate::enterprise::entities::time_punch::{TimePunch, not_an_employee};
@@ -14,7 +17,23 @@ use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::pairing::{PunchRole, pair_punches, role_of};
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
-pub struct RegisterOwnPunchRequest;
+pub const PUNCHES_CHANGED_MESSAGE: &str =
+    "Seus pontos mudaram. Confira a lista antes de registrar de novo.";
+
+#[derive(Default)]
+pub struct RegisterOwnPunchRequest {
+    pub last_punch_id: Option<Option<Uuid>>,
+}
+
+fn punches_changed(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(what) if what == PUNCHES_CHANGED => UseCaseError::Conflict {
+            code: "punches_changed",
+            message: PUNCHES_CHANGED_MESSAGE.to_string(),
+        },
+        other => other.into(),
+    }
+}
 
 pub struct RegisterOwnPunchResponse {
     pub data: TimePunch,
@@ -46,7 +65,7 @@ impl RegisterOwnPunchUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        _request: RegisterOwnPunchRequest,
+        request: RegisterOwnPunchRequest,
     ) -> Result<RegisterOwnPunchResponse, UseCaseError> {
         let today = date_of(self.clock.now());
         let employee = own_employee(actor, self.employee_repository.as_ref(), today)
@@ -68,8 +87,15 @@ impl RegisterOwnPunchUseCase {
                 .after(punch_json(&punch, None))
                 .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .register(&punch, None, Some(&closed.months()), &action)
-            .await?;
+            .register(
+                &punch,
+                None,
+                Some(&closed.months()),
+                request.last_punch_id,
+                &action,
+            )
+            .await
+            .map_err(punches_changed)?;
 
         let around = self
             .time_punch_repository
@@ -134,7 +160,7 @@ mod tests {
         world.close_month_at(&world.jose, "2025-10", at(date("2025-11-01"), "01:00"));
 
         let own = at_time(&world, at(date("2025-11-01"), "06:00"))
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
         let october = sheet(&world, "2025-10").await;
@@ -195,7 +221,7 @@ mod tests {
         world.close_month_at(&world.jose, "2025-10", at(date("2025-11-01"), "07:00"));
 
         let own = at_time(&world, at(date("2025-11-01"), "06:00"))
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -218,7 +244,7 @@ mod tests {
         );
 
         let own = usecase
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -235,7 +261,7 @@ mod tests {
         world.punch(&world.jose, at(date("2025-11-30"), "22:00"));
 
         let result = at_time(&world, at(date("2025-12-01"), "06:00"))
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await;
 
         assert_eq!(rule_code(result), "not_an_employee");
@@ -261,11 +287,11 @@ mod tests {
         let before = Utc::now() - Duration::seconds(1);
 
         let first = usecase
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
         let second = usecase
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -285,7 +311,7 @@ mod tests {
         let world = World::new();
 
         let response = usecase(&world)
-            .handle(&world.antonio_actor(), RegisterOwnPunchRequest)
+            .handle(&world.antonio_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -304,7 +330,11 @@ mod tests {
             user(Uuid::now_v7(), world.jose_user, &[]),
         ] {
             assert_eq!(
-                rule_code(usecase.handle(&actor, RegisterOwnPunchRequest).await),
+                rule_code(
+                    usecase
+                        .handle(&actor, RegisterOwnPunchRequest::default())
+                        .await
+                ),
                 "not_an_employee"
             );
         }
@@ -325,7 +355,7 @@ mod tests {
             assert_eq!(
                 rule_code(
                     usecase(&world)
-                        .handle(&actor, RegisterOwnPunchRequest)
+                        .handle(&actor, RegisterOwnPunchRequest::default())
                         .await
                 ),
                 "not_an_employee"
@@ -339,7 +369,7 @@ mod tests {
         world.punch(&world.jose, Utc::now() - Duration::hours(25));
 
         let response = usecase(&world)
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -352,7 +382,7 @@ mod tests {
         world.punch(&world.jose, Utc::now() - Duration::hours(23));
 
         let response = usecase(&world)
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -368,11 +398,11 @@ mod tests {
         let usecase = usecase(&world);
 
         let third = usecase
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
         let fourth = usecase
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -385,7 +415,7 @@ mod tests {
         let world = World::new();
 
         let response = usecase(&world)
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await
             .unwrap();
 
@@ -408,7 +438,7 @@ mod tests {
             .update_employee(world.jose.id(), |jose| jose.remove());
 
         let result = usecase(&world)
-            .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+            .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
             .await;
 
         assert_eq!(rule_code(result), "not_an_employee");

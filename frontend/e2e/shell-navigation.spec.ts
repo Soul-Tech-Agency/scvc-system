@@ -60,19 +60,18 @@ const texts = (groups: Group[], name: string) =>
   groups.find((group) => group.name === name)?.links.map((link) => link.text) ?? [];
 
 test.describe("Menu and home by kind of company and permission", () => {
-  test("gives a grain merchant owner every group, with Geral and Balança first, and starts at the Resumo", { tag: "@visual" }, async ({
+  test("gives a grain merchant owner every group, with Geral and Balança first, and starts at the Dashboard", { tag: "@visual" }, async ({
     page,
   }) => {
     await enter(page, merchantOwner, "/");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual([
       "Geral",
       "Balança",
-      "Secagem",
       "Estoque",
       "Comercial",
       "Financeiro",
@@ -84,7 +83,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Geral")).toEqual(["Resumo"]);
+    expect(texts(groups, "Geral")).toEqual(["Dashboard"]);
     expect(texts(groups, "Balança")).toEqual(["Tickets", "Para revisar", "Códigos da balança", "Balanças"]);
     expect(texts(groups, "Fiscal")).toContain("Perfil fiscal");
     expect(texts(groups, "Financeiro")).toEqual([
@@ -99,20 +98,18 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Comissões",
       "Pagamentos a funcionários",
       "Categorias",
-      "Resumo por categoria",
-      "Relatório de gastos",
       "Posição dos sócios",
       "Configurações",
     ]);
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("hides the weighing group from a farm, starts at the Resumo, and keeps the other modules", async ({
+  test("hides the weighing group from a farm, starts at the Dashboard, and keeps the other modules", async ({
     page,
   }) => {
     await enter(page, farmOwner, "/");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
@@ -130,7 +127,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
@@ -150,7 +147,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     await expect(page.getByRole("button", { name: "Cadastrar balança" })).toHaveCount(0);
 
     await page.getByRole("link", { name: "Voltar ao início" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   });
 
   test("changes the menu and the page when the person switches from a grain merchant to a farm", { tag: "@visual" }, async ({
@@ -170,23 +167,23 @@ test.describe("Menu and home by kind of company and permission", () => {
 
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Dona/ })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await openMenu(page);
     expect(names(await groupsOf(page))).not.toContain("Balança");
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a restricted person only the groups the permissions open, and starts at the Resumo when they read contracts", async ({
+  test("shows a restricted person only the groups the permissions open, and starts at the Dashboard when they read contracts", async ({
     page,
   }) => {
     const company = restricted("k3", "farm", ["contract:read", "sale:read"]);
     await enter(page, company, "/");
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual(["Geral", "Comercial", "Tarefas", "Companhia"]);
-    expect(texts(groups, "Geral")).toEqual(["Resumo"]);
+    expect(texts(groups, "Geral")).toEqual(["Dashboard"]);
     expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas", "Posição da safra"]);
     expect(texts(groups, "Companhia")).toEqual(["Dados da companhia", "Assistentes conectados"]);
   });
@@ -198,7 +195,7 @@ test.describe("Menu and home by kind of company and permission", () => {
 
     await openMenu(page);
     const groups = await groupsOf(page);
-    expect(names(groups)).toEqual(["Geral", "Balança", "Comercial", "Financeiro", "Tarefas", "Companhia"]);
+    expect(names(groups)).toEqual(["Balança", "Comercial", "Financeiro", "Tarefas", "Companhia"]);
     expect(texts(groups, "Balança")).toEqual(["Balanças"]);
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
   });
@@ -216,18 +213,20 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Fiscal")).not.toContain("Perfil fiscal");
   });
 
-  test("starts at Minhas tarefas when nothing else is allowed, with the panel one click away", async ({ page }) => {
+  test("starts at Início when nothing is allowed, with the short menu and without the Dashboard in it", async ({ page }) => {
     const company = restricted("k6", "grain_merchant", []);
     await enter(page, company, "/");
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
 
     await openMenu(page);
-    expect(names(await groupsOf(page))).toEqual(["Geral", "Tarefas", "Companhia"]);
+    const groups = await groupsOf(page);
+    expect(names(groups)).toEqual(["Meu trabalho", "Tarefas"]);
+    expect(texts(groups, "Meu trabalho")).toEqual(["Início"]);
+    expect(texts(groups, "Tarefas")).toEqual(["Minhas tarefas"]);
 
-    await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Resumo" }).click();
-    await expect(page).toHaveURL(/\/painel$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Meu painel" })).toBeVisible();
+    await page.goto("/painel");
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Você ainda não pode ver dados no dashboard." })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Avisos" })).toHaveCount(0);
   });
 

@@ -27,10 +27,23 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
   });
 
   it("keeps a resource with no override as its module says", () => {
-    expect(permissionsForKind(["commission:read", "quality_standard:update"], "farm")).toEqual([
-      "commission:read",
-      "quality_standard:update",
-    ]);
+    expect(permissionsForKind(["commission:read", "freight:update"], "farm")).toEqual(["commission:read", "freight:update"]);
+  });
+
+  it("leaves out the resources that only served removed screens, for both kinds", () => {
+    const hidden = ["drying_cost:read", "dryer:create", "drying_shift:update", "quality_standard:read"];
+    const kept = ["receiving_capacity:read", "harvest_closing:create", "finance_report:read"];
+
+    expect(permissionsForKind([...hidden, ...kept], "grain_merchant")).toEqual(kept);
+    expect(permissionsForKind([...hidden, ...kept], "farm")).toEqual(["finance_report:read"]);
+  });
+
+  it("keeps a hidden permission only for who already has it, code by code", () => {
+    const catalog = ["dryer:create", "dryer:read", "quality_standard:read", "quality_standard:update", "partner:read"];
+    const held = ["dryer:read", "quality_standard:update"];
+
+    expect(permissionsForKind(catalog, "grain_merchant", held)).toEqual([...held, "partner:read"]);
+    expect(permissionsForKind(catalog, "farm", held)).toEqual(["quality_standard:update", "partner:read"]);
   });
 
   it("gives a hint line only to a resource that has one", () => {
@@ -45,7 +58,7 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     );
     expect(resourceHint("purchase_approval")).toBe("Criar aprova ou não aprova a compra.");
     expect(resourceHint("finance_report")).toBe(
-      "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
+      "Inclui o fechamento de safra e os cards do dashboard que usam esses números. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
     );
     expect(Object.keys(RESOURCE_HINTS)).toEqual(["purchase_request", "quote", "purchase_approval", "camera", "printable_form", "finance_report"]);
   });

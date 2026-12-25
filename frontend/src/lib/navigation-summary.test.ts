@@ -7,14 +7,36 @@ import { NAV_ITEMS, activeNavHref, homeHref, visibleNavigation } from "./navigat
 const owner: Membership = { role: "owner", permissions: [] };
 const restricted = (...permissions: string[]): Membership => ({ role: "restricted", permissions });
 
-describe("the Resumo entry of the sidebar", () => {
-  it("is the first entry for every member of both company kinds, and opens the panel", () => {
+const dashboardEntries = (kind: "farm" | "grain_merchant", membership: Membership) =>
+  visibleNavigation(kind, membership, NAV_ITEMS, { isEmployee: true })
+    .filter((section) => section.label === "Geral")
+    .flatMap((section) => section.items.map((item) => [item.label, item.href]));
+
+describe("the Dashboard entry of the sidebar", () => {
+  it("is the first entry of whoever may read a figure or a notice, in both kinds", () => {
+    const readers = ["account:read", "title:read", "stock_balance:read", "contract:read"].map((code) => restricted(code));
     for (const kind of ["farm", "grain_merchant"] as const) {
-      for (const membership of [owner, restricted("contract:read"), restricted("partner:read"), restricted()]) {
-        const [first] = visibleNavigation(kind, membership, NAV_ITEMS, { isEmployee: true });
-        expect(first.label).toBe("Geral");
-        expect(first.items.map((item) => [item.label, item.href])).toEqual([["Resumo", "/painel"]]);
+      for (const membership of [owner, ...readers]) {
+        expect(visibleNavigation(kind, membership)[0].label).toBe("Geral");
+        expect(dashboardEntries(kind, membership)).toEqual([["Dashboard", "/painel"]]);
       }
+      expect(visibleNavigation(kind, restricted(), NAV_ITEMS, { isEmployee: true })[0].label).toBe("Meu trabalho");
+      expect(visibleNavigation(kind, restricted())[0].label).toBe("Meu trabalho");
+    }
+  });
+
+  it.each(["finance_report:read", "receiving_capacity:read", "board_price:read"])(
+    "shows with %s only in a cerealista, where the figure exists",
+    (code) => {
+      expect(dashboardEntries("grain_merchant", restricted(code))).toEqual([["Dashboard", "/painel"]]);
+      expect(dashboardEntries("farm", restricted(code))).toEqual([]);
+    },
+  );
+
+  it("is hidden from whoever may read no figure and no notice", () => {
+    for (const membership of [restricted(), restricted("partner:read", "product:read", "harvest:read")]) {
+      expect(dashboardEntries("farm", membership)).toEqual([]);
+      expect(dashboardEntries("grain_merchant", membership)).toEqual([]);
     }
   });
 

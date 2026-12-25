@@ -83,7 +83,12 @@ struct ServiceContractInput {
 }
 
 fn parsed<T: DeserializeOwned>(target: &Value) -> Result<T, UseCaseError> {
-    T::deserialize(target).map_err(|_| invalid("target", "Destino inválido."))
+    T::deserialize(target).map_err(|_| {
+        invalid(
+            "target",
+            "Não foi possível enviar o arquivo. Selecione o arquivo de novo.",
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy)]

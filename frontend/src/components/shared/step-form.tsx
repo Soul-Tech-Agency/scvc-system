@@ -65,6 +65,7 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -885,6 +886,7 @@ function StepFormSteps<
         ref={formRef}
         noValidate
         onSubmit={handleSubmit}
+        onFocus={showAboveBar}
         onKeyDown={submitOnRadioEnter}
         className={className}
       >

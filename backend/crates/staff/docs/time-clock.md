@@ -95,7 +95,7 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register_own | the employee himself | `RegisterOwnPunchUseCase`: a punch at the server's time, origin `Employee`; a caller who isn't a current employee of the company gets `DomainError::Rule` with code `not_an_employee`; answers the punch and its role (`entrada` or `saida`) |
+| register_own | the employee himself | `RegisterOwnPunchUseCase`: a punch at the server's time, origin `Employee`; a caller who isn't a current employee of the company gets `DomainError::Rule` with code `not_an_employee`; answers the punch and its role (`entrada` or `saida`). With `last_punch_id` in the request, it is recorded only if that is still his latest punch not disregarded, whatever the day (`null` for none), compared under the employee's lock; otherwise `punches_changed` and nothing is recorded |
 | add | owner or `time_punch:update` | `AddPunchUseCase`: a punch at the time typed, origin `Manager`, with its `Add` adjustment and reason |
 | change | owner or `time_punch:update` | `ChangePunchUseCase`: a new time, with its `Change` adjustment and reason; a disregarded punch can't change (`punch_disregarded`) |
 | disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`) |
@@ -113,7 +113,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Usecases | Routes |
 |---|---|
-| register_own | `POST /time-punches` (201; the answer is below) |
+| register_own | `POST /time-punches`, with an optional `last_punch_id` (201; the answer is below) |
 | list_own, time_sheet get_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
 | add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
@@ -123,7 +123,8 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 - `POST /time-punches` answers 201 with `{ "data": { "id", "punched_at", "role" } }`, `role` being `entrada` or `saida` (its place in the pairs right after it is saved). The screen shows "Ponto registrado às {HH:mm}.".
 - **The server's time:** the punch lists, the sheets, and the day view carry `meta.server_time`, the server's time when it answered (the sheet and the day view are single answers, `{ "data", "meta" }`, an exception to `backend/docs/http.md`, where only lists have `meta`). Every screen rule that depends on "now" uses it, never the phone's clock: the 5-minute confirmation, "Em andamento desde {HH:mm}", and "Folha parcial" (a sheet of a month not ended yet).
-- The screen asks to confirm a punch less than 5 minutes after the employee's previous one ("Você já registrou o ponto às {HH:mm}. Registrar outro?"). It is a screen rule only: the API takes both.
+- **One tap, one punch:** `GET /employees/me/time-sheets/{yyyy-mm}` also carries `meta.last_punch_id`, his latest punch not disregarded, whatever the month, or `null`. The screen sends it back as read in `POST /time-punches`. `null` means none; an absent field isn't checked (a page opened before this rule). Any other field in the body is refused (400), so a misspelt one never turns the check off. After a `punches_changed` the screen reads the sheet again and shows it; it never punches by itself.
+- The screen asks to confirm a punch less than 5 minutes after the employee's previous one ("Você já registrou o ponto às {HH:mm}. Registrar outro?"). It asks too, whatever the time between them, when the tap before wasn't confirmed and the list brings a new punch. These are screen rules only: the API takes both.
 - **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete" }`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
 - **Names:** each adjustment carries `adjusted_by_name`, and a closing `closed_by_name` and `reopened_by_name`, the users' names (`MembershipDirectory.user_names`); `null` for a user no longer found.
 - **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`. The two documents (a farm's document can be its owner's CPF) go only to the employee himself, the owners, and members with `employee:read`; to anyone else (`time_punch:read` alone) they are `null`.
@@ -141,6 +142,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `not_an_employee` | 422 | Você não está cadastrado como funcionário ativo desta companhia. | `register_own`, `list_own`, or `time_sheet get_own` by a caller who isn't a current employee (an integration key, and a former employee once his termination takes effect, included) |
+| `punches_changed` | 409 | Seus pontos mudaram. Confira a lista antes de registrar de novo. | `register_own` with a `last_punch_id` that isn't his latest punch any more; nothing is recorded |
 | `month_closed` | 422 | Este mês já foi fechado. Reabra o mês para ajustar. | an adjustment that touches a closed month |
 | `month_not_ended` | 422 | O mês ainda não terminou. | `close` of the current or a future month |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |

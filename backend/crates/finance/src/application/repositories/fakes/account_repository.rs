@@ -214,11 +214,17 @@ impl AccountRepository for FakeFinance {
         name: &str,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        Ok(self.state().accounts.iter().any(|account| {
+        let state = self.state();
+        Ok(state.accounts.iter().any(|account| {
             account.company_id() == company_id
                 && !account.is_removed()
                 && account.name() == name
                 && Some(account.id()) != except
+        }) || state.cards.iter().any(|card| {
+            card.company_id() == company_id
+                && !card.is_removed()
+                && card.name() == name
+                && Some(card.id()) != except
         }))
     }
 }

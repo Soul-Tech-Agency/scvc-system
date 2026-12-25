@@ -54,12 +54,12 @@ describe("HomeRedirect", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/parceiros"));
   });
 
-  it("goes to Minhas tarefas when nothing else is visible", async () => {
+  it("goes to Início when the member has no permission", async () => {
     replace.mockClear();
     serveOwnEmployee(404);
     renderWithProviders(<HomeRedirect kind="farm" membership={{ role: "restricted", permissions: [] }} />);
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/minhas"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/inicio"));
   });
 
   it("waits for the employee's link before redirecting, and keeps an owner who is an employee on Aplicações", async () => {
@@ -100,14 +100,14 @@ describe("HomeRedirect", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/lavoura/aplicacoes"));
   });
 
-  it("sends a member who is not an employee and reads nothing to Hoje", async () => {
+  it("sends a member who is not an employee and reads nothing to Início", async () => {
     replace.mockClear();
     serveOwnEmployee(404);
     renderWithProviders(
       <HomeRedirect kind="grain_merchant" membership={{ role: "restricted", permissions: [] }} items={ITEMS} />,
     );
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/hoje"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/inicio"));
   });
 });
 
@@ -126,7 +126,7 @@ describe("ActiveCompanyHome", () => {
       </ActiveCompanyProvider>,
     );
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/minhas"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/inicio"));
   });
 
   it("does nothing without an active company", () => {
