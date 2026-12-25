@@ -76,6 +76,7 @@ impl Http {
             kit.ports.stock.clone(),
             kit.ports.members.clone(),
             kit.ports.plantings.clone(),
+            kit.ports.purchase_requests.clone(),
             kit.storage.clone(),
         )
         .merge(not_charged_router(
@@ -87,6 +88,7 @@ impl Http {
             kit.ports.stock.clone(),
             kit.ports.members.clone(),
             kit.ports.plantings.clone(),
+            kit.ports.purchase_requests.clone(),
             kit.storage.clone(),
             NotChargedPreviewKey::new(&[3u8; 32]).unwrap(),
         ));
