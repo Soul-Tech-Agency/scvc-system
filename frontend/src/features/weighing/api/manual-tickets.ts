@@ -1,15 +1,28 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 
 import type { DuplicateCheck, DuplicateCheckBody, ManualTicketBody } from "../lib/manual-ticket";
 import { manualTicketKeys, ticketKeys } from "./keys";
 import type { Ticket } from "./tickets";
 
-export type ManualTicket = Ticket;
+export const REGISTER_MANUAL_TICKET_PATH = "/manual-tickets";
 
-export async function registerManualTicket(body: ManualTicketBody): Promise<ManualTicket> {
-  return dataOf(await api.POST("/manual-tickets", { body })).data;
+export type ManualTicket = Ticket;
+export type SavedManualTicket = { ticket: ManualTicket; alreadySaved: boolean };
+
+export async function registerManualTicket(
+  body: ManualTicketBody,
+  key: string,
+  companyId?: string,
+): Promise<SavedManualTicket> {
+  const result = await api.POST(REGISTER_MANUAL_TICKET_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { ticket: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function checkDuplicates(body: DuplicateCheckBody, signal?: AbortSignal): Promise<DuplicateCheck> {
@@ -33,17 +46,26 @@ export function useDuplicateCheck(body: DuplicateCheckBody | null) {
   });
 }
 
+function refreshAfterRegister(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
+    queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
+    queryClient.invalidateQueries({ queryKey: manualTicketKeys.all }),
+  ]);
+}
+
 export function useRegisterManualTicket({ cacheDetail = true }: { cacheDetail?: boolean } = {}) {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_MANUAL_TICKET_PATH);
   return useMutation({
-    mutationFn: registerManualTicket,
-    onSuccess: (ticket) => {
-      if (cacheDetail) queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
-        queryClient.invalidateQueries({ queryKey: manualTicketKeys.all }),
-      ]);
+    mutationFn: ({ answerLost, ...body }: ManualTicketBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerManualTicket(body, key, companyId), answerLost)),
+    onSuccess: ({ ticket, alreadySaved }) => {
+      if (cacheDetail && !alreadySaved) queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
+      return refreshAfterRegister(queryClient);
+    },
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterRegister(queryClient);
     },
   });
 }
