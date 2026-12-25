@@ -1626,10 +1626,13 @@ async fn a_reversal_and_a_transfer_between_companies_are_in_the_past_months_of_t
     let last_month = brasilia_today() - chrono::Days::new(brasilia_today().day().into());
     let last_month = format!("{last_month}T15:00:00Z");
     let moved = async |kind: &str, quantity: i64| {
-        let lines = json!([{ "product_id": diesel, "quantity": quantity }]);
+        let mut line = json!({ "product_id": diesel, "quantity": quantity });
+        if kind == "entry" {
+            line["cost"] = json!(0);
+        }
         here.created(
             "/movements",
-            json!({ "kind": kind, "occurred_at": last_month, "lines": lines }),
+            json!({ "kind": kind, "occurred_at": last_month, "lines": [line] }),
         )
         .await
     };
