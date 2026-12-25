@@ -28,6 +28,7 @@ import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { Form } from "@/components/shared/form";
 import { DISCARD_CHANGES, FormActions } from "@/components/shared/form-actions";
 import { OPTIONAL_MARK } from "@/components/shared/form-field";
+import { useRenewPage } from "@/components/shared/fresh-page";
 import { PendingButton } from "@/components/shared/pending-button";
 import {
   BACK_TO_REVIEW_LABEL,
@@ -359,6 +360,8 @@ function StepFormSteps<
   const headingRef = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
   const closed = useRef(false);
+  const finished = useRef(false);
+  const renewPage = useRenewPage();
   const written = useRef(false);
   const lastChange = useRef(0);
   const restoring = useRef(false);
@@ -384,7 +387,7 @@ function StepFormSteps<
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
-  const { hasLeft } = useRegisterOutcome();
+  const { hasLeft, refusedAfterLeaving } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
@@ -569,6 +572,13 @@ function StepFormSteps<
     };
   }, []);
 
+  useEffect(
+    () => () => {
+      if (finished.current) renewPage();
+    },
+    [renewPage],
+  );
+
   const shouldWarn = isDirty && !saved;
   useEffect(() => {
     if (!shouldWarn) return;
@@ -730,7 +740,8 @@ function StepFormSteps<
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";
           } catch (error) {
-            result.target = applyApiError(form, error, apiErrors);
+            if (!hasLeft()) result.target = applyApiError(form, error, apiErrors);
+            else if (getActiveCompanyId() === company) refusedAfterLeaving(error);
             throw error;
           }
         },
@@ -746,9 +757,15 @@ function StepFormSteps<
     if (outcome === "saved") {
       if (key) removeDraft(key);
       written.current = false;
+      if (hasLeft()) {
+        closed.current = true;
+        renewPage();
+        return;
+      }
       const again = withAnother ? (another ?? null) : (restartOnSave ?? null);
       if (!again) {
         closed.current = true;
+        finished.current = true;
         setSaved(true);
         return;
       }

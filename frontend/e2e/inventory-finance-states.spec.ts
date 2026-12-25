@@ -559,6 +559,8 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     await expect(page.getByRole("option", { name: /Diesel/ }).first()).toBeVisible();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText(/Diesel S10/);
+    await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toBeFocused();
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
     await page.keyboard.type("50");
     await page.keyboard.press("Enter");

@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
@@ -505,6 +506,7 @@ function consequenceText(values: ManualTicketInput, productName: string | null):
 
 function ManualTicketForm() {
   const router = useFormRouter();
+  const { push } = useRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const canReadProducts = useCan("product:read");
@@ -655,7 +657,7 @@ function ManualTicketForm() {
     cleared.current = `${done} Formulário limpo.`;
     if (canReadTickets) {
       const href = ticketHref(ticket.id);
-      say(cleared.current, { action: { label: "Ver ticket", onClick: () => router.push(href) } });
+      say(cleared.current, { action: { label: "Ver ticket", onClick: () => push(href) } });
     } else {
       say(cleared.current);
     }

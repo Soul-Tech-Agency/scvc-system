@@ -370,6 +370,20 @@ describe("ManualTicketPage", () => {
     });
   });
 
+  it("opens the ticket from the toast after the form was left", async () => {
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    serveManual();
+    const { unmount } = renderManual(<ManualTicketPage />);
+    await reachReview();
+    await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outro" })[0]);
+    await stepHeading("O ticket");
+
+    unmount();
+    success.mock.calls[0]?.[1]?.action?.onClick();
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(`/balanca/tickets/${MANUAL_TICKET_ID}`);
+  });
+
   it("leaves brokers, employees and suppliers out of the producer picker, unless they also have another role", async () => {
     serveRecords({
       partners: [

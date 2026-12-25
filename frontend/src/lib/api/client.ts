@@ -1,6 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 
-import { getActiveCompanyId } from "@/lib/active-company";
+import { getActiveCompanyId, timesSessionWasLeft } from "@/lib/active-company";
 import {
   blocksRequestsFrom,
   isSessionGateClosed,
@@ -35,8 +35,17 @@ function currentPathname(): string {
   return typeof window === "undefined" ? "/" : window.location.pathname;
 }
 
+const writes = new WeakMap<Request, number>();
+
+function wasSignedOutSince(request: Request): boolean {
+  const timesLeft = writes.get(request);
+  return timesLeft !== undefined && timesLeft !== timesSessionWasLeft();
+}
+
+const noAnswer = () => new Promise<never>(() => {});
+
 export const apiMiddleware: Middleware = {
-  onRequest({ request }) {
+  onRequest({ request, schemaPath }) {
     if (isSessionGateClosed()) {
       if (blocksRequestsFrom(currentPathname())) throw sessionEndedError();
       openSessionGate();
@@ -45,16 +54,19 @@ export const apiMiddleware: Middleware = {
     if (companyId && !request.headers.has(COMPANY_HEADER)) {
       request.headers.set(COMPANY_HEADER, companyId);
     }
+    if (request.method !== "GET" && !schemaPath.startsWith("/auth/")) writes.set(request, timesSessionWasLeft());
     return request;
   },
-  async onResponse({ response }) {
+  async onResponse({ request, response }) {
+    if (wasSignedOutSince(request)) return noAnswer();
     if (!response.ok) {
       throw await apiErrorFromResponse(response);
     }
     return response;
   },
-  onError({ error }) {
+  onError({ request, error }) {
     if (isAbort(error)) return;
+    if (wasSignedOutSince(request)) return noAnswer();
     return networkError();
   },
 };

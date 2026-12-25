@@ -202,7 +202,7 @@ function Form({
   const frozen = busy || isResumable(view);
   const [asking, setAsking] = useState(false);
   const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial, values, locked)).length > 0;
-  const dirty = editing ? fieldsChanged : replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
+  const dirty = editing ? fieldsChanged : preparing || (replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0);
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
   const link_kind = pickerKind(type);
 
