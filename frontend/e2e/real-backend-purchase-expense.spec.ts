@@ -92,6 +92,22 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await page.goto(`/tarefas/${task.id}`);
   await waitForHydration(page);
   await expect(page.getByRole("heading", { level: 3, name: "Câmera externa" })).toBeVisible();
+  const step = page.getByRole("textbox", { name: "Novo passo" });
+  for (const text of ["Medir o muro", "Pedir os preços"]) {
+    await step.fill(text);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("checkbox", { name: text })).toBeVisible();
+    await expect(step).toBeFocused();
+  }
+  await page.getByRole("checkbox", { name: "Medir o muro" }).click();
+  await expect(page.getByText("1 de 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ações do passo Pedir os preços" }).click();
+  await page.getByRole("menuitem", { name: "Mover para cima" }).click();
+  await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Pedir os preços");
+  await page.reload();
+  await waitForHydration(page);
+  await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Pedir os preços");
+  await expect(page.getByRole("checkbox", { name: "Medir o muro" })).toBeChecked();
   await addQuote(page, { store: "Loja Um", model: "Modelo 1", price: "250,00", freight: "80,00", link: "https://loja-um.example/modelo-1" });
   await addQuote(page, { store: "Loja Dois", model: "Modelo 1", price: "270,00" });
   await expect(page.getByText("R$ 2.080,00").first()).toBeVisible();
@@ -105,6 +121,7 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await page.getByRole("button", { name: /^Concluir a tarefa/ }).click();
   const ending = page.getByRole("dialog");
   await expect(ending.getByText(`O pedido de compra ${(await read()).number} continua aberto em Compras.`)).toBeVisible();
+  await expect(ending.getByText("Falta 1 passo.")).toBeVisible();
   await ending.getByRole("button", { name: "Cancelar" }).click();
   await page.goto(`/tarefas/${task.id}`);
   await waitForHydration(page);

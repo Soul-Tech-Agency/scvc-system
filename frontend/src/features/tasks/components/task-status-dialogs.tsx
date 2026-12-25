@@ -40,6 +40,7 @@ import {
   type ConcludeInput,
   type ConcludeValues,
 } from "../schemas/status-schemas";
+import { StepsLeft } from "./task-steps";
 
 export type StatusAction = "start" | "conclude" | "back_to_do" | "cancel" | "reopen";
 
@@ -310,6 +311,7 @@ function ConcludeDialog({ task, purchaseNotice, open, onOpenChange, ...callbacks
               }}
             />
           ) : null}
+          <StepsLeft taskId={task.id} />
           {purchaseNotice}
           <fieldset disabled={pending} className="flex flex-col gap-2">
             {other ? (

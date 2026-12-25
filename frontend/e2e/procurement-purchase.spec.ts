@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aMark, cameras } from "@/features/procurement/test/factories";
-import { aTask } from "@/features/tasks/test/factories";
+import { aStep, aTask } from "@/features/tasks/test/factories";
 import { aPartner, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -55,6 +55,7 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   const task = aTask({ id: "task-1", title: "Cotação das câmeras", status: "in_progress" });
   await open(page, "/tarefas/task-1", () => request, {
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
+    "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
     "GET /observations": () => ({ status: 200, body: pageOf([]) }),
     "POST /purchase-requests/*/mark": (sent) => {
       body = sent.postDataJSON();
@@ -171,11 +172,13 @@ test("warns about an open request when a task ends in Minhas tarefas", { tag: "@
   const task = aTask({ id: "task-1", title: "Cotação das câmeras", status: "in_progress", caller_is_responsible: true });
   await open(page, "/tarefas/minhas", () => cameras(), {
     "GET /tasks/mine": () => ({ status: 200, body: pageOf([task]) }),
+    "GET /tasks/*/steps": () => ({ status: 200, body: { data: [aStep("Medir", true), aStep("Cotar")] } }),
   });
   await page.getByRole("button", { name: /^Concluir a tarefa/ }).focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("O pedido de compra 020/2026 continua aberto em Compras.")).toBeVisible();
+  await expect(dialog.getByText("Falta 1 passo.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
   await expectAccessible(page);
 });
