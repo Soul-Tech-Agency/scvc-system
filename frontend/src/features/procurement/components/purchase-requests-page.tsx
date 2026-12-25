@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ClipboardList, Package, Plus, Settings } from "lucide-react";
+import { CheckCircle2, ClipboardList, Package, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
@@ -51,9 +51,11 @@ import {
   storeCountText,
   type RequestStatus,
 } from "../lib/labels";
-import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref } from "../lib/paths";
+import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref, taskText } from "../lib/paths";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { RequestStatusBadge } from "./request-badges";
+import { boughtText, expenseState, launchHref, launchKind } from "../lib/expense";
+import { ExpenseBadge, RequestStatusBadge, useSeesExpense } from "./request-badges";
+import { useExpenseRights } from "./request-expense";
 import { RowDialogs, type OpenedRowAction, type RowAction } from "./row-dialogs";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -69,7 +71,7 @@ export const REQUESTS_TEXTS = {
   noneText:
     "Aqui ficam os pedidos de quem precisa de algo para a lavoura, a oficina ou o escritório, o que cada loja cotou e onde foi comprado.",
   openEmptyTitle: "Nenhum pedido em andamento",
-  openEmptyText: "Todos os pedidos foram comprados ou cancelados. Veja-os em «Situação: Todas».",
+  openEmptyText: "Todos os pedidos foram comprados ou cancelados. Veja-os em “Situação: Todas”.",
   seeAll: "Ver todos",
   filteredText:
     "Nenhum pedido corresponde à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
@@ -77,6 +79,7 @@ export const REQUESTS_TEXTS = {
 
 const DEFAULT_SITUATION = "em-andamento";
 const ALL_SITUATIONS = "todas";
+const PENDING_EXPENSE = "falta-lancar";
 
 const requestFilters = {
   busca: parseAsString,
@@ -102,9 +105,15 @@ export function rejectedLine(count: number): string {
     : `${count} pedidos não foram aprovados e esperam outra loja.`;
 }
 
+export function pendingExpenseLine(count: number): string {
+  return count === 1
+    ? "Falta lançar a despesa de 1 pedido comprado."
+    : `Falta lançar a despesa de ${count} pedidos comprados.`;
+}
+
 export function statusParam(situation: string | null): string | undefined {
   if (situation === null || situation === DEFAULT_SITUATION) return OPEN_STATUSES.join(",");
-  if (situation === ALL_SITUATIONS) return undefined;
+  if (situation === ALL_SITUATIONS || situation === PENDING_EXPENSE) return undefined;
   return isRequestStatus(situation) ? situation : OPEN_STATUSES.join(",");
 }
 
@@ -130,12 +139,16 @@ function ValueCell({ row, align = "end" }: { row: PurchaseRequestListItem; align
   return <EmptyValue />;
 }
 
+function ExpenseCell({ row }: { row: PurchaseRequestListItem }) {
+  const text = expenseState(row);
+  if (!text) return <EmptyValue />;
+  return <span className={row.expense?.recorded ? undefined : "text-muted-foreground"}>{text}</span>;
+}
+
 function moneyLine(row: PurchaseRequestListItem): string | null {
   if (row.status === "canceled") return null;
   if (row.choice) {
-    return row.choice.quote_id === null
-      ? `${row.choice.store_name}, ${formatMoney(row.choice.amount)}, sem cotação`
-      : `${row.choice.store_name}, cotação de ${formatMoney(row.choice.amount)}`;
+    return [row.expense?.recorded ? expenseState(row) : null, boughtText(row)].filter(Boolean).join(" · ");
   }
   if (row.lowest_total !== null && (row.quotes_count ?? 0) > 0) {
     return `a partir de ${formatMoney(row.lowest_total)} · ${storeCountText(row.quotes_count ?? 0)}`;
@@ -156,11 +169,13 @@ function ItemCell({ row }: { row: PurchaseRequestListItem }) {
         ) : null}
       </span>
       <span className="text-sm text-muted-foreground">{quantityText(row)}</span>
+      {row.task ? <span className="text-sm text-muted-foreground">{taskText(row.task)}</span> : null}
     </span>
   );
 }
 
 function useRowEntries(approvalRequired: boolean | undefined) {
+  const expenseRights = useExpenseRights();
   const can = {
     quoteCreate: useCan("quote:create"),
     quoteUpdate: useCan("quote:update"),
@@ -187,6 +202,8 @@ function useRowEntries(approvalRequired: boolean | undefined) {
       entries.push({ kind: "action", label: "Aprovar", onSelect: () => act({ id: row.id, kind: "approve" }) });
       entries.push({ kind: "action", label: "Não aprovar", onSelect: () => act({ id: row.id, kind: "reject" }) });
     }
+    const launch = launchKind(row, expenseRights);
+    if (launch) entries.push({ kind: "link", label: "Lançar despesa", href: launchHref(launch, row.id) });
     if (can.edit && status !== "canceled") {
       entries.push({ kind: "link", label: "Editar", href: editRequestHref(row.id) });
     }
@@ -252,6 +269,7 @@ function RequestsList() {
     per_page: PURCHASE_REQUESTS_PAGE_SIZE,
     ...periodDateParams(period.value, today),
     ...(statusParam(situation) ? { status: statusParam(situation) } : {}),
+    ...(situation === PENDING_EXPENSE ? { pending_expense: true } : {}),
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.solicitante ? { requested_by: filters.solicitante } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
@@ -261,6 +279,10 @@ function RequestsList() {
   const awaiting = usePurchaseRequestCount({ status: "awaiting_approval" }, canApprove);
   const approved = usePurchaseRequestCount({ status: "approved" }, canBuy);
   const rejected = usePurchaseRequestCount({ status: "rejected" }, canBuy);
+  const seesExpense = useSeesExpense();
+  const rights = useExpenseRights();
+  const canLaunch = rights.title || rights.input_purchase;
+  const pending = usePurchaseRequestCount({ pending_expense: true }, canLaunch);
 
   const isDefault =
     situation === DEFAULT_SITUATION &&
@@ -284,7 +306,7 @@ function RequestsList() {
   };
 
   const lines: AttentionLine[] = [];
-  const addLine = (id: RequestStatus, count: number | undefined, text: (count: number) => string) => {
+  const addLine = (id: RequestStatus | typeof PENDING_EXPENSE, count: number | undefined, text: (count: number) => string) => {
     if (count && count > 0 && situation !== id) {
       lines.push({
         id,
@@ -296,7 +318,8 @@ function RequestsList() {
   if (canApprove) addLine("awaiting_approval", awaiting.count, awaitingLine);
   if (canBuy) addLine("approved", approved.count, approvedLine);
   if (canBuy) addLine("rejected", rejected.count, rejectedLine);
-  const stripReady = [canApprove ? awaiting : null, canBuy ? approved : null, canBuy ? rejected : null].every(
+  if (canLaunch) addLine(PENDING_EXPENSE, pending.count, pendingExpenseLine);
+  const stripReady = [canApprove ? awaiting : null, canBuy ? approved : null, canBuy ? rejected : null, canLaunch ? pending : null].every(
     (count) => count === null || !count.isPending || count.isError,
   );
 
@@ -306,6 +329,7 @@ function RequestsList() {
   ) as RequestStatus[];
   const situationOptions = [
     { value: ALL_SITUATIONS, label: "Todas" },
+    ...(seesExpense ? [{ value: PENDING_EXPENSE, label: "Falta lançar" }] : []),
     ...listedStatuses.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
   ];
 
@@ -353,7 +377,12 @@ function RequestsList() {
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => <RequestStatusBadge status={info.row.original.status} />,
+      cell: (info) => (
+        <span className="flex flex-wrap gap-1">
+          <RequestStatusBadge status={info.row.original.status} />
+          <ExpenseBadge request={info.row.original} />
+        </span>
+      ),
     }),
     ...(canSeePrices
       ? [
@@ -361,7 +390,22 @@ function RequestsList() {
             id: "value",
             header: "Valor",
             meta: { align: "right", className: "whitespace-normal tabular-nums" },
-            cell: (info) => <ValueCell row={info.row.original} />,
+            cell: (info) => (
+              <span className="flex flex-col items-end gap-1">
+                <ValueCell row={info.row.original} />
+                {info.row.original.expense ? (
+                  <span className="text-sm lg:hidden">
+                    <ExpenseCell row={info.row.original} />
+                  </span>
+                ) : null}
+              </span>
+            ),
+          }),
+          helper.display({
+            id: "expense",
+            header: "Despesa",
+            meta: { align: "right", className: "whitespace-normal tabular-nums max-lg:hidden" },
+            cell: (info) => <ExpenseCell row={info.row.original} />,
           }),
         ]
       : []),
@@ -391,6 +435,19 @@ function RequestsList() {
             </Button>
             {createButton()}
           </div>
+        }
+      />
+    );
+  } else if (situation === PENDING_EXPENSE) {
+    empty = (
+      <EmptyState
+        icon={CheckCircle2}
+        title="Nenhuma despesa para lançar"
+        description="Todo pedido comprado já tem a despesa lançada no financeiro."
+        action={
+          <Button type="button" variant="outline" onClick={() => setFilters({ situacao: ALL_SITUATIONS })}>
+            {REQUESTS_TEXTS.seeAll}
+          </Button>
         }
       />
     );
@@ -546,8 +603,10 @@ function RequestsList() {
                   {`${quantityText(row)} · ${row.requested_by} · ${formatCalendarDate(row.requested_on)}`}
                 </span>
                 {money ? <span className="text-sm tabular-nums wrap-anywhere">{money}</span> : null}
-                <span>
+                {row.task ? <span className="text-sm text-muted-foreground">{taskText(row.task)}</span> : null}
+                <span className="flex flex-wrap gap-1">
                   <RequestStatusBadge status={row.status} />
+                  <ExpenseBadge request={row} />
                 </span>
               </div>
             );

@@ -64,6 +64,9 @@ impl PurgeCompanyDataUseCase {
                     "tasks": counts.tasks,
                     "observations": counts.observations,
                     "attachments": counts.attachments,
+                    "steps": counts.steps,
+                    "comments": counts.comments,
+                    "task_events": counts.task_events,
                 }));
         let purged = self
             .company_data_repository
@@ -80,6 +83,7 @@ impl PurgeCompanyDataUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, inbox, system};
+    use crate::enterprise::entities::task_step::TaskStep;
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
     use uuid::Uuid;
@@ -93,7 +97,10 @@ mod tests {
         let world = World::new();
         let area = world.area("Barracão");
         let sector = world.sector(&area, "Oficina", 7, &[]);
-        world.task(&area, &[world.joao]);
+        let task = world.task(&area, &[world.joao]);
+        world.store.add_step(
+            TaskStep::new(world.company_id, task.id(), "Medir o vão", world.joao).unwrap(),
+        );
         let observation = world.observation(&sector, today(), ObservationSituation::Ok);
         let photo = world.photo(&observation, world.ana);
         let other = World::new();
@@ -126,8 +133,12 @@ mod tests {
                 tasks: 1,
                 observations: 1,
                 attachments: 1,
+                steps: 1,
+                comments: 0,
+                task_events: 0,
             })
         );
+        assert!(world.store.steps().is_empty());
         assert!(world.store.attachments().is_empty());
         assert!(world.storage.object(&photo.key()).is_none());
         assert_eq!(world.storage.keys(), [other_key]);

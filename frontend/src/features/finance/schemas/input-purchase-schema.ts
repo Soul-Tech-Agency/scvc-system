@@ -37,6 +37,7 @@ export type InputPurchaseItemInput = {
   unit: QuantityUnit | null;
   quantity: NumberFieldValue;
   cost: NumberFieldValue;
+  fromRequest?: boolean;
 };
 
 export type InputPurchaseFormInput = {

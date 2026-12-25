@@ -1,12 +1,15 @@
 "use client";
 
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Info } from "lucide-react";
 import { useState } from "react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { isApiError } from "@/lib/api/api-error";
+
+import type { RequestChange } from "../lib/request-changes";
 
 export const BACK_LABEL = "Voltar";
 export const REFRESH_LABEL = "Atualizar";
@@ -27,7 +30,11 @@ const STALE_CODES = new Set([
   "choice_not_approved",
 ]);
 
-export type StaleOptions = { notFoundToast?: boolean; onNotFound?: () => void };
+export type StaleOptions = { notFoundToast?: boolean; onNotFound?: () => void; version?: number; keepsForm?: boolean };
+
+export const CONFLICT_SHOWN = { conflict: "none" } as const;
+
+type Stale = { message: string; code: string; version: number | undefined };
 
 function isStale(error: unknown, { notFoundToast = false }: StaleOptions): boolean {
   if (!isApiError(error)) return false;
@@ -37,10 +44,10 @@ function isStale(error: unknown, { notFoundToast = false }: StaleOptions): boole
 }
 
 export function useStaleError(options: StaleOptions = {}) {
-  const [message, setMessage] = useState<string | null>(null);
+  const [stale, setStale] = useState<Stale | null>(null);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
-    setMessage(null);
+    setStale(null);
     try {
       await action();
       return true;
@@ -48,13 +55,15 @@ export function useStaleError(options: StaleOptions = {}) {
       refreshPermissions(error);
       if (isApiError(error) && error.code === "not_found" && options.notFoundToast) options.onNotFound?.();
       if (isApiError(error) && isStale(error, options)) {
-        setMessage(error.message);
+        setStale({ message: error.message, code: error.code, version: options.version });
+        if (options.keepsForm && error.code === "conflict") throw error;
         return false;
       }
       throw error;
     }
   };
-  return { message, run, reset: () => setMessage(null) };
+  const shown = stale?.version === options.version ? stale : null;
+  return { message: shown?.message ?? null, isConflict: shown?.code === "conflict", run, reset: () => setStale(null) };
 }
 
 export function StaleAlert({ message, onRefresh }: { message: string | null; onRefresh: () => void }) {
@@ -67,6 +76,23 @@ export function StaleAlert({ message, onRefresh }: { message: string | null; onR
         <Button type="button" variant="outline" size="sm" onClick={onRefresh} className="max-sm:h-11">
           {REFRESH_LABEL}
         </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function ChangedAlert({ changes }: { changes: readonly RequestChange[] }) {
+  if (changes.length === 0) return null;
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertTitle>O pedido mudou. O que você digitou continua aqui.</AlertTitle>
+      <AlertDescription>
+        <LabeledValueList>
+          {changes.map((change) => (
+            <LabeledValue key={change.id} label={change.label} value={change.value} />
+          ))}
+        </LabeledValueList>
       </AlertDescription>
     </Alert>
   );

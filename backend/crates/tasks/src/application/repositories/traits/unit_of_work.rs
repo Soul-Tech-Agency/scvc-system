@@ -6,6 +6,7 @@ use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{Task, UnnumberedTask};
+use crate::enterprise::entities::task_event::TaskEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored<T> {
@@ -43,6 +44,8 @@ pub struct Changes {
     pub observations: Vec<Stored<Observation>>,
     pub new_tasks: Vec<TaskToNumber>,
     pub tasks: Vec<Task>,
+    /// The changes of status of `tasks`; a new task's creation is written with it.
+    pub task_events: Vec<TaskEvent>,
     pub actions: Vec<ActionPerformed>,
 }
 

@@ -4,7 +4,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use chrono::{Datelike, Days, NaiveDate};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, Caller, CallerKind};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind};
 use tower::ServiceExt;
 
 use super::*;
@@ -14,7 +14,9 @@ use crate::enterprise::value_objects::brasilia::today;
 use crate::infra::database::testing::{actions, migrate};
 
 mod attachments;
+mod comments;
 mod e4_qa;
+mod steps;
 
 #[derive(Clone, Copy)]
 enum As {
@@ -23,6 +25,7 @@ enum As {
     Key(&'static [&'static str]),
     Stranger,
     SamePersonElsewhere(Uuid),
+    Assistant(Uuid, &'static [&'static str], &'static [&'static str]),
 }
 
 struct Api {
@@ -125,6 +128,18 @@ impl Api {
             As::SamePersonElsewhere(user_id) => (
                 Caller::new(None, CallerKind::User(user_id)),
                 Actor::user(None, user_id, Uuid::now_v7(), false, BTreeSet::new()),
+            ),
+            As::Assistant(user_id, permissions, scope) => (
+                Caller::new(None, CallerKind::User(user_id)),
+                Actor::assistant(
+                    None,
+                    user_id,
+                    self.company_id,
+                    false,
+                    granted(permissions),
+                    AssistantReach::Only(granted(scope)),
+                    Uuid::now_v7(),
+                ),
             ),
         };
         request.extensions_mut().insert(caller);
@@ -1576,7 +1591,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 27);
+    assert_eq!(ids.len(), 35);
 }
 
 #[test]

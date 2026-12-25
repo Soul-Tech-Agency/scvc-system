@@ -140,15 +140,15 @@ flowchart TD
 | a parceiro that already has the type | `Alert` (`info`): "Este cadastro já é Funcionário: {nome}. Falta só registrar o trabalho." | `POST /employees` only |
 | a removed parceiro | not found (the API does not list it): the CPF is treated as free | `POST /partners`; if the document is still held, 409 `partner_document_in_use` under the CPF |
 
-**If the employment fails after the partner was saved.** The partner stays saved. The screen keeps his id and does not repeat step one: the `Alert` at the top of step 2 says "O cadastro de {nome} foi salvo, mas o funcionário não. {mensagem da API}" and the next press of the button only sends `POST /employees`.
+**If the employment fails after the partner was saved.** The partner stays saved. The screen keeps his id and does not repeat step one: the `Alert` at the top of step 2 says "O cadastro de {nome} foi salvo, mas o funcionário não. {mensagem da API}" and the next press of the button only sends `POST /employees`. When the server didn't answer that `POST`, the text is "O cadastro de {nome} foi salvo, mas não sabemos se o funcionário também foi. {mensagem da API}".
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Continuar (step 1) | checks the step, and the search above has finished | `GET /partners?search=` (`party_partner_list`) |
-| Cadastrar funcionário (step 2; Enter) | the sequence of the diagram. On 201: toast "Funcionário cadastrado.", goes to `/funcionarios/{id}` | `POST /partners` (`party_partner_register`) or `PATCH /partners/{id}` (`party_partner_update`), then `POST /employees` `{ partner_id, kind, job_title, admitted_on, notes? }` (`staff_employee_register`) → 201 with the employee |
-| Cancelar | back to `/funcionarios`; a dirty form asks "Descartar as alterações?" (6.20) | none |
+| Cadastrar funcionário (step 2; Enter) | the sequence of the diagram. On 201: toast "Funcionário cadastrado.", goes to `/funcionarios/{id}` (without `employee:read`, to `/`) | `POST /partners` (`party_partner_register`) or `PATCH /partners/{id}` (`party_partner_update`), then `POST /employees` `{ partner_id, kind, job_title, admitted_on, notes? }` (`staff_employee_register`) → 201 with the employee |
+| Cancelar | back to `/funcionarios`; a dirty form asks "Descartar as alterações?" (6.20); a new one without `employee:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 | Salvar (edit) | sends only what changed, with the `version`; toast "Alterações salvas."; back to `/funcionarios/{id}` | `PATCH /employees/{id}` `{ job_title?, admitted_on?, notes?, version }` (`staff_employee_update`) → 200 |
 
 ## States and texts
@@ -157,7 +157,8 @@ flowchart TD
 |---|---|
 | Submitting | the button "Cadastrando…" (or "Salvando…") with `Spinner`; the step disabled |
 | 409 `partner_document_in_use` (no `field`) | under the CPF, with the focus on it: "Já existe um parceiro com este CPF nesta companhia." and the line "Confira o CPF; se estiver certo, peça a quem tem acesso a Parceiros para marcá-lo como Funcionário." |
-| 409 `employee_exists` | `Alert` destructive in step 2: the API's message, "Esta pessoa já é funcionário ativo desta companhia.", and the link "Ver os funcionários" (`/funcionarios?parceiro={partner_id}&situacao=todos`) |
+| 409 `employee_exists` | `Alert` destructive in the step of the button: the API's message alone, "Esta pessoa já é funcionário ativo desta companhia.", and the link "Ver os funcionários" (`/funcionarios?parceiro={partner_id}&situacao=todos`); without `employee:read`, "Peça a quem vê Funcionários para conferir." instead of the link |
+| 409 `employee_exists` for the person whose `POST /employees` got no answer in this same form | the same, with "{nome} já está em Funcionários. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou." |
 | 422 `partner_not_employee` | `Alert` destructive in step 2 with the API's message, "Marque esta pessoa como Funcionário no cadastro de parceiros." (it should not happen: the form sets the type) |
 | 422 `invalid` | the API's message under the field in `field`, back to its step (6.20) |
 | 403 | `Alert` destructive in step 2: the API's message; when the cause is the partner part, the line "O cadastro de parceiros pede outra permissão. Fale com um dono da companhia." |
@@ -175,7 +176,7 @@ flowchart TD
 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
-- The employee form registers in its own company: the search by CPF, the person and the employee all go to the company on the screen. When another tab changed the company, a success goes to the list of employees.
+- The employee form registers in its own company: the search by CPF, the person, the employee, the preview of the due dates, the salary categories and the last one used all go to the company on the screen. When another tab changed the company, a success goes to the list of employees.
 - The pending key is of the path `/partners`, of this form (`employee`), apart from the one of the partner's form. It is renewed when the search by CPF finds the person, and when the employee is registered.
 - After a lost answer or an earlier record the partners, and the search by CPF, are read again.
 

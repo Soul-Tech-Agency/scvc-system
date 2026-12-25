@@ -24,7 +24,7 @@ pub const CREATE: &str = "service_statement:create";
 pub const READ: &str = "service_statement:read";
 pub const DELETE: &str = "service_statement:delete";
 
-pub const CHANGED: &str = "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Nada foi cobrado. Refaça a prévia e confira os valores.";
+pub const CHANGED: &str = "O contrato mudou desde a prévia (preços, tickets ou medições), ou o total não bate. Confira as medições do contrato e refaça a prévia.";
 
 pub fn changed() -> UseCaseError {
     conflict("statement_changed", CHANGED)

@@ -8,7 +8,7 @@ import { server } from "@/test/msw/server";
 
 import { uploadFile, type UploadResult } from "./import-api";
 import { aRow } from "./test-fixtures";
-import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, splitByCapacity } from "./upload-queue";
+import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, queueFor, splitByCapacity } from "./upload-queue";
 
 type Send = Parameters<typeof createUploadQueue>[1];
 
@@ -151,6 +151,18 @@ describe("upload queue", () => {
     const queue = createUploadQueue("b1", (async () => ok) as unknown as Send);
     queue.noteLeftOut(["x.xml"]);
     expect(queue.getSnapshot().leftOut).toEqual(["x.xml"]);
+  });
+});
+
+describe("queueFor", () => {
+  it("keeps the queue of a batch in the session, and starts another after Sair", () => {
+    const first = queueFor("b1");
+    expect(queueFor("b1")).toBe(first);
+
+    endSharedSession();
+
+    expect(queueFor("b1")).not.toBe(first);
+    expect(queueFor("b1").getSnapshot()).toMatchObject({ items: [], running: false });
   });
 });
 

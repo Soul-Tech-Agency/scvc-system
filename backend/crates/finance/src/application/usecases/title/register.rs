@@ -25,6 +25,7 @@ pub struct RegisterTitleRequest {
     pub planting_id: Option<Uuid>,
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
+    pub purchase_request_version: Option<i64>,
 }
 
 pub struct RegisterTitleResponse {
@@ -111,8 +112,13 @@ impl RegisterTitleUseCase {
             &category,
         )?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
-        let purchase_request =
-            require_bought(&self.ports, actor.company_id(), request.purchase_request_id).await?;
+        let purchase_request = require_bought(
+            &self.ports,
+            actor.company_id(),
+            request.purchase_request_id,
+            request.purchase_request_version,
+        )
+        .await?;
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
@@ -185,6 +191,7 @@ mod tests {
             planting_id: None,
             retry: None,
             purchase_request_id: None,
+            purchase_request_version: None,
         }
     }
 

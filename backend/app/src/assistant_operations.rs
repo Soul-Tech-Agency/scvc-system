@@ -640,6 +640,7 @@ mod tests {
                 "procurement_purchase_request_undo_choice",
                 "procurement_quote_remove",
                 "tasks_attachment_remove",
+                "tasks_task_step_remove",
             ])
         );
     }
@@ -822,6 +823,11 @@ mod tests {
                     "tasks_attachment_remove",
                     "tasks_observation_register",
                     "tasks_task_change_status",
+                    "tasks_task_comment_register",
+                    "tasks_task_comment_update",
+                    "tasks_task_step_register",
+                    "tasks_task_step_remove",
+                    "tasks_task_step_update",
                 ]
                 .map(str::to_string)
             )

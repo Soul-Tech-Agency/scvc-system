@@ -60,9 +60,9 @@ fn requests_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, Repository
         "Valor da despesa",
         "Situação da despesa",
         "Id da cotação marcada como escolhida",
-        "Motivo da marca",
-        "Id de quem marcou",
-        "Marcada em",
+        "Motivo da escolha na tarefa",
+        "Id de quem escolheu",
+        "Escolhida em",
         "Id da tarefa",
     ]);
     for request in requests {
