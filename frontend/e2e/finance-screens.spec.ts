@@ -105,6 +105,77 @@ test.describe("Contas e caixa", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("restores a removed account", { tag: "@visual" }, async ({ page }) => {
+    let removed = [
+      { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+      { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
+    ];
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/financeiro/contas",
+      finance({
+        "GET /accounts/*": (_request, [id]) => ({
+          status: 200,
+          body: id === "removed" ? pageOf(removed) : { data: anAccount() },
+        }),
+        "POST /accounts/*/restore": (request, [id]) => {
+          body = request.postDataJSON();
+          removed = removed.filter((account) => account.id !== id);
+          return { status: 200, body: { data: anAccount({ id, name: "Itaú Antigo", balance: 0 }) } };
+        },
+      }),
+    );
+
+    await page.getByRole("link", { name: "Contas removidas" }).click();
+    await expect(page).toHaveURL(/\/financeiro\/contas\/removidas$/);
+    await expect(page).toHaveTitle("Contas removidas · SCVC Sistemas");
+    await expect(page.getByText("2 contas")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Restaurar a conta Itaú Antigo" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Restaurar a conta Itaú Antigo?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Se outra companhia usava esta conta, compartilhe de novo\.$/)).toBeVisible();
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Restaurar" }).click();
+
+    await expect(page.getByText("Conta restaurada.")).toBeVisible();
+    await expect(page.getByText("1 conta", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Contas removidas" })).toBeFocused();
+    expect(body).toEqual({ version: 4 });
+  });
+
+  for (const menu of ["closed", "open"] as const) {
+    test(`fits the accounts and the removed accounts at 768 px with the menu ${menu}`, async ({ page }) => {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      const removed = [
+        { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+        { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
+      ];
+      await openAs(
+        page,
+        "/financeiro/contas",
+        finance({ "GET /accounts/*": () => ({ status: 200, body: pageOf(removed) }) }),
+      );
+      const rightEdges = (selector: string) =>
+        page.locator(selector).evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().right)));
+
+      if (menu === "open") await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+      await expect(page.getByRole("link", { name: "Nova conta" })).toBeVisible();
+      await expect(page.locator("[data-slot=sidebar-gap]")).toHaveCSS("width", menu === "open" ? "256px" : "48px");
+      const actions = await rightEdges("main a[data-slot=button]");
+      expect(actions).toHaveLength(3);
+      expect.soft(Math.max(...actions), `header actions end at ${actions.join(", ")}`).toBeLessThanOrEqual(744);
+
+      await page.getByRole("link", { name: "Contas removidas" }).click();
+      await expect(page.getByText("2 contas")).toBeVisible();
+      const columns = await rightEdges("main thead th");
+      expect.soft(Math.max(...columns), `columns end at ${columns.join(", ")}`).toBeLessThanOrEqual(744);
+      expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;
     await openAs(

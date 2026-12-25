@@ -1,11 +1,14 @@
 use serde_json::Value;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{PRICE_PERSONAL_FIELDS, READ, is_current_shareholder, not_a_shareholder, price_json};
 use crate::application::repositories::traits::unit_of_work::Changes;
-use crate::application::usecases::{Ports, Repositories, find_product, rule};
+use crate::application::usecases::{
+    Ports, Repositories, attempt_of, find_product, record_removed, rule,
+};
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 
 pub const PRODUCT_NOT_GRAIN: &str = "O preço de referência é só para produtos da categoria Grão.";
@@ -14,11 +17,14 @@ pub struct SetShareholderReferencePriceRequest {
     pub partner_id: Uuid,
     pub product_id: Uuid,
     pub price_per_sack: i64,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct SetShareholderReferencePriceResponse {
     pub data: ShareholderReferencePrice,
     pub set_by_name: Option<String>,
+    /// The price an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct SetShareholderReferencePriceUseCase {
@@ -41,6 +47,45 @@ impl SetShareholderReferencePriceUseCase {
     ) -> Result<SetShareholderReferencePriceResponse, UseCaseError> {
         actor.require_owner()?;
         let user_id = actor.caller().require_user()?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, user_id, &request, attempt.as_ref()),
+        )
+        .await?;
+        let (price, replayed) = match outcome {
+            Outcome::Saved(price) => (price, false),
+            Outcome::Replayed(id) => (
+                self.repositories
+                    .shareholders
+                    .price(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?,
+                true,
+            ),
+        };
+        let set_by_name = self
+            .ports
+            .members
+            .names(actor.company_id(), &[user_id])
+            .await?
+            .remove(&user_id);
+        Ok(SetShareholderReferencePriceResponse {
+            data: price,
+            set_by_name,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: &SetShareholderReferencePriceRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<ShareholderReferencePrice, UseCaseError> {
         let company_id = actor.company_id();
         let price = ShareholderReferencePrice::new(
             company_id,
@@ -81,20 +126,12 @@ impl SetShareholderReferencePriceUseCase {
         .read_permission(READ);
         let mut changes = Changes {
             actions: vec![action],
+            idempotency: attempt.map(|attempt| (attempt.clone(), price.id())),
             ..Changes::default()
         };
         changes.shareholder.reference_prices.push(price.clone());
         self.repositories.unit_of_work.commit(changes).await?;
-        let set_by_name = self
-            .ports
-            .members
-            .names(company_id, &[user_id])
-            .await?
-            .remove(&user_id);
-        Ok(SetShareholderReferencePriceResponse {
-            data: price,
-            set_by_name,
-        })
+        Ok(price)
     }
 }
 
@@ -108,6 +145,7 @@ mod tests {
 
     fn request(kit: &Shareholders, price_per_sack: i64) -> SetShareholderReferencePriceRequest {
         SetShareholderReferencePriceRequest {
+            retry: None,
             partner_id: kit.marco,
             product_id: kit.kit.corn.id,
             price_per_sack,
@@ -217,6 +255,7 @@ mod tests {
                     &kit,
                     &owner,
                     SetShareholderReferencePriceRequest {
+                        retry: None,
                         partner_id: kit.kit.producer,
                         product_id: Uuid::now_v7(),
                         price_per_sack: 6_000,

@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use shared_kernel::http::{ActorUse, CompanyRejection, error_response};
 use shared_kernel::value_objects::{CompanyKind, IMPLIED_PERMISSIONS, effective_codes};
-use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -460,6 +460,7 @@ impl Assistant {
                 company.company_id,
                 follows_the_member && membership.owner,
                 permissions,
+                assistant_reach(follows_the_member, &company.permissions),
                 self.connection_id,
             ),
             membership.company_kind,
@@ -488,6 +489,17 @@ impl Assistant {
             ) => CompanyRefusal::Outside.into_response(),
             Err(error) => error.into_response(),
         }
+    }
+}
+
+fn assistant_reach(
+    follows_the_member: bool,
+    scope_permissions: &BTreeSet<String>,
+) -> AssistantReach {
+    if follows_the_member {
+        AssistantReach::Member
+    } else {
+        AssistantReach::Only(scope_permissions.clone())
     }
 }
 
@@ -614,8 +626,32 @@ mod tests {
             Uuid::now_v7(),
             false,
             permissions,
+            assistant_reach(false, &read_scope()),
             Uuid::now_v7(),
         )
+    }
+
+    #[test]
+    fn a_read_connection_reaches_what_its_scope_lists_even_when_the_member_holds_nothing() {
+        let actor = assistant_actor(assistant_permissions(
+            &BTreeSet::new(),
+            false,
+            false,
+            &read_scope(),
+            IMPLIED_PERMISSIONS,
+        ));
+
+        assert!(!actor.has("quote:read"));
+        assert!(actor.scope_allows("quote:read"));
+        assert!(!actor.scope_allows("quote:create"));
+    }
+
+    #[test]
+    fn a_connection_that_follows_the_member_reaches_all_and_ignores_its_empty_list() {
+        assert_eq!(
+            assistant_reach(true, &BTreeSet::new()),
+            AssistantReach::Member
+        );
     }
 
     #[test]

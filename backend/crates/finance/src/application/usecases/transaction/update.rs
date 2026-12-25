@@ -424,6 +424,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: from.id(),
                     to_account_id: to.id(),
                     amount: 500_000,

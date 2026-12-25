@@ -189,6 +189,7 @@ mod tests {
         .handle(
             &world.manager(&["time_punch:update"]),
             AddPunchRequest {
+                retry: None,
                 employee_id: world.jose.id(),
                 punched_at: Some(at(day, "17:30")),
                 reason: Some("Esqueceu de bater a saída".to_string()),

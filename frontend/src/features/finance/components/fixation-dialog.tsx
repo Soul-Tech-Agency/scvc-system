@@ -3,11 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -24,18 +25,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { isApiError } from "@/lib/api/api-error";
+import {
+  LOST_ANSWER_CODE,
+  REGISTER_KEY_ERRORS,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 import { smallerOf, valueOf } from "@/lib/grain-value";
 
 import type { Contract } from "../api/contracts";
-import { useRegisterFixation } from "../api/fixations";
+import { REGISTER_FIXATION_PATH, useRegisterFixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { contractWithPartner, fixationDue, fixationDueText, termsOf } from "../lib/contracts";
+import { contractPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { fixationFormSchema, type FixationFormInput, type FixationFormValues } from "../schemas/fixation-schema";
@@ -86,6 +95,7 @@ const API_ERRORS: ApiErrorOptions<FixationFormInput> = {
     fixation_not_allowed: "none",
     forbidden: "alert",
     network: "alert",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: { quantity: "quantity", price_per_sack: "price", fixed_on: "date" },
 };
@@ -154,7 +164,7 @@ type Blocking = { message: string; refresh: boolean; locks: boolean };
 
 function FixationForm({
   register,
-  contract,
+  contract: latest,
   onDone,
   onCancel,
 }: {
@@ -164,6 +174,11 @@ function FixationForm({
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { renew: renewKey } = useRegisterKey(REGISTER_FIXATION_PATH, latest.id);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [kept, setKept] = useState<FixationContract | null>(null);
+  const contract = kept ?? latest;
   const [today] = useState(() => todayInBrasilia());
   const remaining = remainingToFix(contract);
   const schema = useMemo(() => fixationFormSchema({ remaining, today }), [remaining, today]);
@@ -185,15 +200,25 @@ function FixationForm({
 
   const refresh = async () => {
     setBlocking(null);
+    setKept(null);
     await queryClient.invalidateQueries({ queryKey: contractKeys.all });
   };
 
   const onSubmit = async (valid: FixationFormValues) => {
     setBlocking(null);
+    let alreadySaved: boolean;
     try {
-      await register.mutateAsync({ contract_id: contract.id, ...valid });
+      ({ alreadySaved } = await register.mutateAsync({
+        answerLost: answerLost.current,
+        contract_id: contract.id,
+        ...valid,
+      }));
     } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error)) {
+        if (error.code === LOST_ANSWER_CODE) setKept(contract);
+        if (isEarlierRecordError(error.code) || error.code === "fixation_exceeds_contract") setKept(null);
         if (error.code === "contract_closed" || error.status === 404) {
           setBlocking({ message: error.message, refresh: true, locks: true });
         } else if (error.code === "conflict") {
@@ -204,8 +229,8 @@ function FixationForm({
       }
       throw error;
     }
-    notify.success(FIXATION_TEXTS.done);
-    onDone();
+    outcome.saved(alreadySaved, FIXATION_TEXTS.done);
+    if (!outcome.hasLeft()) onDone();
   };
 
   const locked = blocking?.locks === true;
@@ -222,6 +247,14 @@ function FixationForm({
           </Alert>
         )
       ) : null}
+      <EarlierRecordActions
+        href={contractPath(contract.id)}
+        label="Ver o contrato"
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       <FormField
         control={form.control}
         name="quantity"

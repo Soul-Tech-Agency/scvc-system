@@ -177,6 +177,6 @@ As under Layout. The footer stacks below 640 px (6.4). The date field opens the 
 
 ## Open points
 
-- The buying dialog does not ask for the amount paid: the system takes the store's total (or the value typed) as what was bought and learns "Pago" from the expense in the finance module (slice 2).
+- The buying dialog does not ask for the amount paid: the system takes the store's total (or the value typed) as what was bought and learns the expense's state from its account in the finance module (slice 2).
 - The consequence sentence of "Marcar compra" names "Falta lançar" only from slice 2.
 - The notice to whoever chose, when a decision is made, is in `approval-dialog.md`.

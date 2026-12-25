@@ -58,6 +58,7 @@ pub struct InputPurchase {
     category_id: Uuid,
     items: Vec<InputPurchaseItem>,
     status: InputPurchaseStatus,
+    purchase_request_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -80,6 +81,7 @@ pub struct InputPurchaseRecord {
     pub category_id: Uuid,
     pub items: Vec<InputPurchaseItem>,
     pub status: InputPurchaseStatus,
+    pub purchase_request_id: Option<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -119,6 +121,7 @@ impl InputPurchase {
             category_id: draft.category_id,
             items: draft.items,
             status: InputPurchaseStatus::Registered,
+            purchase_request_id: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -135,6 +138,7 @@ impl InputPurchase {
             category_id: record.category_id,
             items: record.items,
             status: record.status,
+            purchase_request_id: record.purchase_request_id,
             version: record.version,
             created_at: record.created_at,
         })
@@ -170,6 +174,21 @@ impl InputPurchase {
 
     pub fn status(&self) -> InputPurchaseStatus {
         self.status
+    }
+
+    pub fn purchase_request_id(&self) -> Option<Uuid> {
+        self.purchase_request_id
+    }
+
+    pub fn name_purchase_request(&mut self, purchase_request_id: Option<Uuid>) {
+        self.purchase_request_id = purchase_request_id;
+    }
+
+    #[cfg(test)]
+    pub fn is_live_expense_of(&self, company_id: Uuid, purchase_request_id: Uuid) -> bool {
+        self.company_id == company_id
+            && self.purchase_request_id == Some(purchase_request_id)
+            && self.status != InputPurchaseStatus::Canceled
     }
 
     pub fn version(&self) -> i64 {

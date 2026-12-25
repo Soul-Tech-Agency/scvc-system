@@ -210,6 +210,7 @@ impl Pg {
             .handle(
                 payer,
                 RegisterIntercompanyPaymentRequest {
+                    retry: None,
                     title_id,
                     installment_number: 1,
                     account_id: self.card,
@@ -222,6 +223,7 @@ impl Pg {
             )
             .await
             .unwrap()
+            .data
             .id
     }
 

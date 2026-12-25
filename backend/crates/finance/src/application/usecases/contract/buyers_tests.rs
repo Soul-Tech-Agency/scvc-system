@@ -16,6 +16,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn sale_request(kit: &Kit, buyers: Option<Vec<Uuid>>) -> RegisterContractRequest {
     RegisterContractRequest {
+        retry: None,
         kind: "sale".to_string(),
         number: None,
         partner_id: kit.buyer,

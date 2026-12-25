@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -49,10 +50,14 @@ pub trait HarvestRecordRepository: Send + Sync {
 
     async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError>;
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
+    /// Claims the attempt first, when there is one.
     async fn register(
         &self,
         record: &HarvestRecord,
         action: &ActionPerformed,
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError>;
 
     async fn save(

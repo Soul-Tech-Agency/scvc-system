@@ -99,6 +99,7 @@ impl Locked {
 
     fn register_request(&self, occurred_on: &str) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            retry: None,
             account_id: self.cash.id(),
             direction: "out".to_string(),
             amount: 5_000,
@@ -144,6 +145,7 @@ impl Locked {
             .handle(
                 &self.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: self.cash.id(),
                     to_account_id: to.id(),
                     amount: 1_000,
@@ -162,6 +164,7 @@ impl Locked {
                 RegisterSettlementRequest {
                     card_id: None,
                     installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -509,6 +512,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterInputPurchaseRequest {
+                retry: None,
                 supplier_id: kit.supplier,
                 invoice_number: None,
                 purchased_on: date("2026-10-10"),
@@ -523,6 +527,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                     account_id: locked.cash.id(),
                     settled_on: date("2026-10-10"),
                 }),
+                purchase_request_id: None,
             },
         )
         .await;
@@ -542,6 +547,7 @@ async fn an_employee_payment_paid_from_a_closed_month_is_refused() {
         .handle(
             &locked.owner(),
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: jose,
                 kind: Some("salary".to_string()),
                 reference_month: Some("2026-09".to_string()),
@@ -1220,4 +1226,78 @@ fn an_unknown_account_reads_a_neutral_sentence() {
         "A conta está fechada em 10/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta."
     );
     assert_eq!((scope, id), (PeriodScope::Account, Some(account_id)));
+}
+
+#[tokio::test]
+async fn a_closed_month_refuses_only_the_restored_account() {
+    let locked = Locked::new();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    locked.register("2026-10-10").await.unwrap();
+    locked.kit.store.seed(|state| {
+        let account = state
+            .accounts
+            .iter_mut()
+            .find(|account| account.id() == locked.cash.id())
+            .unwrap();
+        account.remove();
+        account.bring_back();
+    });
+    let commits = locked.commits();
+
+    let (message, scope, month, account_id) = refusal(locked.register("2026-10-10").await);
+
+    assert_eq!(
+        message,
+        "O mês 10/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês."
+    );
+    assert_eq!(
+        (scope, month, account_id),
+        (PeriodScope::Month, date("2026-10-01"), None)
+    );
+    assert_eq!(locked.commits(), commits);
+    locked.register("2026-11-10").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_closed_month_refuses_undoing_an_entry_of_a_removed_account() {
+    let locked = Locked::new();
+    locked.register("2026-10-10").await.unwrap();
+    locked.register("2026-11-10").await.unwrap();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    locked.kit.store.seed(|state| {
+        state
+            .accounts
+            .iter_mut()
+            .find(|account| account.id() == locked.cash.id())
+            .unwrap()
+            .remove();
+    });
+    let id_on = |day: &str| {
+        locked
+            .kit
+            .store
+            .state()
+            .transactions
+            .iter()
+            .find(|transaction| transaction.occurred_on() == date(day))
+            .unwrap()
+            .id()
+    };
+    let (in_closed, in_open) = (id_on("2026-10-10"), id_on("2026-11-10"));
+    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone());
+
+    let refused = undo
+        .handle(&locked.owner(), RemoveTransactionRequest { id: in_closed })
+        .await;
+
+    assert_eq!(refusal(refused).1, PeriodScope::Month);
+    undo.handle(&locked.owner(), RemoveTransactionRequest { id: in_open })
+        .await
+        .unwrap();
 }

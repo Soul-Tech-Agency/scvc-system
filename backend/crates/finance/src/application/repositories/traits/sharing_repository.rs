@@ -121,6 +121,14 @@ pub trait SharingRepository: Send + Sync {
         link_id: Uuid,
     ) -> Result<Vec<AccountOffer>, RepositoryError>;
 
+    /// The live offers of the company's own account on every link, the account removed or not, in
+    /// link order.
+    async fn live_offers_of_account(
+        &self,
+        account_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Vec<AccountOffer>, RepositoryError>;
+
     /// The offer of that account to the company, live first (ADR 0025 Decision 3, step 3).
     async fn offer_state(
         &self,

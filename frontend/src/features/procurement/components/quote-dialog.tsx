@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -43,6 +44,17 @@ const EMPTY: QuoteInput = { store_name: "", product_unit_price: null, service_un
 
 function cents(value: QuoteInput["product_unit_price"]): number {
   return value === null || isInvalidNumber(value) ? 0 : value;
+}
+
+const BLANK_PRICE = (
+  <span className="flex items-start gap-1.5">
+    <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+    <span>Este campo ficou em branco e será salvo como R$ 0,00.</span>
+  </span>
+);
+
+function blankNote(saved: number | undefined, typed: QuoteInput["product_unit_price"]) {
+  return saved !== undefined && saved > 0 && typed === null ? BLANK_PRICE : undefined;
 }
 
 function TotalLine({ request, control, id }: { request: QuoteRequest; control: ReturnType<typeof useForm<QuoteInput, unknown, QuoteValues>>["control"]; id: string }) {
@@ -94,6 +106,9 @@ function QuoteForm({
       ? { store_name: quote.store_name, product_unit_price: quote.product_unit_price, service_unit_price: quote.service_unit_price }
       : EMPTY,
   });
+
+  const [product, service] = useWatch({ control: form.control, name: ["product_unit_price", "service_unit_price"] });
+  const priced = cents(product) > 0 || cents(service) > 0;
 
   useEffect(() => {
     form.setFocus("store_name");
@@ -169,6 +184,7 @@ function QuoteForm({
         control={form.control}
         name="product_unit_price"
         label="Preço do produto"
+        note={priced ? blankNote(quote?.product_unit_price, product) : undefined}
         render={({ field, controlProps }) => (
           <MoneyInput
             {...controlProps}
@@ -187,6 +203,7 @@ function QuoteForm({
         control={form.control}
         name="service_unit_price"
         label="Mão de obra"
+        note={priced ? blankNote(quote?.service_unit_price, service) : undefined}
         description="Pode ficar em R$ 0,00 o que a loja não cobra. Informe pelo menos um dos dois."
         render={({ field, controlProps }) => (
           <MoneyInput

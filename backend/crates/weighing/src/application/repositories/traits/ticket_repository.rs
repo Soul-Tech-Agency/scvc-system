@@ -3,6 +3,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
 };
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -377,12 +378,15 @@ pub trait TicketRepository: Send + Sync {
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError>;
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
     /// Creates a manual ticket in one transaction, in this lock order: the
-    /// company's manual scale (created when missing), the next number, the
+    /// claim of the attempt with the ticket's id, the company's manual scale (created when missing), the next number, the
     /// manual aliases, then the ticket with its `manual_tickets` row.
     async fn register_manual(
         &self,
         choices: &ManualChoices,
+        claim: Option<(&Attempt, Uuid)>,
         admit: &AdmitManual<'_>,
     ) -> Result<Ticket, RepositoryError>;
 

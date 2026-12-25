@@ -393,6 +393,21 @@ impl ShareholderRepository for PgShareholderRepository {
         })
     }
 
+    async fn price(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        let query = format!("{SELECT_PRICES} WHERE company_id = $1 AND id = $2");
+        sqlx::query_as::<_, PriceRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(price_of)
+            .transpose()
+    }
+
     async fn current_price(
         &self,
         company_id: Uuid,

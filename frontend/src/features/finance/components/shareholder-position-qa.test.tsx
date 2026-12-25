@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { saveBlob } from "@/lib/files";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
@@ -321,8 +322,7 @@ describe("Posição do sócio: the price dialog", () => {
     expect(within(dialog).getByText("Milho verão 2026: 1.000,00 sc → R$ 60.000,00")).toBeInTheDocument();
   });
 
-  it("keeps what was typed and shows a toast on a 500", async () => {
-    vi.spyOn(notify, "error").mockImplementation(() => 1);
+  it("keeps what was typed and says that a 500 lost the answer", async () => {
     const { dialog } = await openPriceDialog();
     server.use(
       shareholderHttp.post("/shareholder-reference-prices", ({ response }) =>
@@ -333,7 +333,7 @@ describe("Posição do sócio: the price dialog", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "7000");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
-    await waitFor(() => expect(notify.error).toHaveBeenCalledWith("Erro interno. Tente de novo."));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST_ANSWER_MESSAGE);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(field).toHaveValue("70,00");
     expect(within(dialog).getByRole("button", { name: "Salvar preço" })).toBeEnabled();
@@ -346,9 +346,7 @@ describe("Posição do sócio: the price dialog", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "7000");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar preço" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Sem conexão com o servidor. Confira a internet e tente de novo.",
-    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST_ANSWER_MESSAGE);
     expect(field).toHaveValue("70,00");
   });
 

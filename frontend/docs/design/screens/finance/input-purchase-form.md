@@ -118,10 +118,20 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 | 404 `not_found` (supplier, product, category, or account removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
 | 409 `conflict` (the category or the account was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de insumos", in another tab (only with `input_purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os produtos", "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toast above |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/input-purchases`.
+- After a lost answer or an earlier record the purchases, the contas a pagar, the extrato, the balances and the stock movements are read again.
+- The dates suggested are of the day the form was opened, also after midnight. A form opened again on another day suggests that day, and the API answers `idempotency_key_reused`.
 
 ## Responsive
 
@@ -132,6 +142,7 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 - Every field has a visible label; in the items table each input has a hidden label that names its row ("Produto do item 2", "Quantidade do item 2", "Custo total do item 2").
 - "Total da compra" and the cost per unit are plain text tied to their fields by `aria-describedby`; the total updates politely, at most once per second.
 - After "Registrar e adicionar outra" focus lands on "Fornecedor" and a polite status says "Compra de insumos registrada. Formulário limpo."
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

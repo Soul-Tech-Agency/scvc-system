@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -24,6 +23,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { useFormRouter } from "@/lib/use-form-router";
 
 import { usePartner } from "../api/partners";
 import {
@@ -260,7 +260,7 @@ function NewAccountForm({
   primary: PrimaryMode;
   back: string;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const register = useRegisterPaymentAccount(partnerId);
   const form = usePaymentAccountForm(EMPTY_PAYMENT_ACCOUNT);
   const method = useWatch({ control: form.control, name: "method" });
@@ -361,7 +361,7 @@ function EditAccountForm({
   account: PaymentAccount;
   back: string;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdatePaymentAccount(partnerId);
   const [base, setBase] = useState(account);

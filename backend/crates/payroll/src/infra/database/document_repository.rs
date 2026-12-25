@@ -163,20 +163,6 @@ impl DocumentRepository for PgDocumentRepository {
             .collect()
     }
 
-    async fn attach(
-        &self,
-        document: &Document,
-        link: &RunDocument,
-        action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        insert_document(&mut tx, document).await?;
-        insert_link(&mut tx, link).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
     async fn attach_once(
         &self,
         document: &Document,

@@ -5330,6 +5330,9 @@ mod qa_phone;
 mod partner_incomplete_tests;
 
 #[cfg(test)]
+mod partner_retry_tests;
+
+#[cfg(test)]
 mod qa_partner_incomplete_tests;
 
 #[cfg(test)]

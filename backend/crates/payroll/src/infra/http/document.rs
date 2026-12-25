@@ -62,6 +62,14 @@ fn invalid(field: &'static str, message: &str) -> Response {
     .into_response()
 }
 
+fn attach_status(already_attached: bool) -> StatusCode {
+    if already_attached {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/payroll/runs/{id}/documents",
@@ -71,7 +79,7 @@ fn invalid(field: &'static str, message: &str) -> Response {
     params(IdPath),
     request_body(content = AttachDocumentForm, content_type = "multipart/form-data"),
     responses(
-        (status = 200, description = "Sent with `upload_id`, and the run already has the same bytes: the document already attached, nothing stored again", body = RunDocumentBody),
+        (status = 200, description = "The run already has the same bytes, sent as `file` or in parts: the document already attached, nothing stored again", body = RunDocumentBody),
         (status = 201, description = "The accountant's PDF, stored and attached to the run (kept 5 years)", body = RunDocumentBody),
         (status = 400, description = "Malformed form (`bad_request`)", body = ErrorBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read`, or `upload_id` outside a user session (`forbidden`)", body = ErrorBody),
@@ -119,7 +127,7 @@ pub async fn attach(
                 )
                 .await
                 .map_err(IntoResponse::into_response)?;
-            (StatusCode::CREATED, response.data)
+            (attach_status(response.already_attached), response.data)
         }
         (None, Some(upload_id)) => {
             if form
@@ -147,12 +155,7 @@ pub async fn attach(
                 )
                 .await
                 .map_err(IntoResponse::into_response)?;
-            let status = if response.already_attached {
-                StatusCode::OK
-            } else {
-                StatusCode::CREATED
-            };
-            (status, response.data)
+            (attach_status(response.already_attached), response.data)
         }
         _ => return Err(invalid("file", "Envie um arquivo.")),
     };

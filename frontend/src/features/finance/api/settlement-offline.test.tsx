@@ -4,7 +4,7 @@ import { HttpResponse } from "msw";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { isNetworkError } from "@/lib/api/api-error";
+import { LOST_ANSWER_CODE } from "@/lib/api/register-key";
 import { createQueryClient } from "@/lib/query-client";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -45,7 +45,7 @@ it("fails a payment made without a connection and never sends it when the connec
   });
 
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(isNetworkError(result.current.error)).toBe(true);
+  expect(result.current.error).toMatchObject({ status: 0, code: LOST_ANSWER_CODE });
 
   connected = true;
   await act(async () => {

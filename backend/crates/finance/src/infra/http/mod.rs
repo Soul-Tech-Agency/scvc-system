@@ -61,6 +61,7 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
@@ -89,6 +90,7 @@ pub fn router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -101,6 +103,7 @@ pub fn router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -116,6 +119,7 @@ pub fn router(
                 .patch(account::update)
                 .delete(account::remove),
         )
+        .route("/accounts/removed", get(account::list_removed))
         .route("/cards", post(card::register).get(card::list))
         .route(
             "/cards/{id}",
@@ -372,6 +376,7 @@ pub fn service_contracts_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -384,6 +389,7 @@ pub fn service_contracts_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -477,6 +483,7 @@ pub fn not_charged_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
     key: NotChargedPreviewKey,
 ) -> Router {
@@ -490,6 +497,7 @@ pub fn not_charged_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -518,6 +526,7 @@ pub fn shareholder_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -530,6 +539,7 @@ pub fn shareholder_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -567,6 +577,7 @@ pub fn upload_prechecks(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
     fiscal_notes: Arc<dyn FiscalNoteDirectory>,
     trust_anchors: TrustAnchors,
@@ -581,6 +592,7 @@ pub fn upload_prechecks(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         document_ports: DocumentPorts {
@@ -611,6 +623,7 @@ pub fn documents_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
     fiscal_notes: Arc<dyn FiscalNoteDirectory>,
     trust_anchors: TrustAnchors,
@@ -626,6 +639,7 @@ pub fn documents_router(
                 stock,
                 members,
                 plantings,
+                purchase_requests,
             },
             file_storage,
             document_ports: DocumentPorts {
@@ -802,6 +816,8 @@ pub struct StatementsApiDoc;
         account::get,
         account::update,
         account::remove,
+        account::list_removed,
+        account::restore,
         account::purge,
         account::transfer,
         card::register,
@@ -1395,11 +1411,15 @@ mod document_tests;
 #[cfg(test)]
 mod intercompany_tests;
 #[cfg(test)]
+mod money_retry_tests;
+#[cfg(test)]
 mod not_charged_http_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
 mod qa_service_tests;
+#[cfg(test)]
+mod register_retry_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
@@ -1412,5 +1432,7 @@ mod statement_http_tests;
 mod tests;
 #[cfg(test)]
 mod title_from_fiscal_note_tests;
+#[cfg(test)]
+mod title_retry_tests;
 #[cfg(test)]
 mod unsaved_commit_tests;

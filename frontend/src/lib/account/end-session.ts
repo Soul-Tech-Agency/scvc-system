@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
 import { endSharedSession } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { api } from "@/lib/api/client";
 import { notify } from "@/lib/notify";
@@ -20,7 +21,7 @@ export function useEndSession(): (href?: string) => void {
       endSharedSession();
       void queryClient.cancelQueries();
       queryClient.clear();
-      router.replace(href);
+      whenAddressSettles(() => router.replace(href));
     },
     [queryClient, router],
   );

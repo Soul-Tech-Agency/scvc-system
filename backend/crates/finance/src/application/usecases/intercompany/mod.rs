@@ -80,12 +80,7 @@ pub(crate) struct Counterparties<'a> {
 
 impl Counterparties<'_> {
     fn refusal(&self, closed: ClosedPeriod) -> UseCaseError {
-        match closed {
-            ClosedPeriod::Account { month, .. } => {
-                intercompany_closed(self.account_company_name, month)
-            }
-            ClosedPeriod::Month { month } => intercompany_closed(self.expense_company_name, month),
-        }
+        intercompany_closed(self.account_company_name, closed.month())
     }
 
     /// The pre-check, last of every check of the flow (R8.4 b).

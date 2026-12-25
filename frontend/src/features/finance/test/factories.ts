@@ -274,6 +274,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     counterpart_company_name: null,
     not_charged_amount: 0,
     not_charged: [],
+    purchase_request_id: null,
+    purchase_request_number: null,
     ...overrides,
   };
 }
@@ -377,6 +379,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     title_next_due_on: "2026-10-14",
     title_installments_count: 1,
     title_has_settlements: false,
+    purchase_request_id: null,
+    purchase_request_number: null,
     ...overrides,
   };
 }

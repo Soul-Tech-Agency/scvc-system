@@ -158,6 +158,7 @@ impl Pg {
                 RegisterSettlementRequest {
                     card_id: None,
                     installments: None,
+                    retry: None,
                     title_id,
                     version: None,
                     installment_number: 1,
@@ -312,6 +313,7 @@ async fn a_race_between_two_full_settlements_publishes_exactly_once_per_payable(
         let request = |day: &str| RegisterSettlementRequest {
             card_id: None,
             installments: None,
+            retry: None,
             title_id: payable.title_id,
             version: None,
             installment_number: 1,

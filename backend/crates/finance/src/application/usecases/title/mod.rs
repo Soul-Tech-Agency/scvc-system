@@ -67,6 +67,7 @@ pub fn title_json(title: &Title) -> serde_json::Value {
         "origin": title.origin().kind().as_str(),
         "origin_id": title.origin().id(),
         "planting_id": title.planting_id(),
+        "purchase_request_id": title.purchase_request_id(),
         "installments": title
             .installments()
             .iter()
@@ -91,6 +92,7 @@ pub fn label_ids<'a>(
         ids.partners.extend(title.partner_id());
         ids.categories.push(title.category_id());
         ids.plantings.extend(title.planting_id());
+        ids.purchase_requests.extend(title.purchase_request_id());
         if title.is_generated() {
             ids.origin_statuses.push(title.origin());
         }

@@ -249,7 +249,7 @@ describe("movements api", () => {
       ),
     );
 
-    await expect(registerMovement({ kind: "exit", lines: [] })).rejects.toMatchObject({
+    await expect(registerMovement({ kind: "exit", lines: [] }, "key")).rejects.toMatchObject({
       status: 404,
       code: "not_found",
       field: null,

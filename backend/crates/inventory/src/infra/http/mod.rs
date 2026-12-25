@@ -1,6 +1,8 @@
 mod grain_debt;
 mod harvest;
 mod movement;
+#[cfg(test)]
+mod movement_retry_tests;
 mod product;
 mod residue_setting;
 mod stock_balance;

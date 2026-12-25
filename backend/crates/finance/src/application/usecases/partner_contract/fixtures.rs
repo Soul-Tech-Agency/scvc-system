@@ -25,6 +25,7 @@ pub fn year() -> i32 {
 
 pub fn request(kit: &Kit) -> RegisterPartnerContractRequest {
     RegisterPartnerContractRequest {
+        retry: None,
         number: None,
         seller_id: kit.producer,
         buyer_id: kit.buyer,

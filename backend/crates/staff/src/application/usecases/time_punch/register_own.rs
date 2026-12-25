@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -12,9 +13,10 @@ use crate::application::repositories::traits::time_punch_repository::{
 };
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::usecases::{closed_months_of, own_employee, subjects};
+use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_punch::{TimePunch, not_an_employee};
 use crate::enterprise::value_objects::calendar::date_of;
-use crate::enterprise::value_objects::pairing::{PunchRole, pair_punches, role_of};
+use crate::enterprise::value_objects::pairing::{ClosedMonths, PunchRole, pair_punches, role_of};
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 pub const PUNCHES_CHANGED_MESSAGE: &str =
@@ -23,6 +25,7 @@ pub const PUNCHES_CHANGED_MESSAGE: &str =
 #[derive(Default)]
 pub struct RegisterOwnPunchRequest {
     pub last_punch_id: Option<Option<Uuid>>,
+    pub retry: Option<RequestKey>,
 }
 
 fn punches_changed(error: RepositoryError) -> UseCaseError {
@@ -38,6 +41,8 @@ fn punches_changed(error: RepositoryError) -> UseCaseError {
 pub struct RegisterOwnPunchResponse {
     pub data: TimePunch,
     pub role: PunchRole,
+    /// The punch an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterOwnPunchUseCase {
@@ -79,23 +84,27 @@ impl RegisterOwnPunchUseCase {
         .await?
         .remove(&employee.id())
         .unwrap_or_default();
-        let now = self.clock.now();
-        let punch = TimePunch::new(&employee, PunchOrigin::Employee, None, now)?;
+        let attempt = request
+            .retry
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
-        let action =
-            ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
-                .after(punch_json(&punch, None))
-                .subject_ids(subjects(&employee));
-        self.time_punch_repository
-            .register(
-                &punch,
-                None,
-                Some(&closed.months()),
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.time_punch_repository.find_attempt(attempt),
+            self.save(
+                actor,
+                &employee,
+                &closed,
                 request.last_punch_id,
-                &action,
-            )
-            .await
-            .map_err(punches_changed)?;
+                attempt.as_ref(),
+            ),
+        )
+        .await?;
+        let (punch, replayed) = match outcome {
+            Outcome::Saved(punch) => (punch, false),
+            Outcome::Replayed(id) => (self.replayed(&employee, id).await?, true),
+        };
 
         let around = self
             .time_punch_repository
@@ -106,16 +115,69 @@ impl RegisterOwnPunchUseCase {
                 None,
             )
             .await?;
-        let role =
-            role_of(&pair_punches(&around, &closed, now), punch.id()).unwrap_or(PunchRole::Entrada);
-        Ok(RegisterOwnPunchResponse { data: punch, role })
+        let role = role_of(
+            &pair_punches(&around, &closed, self.clock.now()),
+            punch.id(),
+        )
+        .unwrap_or(PunchRole::Entrada);
+        Ok(RegisterOwnPunchResponse {
+            data: punch,
+            role,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        employee: &Employee,
+        closed: &ClosedMonths,
+        last_punch: Option<Option<Uuid>>,
+        attempt: Option<&Attempt>,
+    ) -> Result<TimePunch, UseCaseError> {
+        let punch = TimePunch::new(employee, PunchOrigin::Employee, None, self.clock.now())?;
+        let action =
+            ActionPerformed::new(actor, "staff.time_punch.register", "time_punch", punch.id())
+                .after(punch_json(&punch, None))
+                .subject_ids(subjects(employee));
+        let months = closed.months();
+        match attempt {
+            Some(attempt) => {
+                self.time_punch_repository
+                    .register_attempt(&punch, None, Some(&months), last_punch, &action, attempt)
+                    .await
+            }
+            None => {
+                self.time_punch_repository
+                    .register(&punch, None, Some(&months), last_punch, &action)
+                    .await
+            }
+        }
+        .map_err(punches_changed)?;
+        Ok(punch)
+    }
+
+    /// The punch a key saved, while it still counts and is this employee's: the account may have
+    /// been linked to another one since.
+    async fn replayed(&self, employee: &Employee, id: Uuid) -> Result<TimePunch, UseCaseError> {
+        let punch = self
+            .time_punch_repository
+            .find_by_id(employee.company_id(), id)
+            .await?
+            .ok_or_else(record_removed)?;
+        if punch.employee_id() != employee.id() {
+            return Err(key_reused());
+        }
+        if punch.disregarded() {
+            return Err(record_removed());
+        }
+        Ok(punch)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, Duration, Utc};
-    use uuid::Uuid;
 
     use super::*;
     use crate::application::ports::fakes::clock::FixedClock;
@@ -174,6 +236,7 @@ mod tests {
         .handle(
             &owner(world.company_id),
             AddPunchRequest {
+                retry: None,
                 employee_id: world.jose.id(),
                 punched_at: Some(at(date("2025-11-01"), "06:00")),
                 reason: Some("Esqueceu de bater a saída".to_string()),

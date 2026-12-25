@@ -106,6 +106,7 @@ impl Pg {
 
     fn request(&self) -> RegisterPartnerContractRequest {
         RegisterPartnerContractRequest {
+            retry: None,
             number: None,
             seller_id: self.kit.producer,
             buyer_id: self.kit.buyer,

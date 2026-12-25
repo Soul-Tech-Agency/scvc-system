@@ -37,7 +37,7 @@ Desktop, a buyer who is also the owner, with approval turned on:
 | [ (lupa) Buscar por item ou número (12/2026)  (x) ]  [ Situação: Em andamento v ]  [ Período v ]     |
 | [ Solicitado por: Todos v ]  [ Produto: Todos v ]                                   Limpar filtros   |
 | +--------------------------------------------------------------------------------------------------+ |
-| | Pedido                Item                      Situação                     Valor         Pago  [..] | |
+| | Pedido                Item                      Situação                     Valor      Despesa  [..] | |
 | |--------------------------------------------------------------------------------------------------| |
 | | 014/2026              Óleo 15W40                [Aguardando aprovação]       R$ 270,00        —   [..] | |
 | | 14/10/2026 · Zé       2 Galão                                                Loja C, cotação          | |
@@ -54,7 +54,7 @@ Desktop, a buyer who is also the owner, with approval turned on:
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 Saco", "2,5 Metro"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Pago" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Pago" share one cell (Valor on top, Pago under it).
+The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 Saco", "2,5 Metro"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Despesa" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Despesa" share one cell (Valor on top, Despesa under it).
 
 Phone (360 px): the search, the situation, and the period inline; "Solicitado por" and "Produto" inside the "Filtros" sheet. Each request is a list item:
 
@@ -63,13 +63,13 @@ Phone (360 px): the search, the situation, and the period inline; "Solicitado po
 | 012/2026                    [..]|
 | Cimento CP-II 50 kg            |
 | 10 Saco · Zé · 12/10/2026      |
-| Pago R$ 400,00 · Loja B,       |
+| Pago: R$ 400,00 · Loja B,      |
 | cotação de R$ 410,00           |
 | [Comprado] [Falta lançar]      |
 +--------------------------------+
 ```
 
-The number is the link (44 px target), the menu button is at the top right, the badges are last. The money line says what was bought and, once the expense exists, what was paid, in the words of the feature: before the expense, "Loja B, cotação de R$ 410,00"; after it, "Pago R$ 400,00 · Loja B, cotação de R$ 410,00" (AC-22). A purchase marked without a quote reads "Agropecuária São José, R$ 380,00, sem cotação" and, with its expense, "Pago R$ 380,00 · Agropecuária São José, R$ 380,00, sem cotação" (AC-22a). A request in quotation reads "a partir de R$ 180,00 · 2 lojas". "Novo pedido" goes under the title, full width, as the one primary button.
+The number is the link (44 px target), the menu button is at the top right, the badges are last. The money line says what was bought and, once the expense exists, its state, in the words of the feature: before the expense, "Loja B, cotação de R$ 410,00"; after it, "Despesa lançada: R$ 400,00", "Pago em parte" or "Pago: R$ 400,00", then "· Loja B, cotação de R$ 410,00" (AC-22). A purchase marked without a quote reads "Agropecuária São José, R$ 380,00, sem cotação" and, with its expense, the state before the same words (AC-22a). A request in quotation reads "a partir de R$ 180,00 · 2 lojas". "Novo pedido" goes under the title, full width, as the one primary button.
 
 ## The tabs of Compras
 
@@ -148,7 +148,7 @@ Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expens
 | Item | `item`; below it the quantity and the unit ("10 Saco", "2,5 Metro": up to 3 decimals without trailing zeros, decimal comma); a stock product adds the small `Package` icon with the hidden text "Produto do estoque" | left | `item`, `quantity`, `unit`, `product_id` |
 | Situação | the badge, then the mark "Falta lançar" or "Despesa desfeita" | left | `status`, `pending_expense`, `expense.recorded` |
 | Valor | `Money` of the store chosen or bought (`choice.amount`); below it "{loja}, cotação" when the store came from a quote, or "{loja}, sem cotação" when it was typed at the choice or at the purchase (`choice.quote_id` is `null`). While no store is chosen and there are quotes, "a partir de {R$}" in `text-muted-foreground` (the lowest total) with "{n} lojas" ("1 loja") below; "—" without quotes and no choice, and when canceled. Not drawn without `quote:read` | right, `tabular-nums` | `choice.amount`, `choice.store_name`, `choice.quote_id`, `lowest_total`, `quotes_count` |
-| Pago | `Money` of the expense; "—" when none; "Despesa desfeita" in `text-muted-foreground` when `recorded` is `false`. Not drawn without `quote:read` | right, `tabular-nums` | `expense.amount`, `expense.recorded` |
+| Despesa | "Despesa lançada: {R$}" while `expense.payment` is `open` or `null`, "Pago em parte" when `partial`, "Pago: {R$}" when `paid`; "—" when none; "Despesa desfeita" in `text-muted-foreground` when `recorded` is `false`. Not drawn without `quote:read` | right, `tabular-nums` | `expense.amount`, `expense.recorded`, `expense.payment` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 For a request bought and then undone, "Valor" reads again as a request in quotation (or "—" when it has no quote). A name the other module no longer finds is not shown here (the list shows no product names).
@@ -198,13 +198,13 @@ After a row action the list, the count, and the strip are fetched again. The API
 | Error in a strip count | that line is not drawn; the list works |
 | No permission | `ForbiddenState` |
 | Not available | the company's kind does not serve the module: `NotAvailableState` (6.7) |
-| Without price permission | the list works with the columns "Valor" and "Pago" absent (the phone item loses its money line); the strip has no line for the buyer; the situation "Falta lançar" is absent from the select unless the member also deals with money |
+| Without price permission | the list works with the columns "Valor" and "Despesa" absent (the phone item loses its money line); the strip has no line for the buyer; the situation "Falta lançar" is absent from the select unless the member also deals with money |
 | A picker without permission | "Produto" is replaced by "Você não tem permissão para ver os produtos."; the other filters keep working |
 | Success of a row action | the toast of that action and the refreshed list |
 
 ## Responsive
 
-360 px as above. From 768 px the table shows its columns; between 768 and 1023 px "Valor" and "Pago" share one cell. The pager is the phone version on phones. The three filters beyond the search, the situation, and the period are in the "Filtros" sheet (6.2).
+360 px as above. From 768 px the table shows its columns; between 768 and 1023 px "Valor" and "Despesa" share one cell. The pager is the phone version on phones. The three filters beyond the search, the situation, and the period are in the "Filtros" sheet (6.2).
 
 ## Accessibility
 
@@ -220,7 +220,7 @@ The feature ships in two slices. Until slice 2 is built every bought request is 
 
 | Where | Slice 2 only |
 |---|---|
-| This list | the option "Falta lançar" of "Situação"; the marks "Falta lançar" and "Despesa desfeita"; the column "Pago" (and "Pago" in the phone item); the strip line "Falta lançar"; the row action "Lançar despesa" |
+| This list | the option "Falta lançar" of "Situação"; the marks "Falta lançar" and "Despesa desfeita"; the column "Despesa" (and the expense's state in the phone item); the strip line "Falta lançar"; the row action "Lançar despesa" |
 | `purchase-request.md` | the section "A despesa" and the wait after `?despesa=lancada`; the mark in the header; the disabled "Desfazer compra" with its reason (in slice 1 it is always enabled, there is no expense) |
 | `choose-buy-dialog.md`, `cancel-and-undo-dialogs.md` | the words about "Falta lançar" in the consequences, and the `purchase_request_has_expense` state |
 | `expense-from-request.md` and the "From a purchase request" sections of `screens/finance/title-form.md` and `input-purchase-form.md` | everything; and the "Pedido de compra" rows and the "Ver pedido" actions of `title.md`, `titles.md`, `input-purchase.md`, `input-purchases.md` |
@@ -236,8 +236,8 @@ The column "Valor", the whole detail page, the dialogs (including the purchase w
 | AC-14 (a canceled request stays, with its quotes) | "Situação: Cancelado" and "Todas"; the row menu has no way to remove |
 | AC-15 (order, filters, search by item or by number) | Filters, Columns |
 | AC-17 (a member without `quote:read` sees requests without prices) | "Without price permission" |
-| AC-20 to AC-22, AC-24, AC-26 (the expense, "Cotado" and "Pago", "Despesa desfeita", the button hidden without permission) | the columns "Valor" and "Pago", the marks, the row action "Lançar despesa", the strip |
-| AC-8a, AC-8c, AC-22a (a purchase or a choice without a quote; "Pago" with "sem cotação") | the column "Valor", the phone line, the row action "Marcar compra sem cotação" |
+| AC-20 to AC-22, AC-24, AC-26 (the expense, "Cotado" and the expense's state, "Despesa desfeita", the button hidden without permission) | the columns "Valor" and "Despesa", the marks, the row action "Lançar despesa", the strip |
+| AC-8a, AC-8c, AC-22a (a purchase or a choice without a quote; the expense's state with "sem cotação") | the column "Valor", the phone line, the row action "Marcar compra sem cotação" |
 | AC-21a (either kind of expense; one suggested) | the row action "Lançar despesa" goes to the suggested kind; the other is on the request's page |
 
 ## Open points

@@ -1,7 +1,7 @@
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { setActiveCompanyId } from "@/lib/active-company";
+import { endSharedSession, setActiveCompanyId } from "@/lib/active-company";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
@@ -141,6 +141,65 @@ describe("api client", () => {
       code: "network",
       message: NETWORK_ERROR_MESSAGE,
     });
+  });
+});
+
+describe("a write answered after the member signed out", () => {
+  function heldWrite(path: string, reply: () => Response) {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.untyped.post(`${API_URL}${path}`, async () => {
+        await answered;
+        return reply();
+      }),
+    );
+    return () => answer();
+  }
+
+  async function settles(sent: Promise<unknown>): Promise<boolean> {
+    return Promise.race([
+      sent.then(
+        () => true,
+        () => true,
+      ),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 300)),
+    ]);
+  }
+
+  const saved = () => HttpResponse.json({ data: {} }, { status: 201 });
+  const refused = () => HttpResponse.json({ error: { code: "invalid", message: "Informe o nome." } }, { status: 422 });
+  const post = (path: string) => createApiClient<Record<string, never>>(API_URL).POST(path as never, {} as never);
+
+  it.each([
+    ["saved", saved],
+    ["refused", refused],
+    ["lost", () => HttpResponse.error()],
+  ])("never tells the page that it was %s", async (_name, reply) => {
+    setActiveCompanyId(COMPANY_ID);
+    const answer = heldWrite("/tasks", reply);
+    const sent = post("/tasks");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    endSharedSession();
+    answer();
+
+    expect(await settles(sent)).toBe(false);
+  });
+
+  it("tells it while the member is still in, and always answers a sign-in", async () => {
+    setActiveCompanyId(COMPANY_ID);
+    const answerTask = heldWrite("/tasks", saved);
+    const task = post("/tasks");
+    answerTask();
+    expect(await settles(task)).toBe(true);
+
+    const answerSignIn = heldWrite("/auth/sessions", saved);
+    const signIn = post("/auth/sessions");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    endSharedSession();
+    answerSignIn();
+    expect(await settles(signIn)).toBe(true);
   });
 });
 
