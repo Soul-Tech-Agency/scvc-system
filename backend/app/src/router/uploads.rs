@@ -25,7 +25,7 @@ use crate::middleware::company_kind::ActiveCompanyKind;
 
 const OPEN_BODY_LIMIT: usize = 16 * 1024;
 const PART_DIGEST: &str = "part-sha256";
-const INVALID_PART: &str = "Parte do arquivo inválida. Selecione o arquivo de novo.";
+const INVALID_PART: &str = "Não foi possível enviar o arquivo. Selecione o arquivo de novo.";
 const DAMAGED_PART: &str = "A parte do arquivo chegou com erro. Envie de novo.";
 
 /// The checks of each purpose's target route, by the module that serves it. A purpose without
@@ -156,7 +156,7 @@ fn invalid(field: &'static str, message: &str) -> UseCaseError {
 fn part_order() -> UseCaseError {
     UseCaseError::Conflict {
         code: "part_order",
-        message: "Envie a primeira parte antes das outras.".to_string(),
+        message: "Não foi possível enviar o arquivo. Selecione o arquivo de novo.".to_string(),
     }
 }
 
@@ -233,10 +233,12 @@ async fn open_upload(
     if !kind.is_some_and(|ActiveCompanyKind(kind)| company_kinds(purpose).contains(&kind)) {
         return Err(UseCaseError::NotFound("route"));
     }
-    let precheck = uploads
-        .prechecks
-        .get(&purpose)
-        .ok_or_else(|| invalid("purpose", "Tipo de envio inválido."))?;
+    let precheck = uploads.prechecks.get(&purpose).ok_or_else(|| {
+        invalid(
+            "purpose",
+            "Não foi possível enviar o arquivo. Selecione o arquivo de novo.",
+        )
+    })?;
     let size_bytes = u64::try_from(input.size_bytes).unwrap_or_default();
     purpose.check_declared_size(size_bytes)?;
     let sha256 = digest_of(&input.sha256)
