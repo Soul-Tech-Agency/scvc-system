@@ -105613,7 +105613,7 @@
               "string",
               "null"
             ],
-            "description": "`null` once the file was removed.",
+            "description": "`null` once the file was removed, and always for the assistant.",
             "example": "orcamento.pdf"
           }
         }

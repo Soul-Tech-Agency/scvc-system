@@ -124,7 +124,7 @@ pub struct TimelineStatusData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TimelineFileData {
     kind: TaskFileKindData,
-    /// `null` once the file was removed.
+    /// `null` once the file was removed, and always for the assistant.
     #[schema(required = true, example = "orcamento.pdf")]
     name: Option<String>,
 }

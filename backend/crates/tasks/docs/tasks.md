@@ -118,8 +118,9 @@ A task has up to 20 files (`TaskFile`; ADR 0054 D5): photos (JPG, PNG, WEBP, 10 
 
 - **Sending:** a responsible or `task:update`, on a task with any status, only as a logged-in person: an integration key and the assistant get 403. The file goes in parts (purpose `tasks_task_file`, target `{ task_id }`), then `POST /tasks/{id}/files` with `{ upload_id, file_name? }` attaches it: 201, or 200 with the file already there when the task has the same bytes. The 21st answers 422 `task_file_limit`.
 - **Seeing:** whoever opens the task, as in the steps; an integration key gets 403. A photo opens in place and has a preview; the others are only downloaded, named `tarefa-<number>.<ext>`. No answer is kept by the browser (`no-store`), so a link stops with the right to open the task.
-- **Removing:** who sent it, while he can open the task, or `task:update`. The file is deleted for good; its row stays without the name, and the timeline says who removed it.
+- **Removing:** who sent it, while he can open the task, or `task:update`. The row stays without the name, the timeline says who removed it, and no route serves the file any more. The stored file and a photo's preview are deleted right after that is saved.
 - **The file's name** is personal data in the audit, and never in a key, a header or a log. There is no other retention: a file stays until it is removed or the company is purged.
+- **Known limit:** the stored file is written before its row and deleted after the removal is saved. A crash in between, or a storage that fails the delete, leaves an object no row serves, which only the company's purge deletes. There is no sweep for these objects yet.
 
 ## Comments and timeline
 
@@ -132,6 +133,7 @@ A task has comments (`TaskComment`) and one timeline, which joins them with its 
 - **Reading a comment alone:** a person who can open the task or has `task:update`, as in the steps, or an integration key with `task:read`.
 - **Reading the timeline:** whoever gets the task, an integration key with `task:read` too. Newest first, by time, then kind, then id. Not the pages of the rest of the API, because entries arrive on top while someone reads: `limit` (30, at most 100) and `after`, with the `next_cursor` of the page before; another value is 400 `bad_request`.
 - An observation enters at its `created_at`, with its situation, its photos and videos not removed, and only the number of the task it opened: the title and the people of another task aren't in it. The people are answered as responsibles are, so an employee stays hidden from the assistant.
+- A file enters with its kind and its name; the assistant gets `file.name` always `null`, because the files are closed to it.
 - **Before the events existed:** the creation shows from `created_at` with no author, because only the requester was kept. A conclusion with no event shows its date only, with no author, placed at the end of that day in Brasília. When such a task leaves Concluída, the same transaction writes that conclusion as an event from `done` to `done`, with nobody, because its date is cleared there. The other old changes aren't shown.
 - Purchases and quotes aren't in it: the task's Cotações has their state.
 

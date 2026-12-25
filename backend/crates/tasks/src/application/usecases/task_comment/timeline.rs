@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{TimelineResponse, respond};
 use crate::application::repositories::traits::task_timeline_repository::{
-    TaskTimelineRepository, TimelineCursor,
+    TaskTimelineRepository, TimelineCursor, TimelineItem,
 };
 use crate::application::usecases::labels::Lookups;
 use crate::application::usecases::task::visible_task;
@@ -39,6 +39,13 @@ impl GetTaskTimelineUseCase {
             .await?;
         let more = entries.len() > request.limit;
         entries.truncate(request.limit);
+        if actor.assistant_connection_id().is_some() {
+            for entry in &mut entries {
+                if let TimelineItem::FileAdded { name, .. } = &mut entry.item {
+                    *name = None;
+                }
+            }
+        }
         respond(&self.lookups, actor, entries, more).await
     }
 }

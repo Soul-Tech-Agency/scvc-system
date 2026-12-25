@@ -18269,7 +18269,7 @@ export interface components {
         TimelineFileData: {
             kind: components["schemas"]["TaskFileKindData"];
             /**
-             * @description `null` once the file was removed.
+             * @description `null` once the file was removed, and always for the assistant.
              * @example orcamento.pdf
              */
             name: string | null;
