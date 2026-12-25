@@ -15,16 +15,20 @@ pub fn layout_state(layout: &Layout) -> Value {
     json!({ "cards": cards })
 }
 
-/// The JSON pointers of the personal data in `layout_state`: each title, and the whole of a
-/// card this build cannot read.
+/// The JSON pointers of the personal data in `layout_state`: each title, each field kept for a
+/// later version, whose content nothing here checks, and the whole of a card this build cannot
+/// read.
 pub fn personal_fields(layout: &Layout) -> Vec<String> {
     layout
         .slots()
         .iter()
         .enumerate()
-        .map(|(index, slot)| match slot {
-            Slot::Readable(_) => format!("/cards/{index}/title"),
-            Slot::Unsupported(_) => format!("/cards/{index}"),
+        .flat_map(|(index, slot)| match slot {
+            Slot::Readable(card) => std::iter::once("title")
+                .chain(card.later_fields().keys().map(String::as_str))
+                .map(|name| format!("/cards/{index}/{name}"))
+                .collect(),
+            Slot::Unsupported(_) => vec![format!("/cards/{index}")],
         })
         .collect()
 }
@@ -40,14 +44,14 @@ pub fn every_field(state: &Value) -> Vec<String> {
 }
 
 fn card_state(card: &Card) -> Value {
-    json!({
-        "id": card.id(),
-        "kind": NUMBER,
-        "title": card.title(),
-        "width": card.width(),
-        "format": card.format().as_str(),
-        "formula": formula_state(card.formula()),
-    })
+    let mut state = card.later_fields().clone();
+    state.insert("id".to_string(), json!(card.id()));
+    state.insert("kind".to_string(), json!(NUMBER));
+    state.insert("title".to_string(), json!(card.title()));
+    state.insert("width".to_string(), json!(card.width()));
+    state.insert("format".to_string(), json!(card.format().as_str()));
+    state.insert("formula".to_string(), formula_state(card.formula()));
+    Value::Object(state)
 }
 
 pub fn formula_state(formula: &Formula) -> Value {

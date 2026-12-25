@@ -26,6 +26,17 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 | format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
 | formula | below |
 
+### Fields of a later version
+
+A stored card may also have `grid` (`{ x, y, w, h }`, on 12 columns), `model` (a short identifier) and `phone` (the order on a phone). Nothing in this version writes them. They are read and kept so that going back from the version that does loses nothing.
+
+- **They never cross the API.** No answer has them, and one sent in a `PUT` or a preview is an unknown field (400), so a client can neither set nor change them.
+- A save takes them from the stored card with the same id, whatever else changes in it. A new card has none, and a removed one takes its own away.
+- Their values are not checked. A malformed one is kept as it is stored, and the card works.
+- With another unknown field, or anything else this version cannot read, the card is an unsupported one, kept whole.
+- They do not count in the 32 KB of a save, which is the body's. Well formed, they add about 2 KB to 24 cards, far from the table's 65 536 bytes. A save that kept values take over that limit fails (500) and changes nothing.
+- The screen also accepts them in a card, for a tab of this version still open when a later one is published. It sends them back as received; if the server has gone back to this version by then, the save is a 400 until the page is reloaded.
+
 ### Unsupported card
 
 A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, field or shape, a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**

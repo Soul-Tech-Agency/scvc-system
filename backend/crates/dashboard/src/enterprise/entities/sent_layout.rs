@@ -59,7 +59,8 @@ impl SentLayout {
     }
 
     /// Every unsupported card of `stored` stays, unchanged: in the position sent, or, when it
-    /// was not sent, after the card it followed. Only one in `removed` leaves.
+    /// was not sent, after the card it followed. Only one in `removed` leaves. A readable card
+    /// keeps the later version's fields stored under its id.
     pub fn over(self, stored: &Layout) -> Result<Layout, MergeError> {
         let mut kept: HashMap<Uuid, UnsupportedCard> = stored
             .slots()
@@ -89,7 +90,15 @@ impl SentLayout {
                 SentCard::Readable(card) if kept.contains_key(&card.id()) => {
                     return Err(MergeError::Mismatch);
                 }
-                SentCard::Readable(card) => Slot::Readable(card),
+                SentCard::Readable(card) => {
+                    let later_fields = stored.slots().iter().find_map(|slot| match slot {
+                        Slot::Readable(before) if before.id() == card.id() => {
+                            Some(before.later_fields().clone())
+                        }
+                        _ => None,
+                    });
+                    Slot::Readable(card.with_later_fields(later_fields.unwrap_or_default()))
+                }
                 SentCard::Unsupported(id) => {
                     Slot::Unsupported(kept.remove(&id).ok_or_else(|| missing(id))?)
                 }
