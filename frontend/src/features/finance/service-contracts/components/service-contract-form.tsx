@@ -18,6 +18,7 @@ import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -27,7 +28,7 @@ import { RadioField } from "@/components/shared/radio-field";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
@@ -629,17 +630,17 @@ function useServiceSteps({
             label={SERVICE_FORM_TEXTS.days}
             render={({ field, controlProps }) => (
               <InputGroup className="md:max-w-40">
-                <InputGroupInput
+                <NumberTextInput
                   {...controlProps}
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
-                  onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
+                  sanitize={(text) => text.replace(/[^\d,.-]/g, "")}
+                  onChange={field.onChange}
                   onBlur={field.onBlur}
-                  type="text"
                   inputMode="numeric"
-                  autoComplete="off"
                   className="text-right tabular-nums max-md:h-11"
+                  grouped
                 />
                 <InputGroupAddon align="inline-end">
                   <InputGroupText>{SERVICE_FORM_TEXTS.daysUnit}</InputGroupText>

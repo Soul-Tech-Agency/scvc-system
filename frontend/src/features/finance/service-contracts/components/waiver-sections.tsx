@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
+import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -582,7 +582,6 @@ function ApproveForm({
     mode: "onTouched",
     defaultValues: { fee: charge.fee_per_sack, due: proposedDue(charge, today) },
   });
-  const [typedFee, setTypedFee] = useState(false);
   const fee = useWatch({ control: form.control, name: "fee" });
   const due = useWatch({ control: form.control, name: "due" });
   const value = typeof fee === "number" && fee > 0 ? valueOf(charge.quantity, fee) : null;
@@ -619,16 +618,12 @@ function ApproveForm({
         label={WAIVER_TEXTS.feeLabel}
         description={charge.fee_per_sack === null ? WAIVER_TEXTS.feeMissing : WAIVER_TEXTS.feeFromSettings}
         render={({ field, controlProps }) => (
-          <PrefilledMoneyInput
+          <MoneyInput
             {...controlProps}
             ref={field.ref}
             name={field.name}
             value={field.value}
-            replaceable={!typedFee}
-            onChange={(next) => {
-              setTypedFee(true);
-              field.onChange(next);
-            }}
+            onChange={field.onChange}
             onBlur={field.onBlur}
             suffix={WAIVER_TEXTS.feeSuffix}
             className="sm:max-w-60"

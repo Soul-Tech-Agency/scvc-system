@@ -3,7 +3,7 @@
 import type { ComponentProps, Ref } from "react";
 
 import { Input } from "@/components/ui/input";
-import { useReplaceablePrefill } from "@/lib/use-replaceable-prefill";
+import { useFilledInput } from "@/lib/filled-input";
 
 type SuggestedNumberInputProps = Omit<ComponentProps<typeof Input>, "ref" | "value"> & {
   ref?: Ref<HTMLInputElement>;
@@ -11,8 +11,8 @@ type SuggestedNumberInputProps = Omit<ComponentProps<typeof Input>, "ref" | "val
   suggested: boolean;
 };
 
-export function SuggestedNumberInput({ ref, value, suggested, onFocus, onMouseUp, onClick, ...props }: SuggestedNumberInputProps) {
-  const prefill = useReplaceablePrefill({ ref, value, replaceable: suggested, onFocus, onMouseUp, onClick });
+export function SuggestedNumberInput({ value, suggested, ...props }: SuggestedNumberInputProps) {
+  const { handlers } = useFilledInput(value, props);
 
-  return <Input {...props} {...prefill} value={value} />;
+  return <Input {...props} {...handlers} onFocus={suggested ? handlers.onFocus : props.onFocus} value={value} />;
 }

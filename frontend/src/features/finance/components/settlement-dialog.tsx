@@ -11,7 +11,6 @@ import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -514,12 +513,11 @@ function SettlementForm({
               label={texts.amount}
               description={missing !== null ? `Falta ${formatMoney(missing)} nesta parcela.` : undefined}
               render={({ field, controlProps }) => (
-                <PrefilledMoneyInput
+                <MoneyInput
                   {...controlProps}
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
-                  replaceable={!typedAmount}
                   onChange={(next) => {
                     setTypedAmount(true);
                     field.onChange(next);

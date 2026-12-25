@@ -10,12 +10,13 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PendingButton } from "@/components/shared/pending-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -438,16 +439,17 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           description={`${SETTINGS_SECTION_TEXTS.buyerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
-              <InputGroupInput
+              <NumberTextInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={(event) => field.onChange(digitsOnly(event.target.value))}
+                sanitize={digitsOnly}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 inputMode="numeric"
-                autoComplete="off"
                 placeholder={SETTINGS_SECTION_TEXTS.notInformed}
+                grouped
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText aria-hidden="true">{SETTINGS_SECTION_TEXTS.businessDays}</InputGroupText>
@@ -463,16 +465,17 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           description={`${SETTINGS_SECTION_TEXTS.producerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
-              <InputGroupInput
+              <NumberTextInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={(event) => field.onChange(digitsOnly(event.target.value))}
+                sanitize={digitsOnly}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 inputMode="numeric"
-                autoComplete="off"
                 placeholder={SETTINGS_SECTION_TEXTS.notInformed}
+                grouped
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText aria-hidden="true">{SETTINGS_SECTION_TEXTS.businessDays}</InputGroupText>
@@ -488,16 +491,17 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           description={`${SETTINGS_SECTION_TEXTS.shortfallHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
-              <InputGroupInput
+              <NumberTextInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={(event) => field.onChange(digitsOnly(event.target.value))}
+                sanitize={digitsOnly}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 inputMode="numeric"
-                autoComplete="off"
                 placeholder={SETTINGS_SECTION_TEXTS.notInformed}
+                grouped
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText aria-hidden="true">{SETTINGS_SECTION_TEXTS.businessDays}</InputGroupText>

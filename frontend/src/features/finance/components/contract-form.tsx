@@ -17,17 +17,19 @@ import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money, Quantity } from "@/components/shared/formatted-values";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb, type BreadcrumbStep } from "@/components/shared/page-breadcrumb";
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
-import { PrefilledMoneyInput, PrefilledQuantityInput } from "@/components/shared/prefilled-inputs";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { QuantityInput } from "@/components/shared/quantity-input";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
@@ -578,27 +580,18 @@ function BrokerDateError({ form }: { form: ContractForm }) {
   return message ? <FieldErrorMessage id="erro-data-corretor" message={message} /> : null;
 }
 
-type ReplaceableFields = { quantity: boolean; price: boolean; premium: boolean };
-
-const REPLACEABLE: ReplaceableFields = { quantity: true, price: true, premium: true };
-const NOT_REPLACEABLE: ReplaceableFields = { quantity: false, price: false, premium: false };
-
 function useContractSteps({
   form,
   current,
   locks,
   today,
   onAnnounce,
-  replaceable = NOT_REPLACEABLE,
-  onTyped,
 }: {
   form: ContractForm;
   current: Contract | null;
   locks: Locks;
   today: string;
   onAnnounce: (text: string) => void;
-  replaceable?: ReplaceableFields;
-  onTyped?: (field: keyof ReplaceableFields) => void;
 }): StepDefinition<ContractFormInput>[] {
   const queryClient = useQueryClient();
   const editing = current !== null;
@@ -873,16 +866,12 @@ function useContractSteps({
       label={CONTRACT_FORM_TEXTS.quantity}
       description={editing && locks.minQuantity > 0 ? `Pelo menos ${sacks(locks.minQuantity)}.` : undefined}
       render={({ field, controlProps }) => (
-        <PrefilledQuantityInput
+        <QuantityInput
           {...controlProps}
           ref={field.ref}
           name={field.name}
           value={field.value}
-          replaceable={replaceable.quantity}
-          onChange={(next) => {
-            onTyped?.("quantity");
-            field.onChange(next);
-          }}
+          onChange={field.onChange}
           onBlur={field.onBlur}
           unit={values.unit ?? "sc"}
           units={QUANTITY_UNITS}
@@ -917,16 +906,12 @@ function useContractSteps({
             name="price"
             label={CONTRACT_FORM_TEXTS.pricePerSack}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={replaceable.price}
-                onChange={(next) => {
-                  onTyped?.("price");
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 suffix={CONTRACT_FORM_TEXTS.per}
                 className="md:max-w-60"
@@ -946,16 +931,12 @@ function useContractSteps({
             }
             description={CONTRACT_FORM_TEXTS.premiumHelp}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={replaceable.premium}
-                onChange={(next) => {
-                  onTyped?.("premium");
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 suffix={CONTRACT_FORM_TEXTS.per}
                 className="md:max-w-60"
@@ -1021,17 +1002,17 @@ function useContractSteps({
           description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
           render={({ field, controlProps }) => (
             <InputGroup className="md:max-w-40">
-              <InputGroupInput
+              <NumberTextInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
+                sanitize={(text) => text.replace(/[^\d,.-]/g, "")}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
-                type="text"
                 inputMode="numeric"
-                autoComplete="off"
                 className="text-right tabular-nums max-md:h-11"
+                grouped
               />
               <InputGroupAddon align="inline-end">
                 <InputGroupText>{CONTRACT_FORM_TEXTS.daysUnit}</InputGroupText>
@@ -1290,16 +1271,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const canReadCommissions = useCan("commission:read");
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
-  const [replaceable, setReplaceable] = useState(REPLACEABLE);
-  const steps = useContractSteps({
-    form,
-    current,
-    locks,
-    today,
-    onAnnounce: announce,
-    replaceable,
-    onTyped: (field) => setReplaceable((before) => ({ ...before, [field]: false })),
-  });
+  const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
@@ -1309,7 +1281,6 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     const fresh = await onRefresh();
     setCurrent(fresh);
     form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
-    setReplaceable(REPLACEABLE);
   };
 
   const confirmRemoval = () => new Promise<boolean>((resolve) => setRemoval({ resolve }));

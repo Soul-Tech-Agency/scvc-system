@@ -197,7 +197,13 @@ function MemberForm({ member }: { member: Member | null }) {
         });
       } else {
         const body = changesOf(base, values);
-        if (Object.keys(body).length > 0) await update.mutateAsync(body);
+        if (Object.keys(body).length > 0) {
+          await update.mutateAsync({
+            ...body,
+            current_role: base.role,
+            current_permissions: base.permissions,
+          });
+        }
       }
     } catch (error) {
       if (isApiError(error) && PROBLEM_CODES.includes(error.code)) {
