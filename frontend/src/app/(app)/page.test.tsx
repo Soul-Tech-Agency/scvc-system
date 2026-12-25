@@ -52,7 +52,7 @@ describe("who lands on the home (#80 AC-1)", () => {
     renderInCompany(<HomePage />, { membership: OWNER });
 
     expect(await findPage()).toBeInTheDocument();
-    expect(await screen.findByText("Ainda não há números para mostrar.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
     expect(sections()).toEqual(["Avisos", "Cards"]);
     const notices = screen.getByRole("region", { name: "Avisos" });
     expect(await within(notices).findByRole("region", { name: "Cadastros incompletos" })).toBeInTheDocument();
@@ -144,7 +144,7 @@ describe("who lands on the home (#80 AC-1)", () => {
   it("waits for the panel to be read again when the one it remembers is empty", async () => {
     const first = fakeDashboard();
     const { queryClient, unmount } = renderInCompany(<PanelRoute />, { membership: restrictedTo("account:read") });
-    expect(await screen.findByText("Ainda não há números para mostrar.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
     expect(first.callsTo("layout")).not.toHaveLength(0);
     unmount();
 

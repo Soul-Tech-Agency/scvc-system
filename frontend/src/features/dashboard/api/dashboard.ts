@@ -163,13 +163,19 @@ export function useSaveDashboard() {
   });
 }
 
-export function useResetDashboard() {
+export function useRestoreDashboard() {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
   return useMutation({
     mutationFn: async (version: number) =>
-      dataOf(await api.DELETE("/dashboard", { body: { version }, headers: companyHeaders(companyId) })).data,
-    onSuccess: cache.storeLayout,
+      dataOf(
+        await api.POST("/dashboard/suggestions", {
+          body: { version, replace: true },
+          headers: companyHeaders(companyId),
+        }),
+      ),
+    onSuccess: ({ data }) => cache.storeLayout(data),
+    networkMode: "always",
   });
 }
 
@@ -196,6 +202,7 @@ export function useReadyDashboard(version: number | null) {
             }
           },
     retry: false,
+    networkMode: "always",
     staleTime: 0,
     gcTime: 0,
     ...readOnce,

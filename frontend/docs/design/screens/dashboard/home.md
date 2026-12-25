@@ -156,7 +156,9 @@ Cards · Organizando
 - Title: "Voltar ao dashboard pronto?"
 - Body: "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita."
 - Buttons: "Cancelar", "Voltar ao dashboard pronto" (`destructive`); pending "Montando seu dashboard…".
-- Calls: `DELETE /dashboard` with `{ version }`, then the fill of `suggestions.md` with the version it answered. If the fill fails, the cards are already gone and the section shows the failure with "Tentar de novo"; the next opening fills too. Focus goes to the section heading.
+- Call: one `POST /dashboard/suggestions` with `{ version, replace: true }`. The server works out the cards first and replaces all of them in one write, so no failure loses a card. Focus goes to the section heading and the values are read again.
+- The answer has the same `version`: nothing is suggested now. The cards stay and a toast (info) says "Ainda não há números para o dashboard pronto. Seus cards continuam aqui."
+- An error: the cards stay and a toast says "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui."
 - A stale `version` is a conflict (below).
 
 ## Conflict (409 `conflict`, ADR 0030 D2)
@@ -183,7 +185,7 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 
 ```mermaid
 flowchart TD
-  A[Member does a write: remove, Salvar ordem, Voltar ao dashboard pronto] --> B{PUT or DELETE with version}
+  A[Member does a write: remove, Salvar ordem, Voltar ao dashboard pronto] --> B{PUT or POST with version}
   B -- 200 --> C[Toast, new version, keep values]
   B -- 409 conflict --> D[AlertDialog: O painel foi alterado em outra tela]
   D --> E[Recarregar painel: GET layout + values]
@@ -207,7 +209,7 @@ flowchart TD
 | Adicionar card / Editar | goes to the editor | `/painel/novo`, `/painel/{id}` |
 | Remover (confirmed) | removes the card | `PUT /dashboard` (`version`, cards without it) |
 | Salvar ordem | saves the order | `PUT /dashboard` |
-| Voltar ao dashboard pronto (confirmed) | replaces every card | `DELETE /dashboard` (`version`), then `POST /dashboard/suggestions` |
+| Voltar ao dashboard pronto (confirmed) | replaces every card | `POST /dashboard/suggestions` (`version`, `replace: true`) |
 | Open the page with no card, or "Tentar de novo" after it failed | fills the dashboard | `POST /dashboard/suggestions` (`version`) |
 
 The page keeps the layout's `version` of its last read or write and sends it on every write. The catalog (`GET /dashboard/catalog`) is read when a card's filters, the editor, or the card menu's "Editar" needs it, not on every open of a populated page.

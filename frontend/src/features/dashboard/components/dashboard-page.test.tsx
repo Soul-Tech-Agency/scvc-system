@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
@@ -5,9 +6,11 @@ import { toast, Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { aCompany } from "@/test/factories";
 import { resetNavigation } from "@/test/navigation";
-import { renderInCompany, restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
+import { dashboardKeys } from "../api/keys";
 import type { LayoutCard } from "../api/types";
 import { requestCardFocus } from "../lib/focus-card";
 import {
@@ -252,7 +255,7 @@ describe("removing and starting over", () => {
     expect(dialog).not.toHaveTextContent("A nova ordem não foi salva.");
     await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
     await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
-    expect(fake.callsTo("reset")).toHaveLength(1);
+    expect(fake.callsTo("suggest")).toHaveLength(1);
   });
 
   it("replaces every card with the ready-made dashboard", async () => {
@@ -264,26 +267,52 @@ describe("removing and starting over", () => {
     expect(dialog).toHaveTextContent(
       "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita.",
     );
-    expect(fake.callsTo("reset")).toHaveLength(0);
+    expect(fake.callsTo("suggest")).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "Voltar ao dashboard pronto" }));
 
     expect(await within(await findCard("Saldo")).findByText("R$ 182.340,55")).toBeInTheDocument();
     expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
-    expect(fake.callsTo("reset")[0].body).toEqual({ version: 3 });
-    expect(fake.callsTo("suggest").map((call) => call.body)).toEqual([{ version: 4 }]);
+    expect(fake.callsTo("suggest").map((call) => call.body)).toEqual([{ version: 3, replace: true }]);
+    expect(fake.dashboard).toEqual({ version: 4, cards: THREE() });
     await waitFor(() => expect(screen.getByRole("heading", { name: "Cards" })).toHaveFocus());
   });
 
-  it("offers a retry when the ready-made dashboard does not come after the cards left", async () => {
+  it.each([
+    ["nothing is suggested", false, "Ainda não há números para o dashboard pronto. Seus cards continuam aqui."],
+    ["the call fails", true, "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui."],
+  ])("keeps every card and says so when %s", async (_, fails, text) => {
     const fake = fakeDashboard(THREE());
-    fake.suggested = { cards: THREE(), truncated: false };
-    fake.fail("suggest", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
+    if (fails) fake.fail("suggest", { status: 500, code: "internal", message: "Erro interno." });
     const user = open();
     await choose(user, "Mais ações do painel", "Voltar ao dashboard pronto");
-    await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
-    expect(await screen.findByText("Não foi possível montar o seu dashboard.")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Tentar de novo" }));
-    expect(await findCard("Saldo")).toBeInTheDocument();
+    onlineManager.setOnline(!fails);
+    try {
+      await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
+    expect(fake.dashboard).toEqual({ version: 3, cards: THREE() });
+    expect(fake.callsTo("suggest")).toHaveLength(1);
+  });
+
+  it("does not fill when the reload after a conflict finds no card", async () => {
+    const fake = fakeDashboard(THREE());
+    fake.suggested = { cards: THREE(), truncated: false };
+    const user = open();
+    await within(await findCard("Saldo")).findByText("R$ 182.340,55");
+    fake.dashboard = { version: 9, cards: [] };
+    await choose(user, "Ações do card Saldo", "Remover");
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Na próxima vez que você abrir, o dashboard pronto volta." }),
+    ).toBeInTheDocument();
+    expect(button("Voltar ao dashboard pronto")).toBeInTheDocument();
+    expect(fake.callsTo("suggest")).toHaveLength(0);
   });
 
   it("does not repeat a removal over a change made elsewhere", async () => {
@@ -516,6 +545,35 @@ describe("the ready-made dashboard", () => {
     expect(screen.getByRole("heading", { name: "Cards" })).toHaveFocus();
   });
 
+  it("fails into the retry, and is not kept for later, when the connection drops", async () => {
+    const fake = ready();
+    fake.fail("suggest", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
+    const release = fake.hold("layout");
+    open();
+    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(1));
+    onlineManager.setOnline(false);
+    try {
+      release();
+      expect(await screen.findByText(FAILED)).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    expect(button("Tentar de novo")).toBeInTheDocument();
+    expect(fake.callsTo("suggest")).toHaveLength(1);
+  });
+
+  it("waits for the server when the layout it remembers is empty", async () => {
+    const fake = fakeDashboard(THREE());
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(dashboardKeys.layout(aCompany().id), { version: 0, cards: [] });
+    const release = fake.hold("layout");
+    renderInCompany(<DashboardPage />, { queryClient });
+    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(1));
+    release();
+    expect(await findCard("Saldo")).toBeInTheDocument();
+    expect(fake.callsTo("suggest")).toHaveLength(0);
+  });
+
   it("does not fill over a dashboard that could not be read", async () => {
     const fake = ready();
     fake.fail("layout", { status: 500, code: "internal", message: "Erro interno." });
@@ -542,6 +600,7 @@ describe("the ready-made dashboard", () => {
     const fake = fakeDashboard();
     const { queryClient, unmount } = renderInCompany(<DashboardPage />);
     expect(await screen.findByRole("heading", { name: NO_VALUES })).toBeInTheDocument();
+    expect(screen.getByText(NO_VALUES, { selector: "[role=status]" })).toBeInTheDocument();
     expect(screen.getByText("Eles aparecem quando a companhia tiver registros.")).toBeInTheDocument();
     expect(addCard()).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);

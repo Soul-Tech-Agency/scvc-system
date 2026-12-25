@@ -22,7 +22,7 @@ import {
   useDashboardCache,
   useDashboardValues,
   useReadyDashboard,
-  useResetDashboard,
+  useRestoreDashboard,
   useSaveDashboard,
 } from "../api/dashboard";
 import type { Dashboard, LayoutCard } from "../api/types";
@@ -73,7 +73,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   });
   const catalog = useCatalog(wantsNames);
   const save = useSaveDashboard();
-  const reset = useResetDashboard();
+  const restore = useRestoreDashboard();
 
   const [isOpen, setIsOpen] = useState(false);
   const [fillFrom, setFillFrom] = useState<number | null>(null);
@@ -119,7 +119,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reload = async () => {
     const current = await cache.reloadLayout();
     if (current.cards.length > 0) void values.refetch();
-    else setFillFrom(current.version);
+    else setFillFrom(null);
   };
 
   const refresh = async () => {
@@ -180,14 +180,19 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const restoreReady = async () => {
     if (!layout.data) return;
+    const { version } = layout.data;
     try {
-      const { version } = await reset.mutateAsync(layout.data.version);
-      setFillFrom(version);
+      const { data } = await restore.mutateAsync(version);
+      if (data.version === version) {
+        notify.info(RESTORE.nothing);
+        return;
+      }
     } catch (error) {
-      if (!settleWrite(error)) throw error;
-      afterDialog.current = stayPut;
+      if (settleWrite(error)) afterDialog.current = stayPut;
+      else if (!isHandledByTheShell(error)) notify.error(RESTORE.failed);
       return;
     }
+    void values.refetch();
     setIsNoticeClosed(false);
     afterDialog.current = findHeading;
   };
@@ -229,7 +234,11 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   };
 
   const status = () => {
-    if (layout.data && !hasCards && isOpen && emptyState() === "preparing") return READY.pending;
+    if (layout.data && !hasCards && isOpen) {
+      const state = emptyState();
+      if (state === "preparing") return READY.pending;
+      if (state === "no_values") return READY.noValues.title;
+    }
     if (!hasCards || values.isFetching || !values.data) return "";
     return PANEL.updatedStatus(formatTime(values.data.evaluated_at));
   };
@@ -314,7 +323,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       <p role="status" className="sr-only">
         {status()}
       </p>
-      {ready.data?.truncated && !isNoticeClosed && hasCards ? (
+      {(restore.data?.meta ?? ready.data)?.truncated && !isNoticeClosed && hasCards ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -15,7 +15,7 @@ export const EVALUATED_AT = "2026-12-24T17:32:00Z";
 export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue para ver a versão atual.";
 export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
 
-type Route = "layout" | "values" | "catalog" | "preview" | "save" | "reset" | "suggest";
+type Route = "layout" | "values" | "catalog" | "preview" | "save" | "suggest";
 type Failure = { status: number; code: string; message: string; field?: string; times?: number };
 type Call = { route: Route; body?: unknown };
 
@@ -148,20 +148,12 @@ export function fakeDashboard(
       store(merged.cards);
       return response(200).json({ data: fake.dashboard });
     }),
-    http.delete("/dashboard", async ({ request, response }) => {
-      const body = await request.json();
-      const refused = await enter("reset", body);
-      if (refused) return refused;
-      if (isStale(body.version)) return conflict();
-      store([]);
-      return response(200).json({ data: fake.dashboard });
-    }),
     http.post("/dashboard/suggestions", async ({ request, response }) => {
       const body = await request.json();
       const refused = await enter("suggest", body);
       if (refused) return refused;
       if (isStale(body.version)) return conflict();
-      if (fake.dashboard.cards.length > 0) return refuse(NOT_EMPTY);
+      if (!body.replace && fake.dashboard.cards.length > 0) return refuse(NOT_EMPTY);
       if (fake.suggested.cards.length > 0) store(fake.suggested.cards);
       return response(200).json({ data: fake.dashboard, meta: { truncated: fake.suggested.truncated } });
     }),

@@ -69,6 +69,8 @@ export const RESTORE = {
   title: "Voltar ao dashboard pronto?",
   description:
     "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita.",
+  nothing: "Ainda não há números para o dashboard pronto. Seus cards continuam aqui.",
+  failed: "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui.",
 };
 
 export const ORGANIZE = {
