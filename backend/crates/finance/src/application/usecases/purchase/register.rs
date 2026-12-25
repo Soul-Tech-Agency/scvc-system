@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -18,8 +21,8 @@ use crate::application::usecases::withholding::{
     added, choose_taxes, month_changes, months_json, name_paths, payees,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partner, rule,
-    system_category,
+    Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels, record_removed,
+    require_partner, rule, system_category,
 };
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::calendar::start_of;
@@ -38,6 +41,7 @@ pub struct RegisterPurchaseRequest {
     pub withholding_tax_ids: Option<Vec<Uuid>>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub confirm_negative_balance: bool,
+    pub retry: Option<RequestKey>,
 }
 
 /// The producer's balance the purchase is expected to leave below zero (ADR 0013).
@@ -56,6 +60,8 @@ pub struct RegisterPurchaseResponse {
     /// member with `stock_balance:read`, as for any balance (ADR 0013 D9).
     pub shows_balances: bool,
     pub labels: Labels,
+    /// The purchase an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterPurchaseUseCase {
@@ -77,6 +83,72 @@ impl RegisterPurchaseUseCase {
         request: RegisterPurchaseRequest,
     ) -> Result<RegisterPurchaseResponse, UseCaseError> {
         actor.require("purchase:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let purchase = self
+                    .repositories
+                    .purchases
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|purchase| !purchase.is_undone())
+                    .ok_or_else(record_removed)?;
+                let purchase = if actor.has("purchase:read") {
+                    purchase
+                } else {
+                    self.as_registered(&request, purchase).await?
+                };
+                self.respond(actor, purchase, Vec::new(), true).await
+            }
+        }
+    }
+
+    /// The purchase for a caller who can't read it: refused once its price or its taxes are not
+    /// the ones the request registers.
+    async fn as_registered(
+        &self,
+        request: &RegisterPurchaseRequest,
+        purchase: Purchase,
+    ) -> Result<Purchase, UseCaseError> {
+        let priced = request.spot_price.is_some() || request.contract.is_some();
+        let requested: BTreeSet<Uuid> = match &request.withholding_tax_ids {
+            Some(ids) => ids.iter().copied().collect(),
+            None => choose_taxes(
+                &self.repositories,
+                purchase.company_id(),
+                purchase.producer_id(),
+                None,
+            )
+            .await?
+            .iter()
+            .map(|tax| tax.id())
+            .collect(),
+        };
+        let withheld: BTreeSet<Uuid> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| withholding.tax_id())
+            .collect();
+        if purchase.value().is_some() != priced || withheld != requested {
+            return Err(key_reused());
+        }
+        Ok(purchase.as_registered())
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterPurchaseRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterPurchaseResponse, UseCaseError> {
         request
             .spot_price
             .and_then(|spot| spot.premium)
@@ -209,6 +281,7 @@ impl RegisterPurchaseUseCase {
                 .chain(brokers(&books)),
         );
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes.monthly_withholdings = months;
         changes.events.push(EventEnvelope::new(
             actor,
@@ -232,18 +305,28 @@ impl RegisterPurchaseUseCase {
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(actor, std::iter::once(&purchase)),
-        )
-        .await?;
+        self.respond(actor, purchase, negative_balances, false)
+            .await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        purchase: Purchase,
+        negative_balances: Vec<NegativeBalance>,
+        replayed: bool,
+    ) -> Result<RegisterPurchaseResponse, UseCaseError> {
+        let mut ids = label_ids(actor, std::iter::once(&purchase));
+        if replayed && !actor.has("purchase:read") {
+            ids.titles.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterPurchaseResponse {
             data: purchase,
             negative_balances,
             shows_balances: actor.has("stock_balance:read"),
             labels,
+            replayed,
         })
     }
 }
@@ -266,6 +349,7 @@ mod tests {
 
     fn request(kit: &Kit, sacks_count: i64, purchased_on: &str) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            retry: None,
             producer_id: kit.producer,
             product_id: kit.soybean.id,
             harvest_id: Some(kit.harvest.id),
@@ -299,6 +383,7 @@ mod tests {
             .handle(
                 &kit.member(&["purchase:create"]),
                 RegisterPurchaseRequest {
+                    retry: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: Some(200),
@@ -359,6 +444,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     contract: Some(ContractInput {
                         contract_id: contract.id(),
                         board_price_id: Some(morning.id()),
@@ -389,6 +475,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: Some(100),
@@ -425,6 +512,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     spot_price: Some(spot(previous_day.id())),
                     ..request(&kit, 10, "2026-03-10")
                 },
@@ -438,6 +526,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         spot_price: Some(spot(next_day.id())),
                         ..request(&kit, 10, "2026-03-10")
                     }
@@ -459,6 +548,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: None,
@@ -496,6 +586,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         contract: Some(ContractInput {
                             contract_id: contract.id(),
                             board_price_id: None,
@@ -548,6 +639,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: true,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
@@ -593,6 +685,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: true,
                     ..request(&kit, 10, "2026-03-10")
                 },
@@ -617,6 +710,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: true,
                     ..request(&kit, 40, "2026-03-10")
                 },
@@ -647,6 +741,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: true,
                     ..request(&kit, 1, "2026-03-10")
                 },
@@ -688,6 +783,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         harvest_id: Some(kit.old_harvest.id),
                         contract: Some(ContractInput {
                             contract_id: contract.id(),
@@ -731,6 +827,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         contract: Some(ContractInput {
                             contract_id: contract.id(),
                             board_price_id: None,
@@ -804,6 +901,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         contract: Some(ContractInput {
                             contract_id: contract.id(),
                             board_price_id: None,
@@ -840,6 +938,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     quantity: 30_000,
                     contract: Some(ContractInput {
                         contract_id: contract.id(),
@@ -867,6 +966,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     spot_price: Some(SpotPriceInput {
                         board_price_id: None,
                         premium: Some(50),
@@ -903,6 +1003,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     product_id: Uuid::now_v7(),
                     ..request(&kit, 10, "2026-03-10")
                 },
@@ -912,6 +1013,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     harvest_id: Some(Uuid::now_v7()),
                     ..request(&kit, 10, "2026-03-10")
                 },
@@ -929,6 +1031,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     contract: Some(ContractInput {
                         contract_id: foreign_contract.id(),
                         board_price_id: None,
@@ -962,6 +1065,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         quantity,
                         purchased_on,
                         ..request(&kit, 1, "2026-03-10")
@@ -991,6 +1095,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         installments: Some(vec![]),
                         ..request(&kit, 10, "2026-03-10")
                     }
@@ -1022,6 +1127,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         spot_price: Some(SpotPriceInput {
                             board_price_id: None,
                             premium: None
@@ -1051,6 +1157,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         producer_id: Uuid::now_v7(),
                         ..request(&kit, 10, "2026-03-10")
                     }
@@ -1063,6 +1170,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         product_id: kit.diesel.id,
                         harvest_id: None,
                         ..request(&kit, 10, "2026-03-10")
@@ -1078,6 +1186,7 @@ mod tests {
 
     fn at_60(kit: &Kit, sacks_count: i64, purchased_on: &str) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            retry: None,
             spot_price: Some(SpotPriceInput {
                 board_price_id: None,
                 premium: None,
@@ -1354,6 +1463,7 @@ mod tests {
         let named = register(
             &kit,
             RegisterPurchaseRequest {
+                retry: None,
                 withholding_tax_ids: Some(vec![funrural.id()]),
                 ..at_60(&kit, 500, "2026-03-10")
             },
@@ -1387,6 +1497,7 @@ mod tests {
         let purchase = register(
             &kit,
             RegisterPurchaseRequest {
+                retry: None,
                 withholding_tax_ids: Some(vec![]),
                 ..at_60(&kit, 500, "2026-03-10")
             },
@@ -1442,6 +1553,7 @@ mod tests {
         let purchase = register(
             &kit,
             RegisterPurchaseRequest {
+                retry: None,
                 spot_price: Some(SpotPriceInput {
                     board_price_id: None,
                     premium: Some(200),
@@ -1478,6 +1590,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     installments: halves(1_500_000),
                     ..at_60(&kit, 500, "2026-03-10")
                 },
@@ -1501,6 +1614,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     installments: halves(1_475_550),
                     ..at_60(&kit, 500, "2026-03-10")
                 },
@@ -1522,6 +1636,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     quantity: 50,
                     ..at_60(&kit, 1, "2026-03-10")
                 },
@@ -1553,6 +1668,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![half.id(), other_half.id()]),
                     ..at_60(&kit, 500, "2026-03-10")
                 },
@@ -1584,6 +1700,7 @@ mod tests {
         let foreign = other.withholding_tax("Funrural", 163, true);
         let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let naming = |ids: Vec<Uuid>| RegisterPurchaseRequest {
+            retry: None,
             withholding_tax_ids: Some(ids),
             ..at_60(&kit, 500, "2026-03-10")
         };
@@ -1629,6 +1746,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         withholding_tax_ids: Some(vec![removed.id()]),
                         ..at_60(&kit, 500, "2026-03-10")
                     }
@@ -1657,6 +1775,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![funrural.id()]),
                     ..at_60(&kit, 500, "2026-03-11")
                 },
@@ -1694,6 +1813,7 @@ mod tests {
         let purchase = register(
             &kit,
             RegisterPurchaseRequest {
+                retry: None,
                 contract: Some(ContractInput {
                     contract_id: contract.id(),
                     board_price_id: None,
@@ -1731,6 +1851,7 @@ mod tests {
             .handle(
                 &kit.member(&["purchase:create"]),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![funrural.id()]),
                     ..at_60(&kit, 500, "2026-03-10")
                 },
@@ -1869,6 +1990,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterPurchaseRequest {
+                        retry: None,
                         contract: Some(ContractInput {
                             contract_id: contract.id(),
                             board_price_id: None,
@@ -1925,6 +2047,7 @@ mod tests {
                     .handle(
                         &kit.owner(),
                         RegisterPurchaseRequest {
+                            retry: None,
                             contract: Some(ContractInput {
                                 contract_id: contract.id(),
                                 board_price_id: None,

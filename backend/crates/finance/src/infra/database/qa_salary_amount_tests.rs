@@ -226,6 +226,7 @@ impl Pg {
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: self.employee,
                     kind: Some(kind.to_string()),
                     reference_month: Some(month.to_string()),

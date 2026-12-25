@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -166,29 +166,32 @@ pub struct FreightListQuery {
     operation_id = "finance_freight_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per freight, sent again with every retry of the same request. For 7 days, the same key and body answer the freight the first request saved, and save nothing")),
     request_body(
         content = RegisterFreightBody,
         description = "The freight of a trip. With a ticket, who pays comes from it (an outbound ticket with `cif` or an inbound one with `fob`) and the carrier defaults to the ticket's; without one, `company_pays` and `carrier_id` are required. `payment` only when the company pays: `measure` is the km or the hours, a decimal string with up to 3 places (for `per_ton`, the ticket's net weight in tons when absent; none for `fixed`); `informed_value` only when it doesn't"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the freight the first request saved, as it is now, with the payable's fields `null` for a caller without `freight:read`; nothing is saved", body = FreightBody),
         (status = 201, description = "The freight; when the company pays, its payable to the carrier is generated", body = FreightBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `freight:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The ticket or the carrier doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay; the `Idempotency-Key` already saved a freight with another body, or one corrected since for a caller without `freight:read` (`idempotency_key_reused`), or that freight was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterFreightBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterFreightBody>,
 ) -> Result<(StatusCode, Json<FreightBody>), UseCaseError> {
     let response = RegisterFreightUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
             RegisterFreightRequest {
+                retry,
                 ticket_id: body.ticket_id,
                 carrier_id: body.carrier_id,
                 terms: body.terms,
@@ -198,8 +201,13 @@ pub async fn register(
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(FreightBody {
             data: FreightData::new(&response.data, &response.labels),
         }),

@@ -91,6 +91,7 @@ pub(crate) mod tests {
             .handle(
                 &kit.owner(),
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id,
                     kind: Some(kind.to_string()),
                     reference_month: Some(month.to_string()),

@@ -2399,6 +2399,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -2472,6 +2473,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -3379,6 +3381,7 @@ mod tests {
                         .handle(
                             &kit.owner(),
                             RegisterPurchaseRequest {
+                                retry: None,
                                 confirm_negative_balance: false,
                                 producer_id: kit.producer,
                                 product_id: kit.soybean.id,

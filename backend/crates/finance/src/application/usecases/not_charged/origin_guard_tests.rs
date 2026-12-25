@@ -486,6 +486,7 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
+                retry: None,
                 confirm_negative_balance: false,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,
