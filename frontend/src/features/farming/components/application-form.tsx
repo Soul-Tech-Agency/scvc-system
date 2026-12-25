@@ -366,7 +366,7 @@ function ItemFields({
   useEffect(() => live.run(liveText), [live, liveText]);
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg border p-3">
+    <li className="flex flex-col gap-3 surface p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium">{`Item ${n}`}</p>
         {canRemove ? (
@@ -729,7 +729,7 @@ function ItemsField({
             append(EMPTY_ITEM, { focusName: `items.${fields.length}.product` });
             setAnnouncement(`Item ${fields.length + 1} adicionado.`);
           }}
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
           {APPLICATION_FORM_TEXTS.add}
@@ -985,7 +985,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
             name="planting"
             label="Talhão"
             render={({ field, controlProps }) => presetLoading ? (
-              <Skeleton data-testid="planting-preset-skeleton" className="h-9 w-full max-md:h-11" />
+              <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
             ) : (
               <PlantingCombobox
                 {...controlProps}
