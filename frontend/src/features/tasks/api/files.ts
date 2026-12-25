@@ -17,17 +17,17 @@ async function fetchTaskFiles(taskId: string, signal: AbortSignal): Promise<Task
   return data.map((file) => ({ ...file, uploaded_by: responsibleSchema.parse(file.uploaded_by) }));
 }
 
-export async function sendTaskFile(taskId: string, file: File, options: InPartsOptions): Promise<void> {
-  await sendInParts(file, { purpose: "tasks_task_file", target: { task_id: taskId } }, options, async (uploadId) =>
-    dataOf(
-      await api.POST("/tasks/{id}/files", {
-        params: { path: { id: taskId } },
-        body: { upload_id: uploadId, file_name: file.name },
-        headers: options.companyId ? { [COMPANY_HEADER]: options.companyId } : undefined,
-        signal: options.signal,
-      }),
-    ),
-  );
+export function sendTaskFile(taskId: string, file: File, options: InPartsOptions): Promise<{ alreadyThere: boolean }> {
+  return sendInParts(file, { purpose: "tasks_task_file", target: { task_id: taskId } }, options, async (uploadId) => {
+    const result = await api.POST("/tasks/{id}/files", {
+      params: { path: { id: taskId } },
+      body: { upload_id: uploadId, file_name: file.name },
+      headers: options.companyId ? { [COMPANY_HEADER]: options.companyId } : undefined,
+      signal: options.signal,
+    });
+    dataOf(result);
+    return { alreadyThere: result.response.status === 200 };
+  });
 }
 
 export async function fetchTaskFile(
@@ -50,6 +50,11 @@ export function refreshTaskFiles(queryClient: QueryClient, taskId: string) {
     queryClient.invalidateQueries({ queryKey: taskKeys.files(taskId) }),
     queryClient.invalidateQueries({ queryKey: taskKeys.timeline(taskId) }),
   ]);
+}
+
+export async function rereadTaskFiles(queryClient: QueryClient, taskId: string): Promise<TaskFile[]> {
+  await refreshTaskFiles(queryClient, taskId);
+  return queryClient.getQueryData<TaskFile[]>(taskKeys.files(taskId)) ?? [];
 }
 
 export function useTaskFiles(taskId: string) {

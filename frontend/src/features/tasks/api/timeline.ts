@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 
 import { api, dataOf } from "@/lib/api/client";
 import { isApiError } from "@/lib/api/api-error";
-import { useRegisterKey } from "@/lib/api/register-key";
+import { OLD_ATTEMPT_CODE, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { taskKeys } from "./keys";
@@ -40,7 +40,7 @@ async function sendComment(taskId: string, text: string, { send, renew }: RetryK
       ),
     );
   } catch (error) {
-    if (isApiError(error) && error.code === "idempotency_key_reused") renew();
+    if (isApiError(error) && (error.code === "idempotency_key_reused" || error.code === OLD_ATTEMPT_CODE)) renew();
     throw error;
   }
 }

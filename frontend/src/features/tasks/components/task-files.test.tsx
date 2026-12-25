@@ -1,15 +1,19 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Activity, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useEndSession } from "@/lib/account/end-session";
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
+import { openSessionGate } from "@/lib/session-gate";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { serveUploads } from "@/test/msw/uploads";
+import { PART_SIZE, serveUploads } from "@/test/msw/uploads";
 import { restrictedTo } from "@/test/render";
-import { fileOf, shortenPartRetries } from "@/test/uploads";
+import { fileOf, gate, shortenPartRetries } from "@/test/uploads";
 
 import type { TaskFile } from "../api/files";
 import type { Task } from "../api/tasks";
@@ -32,7 +36,10 @@ function serveFiles(initial: TaskFile[]) {
   const state = {
     files: initial,
     sent: [] as unknown[],
+    companies: [] as (string | null)[],
     removed: [] as string[],
+    hold: null as Promise<void> | null,
+    status: 201 as 200 | 201,
     refuse: null as (() => Response | null) | null,
   };
   server.use(
@@ -43,11 +50,15 @@ function serveFiles(initial: TaskFile[]) {
     http.post("/tasks/{id}/files", async ({ request, response }) => {
       const body = await request.json();
       state.sent.push(body);
+      state.companies.push(request.headers.get("X-Company-Id"));
+      const { hold } = state;
+      state.hold = null;
+      if (hold) await hold;
       const refused = state.refuse?.();
       if (refused) return response.untyped(refused);
       const added = aFile({ id: `n${state.sent.length}`, name: body.file_name ?? null });
       state.files = [...state.files, added];
-      return response(201).json(wire({ data: added }));
+      return response(state.status).json(wire({ data: added }));
     }),
     http.delete("/tasks/{id}/files/{file_id}", ({ params, response }) => {
       state.removed.push(params.file_id);
@@ -61,12 +72,35 @@ function serveFiles(initial: TaskFile[]) {
   return state;
 }
 
+function Kept() {
+  const [visible, setVisible] = useState(true);
+  const endSession = useEndSession();
+  return (
+    <>
+      <button type="button" onClick={() => setVisible((shown) => !shown)}>
+        {visible ? "Outra tela" : "Voltar"}
+      </button>
+      <button type="button" onClick={() => endSession()}>
+        Sair
+      </button>
+      <Activity mode={visible ? "visible" : "hidden"}>
+        <TaskPage id={TASK_ID} />
+      </Activity>
+    </>
+  );
+}
+
+const COMPANY = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a10";
+const OTHER = "0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a11";
+const never = new Promise<void>(() => undefined);
+const pauseABit = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+
 async function open(files: TaskFile[], task: Partial<Task> = { caller_is_responsible: true }, permissions: string[] = []) {
   serveMe();
   serveTask(aTask(task));
   const state = serveFiles(files);
   const uploads = serveUploads();
-  const view = renderPage(<TaskPage id={TASK_ID} />, restrictedTo(...permissions));
+  const view = renderPage(<Kept />, restrictedTo(...permissions));
   const section = await screen.findByRole("region", { name: "Arquivos" });
   return { state, uploads, section: within(section), ...view };
 }
@@ -74,8 +108,11 @@ async function open(files: TaskFile[], task: Partial<Task> = { caller_is_respons
 const chooser = () => screen.findByLabelText<HTMLInputElement>("Adicionar arquivo");
 
 describe("TaskFiles", () => {
+  afterEach(() => openSessionGate());
   beforeEach(() => {
     shortenPartRetries();
+    setActiveCompanyId(COMPANY);
+    vi.spyOn(notify, "info");
     vi.spyOn(notify, "success");
     vi.spyOn(notify, "error");
   });
@@ -169,6 +206,97 @@ describe("TaskFiles", () => {
     expect(uploads.opens).toHaveLength(1);
     expect(section.getAllByText("Esta tarefa já tem 20 arquivos.").length).toBeGreaterThan(0);
     expect(await chooser()).toBeDisabled();
+    expect(within(screen.getByRole("group", { name: "Ações da tarefa" })).getByRole("button", { name: "Tirar foto" })).toBeDisabled();
+  });
+
+  it("says that the file was already in the task", async () => {
+    const { section, state } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    state.status = 200;
+    await userEvent.upload(await chooser(), fileOf(300, "praia.png", "image/png"));
+    await waitFor(() => expect(notify.info).toHaveBeenCalledWith("Este arquivo já estava na tarefa."));
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it("reads the list after a lost answer, and a file saved as the 20th isn't offered again", async () => {
+    const saved = Array.from({ length: 19 }, (_, index) => aFile({ id: `f${index}`, name: `${index}.pdf` }));
+    const { section, state } = await open(saved);
+    await section.findByText("18.pdf");
+    server.use(
+      http.post("/tasks/{id}/files", ({ response }) => {
+        state.files = [...saved, aFile({ id: "n1", name: "orcamento.pdf", size_bytes: 500 })];
+        return response.untyped(failed());
+      }),
+    );
+    await userEvent.upload(await chooser(), fileOf(500, "orcamento.pdf"));
+    expect(await section.findByRole("button", { name: "Ver orcamento.pdf" })).toBeInTheDocument();
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Arquivo adicionado."));
+    expect(section.queryByRole("button", { name: /^Tentar de novo/ })).not.toBeInTheDocument();
+  });
+
+  it.each(["sending", "attaching"])("goes on after leaving and coming back while %s again", async (phase) => {
+    const { section, state, uploads } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    uploads.failPart = () => "network";
+    await userEvent.upload(await chooser(), fileOf(500, "orcamento.pdf"));
+    const again = await section.findByRole("button", { name: "Tentar de novo o envio de orcamento.pdf" });
+    uploads.failPart = () => null;
+    const parts = uploads.partCalls.length;
+    if (phase === "sending") uploads.onPart = () => (uploads.partCalls.length === parts + 1 ? never : undefined);
+    else state.hold = never;
+    await userEvent.click(again);
+    await waitFor(() => expect(phase === "sending" ? uploads.partCalls.length : state.sent.length).toBe(phase === "sending" ? parts + 1 : 1));
+    for (const text of section.getAllByText("Mantenha esta tela aberta até terminar.").slice(0, 1)) expect(text).not.toHaveClass("md:hidden");
+
+    await userEvent.click(screen.getByRole("button", { name: "Outra tela" }));
+    await pauseABit();
+    expect(state.files).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(await section.findByRole("button", { name: "Ver orcamento.pdf" })).toBeInTheDocument();
+    expect(uploads.canceled).toEqual([]);
+  });
+
+  it("stops for good when the screen is left in the middle, keeping what was sent on the server", async () => {
+    const { section, state, uploads, unmount } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    const part = gate();
+    uploads.onPart = () => part.wait;
+    await userEvent.upload(await chooser(), fileOf(PART_SIZE + 10, "orcamento.pdf"));
+    await waitFor(() => expect(uploads.partCalls).toHaveLength(1));
+    unmount();
+    part.open();
+    await pauseABit();
+    expect(uploads.partCalls).toHaveLength(1);
+    expect(state.sent).toEqual([]);
+    expect(uploads.canceled).toEqual([]);
+  });
+
+  it("sends nothing more after Sair", async () => {
+    const { section, state, uploads } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    const part = gate();
+    uploads.onPart = () => part.wait;
+    await userEvent.upload(await chooser(), fileOf(PART_SIZE + 10, "orcamento.pdf"));
+    await waitFor(() => expect(uploads.partCalls).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Sair" }));
+    part.open();
+    await pauseABit();
+    expect(uploads.partCalls).toHaveLength(1);
+    expect(state.sent).toEqual([]);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it("ends in the company it began in when another one is chosen meanwhile", async () => {
+    const { section, state, uploads } = await open([]);
+    await section.findByText(/Nenhum arquivo ainda/);
+    const part = gate();
+    uploads.onPart = () => part.wait;
+    await userEvent.upload(await chooser(), fileOf(PART_SIZE + 10, "orcamento.pdf"));
+    await waitFor(() => expect(uploads.partCalls).toHaveLength(1));
+    act(() => setActiveCompanyId(OTHER));
+    part.open();
+    await waitFor(() => expect(state.companies).toEqual([COMPANY]));
+    expect(new Set(uploads.partCalls.map(({ company }) => company))).toEqual(new Set([COMPANY]));
   });
 
   it("lets a reader see the files but not send, and shows no empty block", async () => {

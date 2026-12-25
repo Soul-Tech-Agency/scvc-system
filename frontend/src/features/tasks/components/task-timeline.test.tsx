@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { KEY_LIFE_MS } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
@@ -296,6 +297,33 @@ describe("TaskTimeline", () => {
     await userEvent.click(send);
     await waitFor(() => expect(field).toHaveValue(""));
     expect(keys).toHaveLength(3);
+  });
+
+  it("lets the person write again, with a new key, after a key kept for days", async () => {
+    const { section } = await open([anEntry()]);
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post("/tasks/{id}/comments", async ({ request, response }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        const { text = "" } = await request.json();
+        if (keys.length === 1) return response.untyped(HttpResponse.error());
+        return response(201).json(wire({ data: theComment(aComment("c2", text, {}, true)) }));
+      }),
+    );
+    const field = section.getByRole("textbox", { name: "Escreva um comentário" });
+    const send = section.getByRole("button", { name: "Comentar" });
+    await userEvent.type(field, "Terça");
+    await userEvent.click(send);
+    await section.findByText(/nada será duplicado/);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + KEY_LIFE_MS + 60_000);
+    await userEvent.click(send);
+    expect(await section.findByText(/Confira na lista antes de registrar outro/)).toBeInTheDocument();
+    expect(field).toHaveValue("Terça");
+    expect(keys).toHaveLength(1);
+    await userEvent.click(send);
+    await waitFor(() => expect(field).toHaveValue(""));
+    clock.mockRestore();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("shows more on request, moves the focus to the first new one, and survives a failed page", async () => {

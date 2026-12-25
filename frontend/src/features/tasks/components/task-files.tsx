@@ -20,6 +20,7 @@ import { notify } from "@/lib/notify";
 import {
   fetchTaskFile,
   refreshTaskFiles,
+  rereadTaskFiles,
   useRemoveTaskFile,
   useTaskFilePreview,
   useTaskFiles,
@@ -39,6 +40,7 @@ export const FILES_TEXTS = {
   full: "Esta tarefa já tem 20 arquivos.",
   sent: "Arquivo adicionado.",
   photoSent: "Foto adicionada.",
+  alreadyThere: "Este arquivo já estava na tarefa.",
   see: "Ver",
   download: "Baixar",
   remove: "Remover",
@@ -215,8 +217,14 @@ export function TaskFiles({ taskId, canWork, addRef }: { taskId: string; canWork
               taskId={taskId}
               file={file}
               turn={key === next}
-              onSent={() => {
-                notify.success(taskFileKind(file) === "photo" ? FILES_TEXTS.photoSent : FILES_TEXTS.sent);
+              wasSaved={async (sent) => {
+                const known = new Set(rows.map(({ id }) => id));
+                const now = await rereadTaskFiles(queryClient, taskId);
+                return now.some(({ id, name, size_bytes }) => !known.has(id) && name === sent.name && size_bytes === sent.size);
+              }}
+              onSent={(alreadyThere) => {
+                if (alreadyThere) notify.info(FILES_TEXTS.alreadyThere);
+                else notify.success(taskFileKind(file) === "photo" ? FILES_TEXTS.photoSent : FILES_TEXTS.sent);
                 void refreshTaskFiles(queryClient, taskId).then(() => drop(key));
               }}
               onStopped={(error) => {

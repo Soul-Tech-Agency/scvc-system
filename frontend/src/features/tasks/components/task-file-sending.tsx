@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { UploadFileRow } from "@/components/shared/upload-file-row";
 import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
 import { errorMessage } from "@/lib/api/api-error";
-import { failedView, mayBeStored, plainView, type UploadView } from "@/lib/upload-view";
+import { isUploadError } from "@/lib/api/chunked-upload";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { failedView, isMoving, mayBeStored, plainView, viewOfError, type UploadView } from "@/lib/upload-view";
 import { useFileUpload } from "@/lib/use-file-upload";
 import { useUploadComeback } from "@/lib/use-upload-session";
 
@@ -16,6 +18,7 @@ export function TaskFileSending({
   taskId,
   file,
   turn,
+  wasSaved,
   onSent,
   onStopped,
   onLeft,
@@ -23,7 +26,8 @@ export function TaskFileSending({
   taskId: string;
   file: File;
   turn: boolean;
-  onSent: () => void;
+  wasSaved: (sent: File) => Promise<boolean>;
+  onSent: (alreadyThere: boolean) => void;
   onStopped: (error: unknown) => void;
   onLeft: (mayBeSaved: boolean) => void;
 }) {
@@ -33,10 +37,13 @@ export function TaskFileSending({
   const kind = taskFileKind(file);
   const view = stopped ?? upload.view ?? plainView("waiting", file.size);
 
+  const unfinished = useRef(false);
   const send = async () => {
+    unfinished.current = true;
     setStopped(null);
     const { signal } = upload.start(file.size);
     const refuse = (error: unknown, next: UploadView) => {
+      unfinished.current = false;
       upload.reset();
       setStopped(next);
       onStopped(error);
@@ -48,12 +55,23 @@ export function TaskFileSending({
       return;
     }
     try {
-      await sendTaskFile(taskId, prepared.file, { signal, companyId: upload.companyId, onUpload: upload.onUpload });
-      if (!signal.aborted) onSent();
+      const { alreadyThere } = await sendTaskFile(taskId, prepared.file, { signal, companyId: upload.companyId, onUpload: upload.onUpload });
+      if (signal.aborted) return;
+      unfinished.current = false;
+      onSent(alreadyThere);
     } catch (error) {
       if (signal.aborted) return;
-      if (upload.stopped(error)) onStopped(error);
-      else refuse(error, failedView(file.size, errorMessage(error), false));
+      const saved = (!isUploadError(error) || mayBeStored(viewOfError(error))) && (await wasSaved(prepared.file));
+      if (signal.aborted) return;
+      if (saved) {
+        unfinished.current = false;
+        onSent(false);
+        return;
+      }
+      if (upload.stopped(error)) {
+        unfinished.current = false;
+        onStopped(error);
+      } else refuse(error, failedView(file.size, errorMessage(error), false));
     }
   };
 
@@ -62,7 +80,7 @@ export function TaskFileSending({
     latest.current = send;
   });
   useEffect(() => {
-    if (!turn) return;
+    if (!turn && !unfinished.current) return;
     const timer = window.setTimeout(() => void latest.current(), 0);
     return () => window.clearTimeout(timer);
   }, [turn]);
@@ -82,6 +100,7 @@ export function TaskFileSending({
       onAsking={setAsking}
       onRemove={() => onLeft(false)}
     >
+      {isMoving(view) ? <p className="text-sm text-muted-foreground max-md:hidden">{UPLOAD_TEXTS.keepOpen}</p> : null}
       <UploadQueueFooter uploads={[{ key: "file", name: file.name, view }]} />
     </UploadFileRow>
   );

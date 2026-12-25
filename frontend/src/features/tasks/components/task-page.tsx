@@ -27,6 +27,7 @@ import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { ACCEPT_PHOTOS } from "@/lib/media";
 
+import { useTaskFiles } from "../api/files";
 import { useTask, type Task } from "../api/tasks";
 import {
   MY_TASKS_PATH,
@@ -37,6 +38,7 @@ import {
   observationHref,
   personName,
 } from "../lib/labels";
+import { TASK_FILES_LIMIT } from "../lib/task-file";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import {
@@ -181,6 +183,7 @@ function TaskView({
   const commentField = useRef<HTMLTextAreaElement>(null);
   const addFiles = useRef<AddTaskFiles>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const filesFull = (useTaskFiles(task.id).data?.length ?? 0) >= TASK_FILES_LIMIT;
 
   const actions = statusActionsFor(task, { canUpdate });
   const primary = primaryOf(actions, task);
@@ -294,6 +297,7 @@ function TaskView({
                 variant="outline"
                 size="icon"
                 aria-label={FILES_TEXTS.takePhoto}
+                disabled={filesFull}
                 className="size-11 shrink-0"
                 onClick={() => camera.current?.click()}
               >
