@@ -365,25 +365,25 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await open(page, "/painel");
     await page.getByRole("button", { name: "Editar", exact: true }).click();
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-    await page.getByRole("button", { name: /^Entradas e saídas por mês/ }).click();
-    const chart = page.getByRole("region", { name: "Entradas e saídas por mês" });
-    await expect(chart.getByText("Entradas", { exact: true }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Mover: Entradas e saídas por mês" }).focus();
+    await page.getByRole("button", { name: /^Saldo das contas por mês/ }).click();
+    const chart = page.getByRole("region", { name: "Saldo das contas por mês" });
+    await expect(chart.getByText("R$ 1.234,56").first()).toBeVisible();
+    await page.getByRole("button", { name: "Mover: Saldo das contas por mês" }).focus();
     for (const key of ["Enter", "ArrowRight", "Shift+ArrowDown", "Enter"]) await page.keyboard.press(key);
-    await page.getByRole("button", { name: "Ações do card Entradas e saídas por mês" }).click();
+    await page.getByRole("button", { name: "Ações do card Saldo das contas por mês" }).click();
     await page.getByRole("button", { name: "Detalhes do gráfico" }).click();
     await page.getByRole("combobox", { name: "Período" }).click();
     await page.getByRole("option", { name: "Últimos 12 meses" }).click();
     await page.getByRole("button", { name: "Salvar", exact: true }).click();
     await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
-    await expect(chart.getByText("Entradas", { exact: true }).first()).toBeVisible();
+    await expect(chart.getByText("R$ 1.234,56").first()).toBeVisible();
 
     const after = await stored(session);
     expect(after.version).toBe(before.version + 1);
     expect(after.cards[1]).toMatchObject({
       kind: "chart",
       grid: { x: 5, y: 0, w: 6, h: 5 },
-      ready: { chart: "money_in_and_out", options: { months: 12 } },
+      ready: { chart: "account_balance_by_month", options: { months: 12 } },
     });
   });
 
