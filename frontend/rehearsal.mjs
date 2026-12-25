@@ -161,7 +161,7 @@ function differences(before, after, path = "") {
   if (before === null || typeof before !== "object") return Object.is(before, after) ? [] : [`${path}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`.slice(0, 220)];
   if (after === null || typeof after !== "object") return [`${path}: object -> ${JSON.stringify(after)}`];
   if (Array.isArray(before) && before.length !== after.length) return [`${path}: ${before.length} items -> ${after.length}`];
-  return Object.keys(before).flatMap((key) => (key in after ? differences(before[key], after[key], `${path}/${key}`) : [`${path}/${key}: gone`]));
+  return Object.keys(before).filter((key) => key !== "evaluated_at" && key !== "server_time").flatMap((key) => (key in after ? differences(before[key], after[key], `${path}/${key}`) : [`${path}/${key}: gone`]));
 }
 function compareAnswers(before, after) {
   return Object.keys(before).flatMap((key) => differences(before[key], after[key], key));
@@ -288,7 +288,7 @@ await member(one, DonoUm, Readicionado, "restricted", ["account:read"]);
 await sleep(80_000);
 
 const readers = [[DonoUm, one, "owner1"], [Autorizado, one, "all-read"], [Restrito, one, "one-permission"], [SemPermissao, one, "no-permission"], [Desligado, one, "terminated"], [DonoDois, two, "owner2"]];
-for (const path of paths.keys()) paths[path] = paths[path].replaceAll("{harvest}", harvest).replaceAll("{from}", plus(-60)).replaceAll("{to}", plus(60)).replaceAll("{month}", today.slice(0, 7)).replaceAll("{year}", today.slice(0, 4));
+for (const path of paths.keys()) paths[path] = paths[path].replaceAll("{harvest}", harvest).replaceAll("{from}", plus(-60)).replaceAll("{to}", plus(60)).replaceAll("competence={month}", `competence=${today.slice(0, 7)}-01`).replaceAll("{month}", today.slice(0, 7)).replaceAll("{year}", today.slice(0, 4));
 const answersBefore = await readAll(readers);
 const statuses = {};
 for (const { status } of Object.values(answersBefore)) statuses[status] = (statuses[status] ?? 0) + 1;
@@ -300,6 +300,9 @@ const access = async (person, companyId = one) => (await must(person, null, "GET
 const accessAll = async () => ({ desligado: await access(Desligado), desligadoOutraEmpresa: await access(Desligado, two), readicionado: await access(Readicionado), saiHoje: await access(SaiHoje), recontratado: await access(Recontratado), socioDono: await access(Socio), ativo: await access(Ativo) });
 const accessBefore = await accessAll();
 check("Before: every terminated employee still has the access", Object.values(accessBefore).every(Boolean), JSON.stringify(accessBefore));
+
+const foreseen = rows("scvc", readFileSync("ended-access.sql", "utf8"));
+check("The query for the publish guide lists who loses the access", foreseen.length === 1 && foreseen[0][1] === "Pessoa Desligado", JSON.stringify(foreseen));
 
 const browser = await chromium.launch();
 const values = (await must(DonoUm, one, "GET", "/dashboard/values"));
@@ -370,7 +373,7 @@ check("Tables written after the start (jobs, logins, records)", true, report.fac
 const answersJobs = await readAll(readers.filter(([, , tag]) => tag !== "terminated"));
 const jobDiffs = compareAnswers(Object.fromEntries(Object.entries(answersBefore).filter(([key]) => !key.startsWith("terminated"))), answersJobs);
 writeFileSync(`${OUT}/answers-diff-after-jobs.txt`, jobDiffs.join("\n"));
-const figureDiffs = jobDiffs.filter((line) => !/^\S+ \/(members|member-names|employees|tasks\/people|assistant)/.test(line));
+const figureDiffs = jobDiffs.filter((line) => !/^\S+ \/(members|member-names|tasks\/people)/.test(line));
 check("The same answers after the start's jobs, but for members and employees", figureDiffs.length === 0, `${jobDiffs.length} differences, ${figureDiffs.length} of them elsewhere: ${jobDiffs.slice(0, 8).join("; ")}`);
 
 stopWeb = await startWeb(NEW_WEB);
