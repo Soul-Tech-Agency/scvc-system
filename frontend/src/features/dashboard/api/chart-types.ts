@@ -59,4 +59,4 @@ export type ColumnsChart = {
 };
 export type ChartValue = CardValue & { chart: ColumnsChart | null };
 export type CategoryKind = "income" | "expense";
-export type ChartNames = { account?: string; categoryKind?: CategoryKind };
+export type ChartNames = { account?: string | null; categoryKind?: CategoryKind };

@@ -184,6 +184,7 @@ export const CHART = {
   overdue: "Vencidos",
   later: "Depois",
   delays: { "30": "Até 30 dias", "60": "31 a 60 dias", "90": "61 a 90 dias", over_90: "Mais de 90 dias" },
+  hiddenName: "nome oculto",
   noAccount: "Sem conta neste mês",
   received: "Recebido",
   paid: "Pago",
@@ -193,7 +194,8 @@ export const CHART = {
   byDelay: (title: string) => `${title}, por dias de atraso. Os valores estão na tabela abaixo.`,
 };
 
-export const OFFSETS: Record<CategoryKind, string> = {
+export const OFFSETS: Record<CategoryKind | "unknown", string> = {
+  unknown: "Inclui contas quitadas sem movimentar dinheiro, como na troca por grão.",
   expense: "Inclui contas quitadas sem sair dinheiro, como na troca por grão.",
   income: "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.",
 };

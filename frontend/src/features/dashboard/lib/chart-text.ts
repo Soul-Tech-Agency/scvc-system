@@ -32,7 +32,7 @@ export function noteTexts({ notes, empty }: ColumnsChart, card: ChartCard, names
     .filter((note) => !empty || LEFT_OUT.includes(note))
     .flatMap((note) => {
       if (note !== "offsets_included") return [CHART_NOTES[note]];
-      return kind ? [OFFSETS[kind]] : [];
+      return [OFFSETS[kind ?? "unknown"]];
     });
 }
 
@@ -63,10 +63,15 @@ export function missingText({ reason }: ChartPoint): string {
   return reason === "too_large" ? CARD.tooLarge : CHART.noAccount;
 }
 
+export function accountName({ options }: ChartCard["ready"], { account }: ChartNames): string | null {
+  if (!options.account_id || account === undefined) return null;
+  return WORDS.account(account ?? CHART.hiddenName);
+}
+
 export function chartSubtitle({ ready }: ChartCard, names: ChartNames): string | null {
   const { months, account_id: accountId } = ready.options;
   if (!months) return null;
-  const account = accountId ? names.account && WORDS.account(names.account) : WORDS.allAccounts;
+  const account = accountId ? accountName(ready, names) : WORDS.allAccounts;
   return [CHART_DEFINITIONS[ready.chart].takesAccount ? account : null, CHART.months(months)]
     .filter(Boolean)
     .join(" · ");

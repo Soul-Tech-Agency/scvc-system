@@ -71,6 +71,7 @@ describe("the scale", () => {
     expect(scaleOf([412300, 388150])).toEqual({ high: 500000, low: 0, range: 500000 });
     expect(scaleOf([78420, -14750, null])).toEqual({ high: 80000, low: -15000, range: 95000 });
     expect(scaleOf([-10, -20])).toEqual({ high: 0, low: -20, range: 20 });
+    expect(scaleOf([800, -1])).toEqual({ high: 800, low: -100, range: 900 });
     expect(scaleOf([0, null])).toEqual({ high: 0, low: 0, range: 1 });
   });
 
@@ -110,7 +111,9 @@ describe("the texts of a chart", () => {
     const card = aChartCard("category_by_month");
     const chart = SAMPLE_CHARTS.category_by_month;
     expect(noteTexts(chart, card, { categoryKind: "expense" })).toHaveLength(2);
-    expect(noteTexts(chart, card, {})).toHaveLength(1);
+    expect(noteTexts(chart, card, {})[1]).toBe(
+      "Inclui contas quitadas sem movimentar dinheiro, como na troca por grão.",
+    );
     expect(noteTexts(columnsChart([], [], { ...chart, empty: true }), card, { categoryKind: "expense" })).toEqual([
       "Contas de pessoal não entram neste gráfico.",
     ]);

@@ -75,6 +75,27 @@ describe("the values of a chart", () => {
     expect(screen.getAllByText("Valor grande demais para mostrar.")).toHaveLength(2);
   });
 
+  it("draws a month too large to calculate unlike a month without an account", () => {
+    const chart = columnsChart(months("2026-07", 6), [["balance", [null, "1.00", "1.00", "1.00", "1.00", "1.00"]]]);
+    chart.series[0].points[2] = { value: null, reason: "too_large" };
+    show("account_balance_by_month", { value: aChartValue(chart) });
+    const plot = slots("chart-plot")[0] as HTMLElement;
+    expect(within(plot).getAllByText("—")).toHaveLength(1);
+    expect(slots("chart-too-large")).toHaveLength(1);
+  });
+
+  it("gives a tiny value a column of its own, down when it is negative", () => {
+    const values = ["900000000.00", "0.01", "-0.01", "0.00", "1.00", "1.00"];
+    show("money_left_by_month", { value: aChartValue(columnsChart(months("2026-07", 6), [["left", values]])) });
+    const drawn = [...slots("chart-column")] as HTMLElement[];
+    expect(drawn).toHaveLength(5);
+    drawn.forEach((column) => expect(column).toHaveClass("min-h-1.5"));
+    expect(drawn[1].style.bottom).not.toBe("");
+    expect(drawn[2].style.top).not.toBe("");
+    expect(Number.parseFloat(drawn[2].style.top)).toBeLessThan(90);
+    expect(slots("chart-zero")).toHaveLength(1);
+  });
+
   it("draws negative values under the zero line and writes the sign", () => {
     show("money_left_by_month");
     expect(cells(screen.getAllByRole("row")[3])).toEqual(["−R$ 114.750,25"]);
@@ -101,9 +122,24 @@ describe("the small model", () => {
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("A receberR$ 12.400,00");
   });
 
-  it("keeps the notice of the payroll left out", () => {
+  it.each([SMALL, MEDIUM, LARGE])("keeps the notice of the payroll left out above the drawing", (size) => {
+    show("expenses_by_month", { place: size });
+    const notice = screen.getByText("Sem os gastos com pessoal: você não tem permissão para ver.");
+    expect(notice.compareDocumentPosition(slots("chart-plot")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("says which account it is of", () => {
+    const ready = { chart: "money_in_and_out" as const, options: { months: 6, account_id: "a" } };
+    const card = aChartCard("money_in_and_out", { ready });
+    const { rerender } = show("money_in_and_out", { card, place: SMALL, names: { account: "Banco Exemplo" } });
+    expect(screen.getByText("Conta: Banco Exemplo")).toBeInTheDocument();
+    const value = aChartValue(SAMPLE_CHARTS.money_in_and_out);
+    rerender(<ChartCard card={card} place={SMALL} value={value} names={{ account: null }} />);
+    expect(screen.getByText("Conta: nome oculto")).toBeInTheDocument();
+  });
+
+  it("names the only series with its month", () => {
     show("expenses_by_month", { place: SMALL });
-    expect(screen.getByText("Sem os gastos com pessoal: você não tem permissão para ver.")).toBeInTheDocument();
     expect(screen.getByText("Despesas pagas · dez/26 (em andamento)")).toBeInTheDocument();
   });
 });
@@ -150,10 +186,10 @@ describe("the states of a chart", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("offers to edit when the account is gone", () => {
-    show("money_in_and_out", { value: aChartValue(null, { state: "unavailable", unit: null }), canEdit: true });
+  it("doesn't lead to the number's editor when the account is gone", () => {
+    show("money_in_and_out", { value: aChartValue(null, { state: "unavailable", unit: null }) });
     expect(screen.getByText("Este registro não existe mais. Edite o card.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Editar card" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it.each([

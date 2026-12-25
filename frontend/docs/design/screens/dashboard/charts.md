@@ -8,12 +8,13 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 
 | Model | From | Shows, in this order |
 |---|---|---|
-| Resumido (`chart_small`) | 4 × 3 | the month, the value of each series, "Sem os gastos com pessoal…" when the answer has it, small columns |
+| Resumido (`chart_small`) | 4 × 3 | the account when the chart is of one, the month, the value of each series, small columns |
 | Gráfico (`chart`) | 6 × 4; more than 8 columns need 8 of width | account and months, names of the series, columns with the scale and the months, notes |
 | Gráfico e tabela (`chart_table`) | 8 × 6 | account and months, columns, table, notes; from 560 px inside the card the table goes beside the columns |
 
 - The richest model that fits, or the member's choice while it fits. A name this version does not know is automatic. Below 1024 px the card keeps the model of its cells and grows.
 - The month of "Resumido" is the one in progress; in a chart of what falls due, the first month; in "Contas vencidas por atraso", the first column ("Até 30 dias").
+- "Sem os gastos com pessoal: você não tem permissão para ver." is above the columns in every model, never only in "Ver tudo".
 - "Resumido" and "Gráfico" always offer "Ver tudo": columns, table and notes. "Gráfico e tabela" offers it only when something does not fit.
 
 ## Drawing
@@ -21,6 +22,9 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 - Plain HTML and CSS, `aria-hidden`, no animation. The first series is solid (`--chart-1`), the second hatched with a border (`--chart-2`): color is never the only difference.
 - The scale ends at a round number and always has zero. Negative values go down from the zero line and are written with the minus sign.
 - **Zero** is a thin line on the zero line and "R$ 0,00" in the table. **A missing month** is "—" in the drawing, and "—" with its reason in the table.
+- **A month too large to calculate** is the `TriangleAlert` icon in the drawing, and its sentence in the table.
+- A value that is not zero always has a column of at least 6 px, on its side of the zero line, and a side with values has at least an eighth of the other.
+- Where 12 names of months do not fit side by side, one in two or one in four shows, the last always. The table has them all.
 - The month in progress has a muted background, a bold name and "(em andamento)" in the table.
 - Every number written comes from the answer. Only the heights and the ends of the scale are calculated on the screen.
 
@@ -35,4 +39,6 @@ The table of values is always there for a screen reader, after one sentence abou
 | Resumido, one series | {série} · {mês}, as in "Sobra · dez/26 (em andamento)" |
 | Category whose kind cannot be read | Valor |
 | Nothing in "Caixa previsto por mês" or in a category | Nada neste período. |
-| Account or category gone | Este registro não existe mais. Edite o card. |
+| Account or category gone; no button until the panel of a chart exists | Este registro não existe mais. Edite o card. |
+| Account whose name the member cannot see | Conta: nome oculto |
+| Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |

@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 import type { ChartCard as Card, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
 import { chartModel, columnCount, currentColumn, type ChartModel } from "../lib/chart-model";
-import { chartSentence, chartSubtitle, columnName, missingText, noteTexts, seriesName } from "../lib/chart-text";
+import { accountName, chartSentence, chartSubtitle, columnName, missingText, noteTexts, seriesName } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import type { Place } from "../lib/grid/geometry";
 import { isKnownChartValue } from "../lib/known-chart";
@@ -35,8 +35,13 @@ function Line({ children }: { children: ReactNode }) {
   );
 }
 
+function PayrollNotice({ notes }: Pick<ColumnsChart, "notes">) {
+  return notes.includes("payroll_hidden") ? <Line>{CHART_NOTES.payroll_hidden}</Line> : null;
+}
+
 function Notes({ card, chart, names }: Drawn) {
-  return noteTexts(chart, card, names).map((note) => <Line key={note}>{note}</Line>);
+  const notes = chart.notes.filter((note) => note !== "payroll_hidden");
+  return noteTexts({ ...chart, notes }, card, names).map((note) => <Line key={note}>{note}</Line>);
 }
 
 function Subtitle({ card, names }: Pick<Drawn, "card" | "names">) {
@@ -84,15 +89,21 @@ function SmallChart(drawn: Drawn) {
     );
     return <FigureLine key={key} name={label} figure={figure} />;
   });
+  const account = accountName(card.ready, names);
   return (
     <>
+      {account ? (
+        <p data-card-item="" data-card-clamp="" className="text-sm wrap-anywhere text-muted-foreground lg:line-clamp-1">
+          {account}
+        </p>
+      ) : null}
       <Line>
         {isAlone ? `${seriesName(chart.series[0].key, names)} · ` : null}
         {columnName(column)}
         {column.in_progress ? ` ${CHART.inProgress}` : null}
       </Line>
       <ul className="contents">{figures}</ul>
-      {chart.notes.includes("payroll_hidden") ? <Line>{CHART_NOTES.payroll_hidden}</Line> : null}
+      <PayrollNotice notes={chart.notes} />
       <div
         data-card-item=""
         data-card-fill=""
@@ -124,6 +135,7 @@ function MediumChart(drawn: Drawn) {
   return (
     <>
       <Subtitle {...drawn} />
+      <PayrollNotice notes={drawn.chart.notes} />
       <Legend {...drawn} />
       <div
         data-card-item=""
@@ -149,6 +161,7 @@ function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
         <p className="sr-only">{chartSentence(drawn.card, drawn.chart)}</p>
       </div>
       <Subtitle {...drawn} />
+      <PayrollNotice notes={drawn.chart.notes} />
       {isWide ? (
         <div data-card-item="" data-card-fill="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
           <div className="flex min-w-0 grow flex-col">
@@ -200,7 +213,6 @@ export type ChartCardProps = {
   menu?: ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
-  canEdit?: boolean;
 };
 
 export function ChartCard({
@@ -213,7 +225,6 @@ export function ChartCard({
   menu,
   onRetry,
   retrying = false,
-  canEdit = false,
 }: ChartCardProps) {
   const isKnown = value === undefined || isKnownChartValue(card, value);
   const model = place && isKnown ? chartModel(place, columnCount(card.ready), card.model) : "chart_table";
@@ -233,6 +244,7 @@ export function ChartCard({
         <>
           <p data-card-item="">{EMPTY_CHARTS[card.ready.chart]}</p>
           <Subtitle card={card} names={names} />
+          <PayrollNotice notes={chart.notes} />
           <Notes card={card} chart={chart} names={names} />
         </>
       );
@@ -252,7 +264,7 @@ export function ChartCard({
       busy={retrying || (!value && !problem)}
       dimmed={dimmed}
       place={place}
-      action={state && isKnown ? stateAction(state, { card, canEdit, onRetry, retrying }) : null}
+      action={state && isKnown ? stateAction(state, { card, canEdit: false, onRetry, retrying }) : null}
       details={
         drawn
           ? {

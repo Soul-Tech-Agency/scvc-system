@@ -1,6 +1,7 @@
 import { MINUS_SIGN } from "@/lib/formatters";
 
 const STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+const SMALLEST_SIDE = 1 / 8;
 const TOLERANCE = 1e-9;
 const SPACE = "\u00a0";
 const SCALES = [
@@ -19,10 +20,20 @@ function roundUp(value: number): number {
   return power * (STEPS.find((step) => step * power >= value * (1 - TOLERANCE)) ?? 10);
 }
 
-export function scaleOf(values: readonly (number | null)[]): Scale {
+export function rangeOf(values: readonly (number | null)[]): Omit<Scale, "range"> {
   const known = values.filter((value) => value !== null);
-  const high = roundUp(Math.max(0, ...known));
-  const low = -roundUp(-Math.min(0, ...known)) || 0;
+  const above = Math.max(0, ...known);
+  const below = Math.max(0, ...known.map((value) => -value));
+  return {
+    high: above && Math.max(above, below * SMALLEST_SIDE),
+    low: -(below && Math.max(below, above * SMALLEST_SIDE)) || 0,
+  };
+}
+
+export function scaleOf(values: readonly (number | null)[]): Scale {
+  const ends = rangeOf(values);
+  const high = roundUp(ends.high);
+  const low = -roundUp(-ends.low) || 0;
   return { high, low, range: high - low || 1 };
 }
 
