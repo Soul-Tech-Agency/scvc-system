@@ -490,7 +490,7 @@ function SettlementForm({
         await refreshAfterDocumentChange(queryClient);
       } catch (error) {
         if (outcome.hasLeft()) {
-          notify.success(RECEIPT_TEXTS.withoutReceipt);
+          outcome.saved(false, RECEIPT_TEXTS.withoutReceipt);
           return;
         }
         onReceiptFailed({
@@ -506,7 +506,7 @@ function SettlementForm({
         setSending(false);
         onBusy(false);
       }
-      notify.success(RECEIPT_TEXTS.done);
+      outcome.saved(false, RECEIPT_TEXTS.done);
     }
     if (!outcome.hasLeft()) onDone();
   };

@@ -668,6 +668,7 @@ function EmployeePaymentForm() {
     }
     answerLost.current = false;
     setRepeatAnother(false);
+    if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
     const duplicate = alreadySaved ? null : (saved.salary_duplicate ?? null);
     const doneText = salaryDuplicateDone(duplicate);

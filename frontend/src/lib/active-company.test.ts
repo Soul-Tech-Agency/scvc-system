@@ -306,6 +306,44 @@ describe("the session shared by the tabs", () => {
     expect(left).not.toHaveBeenCalled();
   });
 
+  describe("after the page is loaded again on the sign-in", () => {
+    it("ends here when another member signs in, going on with the company chosen on entering", async () => {
+      inSession().unsubscribe();
+      const tab = await reloaded();
+
+      tab.setActiveCompanyId("company-9");
+      tab.shareSessionUser("u2");
+
+      expect(draftsInTab()).toEqual([]);
+      expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull();
+      expect(tab.getActiveCompanyId()).toBe("company-9");
+    });
+
+    it("goes on with the drafts and the pending key when the same member signs in", async () => {
+      inSession().unsubscribe();
+      const tab = await reloaded();
+
+      tab.setActiveCompanyId("company-1");
+      tab.shareSessionUser("u1");
+
+      expect(draftsInTab()).toHaveLength(2);
+      expect(window.sessionStorage.getItem(PENDING_KEY)).toBe("k1");
+    });
+
+    it.each([
+      ["another member", "u2", 0, null],
+      ["the same member", "u1", 2, "k1"],
+    ])("knows when %s signs in in another tab", async (_name, user, drafts, key) => {
+      inSession().unsubscribe();
+      await reloaded({ listening: true });
+
+      otherTabSignsInAs(user);
+
+      expect(draftsInTab()).toHaveLength(drafts);
+      expect(window.sessionStorage.getItem(PENDING_KEY)).toBe(key);
+    });
+  });
+
   it("leaves nothing of the session behind when it ends in this tab", () => {
     const { unsubscribe } = inSession();
 

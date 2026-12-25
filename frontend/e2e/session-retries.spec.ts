@@ -246,19 +246,25 @@ test.describe("What a tab keeps after the member signs out", () => {
     expect(await keptInTab(page)).toEqual([]);
   });
 
-  test("is nothing of a register whose answer is lost after that", async ({ page }) => {
-    const world = await openPage(page, NEW_TITLE);
-    await fillTitle(page);
-    await sendAndWait(page, world, () => registerTitle(page));
+  for (const how of ["lost", "saved"] as const) {
+    test(`is nothing of a register whose answer is ${how} after that`, async ({ page }) => {
+      const world = await openPage(page, NEW_TITLE);
+      await fillTitle(page);
+      await sendAndWait(page, world, () => registerTitle(page));
 
-    await signOut(page);
-    const failed = page.waitForEvent("requestfailed", (request) => request.url().endsWith("/titles"));
-    world.answer("lost");
-    await failed;
-    await page.waitForTimeout(500);
-    expect(await keptInTab(page)).toEqual([]);
-    await expect(page.getByText(LOST)).toHaveCount(0);
-  });
+      await signOut(page);
+      const isRegister = (request: Request) => request.url().endsWith("/titles");
+      const ended =
+        how === "lost"
+          ? page.waitForEvent("requestfailed", isRegister)
+          : page.waitForEvent("requestfinished", isRegister);
+      world.answer(how);
+      await ended;
+      await page.waitForTimeout(500);
+      expect(await keptInTab(page)).toEqual([]);
+      expect(await page.getByText(how === "lost" ? LOST : TITLE_SAVED).count()).toBe(0);
+    });
+  }
 });
 
 test("a change of company keeps the pending key for the company that was left", async ({ page }) => {
