@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 
 import type { ChartValue } from "../api/chart-types";
 import { isBusy, useChartQueries, type ChartRequest } from "../api/dashboard";
 import type { DashboardValues } from "../api/types";
+import { CHOICE_FIELDS } from "./chart-choice";
 import { cardTitleId } from "./focus-card";
 
 const SLOW_MS = 3_000;
@@ -13,6 +14,7 @@ const ONE_ROW_AHEAD = "272px 0px";
 type Problem = "failed" | "busy";
 type Asked = { at: number; round: number; reading?: string; retried?: Problem };
 
+export type ChartRefusal = { name: string; message: string };
 export type ChartRead = {
   value?: ChartValue;
   problem: Problem | null;
@@ -20,7 +22,14 @@ export type ChartRead = {
   staleSince: string | null;
   retrying: boolean;
   onRetry?: () => void;
+  isPreview: boolean;
+  refusal: ChartRefusal | null;
 };
+
+function refusalOf(error: unknown): ChartRefusal | null {
+  if (!isApiError(error) || error.status !== 422) return null;
+  return { name: CHOICE_FIELDS[error.field?.split("/").at(-1) ?? ""] ?? "choice.chart", message: errorMessage(error) };
+}
 
 function sectionOf(cardId: string): Element | null {
   return document.getElementById(cardTitleId(cardId))?.closest("section") ?? null;
@@ -108,24 +117,25 @@ export function useChartQueue(
   });
 
   const running = charts.filter(({ isRunning }) => isRunning);
-  const waiting = charts.filter(({ isWaiting, cardId }) => isWaiting && near.has(cardId));
-  const waitingIds = waiting.map(({ cardId }) => cardId).join();
+  const waiting = charts.filter(({ isWaiting, cardId, preview }) => isWaiting && (preview || near.has(cardId)));
+  const waitingKeys = waiting.map(({ key }) => key).join();
+  const hasPreview = waiting.some(({ preview }) => preview);
   const isFull = running.length >= (isReadingValues ? 1 : 2);
-  const freeAt = running.length > 0 ? (running[0].last?.at ?? 0) + SLOW_MS : 0;
+  const freeAt = running.length > 0 && !hasPreview ? (running[0].last?.at ?? 0) + SLOW_MS : 0;
   const askNearest = useEffectEvent(() => {
     const [nearest] = waiting
-      .map(({ key, cardId }) => ({ key, distance: distanceToView(cardId) }))
+      .map(({ key, cardId, preview }) => ({ key, distance: preview ? -1 : distanceToView(cardId) }))
       .sort((one, other) => one.distance - other.distance);
     if (nearest && nearest.distance < Infinity) ask(nearest.key);
   });
   useEffect(() => {
-    if (!waitingIds || isFull) return;
+    if (!waitingKeys || isFull) return;
     const timer = setTimeout(() => askNearest(), Math.max(0, freeAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [waitingIds, isFull, freeAt, near]);
+  }, [waitingKeys, isFull, freeAt, near]);
 
   const goneIds = charts
-    .filter(({ query }) => isApiError(query.error) && query.error.status === 404)
+    .filter(({ query, preview }) => !preview && isApiError(query.error) && query.error.status === 404)
     .map(({ cardId }) => cardId)
     .join();
   const reportGone = useEffectEvent(onGone);
@@ -137,13 +147,15 @@ export function useChartQueue(
   const readOf = (cardId: string): ChartRead | undefined => {
     const chart = charts.find((item) => item.cardId === cardId);
     if (!chart) return undefined;
-    const { key, query, last, isRunning, isAnswered } = chart;
-    const answer = isAhead(query.data?.meta.version) ? undefined : query.data;
+    const { key, query, last, isRunning, isAnswered, preview } = chart;
+    const answer = !preview && isAhead(query.data?.meta.version) ? undefined : query.data;
     const retrying = last?.retried !== undefined && (isRunning || (last.round === round && !isAnswered));
     const dimmed = answer !== undefined && (!isAnswered || isRunning);
     const error: Problem | null = query.isError ? (isBusy(query.error) ? "busy" : "failed") : null;
     const problem = retrying && !answer ? (last.retried ?? null) : error;
     return {
+      isPreview: preview !== undefined,
+      refusal: refusalOf(query.error),
       value: answer?.data,
       problem,
       dimmed,
@@ -158,7 +170,7 @@ export function useChartQueue(
 
   return {
     readOf,
-    isBehind: charts.some(({ query }) => isAhead(query.data?.meta.version)),
+    isBehind: charts.some(({ query, preview }) => !preview && isAhead(query.data?.meta.version)),
     evaluatedAt: charts
       .filter(({ query, isAnswered, isRunning }) => isAnswered && !isRunning && query.isSuccess)
       .map(({ query }) => query.data?.meta.evaluated_at ?? "")

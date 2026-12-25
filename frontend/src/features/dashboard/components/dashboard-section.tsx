@@ -29,7 +29,7 @@ import type { CardValue, Dashboard, LayoutCard, LayoutInput } from "../api/types
 import { chartRequests, needsNames } from "../lib/chart-requests";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
-import { cardsInPlace, inPhoneOrder } from "../lib/grid/placed-cards";
+import { cardsInPlace, inPhoneOrder, type CardInPlace } from "../lib/grid/placed-cards";
 import { isKnownCard } from "../lib/known-card";
 import { isKnownValue } from "../lib/known-value";
 import { cardsUsing } from "../lib/references";
@@ -73,9 +73,13 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const seen = isWide ? placed : inPhoneOrder(placed);
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
-  const wantsNames = placed.some((item) => {
+  const [editing, setEditing] = useState<Dashboard | null>(null);
+  const [drafted, setDrafted] = useState<readonly CardInPlace[] | null>(null);
+  const shown = editing && drafted ? drafted : placed;
+  const shownCards = shown.map(({ card }) => card);
+  const wantsNames = shown.some((item) => {
     const { card } = item;
-    if (needsNames(item, cards)) return true;
+    if (needsNames(item, shownCards)) return true;
     const value = values.data?.cards.find((item) => item.id === card.id);
     return isKnownCard(card) && (!value || isKnownValue(value)) && needsCatalog(card, value);
   });
@@ -91,8 +95,6 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   }
   const ready = useReadyDashboard(canRead ? fillFrom : null);
 
-  const [editing, setEditing] = useState<Dashboard | null>(null);
-  const [editedIds, setEditedIds] = useState("");
   const [editError, setEditError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [removing, setRemoving] = useState<{ card: LayoutCard; cards: readonly LayoutCard[]; open: boolean } | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -127,11 +129,11 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reloadGone = () => void reload().catch(() => notify.error(LAYOUT_FAILED));
 
   const layoutVersion = layout.data?.version ?? 0;
-  const charts = useChartQueue(chartRequests(placed, values.data, catalog.data), {
+  const charts = useChartQueue(chartRequests(shown, cards, values.data, catalog.data), {
     values: values.data,
     isReadingValues: values.isFetching,
     layoutVersion,
-    drawnIn: editing ? `editing:${editedIds}` : "page",
+    drawnIn: editing ? "editing" : "page",
     onGone: reloadGone,
   });
   const evaluatedAt = [values.data?.evaluated_at ?? "", ...charts.evaluatedAt].filter(Boolean).sort().at(0) ?? null;
@@ -305,7 +307,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           cards={editing.cards}
           values={values.data}
           readOf={charts.readOf}
-          onCardsChange={setEditedIds}
+          onDraftChange={setDrafted}
           catalog={catalog.data}
           fetching={values.isFetching}
           failed={valuesFailed}
@@ -328,6 +330,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           refreshing={refreshing}
           onRefresh={() => void refresh()}
           onEdit={() => {
+            setDrafted(null);
             setEditing(layout.data);
             focusNext(findHeading);
           }}

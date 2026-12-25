@@ -5,7 +5,7 @@ import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import type { ChartAnswer, ChartCard, ReadyChart } from "./chart-types";
+import type { ChartAnswer, ReadyChart } from "./chart-types";
 import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
@@ -73,16 +73,26 @@ async function previewChart(
   return dataOf(await api.POST("/dashboard/charts/preview", { body, signal, headers: companyHeaders(companyId) }));
 }
 
-export type ChartRequest = { key: string; cardId: string; isHistory: boolean; content: unknown };
+export type ChartRequest = { key: string; cardId: string; isHistory: boolean; content: unknown; preview?: ReadyChart };
 
 export function useChartQueries(requests: readonly ChartRequest[]) {
   const companyId = useCompanyId();
   return useQueries({
-    queries: requests.map(({ cardId, content }) => ({
-      queryKey: dashboardKeys.chart(companyId, cardId, content),
-      queryFn: ({ signal }: { signal: AbortSignal }) => previewChart(companyId, { card_id: cardId }, signal),
+    queries: requests.map(({ cardId, content, preview }) => ({
+      queryKey: preview
+        ? [...dashboardKeys.chartPreview(companyId, preview), cardId]
+        : dashboardKeys.chart(companyId, cardId, content),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        previewChart(
+          companyId,
+          preview
+            ? { card: { id: cardId, kind: "chart", title: PREVIEW_TITLE, width: 2, ready: preview } }
+            : { card_id: cardId },
+          signal,
+        ),
       enabled: false,
       staleTime: 0,
+      ...(preview ? { gcTime: 0 } : {}),
       ...evaluation,
       ...readOnce,
     })),
@@ -105,18 +115,6 @@ export function useChartPreview(ready: ReadyChart | null) {
     gcTime: 0,
     ...evaluation,
     ...readOnce,
-  });
-}
-
-export function useChartPreviews(cards: readonly ChartCard[]) {
-  const companyId = useCompanyId();
-  return useQueries({
-    queries: cards.map(({ id, ready }) => ({
-      queryKey: [...dashboardKeys.chartPreview(companyId, ready), id],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        previewChart(companyId, { card: { id, kind: "chart", title: PREVIEW_TITLE, width: 2, ready } }, signal),
-      ...previewOptions,
-    })),
   });
 }
 
