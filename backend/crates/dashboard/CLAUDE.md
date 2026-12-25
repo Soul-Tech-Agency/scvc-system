@@ -47,3 +47,4 @@ None of its own: `pub const PERMISSIONS` is empty. Editing one's own dashboard n
 ## Pending (do not implement until defined)
 
 1. Charts, dashboards built by the assistant, and dashboards the owner offers to members (ADR 0030 S2 to S5).
+2. The new model asked by the user on 2026-12-25 (grid positions, models by size, functions, a card used in another), from slice G3 on: it waits for D-1 to D-4 and the amendment of ADR 0030. See [custom-dashboard-grid](../../../docs/product/features/custom-dashboard-grid.md).

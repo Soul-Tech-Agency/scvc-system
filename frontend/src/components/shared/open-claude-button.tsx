@@ -50,7 +50,7 @@ function TriggerContent() {
   return (
     <>
       <Bot aria-hidden="true" className="text-muted-foreground" />
-      <span className="max-lg:sr-only">{OPEN_CLAUDE_TEXTS.label}</span>
+      <span className="max-lg:sr-only @max-2xl/header:sr-only">{OPEN_CLAUDE_TEXTS.label}</span>
     </>
   );
 }

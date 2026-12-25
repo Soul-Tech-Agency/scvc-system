@@ -116,7 +116,7 @@ The choice is kept in `localStorage` per user and company (`safra_padrao:{user i
 
 The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
 
-**Abrir o Claude** (user decision and texts approved, 2026-12-24). `OpenClaudeButton`, a `ghost` button with a `Bot` icon, right before the user menu; the label shows from 1024 px, and below that only the icon does (44 px on phones), with the label as `title` and accessible name. App layout only, since it depends on the active company. It is not a sidebar row: on the phone the menu is closed, and the shortcut must be one tap away on every screen. No Claude logo.
+**Abrir o Claude** (user decision and texts approved, 2026-12-24). `OpenClaudeButton`, a `ghost` button with a `Bot` icon, right before the user menu; the label shows from 1024 px while the header is at least 42rem wide (so not at 1024 px with the text at 200%, where it would make the page scroll sideways), and otherwise only the icon does (44 px on phones), with the label as `title` and accessible name. App layout only, since it depends on the active company. It is not a sidebar row: on the phone the menu is closed, and the shortcut must be one tap away on every screen. No Claude logo.
 
 | Case | What it is |
 |---|---|

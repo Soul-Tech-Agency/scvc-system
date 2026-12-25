@@ -455,7 +455,7 @@ describe("the empty panel", () => {
 });
 
 describe("a card of a newer version", () => {
-  const TEXT = "Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.";
+  const TEXT = "Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo.";
   const MIXED = () => [aCard(1, { title: "Saldo" }), anUnsupportedCard(2), aCard(3, { title: "A pagar" })];
 
   it("says so in its place, with the other cards working", async () => {

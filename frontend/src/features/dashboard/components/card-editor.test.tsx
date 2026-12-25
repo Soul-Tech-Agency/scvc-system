@@ -412,7 +412,7 @@ describe("editing a card", () => {
     fakeDashboard([...cards(), anUnsupportedCard(9)]);
     open(cardId(9));
     expect(await screen.findByText("Vendas por mês")).toBeInTheDocument();
-    expect(screen.getByText(/Este card foi criado em uma versão mais nova do sistema/)).toBeInTheDocument();
+    expect(screen.getByText(/Esta versão do sistema não mostra este card/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao painel" })).toHaveAttribute("href", "/painel");
   });
@@ -434,7 +434,7 @@ describe("editing a card", () => {
     fake.dashboard = { version: 9, cards: [anUnsupportedCard(1), cards()[1]] };
     await user.click(button("Salvar card"));
     await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
-    expect(await screen.findByText(/Este card foi criado em uma versão mais nova do sistema/)).toBeInTheDocument();
+    expect(await screen.findByText(/Esta versão do sistema não mostra este card/)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salvar card" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Vendas por mês" })).toHaveFocus());
@@ -444,7 +444,7 @@ describe("editing a card", () => {
   it.each(UNKNOWN_VALUES)("keeps the form when the preview answers with %s", async (_, change) => {
     fakeDashboard(cards()).preview = () => change;
     open(cardId(1));
-    const text = /Este card foi criado em uma versão mais nova do sistema/;
+    const text = /Esta versão do sistema não mostra este card/;
     const shown = await within(await screen.findByRole("region", { name: "Prévia do card" })).findAllByText(text);
     expect(shown).toHaveLength(2);
     expect(title()).toHaveValue("Caixa");
