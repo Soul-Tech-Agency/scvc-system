@@ -2208,6 +2208,17 @@ async fn the_export_writes_the_comments_and_the_changes_of_status_of_the_company
     })
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO tasks.task_events
+           (id, company_id, task_id, from_status, to_status, changed_by, changed_at)
+         VALUES ($1, $2, $3, 'done', 'done', NULL, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(db.company_id)
+    .bind(task.id())
+    .execute(&pool)
+    .await
+    .unwrap();
     let foreign_area = elsewhere.area("Alheia").await;
     let foreign = elsewhere
         .task(&foreign_area, "Alheia", &people, None, Priority::Low)
@@ -2228,6 +2239,12 @@ async fn the_export_writes_the_comments_and_the_changes_of_status_of_the_company
         changes.contains(&format!(";1;A fazer;Em andamento;{};", people[0])),
         "{changes}"
     );
+    let approximate: Vec<&str> = changes
+        .lines()
+        .filter(|line| line.trim_end().ends_with(";Sim"))
+        .collect();
+    assert_eq!(approximate.len(), 1, "{changes}");
+    assert!(approximate[0].contains(";1;;Concluída;;"), "{changes}");
     assert!(!changes.contains(&foreign.id().to_string()));
 }
 

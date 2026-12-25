@@ -569,17 +569,21 @@ async fn status_changes(
         "Status novo",
         "Id de quem mudou",
         "Mudado em",
+        "Horário aproximado",
     ]);
     let label = |status: String| status.parse().map(status_label).map_err(corrupt);
     for row in rows {
+        let former_conclusion = row.from_status.as_ref() == Some(&row.to_status);
+        let from = row.from_status.filter(|_| !former_conclusion);
         csv.row([
             CsvField::uuid(row.id),
             CsvField::uuid(row.task_id),
             CsvField::integer(row.number),
-            CsvField::text(row.from_status.map(label).transpose()?.unwrap_or_default()),
+            CsvField::text(from.map(label).transpose()?.unwrap_or_default()),
             CsvField::text(label(row.to_status)?),
             row.changed_by.map(CsvField::uuid).unwrap_or_default(),
             CsvField::date_time(row.changed_at),
+            CsvField::boolean(former_conclusion),
         ]);
     }
     csv.finish(STATUS_CHANGES).map_err(corrupt)
