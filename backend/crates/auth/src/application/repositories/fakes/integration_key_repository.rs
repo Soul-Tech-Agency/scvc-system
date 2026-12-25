@@ -147,6 +147,23 @@ impl IntegrationKeyRepository for FakeIntegrationKeyRepository {
         Ok(())
     }
 
+    async fn update(
+        &self,
+        previous: &IntegrationKey,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let unchanged = self.stored(previous.id()).is_some_and(|stored| {
+            stored.name() == previous.name() && stored.permissions() == previous.permissions()
+        });
+        if !unchanged {
+            return Err(RepositoryError::Conflict(
+                "auth.integration_keys".to_string(),
+            ));
+        }
+        self.save(key, action).await
+    }
+
     async fn revoke(
         &self,
         company_id: Uuid,
@@ -266,6 +283,15 @@ impl IntegrationKeyRepository for FakeKeyReadBeforeItsRevocation {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         self.inner.save(key, action).await
+    }
+
+    async fn update(
+        &self,
+        previous: &IntegrationKey,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.inner.update(previous, key, action).await
     }
 
     async fn revoke(

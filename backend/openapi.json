@@ -24885,7 +24885,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; the key itself never changes",
+          "description": "The fields that change and, optionally, the values the client read (`current_name`, `current_permissions`); the key itself never changes",
           "content": {
             "application/json": {
               "schema": {
@@ -24947,7 +24947,7 @@
             }
           },
           "409": {
-            "description": "Another key of the company has this name (`integration_key_name_in_use`), or the key was revoked at the same time (`conflict`)",
+            "description": "Another key of the company has this name (`integration_key_name_in_use`), the stored values are not `current_name` or `current_permissions`, or the key was changed or revoked at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -29606,6 +29606,7 @@
           }
         ],
         "requestBody": {
+          "description": "The fields that change and, optionally, the values the client read (`current_role`, `current_permissions`)",
           "content": {
             "application/json": {
               "schema": {
@@ -29667,7 +29668,7 @@
             }
           },
           "409": {
-            "description": "The company was changed at the same time (`conflict`)",
+            "description": "The stored values are not `current_role` or `current_permissions`, or the company was changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -103131,6 +103132,24 @@
       "UpdateIntegrationKeyBody": {
         "type": "object",
         "properties": {
+          "current_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_permissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "ticket:read"
+            ]
+          },
           "name": {
             "type": [
               "string",
@@ -103231,6 +103250,25 @@
       "UpdateMemberBody": {
         "type": "object",
         "properties": {
+          "current_permissions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "current_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "permissions": {
             "type": [
               "array",

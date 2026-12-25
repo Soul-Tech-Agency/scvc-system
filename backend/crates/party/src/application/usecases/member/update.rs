@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{ensure_can_grant, member_json, parse_permissions};
@@ -14,6 +14,8 @@ pub struct UpdateMemberRequest {
     pub id: Uuid,
     pub role: Option<Role>,
     pub permissions: Option<Vec<String>>,
+    pub current_role: Option<Role>,
+    pub current_permissions: Option<Vec<String>>,
 }
 
 pub struct UpdateMemberResponse {
@@ -57,6 +59,9 @@ impl UpdateMemberUseCase {
         if current.is_owner() || role == Role::Owner {
             actor.require_owner()?;
         }
+        if changed_since(&current, &request) {
+            return Err(RepositoryError::Conflict("party.members".to_string()).into());
+        }
 
         let permissions = match &request.permissions {
             Some(values) => parse_permissions(values, &self.permission_catalog)?,
@@ -82,6 +87,17 @@ impl UpdateMemberUseCase {
 
         Ok(UpdateMemberResponse { data: member })
     }
+}
+
+fn changed_since(member: &Member, request: &UpdateMemberRequest) -> bool {
+    request
+        .current_role
+        .is_some_and(|role| role != member.role())
+        || request.current_permissions.as_ref().is_some_and(|seen| {
+            let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
+            let stored: BTreeSet<&str> = member.permissions().iter().map(|p| p.as_str()).collect();
+            seen != stored
+        })
 }
 
 #[cfg(test)]
@@ -127,6 +143,8 @@ mod tests {
             role,
             permissions: granted
                 .map(|values| values.iter().map(|value| value.to_string()).collect()),
+            current_role: None,
+            current_permissions: None,
         }
     }
 
@@ -689,5 +707,84 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_save_over_a_changed_member_conflicts_and_writes_nothing() {
+        for (role, granted) in [
+            (None, Some(["ticket:read", "partner:read"].as_slice())),
+            (Some(Role::Owner), None),
+            (None, Some(["partner:read"].as_slice())),
+        ] {
+            let s = setup(Role::Restricted, &["partner:read"]);
+
+            let result = s
+                .usecase
+                .handle(
+                    &owner_of(&s.company, s.owner_id),
+                    UpdateMemberRequest {
+                        current_role: Some(Role::Restricted),
+                        current_permissions: Some(vec![
+                            "partner:read".to_string(),
+                            "ticket:read".to_string(),
+                        ]),
+                        ..request(s.member.id(), role, granted)
+                    },
+                )
+                .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ));
+            assert_eq!(s.companies.stored(s.company.id()), Some(s.company.clone()));
+            assert!(s.companies.actions().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_over_a_changed_role_conflicts() {
+        let s = setup(Role::Restricted, &[]);
+
+        let result = s
+            .usecase
+            .handle(
+                &owner_of(&s.company, s.owner_id),
+                UpdateMemberRequest {
+                    current_role: Some(Role::Owner),
+                    ..request(s.member.id(), None, Some(&["partner:read"]))
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+        assert!(s.companies.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_values_still_stored_are_accepted_in_any_order() {
+        let s = setup(Role::Restricted, &["partner:read", "ticket:read"]);
+
+        let updated = s
+            .usecase
+            .handle(
+                &owner_of(&s.company, s.owner_id),
+                UpdateMemberRequest {
+                    current_role: Some(Role::Restricted),
+                    current_permissions: Some(vec![
+                        "ticket:read".to_string(),
+                        "partner:read".to_string(),
+                    ]),
+                    ..request(s.member.id(), None, Some(&["partner:read"]))
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(updated.data.permissions(), &permissions(&["partner:read"]));
+        assert_eq!(s.companies.actions().len(), 1);
     }
 }

@@ -3,14 +3,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -32,13 +32,15 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useContractCandidates } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
-import { useUpdateSale, type Sale } from "../api/sales";
+import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   changedSaleBody,
+  rereadSaleValues,
+  salePriceDefaults,
   salePriceSchema,
   type SalePriceInput,
   type SalePriceValues,
@@ -74,8 +76,28 @@ export function noContractText(buyer: string | null, harvest: string | null): st
   return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a safra ${harvest ?? "Safra removida"}.`;
 }
 
+export function pricedForText(buyer: string | null): string {
+  return `Venda precificada para ${buyer ?? REMOVED_PARTNER_LABEL}.`;
+}
+
 export function saleDialogDescription(sale: Pick<Sale, "quantity" | "product_name" | "harvest_id" | "harvest_name" | "sold_on">): string {
   return `${sacksText(sale.quantity)} de ${productAndHarvest(sale)} · ${formatCalendarDate(sale.sold_on)}`;
+}
+
+export function currentBuyerText(sale: Pick<Sale, "buyer_id" | "buyer_name">): string {
+  return `Hoje: ${sale.buyer_id === null ? "sem comprador" : (sale.buyer_name ?? REMOVED_PARTNER_LABEL)}`;
+}
+
+export function currentPricingText(
+  sale: Pick<Sale, "price_per_sack" | "contract_id" | "contract_number">,
+): string | null {
+  if (sale.contract_id !== null) return sale.contract_number ? `Hoje: contrato ${sale.contract_number}` : "Hoje: contrato de venda";
+  return sale.price_per_sack === null ? null : `Hoje: ${formatMoney(sale.price_per_sack)} por saca`;
+}
+
+function sameSalePricing(sale: Sale, values: Pick<SalePriceInput, "mode" | "price" | "contract">): boolean {
+  if (sale.contract_id !== null) return values.mode === "contract" && values.contract === sale.contract_id;
+  return values.mode === "typed" && values.price === sale.price_per_sack;
 }
 
 const API_ERRORS: ApiErrorOptions<SalePriceInput> = {
@@ -113,17 +135,13 @@ function SalePriceForm({
   const form = useForm<SalePriceInput, unknown, SalePriceValues>({
     resolver: zodResolver(salePriceSchema),
     mode: "onTouched",
-    defaultValues: {
-      buyer: sale.buyer_id,
-      mode: sale.contract_id ? "contract" : "typed",
-      price: sale.price_per_sack,
-      contract: sale.contract_id,
-    },
+    defaultValues: salePriceDefaults(sale),
   });
   const [buyer, mode, price, contract] = useWatch({ control: form.control, name: ["buyer", "mode", "price", "contract"] });
+  const seen = useRef(sale);
+  const [reread, setReread] = useState<Sale | null>(null);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const [priceTyped, setPriceTyped] = useState(false);
   const [buyerName, setBuyerName] = useState<string | null>(sale.buyer_name);
   const canReadContracts = useCan("contract:read");
   const withoutHarvest = sale.harvest_id === null;
@@ -139,6 +157,35 @@ function SalePriceForm({
     form.setFocus("buyer");
   }, [form]);
 
+  const takeReread = useCallback(
+    (fresh: Sale) => {
+      const before = seen.current;
+      if (
+        before.buyer_id === fresh.buyer_id &&
+        before.price_per_sack === fresh.price_per_sack &&
+        before.contract_id === fresh.contract_id
+      ) {
+        return;
+      }
+      const values = form.getValues();
+      const next = rereadSaleValues(values, before, fresh);
+      seen.current = fresh;
+      setReread(fresh);
+      if (next.buyer !== values.buyer) {
+        form.setValue("buyer", next.buyer);
+        setBuyerName(fresh.buyer_name);
+      }
+      if (next.mode !== values.mode) form.setValue("mode", next.mode);
+      if (next.price !== values.price) form.setValue("price", next.price);
+      if (next.contract !== values.contract) form.setValue("contract", next.contract);
+    },
+    [form],
+  );
+
+  useEffect(() => {
+    takeReread(sale);
+  }, [sale, takeReread]);
+
   let line: string | null = null;
   if (mode === "typed" && typeof price === "number" && price > 0) {
     line = `Valor: ${formatMoney(valueOf(sale.quantity, price))}. ${spotDueSentence(sale.sold_on, "receber")}`;
@@ -151,17 +198,26 @@ function SalePriceForm({
   }
   const polite = usePoliteText(line ?? "");
 
-  const refresh = () => {
-    const closes = blocking?.refresh === "close";
+  const refresh = async () => {
+    const shown = blocking;
     setBlocking(null);
-    void queryClient.invalidateQueries({ queryKey: saleKeys.all });
     void queryClient.invalidateQueries({ queryKey: contractKeys.all });
-    if (closes) onCancel();
+    if (shown?.refresh === "close") {
+      void queryClient.invalidateQueries({ queryKey: saleKeys.all });
+      onCancel();
+      return;
+    }
+    try {
+      takeReread(await queryClient.fetchQuery({ ...saleQueryOptions(sale.id), staleTime: 0 }));
+    } catch {
+      setBlocking(shown);
+    }
+    void queryClient.invalidateQueries({ queryKey: saleKeys.all });
   };
 
   const onSubmit = async (body: SalePriceValues) => {
     setBlocking(null);
-    const changed = changedSaleBody(body, sale);
+    const changed = changedSaleBody(body, seen.current);
     if (!changed) {
       notify.success(SALE_PRICE_TEXTS.saved);
       onDone();
@@ -183,9 +239,16 @@ function SalePriceForm({
       }
       throw error;
     }
-    notify.success(updated.status === "priced" ? SALE_PRICE_TEXTS.priced : SALE_PRICE_TEXTS.saved);
+    const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);
+    notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
     onDone();
   };
+
+  const buyerNow = reread && reread.buyer_id !== buyer ? currentBuyerText(reread) : null;
+  const pricingNow =
+    reread && currentPricingText(reread) !== null && !sameSalePricing(reread, { mode, price, contract })
+      ? currentPricingText(reread)
+      : null;
 
   const contractNote =
     withoutHarvest || noCandidates ? (
@@ -199,7 +262,7 @@ function SalePriceForm({
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
       {blocking ? (
         blocking.refresh ? (
-          <RefreshAlert message={blocking.message} onRefresh={refresh} />
+          <RefreshAlert message={blocking.message} onRefresh={() => void refresh()} />
         ) : (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
@@ -211,6 +274,7 @@ function SalePriceForm({
         control={form.control}
         name="buyer"
         label={SALE_PRICE_TEXTS.buyer}
+        note={buyerNow}
         render={({ field, controlProps }) => (
           <PartnerCombobox
             {...controlProps}
@@ -234,7 +298,7 @@ function SalePriceForm({
           { value: "typed", label: SALE_PRICE_TEXTS.typed },
           { value: "contract", label: SALE_PRICE_TEXTS.contract, disabled: withoutHarvest },
         ]}
-        note={withoutHarvest ? contractNote : undefined}
+        note={withoutHarvest ? contractNote : pricingNow}
         onValueChange={(next) =>
           setAnnouncement(next === "contract" ? SALE_PRICE_TEXTS.contractShown : SALE_PRICE_TEXTS.typedShown)
         }
@@ -246,16 +310,12 @@ function SalePriceForm({
           name="price"
           label={SALE_PRICE_TEXTS.price}
           render={({ field, controlProps }) => (
-            <PrefilledMoneyInput
+            <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              replaceable={!priceTyped}
-              onChange={(next) => {
-                setPriceTyped(true);
-                field.onChange(next);
-              }}
+              onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={SALE_PRICE_TEXTS.perSack}
               className="sm:max-w-60"
