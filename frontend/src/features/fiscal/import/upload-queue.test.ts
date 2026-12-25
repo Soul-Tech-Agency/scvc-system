@@ -1,6 +1,7 @@
 import { HttpResponse, http as rawHttp } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { endSharedSession } from "@/lib/active-company";
 import { ApiError, networkError } from "@/lib/api/api-error";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -205,6 +206,37 @@ describe("upload errors", () => {
       code: "network",
       message: "O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.",
     });
+  });
+
+  it.each([
+    ["is stored", 201, "onload"],
+    ["is refused", 422, "onload"],
+    ["is cut", 0, "onerror"],
+  ] as const)("tells nothing after Sair when an upload %s", async (_name, status, event) => {
+    const request = {
+      status,
+      responseText: JSON.stringify({ data: aRow() }),
+      upload: {},
+      open: vi.fn(),
+      setRequestHeader: vi.fn(),
+      getResponseHeader: () => null,
+      send: vi.fn(),
+      onload: () => undefined,
+      onerror: () => undefined,
+    };
+    vi.stubGlobal("XMLHttpRequest", function XMLHttpRequest() {
+      return request;
+    });
+    const told = vi.fn();
+    void uploadFile("b1", file("a.xml"), "key").then(told, told);
+    vi.unstubAllGlobals();
+    expect(request.send).toHaveBeenCalledTimes(1);
+
+    endSharedSession();
+    request[event]();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(told).not.toHaveBeenCalled();
   });
 
   it.each([
