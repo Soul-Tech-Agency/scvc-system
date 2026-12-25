@@ -24,7 +24,7 @@ export function AppHeader({
 
   return (
     <header className="@container/header sticky top-0 z-10 shrink-0 border-b bg-background print:hidden">
-      <div className="flex min-h-[calc(3.5rem-1px)] items-center gap-2 px-4 md:px-6 @max-[18rem]/header:flex-wrap @max-[18rem]/header:gap-y-0">
+      <div className="flex min-h-[calc(3.5rem-1px)] items-center gap-2 px-4 md:px-6 @max-[18rem]/header:flex-wrap @max-[18rem]/header:gap-0 @max-[18rem]/header:px-2">
         <Tooltip>
           <TooltipTrigger asChild>
             <SidebarTrigger
