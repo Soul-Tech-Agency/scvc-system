@@ -151,7 +151,6 @@ pub struct SettlementData {
     offset_purpose: Option<String>,
     /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was
     /// removed. "Pago com cartão de outra pessoa: {rótulo}"
-    #[schema(required = true)]
     card_label: Option<SettlementCardLabelData>,
     /// A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
     /// "Baixas" lists only the others (#140)

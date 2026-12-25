@@ -101,7 +101,6 @@ pub struct InstallmentData {
     status: String,
     overdue: bool,
     /// Who paid it and will be paid back: `open` is owed to them (ADR 0053)
-    #[schema(required = true)]
     reimbursement: Option<InstallmentReimbursementData>,
 }
 
