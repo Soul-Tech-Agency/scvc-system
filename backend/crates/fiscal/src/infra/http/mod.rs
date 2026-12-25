@@ -1737,6 +1737,110 @@ mod tests {
         }
     }
 
+    async fn issued_and_canceled(api: &Api, pool: &PgPool) {
+        let id = issued_id(api).await;
+        reaches(pool, &id, "authorized").await;
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                &format!("/invoices/{id}/cancel"),
+                Some(json!({ "reason": CANCEL_REASON })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_last_number_below_a_note_of_the_series_is_refused_in_its_environment(pool: PgPool) {
+        for (environment, name, last, next) in [
+            (
+                "homologation",
+                "homologação",
+                "last_homologation_number",
+                "next_number",
+            ),
+            (
+                "production",
+                "produção",
+                "last_production_number",
+                "next_production_number",
+            ),
+        ] {
+            let api = api(&pool).await;
+            ready_to_issue(&api).await;
+            if environment == "production" {
+                let (status, body) = api
+                    .owner(
+                        Method::POST,
+                        "/fiscal-profile/environment",
+                        Some(json!({ "environment": environment })),
+                    )
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+            }
+            issued_and_canceled(&api, &pool).await;
+            issued_and_canceled(&api, &pool).await;
+            let save = |body: Value| api.owner(Method::PATCH, "/fiscal-profile", Some(body));
+            let (status, body) = save(json!({ "series": 2 })).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+
+            for number in [0, 1] {
+                let (status, body) = save(json!({ "series": 1, last: number })).await;
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+                assert_eq!(
+                    body["error"],
+                    json!({
+                        "code": "invalid",
+                        "field": last,
+                        "message": format!(
+                            "Este sistema já tem a nota nº 2 nesta série em {name}. \
+                             Informe um número igual ou maior."
+                        )
+                    })
+                );
+            }
+            let (_, kept) = api.owner(Method::GET, "/fiscal-profile", None).await;
+            assert_eq!(kept["data"]["series"], 2);
+            assert_eq!(kept["data"][next], Value::Null);
+
+            let (status, body) = save(json!({ "series": 1 })).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let (status, body) = save(json!({ last: 1 })).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(body["error"]["field"], last);
+
+            let (status, body) = save(json!({ last: 2 })).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["data"][next], 3);
+            let id = issued_id(&api).await;
+            let (_, note) = api
+                .owner(Method::GET, &format!("/invoices/{id}"), None)
+                .await;
+            assert_eq!(note["data"]["series"], "1");
+            assert_eq!(note["data"]["number"], "3");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_saves_at_once_keep_the_counter_above_the_notes_of_its_series(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        issued_and_canceled(&api, &pool).await;
+        issued_and_canceled(&api, &pool).await;
+        let save = |body: Value| api.owner(Method::PATCH, "/fiscal-profile", Some(body));
+        assert_eq!(save(json!({ "series": 2 })).await.0, StatusCode::OK);
+
+        let ((low, _), (right, _)) = tokio::join!(
+            save(json!({ "series": 1, "last_homologation_number": 0 })),
+            save(json!({ "series": 1, "last_homologation_number": 2 })),
+        );
+
+        assert_eq!(low, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(right, StatusCode::OK);
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 3);
+    }
+
     #[sqlx::test(migrations = false)]
     async fn two_requests_for_the_same_sale_at_once_issue_one_note(pool: PgPool) {
         let api = api(&pool).await;
