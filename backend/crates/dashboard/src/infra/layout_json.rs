@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
+use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use shared_kernel::DomainError;
@@ -44,7 +45,7 @@ pub struct CardJson {
     width: i64,
     format: String,
     formula: Value,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_grid")]
     grid: Option<GridJson>,
     #[serde(default, deserialize_with = "present")]
     model: Option<Option<String>>,
@@ -68,6 +69,12 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
+/// Reads an object only: serde also takes a list for a struct.
+fn present_grid<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<GridJson>, D::Error> {
+    let object = Map::<String, Value>::deserialize(deserializer)?;
+    present(Value::Object(object)).map_err(D::Error::custom)
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredLayoutJson {
@@ -89,7 +96,7 @@ pub struct UnsupportedCardJson {
     kind: UnsupportedKind,
     title: Option<String>,
     width: Option<i64>,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_grid")]
     grid: Option<GridJson>,
     #[serde(default, deserialize_with = "present")]
     phone: Option<i64>,
