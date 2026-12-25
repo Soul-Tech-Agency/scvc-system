@@ -28,6 +28,7 @@ import {
 import type { Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
+import { cardsInPlace } from "../lib/grid/placed-cards";
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isKnownValue } from "../lib/known-value";
 import {
@@ -64,7 +65,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     visibleNavigation(active.company.kind, active.membership).some((group) => group.id === "summary");
   const layout = useDashboard();
   const cache = useDashboardCache();
-  const cards = layout.data?.cards ?? [];
+  const placed = cardsInPlace(layout.data?.cards ?? []);
+  const cards = placed.map(({ card }) => card);
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
   const wantsNames = cards.some((card) => {
@@ -274,10 +276,14 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           evaluatedAt={values.data?.evaluated_at ?? null}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
-          onOrganize={() => {
-            setOrganizing(layout.data);
-            focusNext(findHeading);
-          }}
+          onOrganize={
+            cards.some((card) => card.grid)
+              ? undefined
+              : () => {
+                  setOrganizing(layout.data);
+                  focusNext(findHeading);
+                }
+          }
           onRestore={canRead ? () => setRestoring(true) : undefined}
         />
         {valuesFailed && isBusy(values.error) ? (
@@ -299,7 +305,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           <ErrorAlert message={PANEL.valuesFailed} onRetry={() => void values.refetch()} />
         ) : null}
         <DashboardGrid
-          cards={cards}
+          placed={placed}
           values={values.data}
           catalog={catalog.data}
           fetching={values.isFetching}

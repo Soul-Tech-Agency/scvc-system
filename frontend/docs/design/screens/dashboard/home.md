@@ -85,7 +85,16 @@ Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the coun
 
 ### The grid
 
-A 3-column grid on 1024 px and wider; 2 columns from 640 to 1023 px (a card of width 3 spans both); one column below 640 px. Each card's `width` (1, 2, 3) is how many columns it spans; the order of the layout is the reading order, left to right and then down. `gap-4`. The card itself is specified in `card.md`.
+The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Rows have a fixed height of `5rem` (80 px, proposed) with `gap-4`, so 2 rows are 176 px: a card never changes height when its value arrives.
+
+- **A card without a place** (every card of release 1) is placed when the page opens: width 1, 2 or 3 is 4, 8 or 12 cells; 2 rows, or 3 with one line per harvest; left to right in the stored order, after the last row of the cards that have a place. **Nothing is written.**
+- **Empty cells and empty rows stay as stored.** Closing the empty rows waits for the user (D-3).
+- **Order:** the cards are in the DOM by row, then by column, so what is read and what Tab follows is what is seen, on every width.
+- **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of its own rows (at most 3), and nothing is hidden.
+- **A card with a place** makes "Organizar cards" leave the ⋯ menu: the stored order no longer moves anything.
+- A save sends the cards in reading order, with the places they came with.
+
+The card itself is specified in `card.md`.
 
 ## No card: the ready-made dashboard (AC-61 to AC-68)
 
@@ -223,9 +232,9 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 
 ## Responsive behavior
 
-- **Below 640 px (360 px target):** one column; every card full width whatever its `width`; the toolbar as described; touch targets 44 px (⋯ at 44 px); the card's lines never scroll horizontally; the long titles wrap to two lines then cut with an ellipsis (the full title is the `title` attribute and the accessible name).
-- **640 to 1023 px:** two columns; a `width: 3` card spans both, a `width: 2` card spans both too.
-- **1024 px and up:** three columns as stored.
+- **Below 640 px (360 px target):** one column; every card full width whatever its `width`; the toolbar as described; touch targets 44 px (⋯ at 44 px); the card's lines never scroll horizontally; the long titles wrap and are never cut.
+- **640 to 1023 px:** two columns; a card wider than 6 cells spans both.
+- **1024 px and up:** the 12-column grid.
 - The reorder mode is one column on a phone and the same grid elsewhere.
 - Reflow at 320 px and 400 % zoom: one column, nothing clipped.
 - Dark mode: semantic tokens only.
@@ -249,6 +258,7 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 | AC-62 to AC-65, AC-67, AC-68 (never empty, one fill, failure, nothing yet, starting over) | No card, Voltar ao dashboard pronto, `suggestions.md` |
 | AC-5 (reorder, edit, remove; saved for that member and company only) | Organizar, Card menu, Actions |
 | AC-6 (each card on its own; "Não foi possível calcular."; "Tentar de novo"; "Atualizado às 14:32") | States of the section, `card.md` |
+| AC-70, AC-71 (the opening only: every card on the grid, nothing written) | The grid |
 | AC-15 (only the member's own dashboard) | Permissions (no screen shows another member's) |
 | AC-16 (a lost permission keeps the card) | Permissions, `card.md` |
 | AC-17 (catalog follows the kind) | Permissions |

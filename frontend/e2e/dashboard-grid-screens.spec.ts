@@ -1,0 +1,184 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
+import {
+  aCard,
+  aCatalog,
+  aValue,
+  anUnsupportedCard,
+  BALANCE,
+  cardId,
+  IDS,
+  PAYABLE,
+  RECEIVABLE,
+} from "@/features/dashboard/test/dashboard-factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+
+const NOTHING = { value: null, unit: null };
+const LONG = "Total a receber menos tudo o que falta pagar, com título longo";
+const CORN_STOCK: Formula = { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } };
+const LONG_FORMULA: Formula = {
+  op: "sub",
+  args: [{ op: "add", args: [BALANCE, RECEIVABLE, BALANCE, RECEIVABLE] }, { op: "add", args: [PAYABLE, PAYABLE] }],
+};
+const HARVESTS = Array.from({ length: 8 }, (_, index) => ({
+  id: `01960000-0000-7000-8000-0000000005${String(index).padStart(2, "0")}`,
+  name: `Milho safra ${index + 1} de 2026/27`,
+  crop: "milho",
+}));
+
+const CARDS: LayoutCard[] = [
+  aCard(1, { title: "Saldo das contas" }),
+  aCard(2, { title: LONG, formula: LONG_FORMULA }),
+  aCard(3, { title: "Estoque · Milho", formula: CORN_STOCK }),
+  aCard(4, { title: "Preço da soja", width: 2 }),
+  aCard(5, { title: "Cálculo com falha" }),
+  aCard(6, { title: "Dado reservado", width: 3 }),
+  anUnsupportedCard(7),
+  aCard(8, { title: "Relação", formula: { op: "div", args: [BALANCE, RECEIVABLE] } }),
+];
+const PLACED: LayoutCard[] = [
+  aCard(1, { title: "Saldo das contas", grid: { x: 9, y: 0, w: 3, h: 2 } }),
+  aCard(2, { title: LONG, formula: LONG_FORMULA, grid: { x: 0, y: 0, w: 3, h: 2 } }),
+  aCard(3, { title: "Estoque · Milho", formula: CORN_STOCK, grid: { x: 3, y: 0, w: 6, h: 6 } }),
+  aCard(4, { title: "Preço da soja", grid: { x: 0, y: 2, w: 3, h: 2 } }),
+  aCard(5, { title: "Cálculo com falha", grid: { x: 9, y: 3, w: 3, h: 2 } }),
+  aCard(6, { title: "Dado reservado", grid: { x: 0, y: 4, w: 3, h: 2 } }),
+  { ...anUnsupportedCard(7), grid: { x: 0, y: 7, w: 12, h: 1 } },
+  aCard(8, { title: "Relação" }),
+];
+
+const VALUES = [
+  aValue({ id: cardId(1), value: "-90071992547409.90" }),
+  aValue({ id: cardId(2), value: "-9876543210.99", unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "sc"] }] }),
+  aValue({
+    ...NOTHING,
+    id: cardId(3),
+    harvests: HARVESTS,
+    lines: HARVESTS.map((harvest) => ({ harvest, value: "123456789.00", unit: "sc" as const })),
+  }),
+  aValue({ ...NOTHING, id: cardId(4), state: "unavailable", reason: { code: "not_served" } }),
+  aValue({ ...NOTHING, id: cardId(5), state: "failed" }),
+  aValue({ ...NOTHING, id: cardId(6), state: "no_permission" }),
+  aValue({ ...NOTHING, id: cardId(8), state: "division_by_zero" }),
+];
+
+async function open(page: Page, cards: LayoutCard[], held: Promise<void> = Promise.resolve()): Promise<string[]> {
+  const calls = await mockApi(page, {
+    ...signedIn({ companies: [owner] }),
+    "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
+    "GET /dashboard/values": async () => {
+      await held;
+      return {
+        status: 200,
+        body: { data: { version: 1, evaluated_at: "2026-12-24T17:32:00Z", cards: VALUES } },
+      };
+    },
+    "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
+  });
+  await storeActiveCompany(page, owner.id);
+  await page.goto("/painel");
+  await waitForHydration(page);
+  return calls;
+}
+
+function readCards(page: Page) {
+  return page.locator("section[data-narrow]").evaluateAll((sections) =>
+    sections.map((section) => {
+      const { left, top, right, bottom } = section.getBoundingClientRect();
+      const cutItems = [...section.querySelectorAll<HTMLElement>("[data-card-item]")].map((item) => {
+        const region = item.closest(".\\@container")!.getBoundingClientRect();
+        const box = item.getBoundingClientRect();
+        const isInside = box.right <= region.right + 1 && box.bottom <= region.bottom + 1;
+        return { isInside, isOutside: region.height < 1 || box.left >= region.right - 1, isWide: item.scrollWidth > item.clientWidth + 1 };
+      });
+      const lineCut = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")].some(
+        (text) => text.scrollHeight > text.clientHeight + 1,
+      );
+      return {
+        title: section.querySelector("h3")?.textContent ?? "",
+        left: Math.round(left),
+        top: Math.round(top),
+        right: Math.round(right),
+        bottom: Math.round(bottom),
+        halfShown: cutItems.filter((item) => !item.isInside && !item.isOutside).length,
+        tooWide: cutItems.filter((item) => item.isWide).length,
+        hides: lineCut || cutItems.some((item) => item.isOutside),
+        offersAll: [...section.querySelectorAll("button")].some((button) => button.textContent === "Ver tudo"),
+      };
+    }),
+  );
+}
+
+type Seen = Awaited<ReturnType<typeof readCards>>;
+
+function expectSound(cards: Seen, width: number) {
+  cards.forEach((card, index) => {
+    expect(card.halfShown, `${card.title}: a line shown by half`).toBe(0);
+    expect(card.tooWide, `${card.title}: a text wider than the card`).toBe(0);
+    expect(card.offersAll, `${card.title}: what is hidden is announced`).toBe(card.hides);
+    if (width < 1024) expect(card.hides, `${card.title}: nothing hidden`).toBe(false);
+    for (const other of cards.slice(index + 1)) {
+      const overlap =
+        card.left < other.right && other.left < card.right && card.top < other.bottom && other.top < card.bottom;
+      expect(overlap, `${card.title} over ${other.title}`).toBe(false);
+    }
+  });
+  const seen = [...cards].sort((a, b) => a.top - b.top || a.left - b.left);
+  expect(cards.map((card) => card.title)).toEqual(seen.map((card) => card.title));
+}
+
+test.describe("the dashboard's grid (G3a)", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const width of [360, 768, 1024, 1440]) {
+      for (const [name, layout] of [["old", CARDS], ["placed", PLACED]] as const) {
+        test(`shows ${name} cards whole at ${width} px in ${colorScheme}`, async ({ page }) => {
+          await page.emulateMedia({ colorScheme });
+          await page.setViewportSize({ width, height: 900 });
+          const calls = await open(page, layout);
+          await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+          await page.evaluate(() => document.fonts.ready);
+          await expect(async () => expectSound(await readCards(page), width)).toPass({ timeout: 5000 });
+          expect(await readCards(page)).toHaveLength(8);
+          expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+          expect(await wcagViolations(page)).toEqual([]);
+          expect(calls.filter((call) => /^(PUT|POST) \/dashboard/.test(call))).toEqual([]);
+        });
+      }
+    }
+  }
+
+  test("keeps every card in its place while the values arrive", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    let release = () => {};
+    await open(page, CARDS, new Promise((resolve) => (release = resolve)));
+    await expect(page.locator("section[data-narrow]")).toHaveCount(8);
+    await page.evaluate(() => document.fonts.ready);
+    const placesOf = (cards: Seen) => {
+      const [first] = cards;
+      return cards.map(({ title, left, top, right, bottom }) => [title, left, top - first.top, right, bottom - first.top]);
+    };
+    const before = placesOf(await readCards(page));
+    release();
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    expect(placesOf(await readCards(page))).toEqual(before);
+  });
+
+  test("opens everything that doesn't fit with the keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await open(page, CARDS);
+    const seeAll = page.getByRole("button", { name: `Ver tudo: ${LONG}` });
+    await seeAll.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: LONG });
+    await expect(dialog).toContainText("Atenção: este card combina unidades diferentes (R$ e sc).");
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(seeAll).toBeFocused();
+  });
+});

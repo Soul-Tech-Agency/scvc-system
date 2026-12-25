@@ -25,7 +25,7 @@ export function DashboardToolbar({
   evaluatedAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
-  onOrganize: () => void;
+  onOrganize?: () => void;
   onRestore?: () => void;
 }) {
   const fullId = useId();
@@ -73,13 +73,15 @@ export function DashboardToolbar({
             </Button>
           )}
         </div>
-        <ActionsMenu
-          label={PANEL.menu}
-          entries={[
-            { kind: "action", label: PANEL.organize, onSelect: onOrganize },
-            ...(onRestore ? [{ kind: "destructive" as const, label: PANEL.restore, onSelect: onRestore }] : []),
-          ]}
-        />
+        {onOrganize || onRestore ? (
+          <ActionsMenu
+            label={PANEL.menu}
+            entries={[
+              ...(onOrganize ? [{ kind: "action" as const, label: PANEL.organize, onSelect: onOrganize }] : []),
+              ...(onRestore ? [{ kind: "destructive" as const, label: PANEL.restore, onSelect: onRestore }] : []),
+            ]}
+          />
+        ) : null}
       </div>
       {isFull ? (
         <p id={fullId} className="text-sm text-muted-foreground">

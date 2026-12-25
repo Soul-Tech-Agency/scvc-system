@@ -327,14 +327,16 @@ export function CardEditorForm({
           />
           <FieldSet className="min-w-0 lg:col-span-2 lg:max-w-2xl">
             <FieldLegend>{EDITOR.look}</FieldLegend>
-            <RadioField
-              control={control}
-              name="width"
-              legend={EDITOR.size}
-              options={SIZES}
-              description={EDITOR.sizeHelp}
-              className="grid gap-2 sm:grid-cols-3"
-            />
+            {layout.cards[position]?.grid ? null : (
+              <RadioField
+                control={control}
+                name="width"
+                legend={EDITOR.size}
+                options={SIZES}
+                description={EDITOR.sizeHelp}
+                className="grid gap-2 sm:grid-cols-3"
+              />
+            )}
             <FormField
               control={control}
               name="format"

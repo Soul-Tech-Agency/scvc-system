@@ -102,6 +102,8 @@ export const CONFLICT = {
 
 export const CARD = {
   loading: "Calculando…",
+  seeAll: "Ver tudo",
+  seeAllName: (title: string) => `Ver tudo: ${title}`,
   unsupported: "Este card foi criado em uma versão mais nova do sistema. Atualize a página para ver.",
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",

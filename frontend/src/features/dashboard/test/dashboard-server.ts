@@ -37,6 +37,10 @@ const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEX
 const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O painel já tem cards." };
 const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
 
+function storedModel(card: LayoutCard | undefined): string | undefined {
+  return card?.kind === "number" ? card.model : undefined;
+}
+
 function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: LayoutCard[] } | Failure {
   const kept = new Map(stored.filter((card) => card.kind === "unsupported").map((card) => [card.id, card]));
   const refusal = (id: string) => (stored.some((card) => card.id === id && !kept.has(id)) ? OUTDATED : MALFORMED);
@@ -47,8 +51,15 @@ function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: Layou
   const cards: LayoutCard[] = [];
   for (const card of body.cards) {
     const own = kept.get(card.id);
-    if (card.kind === "unsupported" ? !own : own) return card.kind === "unsupported" ? refusal(card.id) : MALFORMED;
-    cards.push(own ?? card);
+    if (card.kind === "unsupported") {
+      if (!own) return refusal(card.id);
+      cards.push({ ...own, grid: card.grid ?? own.grid, phone: card.phone ?? own.phone });
+    } else {
+      if (own) return MALFORMED;
+      const before = stored.find((item) => item.id === card.id);
+      const { grid = before?.grid, phone = before?.phone, model, ...fields } = card;
+      cards.push({ ...fields, grid, phone, model: model === null ? undefined : (model ?? storedModel(before)) });
+    }
     kept.delete(card.id);
   }
   let next = 0;

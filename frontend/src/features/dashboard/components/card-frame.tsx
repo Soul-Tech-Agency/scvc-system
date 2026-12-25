@@ -1,9 +1,36 @@
-import type { ReactNode } from "react";
+"use client";
 
+import { useState, type CSSProperties, type ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
 import { Card as CardBox, CardAction, CardContent, CardHeader } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 import { cardTitleId } from "../lib/focus-card";
+import type { Place } from "../lib/grid/geometry";
+import { CARD } from "../lib/texts";
+import { useOverflow } from "../lib/use-overflow";
+
+export const CLAMPED = { "data-card-item": "", "data-card-clamp": "", className: "lg:line-clamp-(--lines)" };
+const HALF_WIDTH = 6;
+const NARROW_WIDTH = 4;
+const TALLEST_RESERVED = 3;
+
+function linesFor(h: number): number {
+  return h <= 2 ? 1 : (h - 2) * 3;
+}
+
+function placeStyle({ x, y, w, h }: Place): CSSProperties {
+  const reserved = Math.min(h, TALLEST_RESERVED);
+  return {
+    "--col": `${x + 1} / span ${w}`,
+    "--row": `${y + 1} / span ${h}`,
+    "--reserved": `${reserved * 5 + reserved - 1}rem`,
+    "--lines": linesFor(h),
+    "--state-lines": linesFor(h) + 2,
+  } as CSSProperties;
+}
 
 export function CardFrame({
   id,
@@ -11,7 +38,8 @@ export function CardFrame({
   menu,
   busy = false,
   dimmed = false,
-  className,
+  place,
+  action,
   children,
 }: {
   id: string;
@@ -19,25 +47,83 @@ export function CardFrame({
   menu?: ReactNode;
   busy?: boolean;
   dimmed?: boolean;
-  className?: string;
+  place?: Place;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = cardTitleId(id);
+  const [open, setOpen] = useState(false);
+  const { ref, overflows } = useOverflow(place !== undefined);
   return (
-    <section aria-labelledby={titleId} aria-busy={busy || undefined} className={cn("min-w-0", className)}>
-      <CardBox size="sm" className="h-full border shadow-none ring-0">
+    <section
+      ref={ref}
+      aria-labelledby={titleId}
+      aria-busy={busy || undefined}
+      data-narrow={place ? place.w < NARROW_WIDTH : undefined}
+      style={place ? placeStyle(place) : undefined}
+      className={cn(
+        "group/place min-w-0",
+        place && "max-lg:min-h-(--reserved) lg:col-(--col) lg:row-(--row) lg:min-h-0",
+        place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
+      )}
+    >
+      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0">
         <CardHeader>
           <h3
             id={titleId}
             tabIndex={-1}
             title={title}
-            className="line-clamp-2 rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-card-clamp=""
+            className={cn(
+              "rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              place && "lg:line-clamp-2",
+            )}
           >
             {title}
           </h3>
           {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
         </CardHeader>
-        <CardContent className={cn(dimmed && "opacity-60")}>{children}</CardContent>
+        <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "opacity-60")}>
+          <div
+            className={cn(
+              "@container flex flex-col *:w-full *:shrink-0",
+              place && "lg:min-h-0 lg:flex-1 lg:flex-wrap lg:overflow-clip",
+            )}
+          >
+            {children}
+          </div>
+          {action || overflows || open ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-x-3">
+              {action ? (
+                <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden">
+                  {action}
+                </div>
+              ) : null}
+              {overflows || open ? (
+                <Dialog open={open} onOpenChange={setOpen}>
+                  <DialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="h-6 px-0"
+                      aria-label={CARD.seeAllName(title)}
+                    >
+                      {CARD.seeAll}
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent aria-describedby={undefined}>
+                    <DialogHeader>
+                      <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+                    </DialogHeader>
+                    <div className="@container flex flex-col text-sm">{children}</div>
+                    {action ? <div>{action}</div> : null}
+                  </DialogContent>
+                </Dialog>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
       </CardBox>
     </section>
   );
