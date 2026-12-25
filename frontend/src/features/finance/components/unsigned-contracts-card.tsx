@@ -58,7 +58,7 @@ function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
       <ErrorAlert
         message={NOTICES_TEXTS.error}
         onRetry={() => void count.refetch()}
-        className="wrap-anywhere *:min-w-0 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal"
+        className="wrap-anywhere *:min-w-0 [&_button]:h-auto [&_button]:min-h-9 max-md:[&_button]:min-h-11 [&_button]:max-w-full [&_button]:whitespace-normal"
       />
     );
   }
