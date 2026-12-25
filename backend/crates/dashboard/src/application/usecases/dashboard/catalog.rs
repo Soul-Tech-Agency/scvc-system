@@ -5,10 +5,14 @@ use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, UseCaseError, now};
 
 use super::member;
-use crate::application::ports::catalog_options::{AccountOption, CatalogOptions, ProductOption};
+use crate::application::catalog::reads_payroll;
+use crate::application::ports::catalog_options::{
+    AccountOption, CatalogOptions, CategoryOption, ProductOption,
+};
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
 use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::ready_chart::ChartId;
 
 pub struct GetDashboardCatalogRequest {
     pub company_kind: CompanyKind,
@@ -16,6 +20,8 @@ pub struct GetDashboardCatalogRequest {
 
 pub struct DashboardCatalog {
     pub metrics: Vec<Metric>,
+    pub charts: Vec<ChartId>,
+    pub categories: Vec<CategoryOption>,
     pub accounts: Vec<AccountOption>,
     pub products: Vec<ProductOption>,
     pub harvests: Vec<Harvest>,
@@ -47,6 +53,19 @@ impl GetDashboardCatalogUseCase {
             .copied()
             .filter(|metric| metric.offered_to(actor, request.company_kind))
             .collect();
+        let charts = ChartId::ALL
+            .iter()
+            .copied()
+            .filter(|chart| chart.readable_by(actor))
+            .collect();
+        let categories = if actor.has("category:read") {
+            let sees_payroll = reads_payroll(actor);
+            let mut categories = self.options.categories(company_id).await?;
+            categories.retain(|category| sees_payroll || !category.is_payroll);
+            categories
+        } else {
+            Vec::new()
+        };
         let accounts = if actor.has("account:read") {
             self.options.accounts(company_id).await?
         } else {
@@ -65,6 +84,8 @@ impl GetDashboardCatalogUseCase {
         Ok(GetDashboardCatalogResponse {
             data: DashboardCatalog {
                 metrics,
+                charts,
+                categories,
                 accounts,
                 products,
                 harvests,

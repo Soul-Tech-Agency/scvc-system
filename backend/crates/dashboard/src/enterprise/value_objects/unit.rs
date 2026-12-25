@@ -83,6 +83,15 @@ impl ResultUnit {
         }
     }
 
+    pub fn warned_by(mut self, other: Self) -> Self {
+        for unit in other.mixed {
+            if !self.mixed.contains(&unit) {
+                self.mixed.push(unit);
+            }
+        }
+        self
+    }
+
     pub fn combine(operator: Operator, args: Vec<Self>) -> Self {
         let units: Vec<Unit> = args.iter().map(|arg| arg.unit).collect();
         let unit = match operator {

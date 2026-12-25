@@ -4,11 +4,15 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::chart_data::{
+    DashboardCatalogChartData, DashboardChartCardData, DashboardChartCardInput,
+};
 use crate::application::catalog::CatalogUnit;
 use crate::application::evaluation::card_value::{
     CardState, CardValue, Failure, Shown, Unavailable,
 };
 use crate::application::layout_state::formula_state;
+use crate::application::ports::finance_figures::CategoryKind;
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::usecases::dashboard::StoredLayout;
 use crate::application::usecases::dashboard::catalog::DashboardCatalog;
@@ -128,8 +132,73 @@ pub struct DashboardOperationFormulaData {
     args: Vec<DashboardFormulaData>,
 }
 
-/// A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,
-/// counting the leaf.
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub enum DashboardFunctionData {
+    Sum,
+    Avg,
+    Min,
+    Max,
+    If,
+    IfError,
+    Abs,
+    Round,
+}
+
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardFunctionFormulaData {
+    r#fn: DashboardFunctionData,
+    /// 2 to 12 for `sum`, `avg`, `min` and `max`; for `if`, a comparison and the two sides; 2 for
+    /// `if_error`, the second used only when the first is a division by zero; 1 for `abs`; for
+    /// `round`, the value and a `const` from 0 to 6, the decimal places.
+    #[schema(no_recursion, min_items = 1, max_items = 12)]
+    args: Vec<DashboardFunctionArgData>,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub enum DashboardComparatorData {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardComparisonData {
+    cmp: DashboardComparatorData,
+    #[schema(no_recursion, min_items = 2, max_items = 2)]
+    args: Vec<DashboardFormulaData>,
+}
+
+/// A formula, or the comparison that is the first argument of `if`, and only there.
+#[derive(ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub enum DashboardFunctionArgData {
+    Formula(DashboardFormulaData),
+    Comparison(DashboardComparisonData),
+}
+
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardCardFormulaData {
+    /// Another number card of the same dashboard, by its id: its exact value, before rounding and
+    /// before its `format`, with its filters, its unit and its state.
+    card: Uuid,
+}
+
+/// A leaf (`metric`, `const` or `card`), an operation or a function; at most 12 leaves, every
+/// constant and those of the cards used included, and a depth of at most 24, counting the leaf.
 #[derive(ToSchema)]
 #[serde(untagged)]
 #[allow(dead_code)]
@@ -137,10 +206,12 @@ pub enum DashboardFormulaData {
     Metric(DashboardMetricFormulaData),
     Constant(DashboardConstantFormulaData),
     Operation(DashboardOperationFormulaData),
+    Function(DashboardFunctionFormulaData),
+    Card(DashboardCardFormulaData),
 }
 
 /// A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
-/// from 3 to 12 and `h` from 2 to 6.
+/// from 3 to 12 and `h` from 2 to 6; a `chart`, `w` from 4 to 12 and `h` from 3 to 8.
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -249,6 +320,7 @@ pub struct DashboardUnsupportedCardInput {
 #[allow(dead_code)]
 pub enum DashboardLayoutCardInput {
     Card(DashboardCardInput),
+    Chart(DashboardChartCardInput),
     Unsupported(DashboardUnsupportedCardInput),
 }
 
@@ -289,6 +361,7 @@ impl From<&UnsupportedCard> for DashboardUnsupportedCardData {
 #[serde(untagged)]
 pub enum DashboardLayoutCardData {
     Card(DashboardCardData),
+    Chart(DashboardChartCardData),
     Unsupported(DashboardUnsupportedCardData),
 }
 
@@ -296,6 +369,7 @@ impl From<&Slot> for DashboardLayoutCardData {
     fn from(slot: &Slot) -> Self {
         match slot {
             Slot::Readable(card) => Self::Card(card.into()),
+            Slot::Chart(card) => Self::Chart(card.into()),
             Slot::Unsupported(card) => Self::Unsupported(card.into()),
         }
     }
@@ -402,6 +476,8 @@ pub enum DashboardReasonCodeData {
     NoPricedPurchase,
     NoPricedSale,
     NotServed,
+    CardRemoved,
+    CardNotUsable,
     SourceFailed,
     Deadline,
 }
@@ -474,6 +550,21 @@ pub struct DashboardCardValueData {
     lines: Option<Vec<DashboardLineData>>,
 }
 
+impl DashboardCardValueData {
+    pub fn of_chart(id: Uuid) -> Self {
+        Self {
+            id,
+            state: DashboardCardStateData::Ok,
+            value: None,
+            reason: None,
+            unit: Some(DashboardUnitData::Brl),
+            warnings: Vec::new(),
+            harvests: Vec::new(),
+            lines: None,
+        }
+    }
+}
+
 impl From<&CardValue> for DashboardCardValueData {
     fn from(card: &CardValue) -> Self {
         let mut data = Self {
@@ -525,6 +616,8 @@ impl From<&CardValue> for DashboardCardValueData {
                     }
                     Unavailable::NoPricedSale => DashboardReasonCodeData::NoPricedSale.alone(),
                     Unavailable::NotServed => DashboardReasonCodeData::NotServed.alone(),
+                    Unavailable::CardRemoved => DashboardReasonCodeData::CardRemoved.alone(),
+                    Unavailable::CardNotUsable => DashboardReasonCodeData::CardNotUsable.alone(),
                     Unavailable::NoBoardPrice(product_id) => DashboardReasonData {
                         code: DashboardReasonCodeData::NoBoardPrice,
                         product_id: *product_id,
@@ -643,6 +736,21 @@ pub struct DashboardAccountOptionData {
     name: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DashboardCategoryKindData {
+    Income,
+    Expense,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardCategoryOptionData {
+    id: Uuid,
+    #[schema(example = "Combustível")]
+    name: String,
+    kind: DashboardCategoryKindData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardProductOptionData {
     id: Uuid,
@@ -675,6 +783,8 @@ pub struct DashboardHarvestOptionData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardCatalogData {
     metrics: Vec<DashboardMetricData>,
+    charts: Vec<DashboardCatalogChartData>,
+    categories: Vec<DashboardCategoryOptionData>,
     accounts: Vec<DashboardAccountOptionData>,
     products: Vec<DashboardProductOptionData>,
     harvests: Vec<DashboardHarvestOptionData>,
@@ -701,6 +811,19 @@ impl From<DashboardCatalog> for DashboardCatalogBody {
                             unit: definition.unit.into(),
                             params: metric.params().iter().map(|param| param.as_str()).collect(),
                         }
+                    })
+                    .collect(),
+                charts: catalog.charts.into_iter().map(Into::into).collect(),
+                categories: catalog
+                    .categories
+                    .into_iter()
+                    .map(|category| DashboardCategoryOptionData {
+                        id: category.id,
+                        name: category.name,
+                        kind: match category.kind {
+                            CategoryKind::Income => DashboardCategoryKindData::Income,
+                            CategoryKind::Expense => DashboardCategoryKindData::Expense,
+                        },
                     })
                     .collect(),
                 accounts: catalog

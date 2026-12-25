@@ -4,14 +4,16 @@ use serde_json::{Map, Value, json};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use super::chart_card::ChartCard;
+use super::references::Board;
 use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CARDS, CardField, MAX_CARDS};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{Formula, invalid};
 use crate::enterprise::value_objects::presentation::{
-    Bounds, GRID, GRID_BOUNDS, Grid, MODEL, NUMBER_BOUNDS, PHONE, SentPresentation, is_model,
-    phone_order,
+    Bounds, CHART_BOUNDS, GRID, GRID_BOUNDS, Grid, MODEL, NUMBER_BOUNDS, PHONE, SentPresentation,
+    stored_grid, stored_model, stored_phone, unaccepted,
 };
 
 pub const NUMBER: &str = "number";
@@ -64,6 +66,18 @@ impl Card {
         }
     }
 
+    pub fn with_formula(&self, formula: Formula) -> Self {
+        Self {
+            formula,
+            ..self.clone()
+        }
+    }
+
+    /// Whether its formula uses another card.
+    pub fn uses_cards(&self) -> bool {
+        !self.formula.cards().is_empty()
+    }
+
     pub fn with_presentation(self, presentation: Map<String, Value>) -> Self {
         Self {
             presentation,
@@ -97,36 +111,27 @@ impl Card {
     }
 
     pub fn grid(&self) -> Option<Grid> {
-        Grid::read(self.presentation.get(GRID)?, NUMBER_BOUNDS)
+        stored_grid(&self.presentation, NUMBER_BOUNDS)
     }
 
     pub fn model(&self) -> Option<&str> {
-        self.presentation
-            .get(MODEL)?
-            .as_str()
-            .filter(|model| is_model(model))
+        stored_model(&self.presentation)
     }
 
     pub fn phone(&self) -> Option<u16> {
-        phone_order(self.presentation.get(PHONE)?.as_i64()?)
+        stored_phone(&self.presentation)
     }
 
     /// The stored fields of the presentation that this build does not accept.
     pub fn unaccepted(&self) -> impl Iterator<Item = &str> {
-        self.presentation
-            .keys()
-            .map(String::as_str)
-            .filter(|name| match *name {
-                GRID => self.grid().is_none(),
-                MODEL => self.model().is_none(),
-                _ => self.phone().is_none(),
-            })
+        unaccepted(&self.presentation, NUMBER_BOUNDS)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slot {
     Readable(Card),
+    Chart(ChartCard),
     Unsupported(UnsupportedCard),
 }
 
@@ -134,6 +139,7 @@ impl Slot {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Readable(card) => card.id(),
+            Self::Chart(card) => card.id(),
             Self::Unsupported(card) => card.id(),
         }
     }
@@ -141,6 +147,7 @@ impl Slot {
     pub fn grid(&self) -> Option<Grid> {
         match self {
             Self::Readable(card) => card.grid(),
+            Self::Chart(card) => card.grid(),
             Self::Unsupported(card) => card.grid(),
         }
     }
@@ -148,6 +155,7 @@ impl Slot {
     pub fn title(&self) -> Option<String> {
         match self {
             Self::Readable(card) => Some(card.title().to_string()),
+            Self::Chart(card) => Some(card.title().to_string()),
             Self::Unsupported(card) => card.title(),
         }
     }
@@ -155,13 +163,24 @@ impl Slot {
     pub fn bounds(&self) -> Bounds {
         match self {
             Self::Readable(_) => NUMBER_BOUNDS,
+            Self::Chart(_) => CHART_BOUNDS,
             Self::Unsupported(_) => GRID_BOUNDS,
+        }
+    }
+
+    /// How a card this build reads is shown, as it is stored.
+    pub fn presentation(&self) -> Option<&Map<String, Value>> {
+        match self {
+            Self::Readable(card) => Some(card.presentation()),
+            Self::Chart(card) => Some(card.presentation()),
+            Self::Unsupported(_) => None,
         }
     }
 
     fn fields(&mut self) -> Option<&mut Map<String, Value>> {
         match self {
             Self::Readable(card) => Some(&mut card.presentation),
+            Self::Chart(card) => Some(card.presentation_mut()),
             Self::Unsupported(card) => card.stored_mut(),
         }
     }
@@ -239,6 +258,13 @@ impl Layout {
         &self.0
     }
 
+    pub fn board(&self) -> Board {
+        self.0
+            .iter()
+            .map(|slot| (slot.id(), slot.clone()))
+            .collect()
+    }
+
     /// The cards as they are answered: two never have places that overlap.
     pub fn shown(&self) -> Vec<Slot> {
         let mut slots = self.0.clone();
@@ -246,13 +272,17 @@ impl Layout {
         slots
     }
 
-    /// The cards this build can read, without the unsupported ones.
+    pub fn slot(&self, id: Uuid) -> Option<&Slot> {
+        self.0.iter().find(|slot| slot.id() == id)
+    }
+
+    /// The number cards, without the charts and the unsupported ones.
     pub fn cards(&self) -> Vec<Card> {
         self.0
             .iter()
             .filter_map(|slot| match slot {
                 Slot::Readable(card) => Some(card.clone()),
-                Slot::Unsupported(_) => None,
+                Slot::Chart(_) | Slot::Unsupported(_) => None,
             })
             .collect()
     }

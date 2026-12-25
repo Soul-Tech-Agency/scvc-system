@@ -29,6 +29,20 @@ pub struct DashboardLimit {
     server: Arc<Semaphore>,
     members: Slots,
     companies: Slots,
+    charts: ChartSlots,
+}
+
+#[derive(Clone)]
+struct ChartSlots {
+    members: Slots,
+    companies: Slots,
+    server: Arc<Semaphore>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Evaluation {
+    Numbers,
+    Chart,
 }
 
 #[derive(Clone)]
@@ -63,20 +77,33 @@ impl DashboardLimit {
             server: Arc::new(Semaphore::new(server as usize)),
             members: Slots::new(MAX_EVALUATIONS_PER_MEMBER),
             companies: Slots::new(MAX_EVALUATIONS_PER_COMPANY),
+            charts: ChartSlots {
+                members: Slots::new(MAX_EVALUATIONS_PER_MEMBER),
+                companies: Slots::new(MAX_EVALUATIONS_PER_COMPANY),
+                server: Arc::new(Semaphore::new((server / 2).max(1) as usize)),
+            },
         }
     }
 
     async fn enter(
         &self,
+        evaluation: Evaluation,
         user_id: Uuid,
         company_id: Uuid,
     ) -> Result<Vec<OwnedSemaphorePermit>, &'static str> {
         let deadline = Instant::now() + SLOT_WAIT;
-        let wanted = [
-            ("member", self.members.of(user_id)),
-            ("company", self.companies.of(company_id)),
-            ("server", Arc::clone(&self.server)),
-        ];
+        let mut wanted = match evaluation {
+            Evaluation::Numbers => vec![
+                ("member", self.members.of(user_id)),
+                ("company", self.companies.of(company_id)),
+            ],
+            Evaluation::Chart => vec![
+                ("chart_member", self.charts.members.of(user_id)),
+                ("chart_company", self.charts.companies.of(company_id)),
+                ("chart_server", Arc::clone(&self.charts.server)),
+            ],
+        };
+        wanted.push(("server", Arc::clone(&self.server)));
 
         let mut held = Vec::with_capacity(wanted.len());
         for (cap, slots) in wanted {
@@ -89,13 +116,17 @@ impl DashboardLimit {
     }
 }
 
-fn evaluates(method: &Method, path: &str) -> bool {
-    match path {
+fn evaluation(method: &Method, path: &str) -> Option<Evaluation> {
+    let numbers = match path {
+        "/dashboard/charts/preview" => {
+            return (method == Method::POST).then_some(Evaluation::Chart);
+        }
         "/dashboard" => method == Method::PUT,
         "/dashboard/values" => method == Method::GET || method == Method::HEAD,
         "/dashboard/preview" | "/dashboard/suggestions" => method == Method::POST,
         _ => false,
-    }
+    };
+    numbers.then_some(Evaluation::Numbers)
 }
 
 pub async fn limit(
@@ -103,12 +134,12 @@ pub async fn limit(
     request: Request,
     next: Next,
 ) -> Response {
-    let evaluated = evaluates(request.method(), request.uri().path());
+    let evaluation = evaluation(request.method(), request.uri().path());
     let member = request
         .extensions()
         .get::<Actor>()
         .and_then(|actor| Some((actor.user_id()?, actor.company_id())));
-    let Some((user_id, company_id)) = member.filter(|_| evaluated) else {
+    let (Some(evaluation), Some((user_id, company_id))) = (evaluation, member) else {
         return next.run(request).await;
     };
     let (parts, body) = request.into_parts();
@@ -120,7 +151,7 @@ pub async fn limit(
         );
     };
     let request = Request::from_parts(parts, Body::from(body));
-    match dashboard_limit.enter(user_id, company_id).await {
+    match dashboard_limit.enter(evaluation, user_id, company_id).await {
         Ok(held) => run_to_the_end(held, request, next).await,
         Err(cap) => {
             tracing::warn!(%company_id, cap, "dashboard busy");
@@ -171,6 +202,8 @@ mod tests {
         ("POST", "/dashboard/suggestions"),
         ("PUT", "/dashboard"),
     ];
+
+    const CHART: (&str, &str) = ("POST", "/dashboard/charts/preview");
 
     struct Server {
         router: Router,
@@ -290,6 +323,52 @@ mod tests {
             let refused = server.send(EVALUATIONS[0], Uuid::now_v7(), Uuid::now_v7());
 
             assert_busy(refused.await.unwrap()).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_third_chart_of_a_member_or_a_company_is_refused() {
+        let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
+        for next in [
+            |member, _| (member, Uuid::now_v7()),
+            |_, company| (Uuid::now_v7(), company),
+        ] as [fn(Uuid, Uuid) -> (Uuid, Uuid); 2]
+        {
+            let server = Server::new(100);
+            for _ in 0..2 {
+                let (member, company) = next(member, company);
+                server.send(CHART, member, company);
+            }
+            server.inside(2).await;
+
+            let started = Instant::now();
+            let (member, company) = next(member, company);
+            let refused = server.send(CHART, member, company);
+            assert_busy(refused.await.unwrap()).await;
+            assert_eq!(started.elapsed().as_secs(), 3);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn charts_never_hold_more_than_half_of_the_server_and_the_numbers_do_not_wait_for_them() {
+        for (max_connections, charts, numbers) in [(10, 1, 1), (20, 2, 2), (100, 2, 2)] {
+            let server = Server::new(max_connections);
+            let (member, company) = (Uuid::now_v7(), Uuid::now_v7());
+            for _ in 0..charts {
+                server.send(CHART, member, company);
+            }
+            server.inside(charts).await;
+            let waiting = server.send(CHART, Uuid::now_v7(), Uuid::now_v7());
+            tokio::time::sleep(Duration::from_secs(1)).await;
+
+            let started = Instant::now();
+            for _ in 0..numbers {
+                server.send(EVALUATIONS[0], member, company);
+            }
+            server.inside(numbers).await;
+
+            assert_eq!(started.elapsed(), Duration::ZERO);
+            assert_busy(waiting.await.unwrap()).await;
         }
     }
 
@@ -584,7 +663,12 @@ mod tests {
     async fn the_counts_of_members_and_companies_at_rest_are_forgotten() {
         let limit = DashboardLimit::new(20);
         for _ in 0..50 {
-            drop(limit.enter(Uuid::now_v7(), Uuid::now_v7()).await.unwrap());
+            for evaluation in [Evaluation::Numbers, Evaluation::Chart] {
+                let held = limit
+                    .enter(evaluation, Uuid::now_v7(), Uuid::now_v7())
+                    .await;
+                drop(held.unwrap());
+            }
         }
         assert_eq!(limit.members.by_key.lock().unwrap().len(), 1);
         assert_eq!(limit.companies.by_key.lock().unwrap().len(), 1);

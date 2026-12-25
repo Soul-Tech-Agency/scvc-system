@@ -183,7 +183,7 @@ pub fn secure_responses(router: Router, environment: Environment) -> Router {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
     use axum::response::Response;

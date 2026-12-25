@@ -17,10 +17,12 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 
 ### Card
 
+A number card. A ready-made chart is a `ChartCard` (`charts.md`).
+
 | Field | Rules |
 |---|---|
 | id | made by the client; by the server for a suggestion |
-| kind | `number`, the only one |
+| kind | `number`. A stored number never turns into a chart, nor a chart into a number: 422 on `cards/3/kind` |
 | title | 1 to 60 characters, trimmed, no control or bidi characters. Personal data |
 | width | 1 to 3 columns, for the versions without the grid; derived from the place when there is one |
 | format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
@@ -28,11 +30,11 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 
 ### Place, model and order on the phone
 
-Three optional fields of a stored card (ADR 0030 D14.1). `layout_schema` stays 1. They change no value.
+Three optional fields of a stored card of any kind (ADR 0030 D14.1). `layout_schema` stays 1. They change no value.
 
 | Field | Accepted | Absent |
 |---|---|---|
-| `grid` | `{ x, y, w, h }`, whole cells on 12 columns: `x` from 0, `y` 0 to 999, `x + w` at most 12. A `number` has `w` 3 to 12 and `h` 2 to 6; an unsupported card, `w` 1 to 12 and `h` 1 to 999 | the screen places the card |
+| `grid` | `{ x, y, w, h }`, whole cells on 12 columns: `x` from 0, `y` 0 to 999, `x + w` at most 12. A `number` has `w` 3 to 12 and `h` 2 to 6; a `chart`, `w` 4 to 12 and `h` 3 to 8; an unsupported card, `w` 1 to 12 and `h` 1 to 999 | the screen places the card |
 | `model` | `^[a-z_]{1,40}$`. The server does not know the names | automatic |
 | `phone` | 0 to 999, ties allowed | after the ones that have it |
 
@@ -48,7 +50,7 @@ Three optional fields of a stored card (ADR 0030 D14.1). `layout_schema` stays 1
 
 ### Unsupported card
 
-A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, field or shape, a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**
+A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, option, field or shape (a chart with `series` included), a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**
 
 - It is kept as it is stored, except for its place, and is never evaluated. The other cards work.
 - It is answered as `{ id, kind: "unsupported", title, width, grid, phone }`; each after `kind` only when it can be read.
@@ -61,31 +63,64 @@ A stored card this build cannot read, by the rules of a save: another `kind`, no
 
 ## Formula
 
-A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
+A tree: `{ "metric", "params" }`, `{ "const" }`, `{ "op", "args" }`, `{ "fn", "args" }`, or `{ "card" }` (both below).
 
 - `add` and `mul` take 2 to 8 args, `sub` and `div` exactly 2.
-- At most 12 leaves and a depth of 12, counting the leaf. The depth is checked while the tree is read.
+- At most 12 leaves, every constant included (the places of `round` too), and a depth of 24, counting the leaf and the comparison of an `if`. The depth is checked while the tree is read.
 - A constant is a string with up to 13 integer digits and 6 decimals.
 - A parameter the metric does not take is refused; `product_id` and the `owner` of `inventory.stock` are required where they apply; `season` goes only with the current harvest.
 
+### Functions
+
+The name is stored, so a formula reopens as it was written.
+
+| `fn` | `args` | Value | Unit |
+|---|---|---|---|
+| `sum` | 2 to 12 | as `add` | as `add` |
+| `avg` | 2 to 12 | the sum ÷ how many; the count is not a leaf | as `add` |
+| `min`, `max` | 2 to 12 | exact comparison | common |
+| `if` | `{ "cmp", "args": [a, b] }`, then, otherwise | the condition, then only the chosen side | common to the two sides; the comparison adds its own warning |
+| `if_error` | value, fallback | the fallback only when the value is `division_by_zero` | common |
+| `abs` | 1 | without the sign | kept |
+| `round` | value, `{ "const": "0" }` to `"6"` | half away from zero; the only rounding before the answer | kept |
+
+- `cmp` is `eq`, `ne`, `lt`, `le`, `gt` or `ge`, between exact values, only as the first argument of `if`.
+- **Common unit:** a side made only of fixed numbers takes the unit of the others, with no warning of its own; the rest follow `add`. Only the values count: an `if` between two fixed numbers is fixed whatever its condition compares, also inside another function or operation. A condition that mixes units still warns. All sides fixed: no unit. The unit and the warning come from the shape, never from the side chosen.
+- **A figure without permission, unavailable, failed or without harvest** gives the card that state wherever it is: in the condition, in the side not chosen or inside `if_error`. `Formula::metrics()` walks all of them, and every check uses it.
+- A division by zero or a value too large in the side not chosen does not matter; in the condition it does. With two problems, the first in the order of the args is the card's, and `if_error` looks only at that one.
+- A formula with a function never answers `lines`: a current-harvest leaf in it names its `season`, even alone.
+- A version without functions reads a card that uses one as unsupported and keeps it whole.
+
+### Another card
+
+`{ "card": "<id>" }` is a leaf: another number card of the same dashboard.
+
+- **Resolved first.** `References` puts the used card's formula in its place, and only that formula goes to the permission check, the 48 calls, the units and the arithmetic. So the value is exact, before the used card's rounding and `format`; its filters, unit, warnings, harvests and state come with it, and what it reads is read once. `Formula::Card` alone has no figure: never check or evaluate a formula that was not resolved.
+- **Permission:** a figure hidden in a used card, at any distance, makes the card `no_permission`, also when the formula has a circle or another problem. No source is called for it.
+- **Measured once per card,** without building the tree: the 12 numbers and the depth of 24 count those of the used cards.
+- **Problems:** a circle, itself included; more than 12 numbers or a depth of 24; a used card that answers `lines`, or that is a chart; `percent` on a result with a unit. A save is refused only when it introduces one: the formula of the card is new or changed, or the problem was not there before and the save changed the card's format or a card it uses. The error is on the card whose formula changed. When that card uses no other, it breaks nothing of its own: the error is on the first card that breaks, and the message of the numbers, of the depth and of `percent` names it.
+- **Already stored,** a problem never stops the save of another card. The card answers `unavailable` with `card_not_usable`, reads nothing and counts no call, and so does every card that uses it.
+- **Always accepted:** a card that is not in the dashboard (`card_removed`, the same for the card of another member) and an unsupported one (`card_not_usable`).
+- **Preview:** `uses` has the unsaved cards the formula needs, at most 23. They win over the stored ones. A problem is 422 on `card/formula`, or on `uses` for a rule of one of them; with a `card_id` it is `card_not_usable`.
+
 ## Errors of a save
 
-Unknown fields, an unknown `kind` or `format`, and a body over 36 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `card/format` in a preview, or `cards` for the whole layout.
+Unknown fields, an unknown `kind`, `format`, chart or chart option, and a body over 36 KB are 400. Everything else is 422 `invalid`, with `field` as the path: `cards/3/title`, `cards/3/formula`, `cards/3/ready/options/months`, `card/format` in a preview, or `cards` for the whole layout.
 
 These need the product, read from the company:
 
 | Refused | Field |
 |---|---|
 | a harvest, a type, or a harvest-only metric on a product that is not grain ("Este produto não tem safra.") | formula |
-| a current-harvest leaf without `season` in a formula of two or more leaves | formula |
+| a current-harvest leaf without `season` in a formula with an operation or a function | formula |
 | `percent` on a result with a unit | format |
-| more than 48 source calls in the whole layout | `cards` |
+| more than 48 source calls in the number cards together, those of the cards they use included. A chart is evaluated alone (`charts.md`) | `cards` |
 
 None of them is raised for a product that is not found. The product's name appears in a message only to a member with `product:read`. A metric the member cannot read is accepted.
 
 ## Arithmetic
 
-`Amount` wraps `Ratio<i128>`. Any numerator or denominator above 10^36, or any overflow, is `too_large`. The divisor is tested before the division, and zero is `division_by_zero`. The answer is rounded once, half away from zero:
+`Amount` wraps `Ratio<i128>`. Any numerator or denominator above 10^36, or any overflow, is `too_large`. The divisor is tested before the division, and zero is `division_by_zero`. Except for `round`, a value is rounded once, in the answer, half away from zero:
 
 | Unit | Decimals |
 |---|---|

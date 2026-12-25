@@ -1,4 +1,6 @@
 pub mod card_value;
+pub mod chart;
+pub mod chart_evaluator;
 pub mod evaluator;
 pub mod needs;
 pub mod reader;

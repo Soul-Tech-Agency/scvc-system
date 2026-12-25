@@ -1,0 +1,368 @@
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use super::card_field::OptionField;
+use super::formula::invalid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartId {
+    MoneyInAndOut,
+    AccountBalanceByMonth,
+    OpenByDueMonth,
+    ExpensesByCategory,
+    MoneyLeftByMonth,
+    ExpectedCash,
+    BalanceByAccount,
+    OverdueByDelay,
+    IncomeByCategory,
+    ExpensesByMonth,
+    CategoryByMonth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Columns,
+    Bars,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartOption {
+    Months,
+    Period,
+    AccountId,
+    CategoryId,
+    ProductId,
+    Harvest,
+    Crop,
+}
+
+impl ChartOption {
+    const ALL: &'static [ChartOption] = &[
+        Self::Months,
+        Self::Period,
+        Self::AccountId,
+        Self::CategoryId,
+        Self::ProductId,
+        Self::Harvest,
+        Self::Crop,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Months => "months",
+            Self::Period => "period",
+            Self::AccountId => "account_id",
+            Self::CategoryId => "category_id",
+            Self::ProductId => "product_id",
+            Self::Harvest => "harvest",
+            Self::Crop => "crop",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|option| option.as_str() == text)
+    }
+
+    pub fn is_required(self) -> bool {
+        matches!(self, Self::Months | Self::Period | Self::CategoryId)
+    }
+}
+
+impl ChartId {
+    pub const ALL: &'static [ChartId] = &[
+        Self::MoneyInAndOut,
+        Self::AccountBalanceByMonth,
+        Self::OpenByDueMonth,
+        Self::ExpensesByCategory,
+        Self::MoneyLeftByMonth,
+        Self::ExpectedCash,
+        Self::BalanceByAccount,
+        Self::OverdueByDelay,
+        Self::IncomeByCategory,
+        Self::ExpensesByMonth,
+        Self::CategoryByMonth,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MoneyInAndOut => "money_in_and_out",
+            Self::AccountBalanceByMonth => "account_balance_by_month",
+            Self::OpenByDueMonth => "open_by_due_month",
+            Self::ExpensesByCategory => "expenses_by_category",
+            Self::MoneyLeftByMonth => "money_left_by_month",
+            Self::ExpectedCash => "expected_cash",
+            Self::BalanceByAccount => "balance_by_account",
+            Self::OverdueByDelay => "overdue_by_delay",
+            Self::IncomeByCategory => "income_by_category",
+            Self::ExpensesByMonth => "expenses_by_month",
+            Self::CategoryByMonth => "category_by_month",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|chart| chart.as_str() == text)
+    }
+
+    pub fn shape(self) -> Shape {
+        match self {
+            Self::ExpensesByCategory | Self::BalanceByAccount | Self::IncomeByCategory => {
+                Shape::Bars
+            }
+            _ => Shape::Columns,
+        }
+    }
+
+    pub fn options(self) -> &'static [ChartOption] {
+        use ChartOption::{AccountId, CategoryId, Months, Period};
+        match self {
+            Self::MoneyInAndOut | Self::AccountBalanceByMonth | Self::MoneyLeftByMonth => {
+                &[Months, AccountId]
+            }
+            Self::ExpensesByCategory | Self::IncomeByCategory => &[Period],
+            Self::ExpensesByMonth => &[Months],
+            Self::CategoryByMonth => &[CategoryId, Months],
+            Self::OpenByDueMonth
+            | Self::ExpectedCash
+            | Self::BalanceByAccount
+            | Self::OverdueByDelay => &[],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Months {
+    Six,
+    Twelve,
+}
+
+impl Months {
+    pub fn count(self) -> u32 {
+        match self {
+            Self::Six => 6,
+            Self::Twelve => 12,
+        }
+    }
+
+    pub fn of(count: u64) -> Option<Self> {
+        [Self::Six, Self::Twelve]
+            .into_iter()
+            .find(|months| u64::from(months.count()) == count)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartPeriod {
+    ThisMonth,
+    LastMonth,
+    ThisYear,
+}
+
+impl ChartPeriod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ThisMonth => "this_month",
+            Self::LastMonth => "last_month",
+            Self::ThisYear => "this_year",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::ThisMonth, Self::LastMonth, Self::ThisYear]
+            .into_iter()
+            .find(|period| period.as_str() == text)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChartOptions {
+    pub months: Option<Months>,
+    pub period: Option<ChartPeriod>,
+    pub account_id: Option<Uuid>,
+    pub category_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadyChart {
+    MoneyInAndOut {
+        months: Months,
+        account_id: Option<Uuid>,
+    },
+    AccountBalanceByMonth {
+        months: Months,
+        account_id: Option<Uuid>,
+    },
+    OpenByDueMonth,
+    ExpensesByCategory {
+        period: ChartPeriod,
+    },
+    MoneyLeftByMonth {
+        months: Months,
+        account_id: Option<Uuid>,
+    },
+    ExpectedCash,
+    BalanceByAccount,
+    OverdueByDelay,
+    IncomeByCategory {
+        period: ChartPeriod,
+    },
+    ExpensesByMonth {
+        months: Months,
+    },
+    CategoryByMonth {
+        months: Months,
+        category_id: Uuid,
+    },
+}
+
+impl ReadyChart {
+    pub fn new(
+        chart: ChartId,
+        options: ChartOptions,
+        field: OptionField,
+    ) -> Result<Self, DomainError> {
+        let months = || {
+            options
+                .months
+                .ok_or_else(|| invalid(field.months, "Escolha 6 ou 12 meses."))
+        };
+        let period = || {
+            options
+                .period
+                .ok_or_else(|| invalid(field.period, "Escolha o período."))
+        };
+        let account_id = options.account_id;
+        Ok(match chart {
+            ChartId::MoneyInAndOut => Self::MoneyInAndOut {
+                months: months()?,
+                account_id,
+            },
+            ChartId::AccountBalanceByMonth => Self::AccountBalanceByMonth {
+                months: months()?,
+                account_id,
+            },
+            ChartId::OpenByDueMonth => Self::OpenByDueMonth,
+            ChartId::ExpensesByCategory => Self::ExpensesByCategory { period: period()? },
+            ChartId::MoneyLeftByMonth => Self::MoneyLeftByMonth {
+                months: months()?,
+                account_id,
+            },
+            ChartId::ExpectedCash => Self::ExpectedCash,
+            ChartId::BalanceByAccount => Self::BalanceByAccount,
+            ChartId::OverdueByDelay => Self::OverdueByDelay,
+            ChartId::IncomeByCategory => Self::IncomeByCategory { period: period()? },
+            ChartId::ExpensesByMonth => Self::ExpensesByMonth { months: months()? },
+            ChartId::CategoryByMonth => Self::CategoryByMonth {
+                category_id: options
+                    .category_id
+                    .ok_or_else(|| invalid(field.category_id, "Escolha a categoria."))?,
+                months: months()?,
+            },
+        })
+    }
+
+    pub fn id(&self) -> ChartId {
+        match self {
+            Self::MoneyInAndOut { .. } => ChartId::MoneyInAndOut,
+            Self::AccountBalanceByMonth { .. } => ChartId::AccountBalanceByMonth,
+            Self::OpenByDueMonth => ChartId::OpenByDueMonth,
+            Self::ExpensesByCategory { .. } => ChartId::ExpensesByCategory,
+            Self::MoneyLeftByMonth { .. } => ChartId::MoneyLeftByMonth,
+            Self::ExpectedCash => ChartId::ExpectedCash,
+            Self::BalanceByAccount => ChartId::BalanceByAccount,
+            Self::OverdueByDelay => ChartId::OverdueByDelay,
+            Self::IncomeByCategory { .. } => ChartId::IncomeByCategory,
+            Self::ExpensesByMonth { .. } => ChartId::ExpensesByMonth,
+            Self::CategoryByMonth { .. } => ChartId::CategoryByMonth,
+        }
+    }
+
+    pub fn options(&self) -> ChartOptions {
+        let mut options = ChartOptions::default();
+        match *self {
+            Self::MoneyInAndOut { months, account_id }
+            | Self::AccountBalanceByMonth { months, account_id }
+            | Self::MoneyLeftByMonth { months, account_id } => {
+                options.months = Some(months);
+                options.account_id = account_id;
+            }
+            Self::ExpensesByCategory { period } | Self::IncomeByCategory { period } => {
+                options.period = Some(period);
+            }
+            Self::ExpensesByMonth { months } => options.months = Some(months),
+            Self::CategoryByMonth {
+                months,
+                category_id,
+            } => {
+                options.months = Some(months);
+                options.category_id = Some(category_id);
+            }
+            Self::OpenByDueMonth
+            | Self::ExpectedCash
+            | Self::BalanceByAccount
+            | Self::OverdueByDelay => {}
+        }
+        options
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::value_objects::card_field::CardField;
+
+    #[test]
+    fn the_ids_and_the_options_are_read_back_by_their_names() {
+        assert_eq!(ChartId::ALL.len(), 11);
+        for chart in ChartId::ALL {
+            assert_eq!(ChartId::parse(chart.as_str()), Some(*chart));
+        }
+        for option in ChartOption::ALL {
+            assert_eq!(ChartOption::parse(option.as_str()), Some(*option));
+        }
+        assert_eq!(ChartId::parse("grain_trades_by_month"), None);
+        assert_eq!(ChartOption::parse("series"), None);
+    }
+
+    #[test]
+    fn a_chart_keeps_its_options_and_asks_for_the_required_ones() {
+        let field = CardField::at(3).options;
+        let given = ChartOptions {
+            months: Some(Months::Twelve),
+            period: Some(ChartPeriod::ThisYear),
+            account_id: Some(Uuid::now_v7()),
+            category_id: Some(Uuid::now_v7()),
+        };
+        for chart in ChartId::ALL {
+            let takes = |option| chart.options().contains(&option);
+            let ready = ReadyChart::new(*chart, given, field).unwrap();
+            assert_eq!(ready.id(), *chart);
+            assert_eq!(
+                ready.options(),
+                ChartOptions {
+                    months: given.months.filter(|_| takes(ChartOption::Months)),
+                    period: given.period.filter(|_| takes(ChartOption::Period)),
+                    account_id: given.account_id.filter(|_| takes(ChartOption::AccountId)),
+                    category_id: given.category_id.filter(|_| takes(ChartOption::CategoryId)),
+                }
+            );
+            let first_required = chart
+                .options()
+                .iter()
+                .find(|option| option.is_required())
+                .map(|option| format!("cards/3/ready/options/{}", option.as_str()));
+            let refused = ReadyChart::new(*chart, ChartOptions::default(), field)
+                .err()
+                .map(|error| match error {
+                    DomainError::Invalid { field, .. } => field.to_string(),
+                    other => format!("{other:?}"),
+                });
+            assert_eq!(refused, first_required, "{chart:?}");
+        }
+    }
+}

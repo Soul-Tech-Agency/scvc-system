@@ -1,0 +1,333 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use shared_kernel::RepositoryError;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use super::corrupt;
+use super::figure_rules::{
+    account_balance, counted_accounts, is_charged, is_open, is_own_category, is_past_due,
+    is_payroll_title, manual_entries_by_category, open_amount, settled_amount,
+    settlements_by_category,
+};
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountMonth {
+    pub month: NaiveDate,
+    pub money_in: i64,
+    pub money_out: i64,
+    pub balance: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountMonths {
+    pub months: Vec<AccountMonth>,
+    pub dated_ahead: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountBalance {
+    pub id: Uuid,
+    pub name: String,
+    pub balance: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenSchedule {
+    pub overdue_to_30_days: i64,
+    pub overdue_31_to_60_days: i64,
+    pub overdue_61_to_90_days: i64,
+    pub overdue_over_90_days: i64,
+    pub by_month: BTreeMap<NaiveDate, i64>,
+    pub later: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenByDue {
+    pub receivable: OpenSchedule,
+    pub payable: OpenSchedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CategoryAmount {
+    pub month: NaiveDate,
+    pub payroll: bool,
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryMonths {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: CategoryKind,
+    pub is_payroll: bool,
+    pub outside: bool,
+    pub amounts: Vec<CategoryAmount>,
+}
+
+pub(super) const ACCOUNT_MONTHS: &str = concat!(
+    "WITH months AS (
+       SELECT m::date AS month, (m + interval '1 month')::date AS next
+       FROM generate_series($3::date::timestamp, $4::date::timestamp - interval '1 month',
+                            interval '1 month') m
+     ), counted AS (
+       SELECT a.id, a.opening_balance, a.opening_on FROM (",
+    counted_accounts!(),
+    ") a
+       WHERE $2::uuid IS NULL OR (a.id = $2 AND a.deleted_at IS NULL)
+     ), moved AS (
+       SELECT CASE WHEN t.occurred_on >= $3 THEN date_trunc('month', t.occurred_on)::date END
+                AS month,
+              SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END) AS net,
+              SUM(t.amount) FILTER (WHERE t.direction = 'in' AND other.id IS NULL) AS money_in,
+              SUM(t.amount) FILTER (WHERE t.direction = 'out' AND other.id IS NULL) AS money_out
+       FROM finance.transactions t
+       JOIN counted a ON a.id = t.account_id
+       LEFT JOIN finance.transactions other
+         ON t.origin = 'transfer' AND t.occurred_on >= $3
+        AND other.company_id = $1 AND other.origin = 'transfer'
+        AND other.origin_id = t.origin_id AND other.id <> t.id
+        AND other.deleted_at IS NULL AND other.account_id IN (SELECT id FROM counted)
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.occurred_on < $4
+       GROUP BY 1
+     )
+     SELECT m.month,
+            COALESCE((SELECT v.money_in FROM moved v WHERE v.month = m.month), 0)::bigint,
+            COALESCE((SELECT v.money_out FROM moved v WHERE v.month = m.month), 0)::bigint,
+            ((SELECT SUM(a.opening_balance) FROM counted a WHERE a.opening_on < m.next)
+             + COALESCE((SELECT SUM(v.net) FROM moved v
+                         WHERE v.month IS NULL OR v.month <= m.month), 0))::bigint,
+            (SELECT count(*) FROM counted),
+            EXISTS (SELECT 1 FROM counted a WHERE a.opening_on >= $4)
+              OR EXISTS (SELECT 1 FROM finance.transactions t JOIN counted a ON a.id = t.account_id
+                         WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.occurred_on >= $4)
+     FROM months m ORDER BY m.month"
+);
+
+pub(super) const ACCOUNT_BALANCES: &str = concat!(
+    "SELECT a.id, a.name, (",
+    account_balance!(),
+    ")::bigint
+     FROM (",
+    counted_accounts!(),
+    ") a
+     WHERE a.deleted_at IS NULL
+     ORDER BY a.name, a.id"
+);
+
+pub(super) const OPEN_BY_DUE: &str = concat!(
+    "SELECT t.kind,
+            CASE WHEN ",
+    is_past_due!("$2"),
+    " THEN 'overdue' WHEN i.due_on >= $3 THEN 'later' ELSE 'month' END,
+            CASE WHEN i.due_on >= $2 AND i.due_on < $3
+                 THEN date_trunc('month', i.due_on)::date END,
+            CASE WHEN i.due_on >= $2 THEN 0 WHEN $2 - i.due_on <= 30 THEN 30
+                 WHEN $2 - i.due_on <= 60 THEN 60 WHEN $2 - i.due_on <= 90 THEN 90 ELSE 91 END,
+            SUM(",
+    open_amount!(),
+    ")::bigint
+     FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+     WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
+    is_open!(),
+    "
+     GROUP BY 1, 2, 3, 4"
+);
+
+pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
+    "WITH parts AS (
+       SELECT date_trunc('month', s.settled_on)::date AS month, t.category_id, ",
+    is_payroll_title!(),
+    " AS payroll, SUM(",
+    settled_amount!(),
+    ") AS amount
+       ",
+    settlements_by_category!(),
+    " AND s.settled_on >= $2 AND s.settled_on < $3
+         AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
+         AND t.kind = CASE c.kind WHEN 'expense' THEN 'payable' ELSE 'receivable' END
+         AND ",
+    is_charged!(),
+    "
+       GROUP BY 1, 2, 3
+       UNION ALL
+       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(x.amount)
+       ",
+    manual_entries_by_category!(),
+    " AND x.occurred_on >= $2 AND x.occurred_on < $3
+         AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
+         AND x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END
+       GROUP BY 1, 2, 3
+     ), sums AS (
+       SELECT month, category_id, payroll, SUM(amount)::bigint AS amount
+       FROM parts GROUP BY 1, 2, 3
+     )
+     SELECT c.id, c.name, c.kind, c.is_payroll,
+            COALESCE(c.system_key IN ('grain_purchase', 'withheld_tax'), false),
+            v.month, v.payroll, v.amount
+     FROM finance.categories c LEFT JOIN sums v ON v.category_id = c.id
+     WHERE c.company_id = $1
+       AND CASE WHEN $5::uuid IS NULL THEN v.month IS NOT NULL
+                ELSE c.id = $5 AND c.deleted_at IS NULL END
+       AND ((",
+    is_own_category!(),
+    ") OR ($5::uuid IS NULL AND v.payroll))
+     ORDER BY c.name, c.id, v.month, v.payroll"
+);
+
+type AccountMonthRow = (NaiveDate, i64, i64, Option<i64>, i64, bool);
+
+type CategoryRow = (
+    Uuid,
+    String,
+    String,
+    bool,
+    bool,
+    Option<NaiveDate>,
+    Option<bool>,
+    Option<i64>,
+);
+
+pub async fn find_account_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    account_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Option<AccountMonths>, RepositoryError> {
+    let rows: Vec<AccountMonthRow> = sqlx::query_as(ACCOUNT_MONTHS)
+        .persistent(false)
+        .bind(company_id)
+        .bind(account_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    if account_id.is_some() && rows.iter().all(|(_, _, _, _, accounts, _)| *accounts == 0) {
+        return Ok(None);
+    }
+    Ok(Some(AccountMonths {
+        dated_ahead: rows.iter().any(|(_, _, _, _, _, ahead)| *ahead),
+        months: rows
+            .into_iter()
+            .map(|(month, money_in, money_out, balance, _, _)| AccountMonth {
+                month,
+                money_in,
+                money_out,
+                balance,
+            })
+            .collect(),
+    }))
+}
+
+pub async fn find_account_balances(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<AccountBalance>, RepositoryError> {
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(ACCOUNT_BALANCES)
+        .bind(company_id)
+        .fetch_all(conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, balance)| AccountBalance { id, name, balance })
+        .collect())
+}
+
+pub async fn find_open_by_due(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    today: NaiveDate,
+    until: NaiveDate,
+) -> Result<OpenByDue, RepositoryError> {
+    let rows: Vec<(String, String, Option<NaiveDate>, i32, i64)> = sqlx::query_as(OPEN_BY_DUE)
+        .bind(company_id)
+        .bind(today)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    let mut open = OpenByDue::default();
+    for (kind, part, month, days_late, amount) in rows {
+        let schedule = match kind.parse::<TitleKind>().map_err(corrupt)? {
+            TitleKind::Receivable => &mut open.receivable,
+            TitleKind::Payable => &mut open.payable,
+        };
+        match (part.as_str(), month, days_late) {
+            (_, Some(month), _) => {
+                schedule.by_month.insert(month, amount);
+            }
+            ("later", ..) => schedule.later = amount,
+            (_, _, 30) => schedule.overdue_to_30_days = amount,
+            (_, _, 60) => schedule.overdue_31_to_60_days = amount,
+            (_, _, 90) => schedule.overdue_61_to_90_days = amount,
+            _ => schedule.overdue_over_90_days = amount,
+        }
+    }
+    Ok(open)
+}
+
+pub async fn find_categories_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    kind: CategoryKind,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<CategoryMonths>, RepositoryError> {
+    category_months(conn, company_id, Some(kind), None, from, until).await
+}
+
+pub async fn find_category_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    category_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Option<CategoryMonths>, RepositoryError> {
+    let found = category_months(conn, company_id, None, Some(category_id), from, until).await?;
+    Ok(found.into_iter().next())
+}
+
+async fn category_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    kind: Option<CategoryKind>,
+    category_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<CategoryMonths>, RepositoryError> {
+    let rows: Vec<CategoryRow> = sqlx::query_as(CATEGORIES_BY_MONTH)
+        .persistent(false)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
+        .bind(kind.map(|kind| kind.as_str()))
+        .bind(category_id)
+        .fetch_all(conn)
+        .await?;
+    let mut categories: Vec<CategoryMonths> = Vec::new();
+    for (id, name, kind, is_payroll, outside, month, payroll, amount) in rows {
+        if categories.last().is_none_or(|last| last.id != id) {
+            categories.push(CategoryMonths {
+                id,
+                name,
+                kind: kind.parse().map_err(corrupt)?,
+                is_payroll,
+                outside,
+                amounts: Vec::new(),
+            });
+        }
+        if let (Some(category), Some(month), Some(payroll), Some(amount)) =
+            (categories.last_mut(), month, payroll, amount)
+        {
+            category.amounts.push(CategoryAmount {
+                month,
+                payroll,
+                amount,
+            });
+        }
+    }
+    Ok(categories)
+}

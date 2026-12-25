@@ -413,7 +413,7 @@ async fn a_stored_card_is_previewed_by_its_id_without_the_permission_and_shows_n
 ) {
     let api = Running::start(pool).await;
     let owner = desk(&api).await;
-    owner.account(77_700).await;
+    owner.account(739_158_264).await;
     let (_, ana) = ana(&owner).await;
     let card = balance_card("Saldo");
     ana.save(0, std::slice::from_ref(&card)).await;
@@ -435,7 +435,9 @@ async fn a_stored_card_is_previewed_by_its_id_without_the_permission_and_shows_n
     let mine = owner.ok("GET", "/dashboard", None).await;
 
     assert_eq!(previewed["data"]["state"], "no_permission", "{previewed}");
-    assert!(!previewed.to_string().contains("777"));
+    for value in ["7391582", "7.391.582"] {
+        assert!(!previewed.to_string().contains(value), "{value}");
+    }
     assert_eq!(unsaved, StatusCode::NOT_FOUND);
     assert_eq!(mine["data"], json!({ "version": 0, "cards": [] }));
 }
@@ -465,6 +467,11 @@ async fn an_integration_key_gets_403_on_every_dashboard_route(pool: PgPool) {
             "POST",
             "/dashboard/preview",
             Some(json!({ "card": balance_card("Saldo") })),
+        ),
+        (
+            "POST",
+            "/dashboard/charts/preview",
+            Some(json!({ "card_id": Uuid::now_v7() })),
         ),
     ] {
         let (status, _, answer) = api.call(method, path, Some(&key), None, body).await;
@@ -629,6 +636,7 @@ async fn a_write_with_the_cookie_needs_an_allowed_origin(pool: PgPool) {
         ("DELETE", "/dashboard"),
         ("POST", "/dashboard/suggestions"),
         ("POST", "/dashboard/preview"),
+        ("POST", "/dashboard/charts/preview"),
     ] {
         for origin in [None, Some("https://evil.example.com")] {
             let mut request = Request::builder()
@@ -679,6 +687,7 @@ async fn a_company_of_a_kind_the_dashboard_does_not_serve_gets_404(pool: PgPool)
         ("GET", "/dashboard/catalog"),
         ("GET", "/dashboard/values"),
         ("POST", "/dashboard/preview"),
+        ("POST", "/dashboard/charts/preview"),
     ] {
         let request = Request::builder()
             .method(method)
@@ -689,4 +698,453 @@ async fn a_company_of_a_kind_the_dashboard_does_not_serve_gets_404(pool: PgPool)
         let response = router.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
     }
+}
+
+fn chart(id: &str, options: Value) -> Value {
+    json!({
+        "id": Uuid::now_v7(), "kind": "chart", "title": "Gráfico", "width": 2,
+        "ready": { "chart": id, "options": options }
+    })
+}
+
+fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 11] {
+    let months = json!({ "months": 6 });
+    let period = json!({ "period": "this_year" });
+    [
+        ("money_in_and_out", months.clone(), &["transaction:read"]),
+        (
+            "account_balance_by_month",
+            months.clone(),
+            &["account:read", "transaction:read"],
+        ),
+        ("open_by_due_month", json!({}), &["title:read"]),
+        (
+            "expenses_by_category",
+            period.clone(),
+            &["finance_report:read"],
+        ),
+        ("money_left_by_month", months.clone(), &["transaction:read"]),
+        ("expected_cash", json!({}), &["account:read", "title:read"]),
+        ("balance_by_account", json!({}), &["account:read"]),
+        ("overdue_by_delay", json!({}), &["title:read"]),
+        ("income_by_category", period, &["finance_report:read"]),
+        ("expenses_by_month", months, &["finance_report:read"]),
+        (
+            "category_by_month",
+            json!({ "months": 6, "category_id": category }),
+            &["finance_report:read", "category:read"],
+        ),
+    ]
+}
+
+impl Desk<'_> {
+    async fn chart(&self, card: &Value) -> Value {
+        let body = json!({ "card": card });
+        let answer = self
+            .ok("POST", "/dashboard/charts/preview", Some(body))
+            .await;
+        answer["data"].clone()
+    }
+
+    async fn category(&self, name: &str, kind: &str, payroll: bool, system: Option<&str>) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories
+               (id, company_id, name, kind, is_payroll, system_key, created_at)
+             VALUES ($1, $2::uuid, $3, $4, $5, $6, now())",
+        )
+        .bind(id)
+        .bind(&self.company)
+        .bind(name)
+        .bind(kind)
+        .bind(payroll)
+        .bind(system)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn title(&self, category: Uuid, kind: &str, origin: &str, installments: &[(i64, i64)]) {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ($1, $2::uuid, $3, $4, 'Conta', $5, $6,
+                     CASE WHEN $6 <> 'manual' THEN $4 END, now())",
+        )
+        .bind(id)
+        .bind(&self.company)
+        .bind(kind)
+        .bind(Uuid::now_v7())
+        .bind(category)
+        .bind(origin)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        for (number, (days, amount)) in (1_i16..).zip(installments) {
+            sqlx::query(
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $2::uuid, $3, $4, $5, 0)",
+            )
+            .bind(id)
+            .bind(&self.company)
+            .bind(number)
+            .bind(brasilia_today() + chrono::TimeDelta::days(*days))
+            .bind(amount)
+            .execute(&self.api.pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn entry(&self, account: &str, category: Uuid, direction: &str, amount: i64) {
+        sqlx::query(
+            "INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                category_id, created_at)
+             VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, 'Lançamento', 'manual',
+                     $6, now())",
+        )
+        .bind(&self.company)
+        .bind(account)
+        .bind(direction)
+        .bind(amount)
+        .bind(brasilia_today())
+        .bind(category)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn pay_everything(&self, account: &str) {
+        sqlx::query(
+            "INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, amount, interest,
+                discount, settled_on, created_at)
+             SELECT gen_random_uuid(), company_id, title_id, number, $2::uuid, amount, 0, 0, $3,
+                    now()
+             FROM finance.installments WHERE company_id = $1::uuid",
+        )
+        .bind(&self.company)
+        .bind(account)
+        .bind(brasilia_today())
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE finance.installments SET settled = amount WHERE company_id = $1::uuid")
+            .bind(&self.company)
+            .execute(&self.api.pool)
+            .await
+            .unwrap();
+    }
+
+    async fn allow_only(&self, member: Uuid, permissions: &[&str]) {
+        sqlx::query("DELETE FROM party.member_permissions WHERE member_id = $1")
+            .bind(member)
+            .execute(&self.api.pool)
+            .await
+            .unwrap();
+        for permission in permissions {
+            sqlx::query(
+                "INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, $2)",
+            )
+            .bind(member)
+            .bind(permission)
+            .execute(&self.api.pool)
+            .await
+            .unwrap();
+        }
+    }
+}
+
+fn brasilia_today() -> chrono::NaiveDate {
+    (chrono::Utc::now() - chrono::TimeDelta::hours(3)).date_naive()
+}
+
+fn points_of<'a>(chart: &'a Value, series: &str) -> Vec<&'a str> {
+    chart["chart"]["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|found| found["key"] == series)
+        .unwrap()["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| point["value"].as_str().unwrap())
+        .collect()
+}
+
+fn kinds_of(chart: &Value) -> Vec<&str> {
+    chart["chart"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|column| column["kind"].as_str().unwrap())
+        .collect()
+}
+
+fn last_value(chart: &Value) -> &Value {
+    let points = chart["chart"]["series"][0]["points"].as_array().unwrap();
+    &points.last().unwrap()["value"]
+}
+
+#[sqlx::test]
+async fn the_expected_cash_ends_at_the_projected_one_of_the_numbers(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    desk.account(7_000_000).await;
+    let removed = desk
+        .created(
+            "/accounts",
+            json!({
+                "name": "Antiga", "kind": "cash", "opening_balance": 90_000,
+                "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1::uuid")
+        .bind(removed)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let income = desk.category("Vendas", "income", false, None).await;
+    let expense = desk.category("Frete", "expense", false, None).await;
+    let receivable = [
+        (-90, 300_000),
+        (-16, 500_000),
+        (0, 1_200_000),
+        (70, 1_000_001),
+    ];
+    desk.title(income, "receivable", "manual", &receivable)
+        .await;
+    let payable = [
+        (-98, 500_000),
+        (1, 300_000),
+        (40, 1_500_000),
+        (400, 4_000_000),
+    ];
+    desk.title(expense, "payable", "manual", &payable).await;
+    let metric = |id: &str| json!({ "metric": id, "params": {} });
+    let projected = json!({
+        "id": Uuid::now_v7(), "kind": "number", "title": "Caixa projetado", "width": 1,
+        "format": "auto",
+        "formula": { "op": "sub", "args": [
+            { "op": "add", "args": [
+                metric("finance.account_balance"), metric("finance.receivable_open")
+            ] },
+            metric("finance.payable_open")
+        ] }
+    });
+    let expected = chart("expected_cash", json!({}));
+    desk.save(0, &[projected, expected.clone()]).await;
+
+    let numbers = desk.values().await;
+    let stored = desk
+        .ok(
+            "POST",
+            "/dashboard/charts/preview",
+            Some(json!({ "card_id": expected["id"] })),
+        )
+        .await;
+
+    assert_eq!(numbers.len(), 1);
+    assert_eq!(numbers[0]["value"], "37000.01");
+    assert_eq!(last_value(&stored["data"]), &numbers[0]["value"]);
+    assert_eq!(stored["meta"]["version"], 1);
+}
+
+#[sqlx::test]
+async fn each_chart_answers_with_its_permissions_and_tells_nothing_without_one(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let owner = desk(&api).await;
+    let account = owner.account(739_158_264).await;
+    let freight = owner.category("Segredo", "expense", false, None).await;
+    let sales = owner
+        .category("Segredo de vendas", "income", false, None)
+        .await;
+    owner
+        .title(freight, "payable", "manual", &[(0, 739_158_264)])
+        .await;
+    owner
+        .title(sales, "receivable", "manual", &[(0, 739_158_264)])
+        .await;
+    owner.pay_everything(&account).await;
+    owner.entry(&account, sales, "in", 739_158_264).await;
+    owner
+        .title(
+            freight,
+            "payable",
+            "manual",
+            &[(-1, 739_158_264), (1, 739_158_200)],
+        )
+        .await;
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &owner.token, &owner.company).await;
+    let member: Uuid = member.parse().unwrap();
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: owner.company.clone(),
+    };
+
+    for (id, options, needed) in every_chart(&freight.to_string()) {
+        let card = chart(id, options);
+        let mine = owner.chart(&card).await;
+        assert_eq!(mine["state"], "ok", "{id} {mine}");
+        assert_eq!(mine["unit"], "brl", "{id}");
+
+        ana.allow_only(member, needed).await;
+        let allowed = ana.chart(&card).await;
+        assert_eq!(allowed["state"], "ok", "{id} {allowed}");
+        for missing in needed {
+            let others: Vec<&str> = needed
+                .iter()
+                .copied()
+                .filter(|permission| permission != missing)
+                .collect();
+            ana.allow_only(member, &others).await;
+            let mut hidden = ana.chart(&card).await;
+            assert_eq!(hidden["state"], "no_permission", "{id} without {missing}");
+            assert_eq!(hidden["chart"], Value::Null, "{id}");
+            hidden.as_object_mut().unwrap().remove("id");
+            let text = hidden.to_string();
+            for secret in ["Segredo", "7391582", "7.391.582"] {
+                assert!(!text.contains(secret), "{text}");
+            }
+        }
+    }
+}
+
+#[sqlx::test]
+async fn the_money_charts_put_each_amount_in_its_own_series_and_column(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let account = desk.account(0).await;
+    let sales = desk.category("Vendas", "income", false, None).await;
+    let freight = desk.category("Frete", "expense", false, None).await;
+    desk.entry(&account, sales, "in", 110_000).await;
+    desk.entry(&account, freight, "out", 90_000).await;
+    let receivable = [
+        (-10, 1_000),
+        (-40, 2_000),
+        (-70, 4_000),
+        (-100, 8_000),
+        (0, 16_000),
+        (400, 32_000),
+    ];
+    let payable = [
+        (-10, 300),
+        (-40, 500),
+        (-70, 700),
+        (-100, 1_100),
+        (0, 1_300),
+        (400, 1_700),
+    ];
+    desk.title(sales, "receivable", "manual", &receivable).await;
+    desk.title(freight, "payable", "manual", &payable).await;
+
+    let money = desk
+        .chart(&chart("money_in_and_out", json!({ "months": 6 })))
+        .await;
+    let open = desk.chart(&chart("open_by_due_month", json!({}))).await;
+    let late = desk.chart(&chart("overdue_by_delay", json!({}))).await;
+
+    let zeros = ["0.00"; 5];
+    assert_eq!(
+        points_of(&money, "money_in"),
+        [&zeros[..], &["1100.00"]].concat()
+    );
+    assert_eq!(
+        points_of(&money, "money_out"),
+        [&zeros[..], &["900.00"]].concat()
+    );
+    assert_eq!(kinds_of(&open)[..2], ["overdue", "month"]);
+    assert_eq!(kinds_of(&open).last(), Some(&"later"));
+    let receivable = points_of(&open, "to_receive");
+    let payable = points_of(&open, "to_pay");
+    assert_eq!(receivable[..2], ["150.00", "160.00"]);
+    assert_eq!(receivable.last(), Some(&"320.00"));
+    assert_eq!(payable[..2], ["26.00", "13.00"]);
+    assert_eq!(payable.last(), Some(&"17.00"));
+    let days: Vec<&Value> = late["chart"]["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|column| &column["days"])
+        .collect();
+    assert_eq!(days, ["30", "60", "90", "over_90"]);
+    assert_eq!(
+        points_of(&late, "to_receive"),
+        ["10.00", "20.00", "40.00", "80.00"]
+    );
+    assert_eq!(
+        points_of(&late, "to_pay"),
+        ["3.00", "5.00", "7.00", "11.00"]
+    );
+}
+
+#[sqlx::test]
+async fn payroll_in_an_inter_company_category_is_personnel_and_never_named(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let owner = desk(&api).await;
+    let account = owner.account(0).await;
+    let rateio: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.categories
+         WHERE company_id = $1::uuid AND system_key = 'intercompany_payable'",
+    )
+    .bind(&owner.company)
+    .fetch_optional(&api.pool)
+    .await
+    .unwrap()
+    .unwrap_or_default();
+    let rateio = if rateio.is_nil() {
+        owner
+            .category("Rateio", "expense", false, Some("intercompany_payable"))
+            .await
+    } else {
+        rateio
+    };
+    let freight = owner.category("Frete", "expense", false, None).await;
+    owner
+        .title(rateio, "payable", "employee_payment", &[(0, 70_000)])
+        .await;
+    owner
+        .title(freight, "payable", "manual", &[(0, 100_000)])
+        .await;
+    owner.pay_everything(&account).await;
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &owner.token, &owner.company).await;
+    let member: Uuid = member.parse().unwrap();
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: owner.company.clone(),
+    };
+    let card = chart("expenses_by_category", json!({ "period": "this_month" }));
+    let freight = json!({ "key": freight, "name": { "text": "Frete" }, "value": "1000.00" });
+
+    ana.allow_only(member, &["finance_report:read", "payroll_summary:read"])
+        .await;
+    let with = ana.chart(&card).await;
+    ana.allow_only(member, &["finance_report:read"]).await;
+    let without = ana.chart(&card).await;
+
+    let personnel =
+        json!({ "key": "personnel", "name": { "code": "personnel" }, "value": "700.00" });
+    assert_eq!(with["chart"]["bars"], json!([freight, personnel]));
+    assert_eq!(
+        with["chart"]["total"],
+        json!({ "kind": "all", "value": "1700.00" })
+    );
+    assert!(!with.to_string().contains(&rateio.to_string()));
+    assert_eq!(without["chart"]["bars"], json!([freight]));
+    assert_eq!(
+        without["chart"]["total"],
+        json!({ "kind": "without_personnel", "value": "1000.00" })
+    );
+    assert_eq!(without["chart"]["notes"][0], "payroll_hidden");
 }

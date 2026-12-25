@@ -6,6 +6,7 @@
 - **Delta 3 (2026-11-26 night, after acceptance; additive, no user decision changed):** the designer's API questions on #80 (`origin/agent/ux80`, `frontend/docs/design/screens/dashboard/`). Q-H3: `POST /dashboard/preview` also takes a stored card by `card_id` (D6). Q-H5: the API applies the card's `format`; the client only localizes (D5 condition 4). Q-H6: `CardValue.reason` for `unavailable` and `failed` (D6). Q-H2: the editor is a page (D11). Q-H1: `/painel` always renders the page, `/` alone redirects (D11). **Re-check:** Code Review on D5 condition 4 and D6 (approved at 41b0f042; its four low notes folded: the `values` shape with `reason` in D6, the formats in D2, S1-FE's files in D12, and `/` in D11).
 - **Delta 4 (2026-12-24, drift check on main @ 566c6b52; additive, no user decision changed):** the facts were checked again on `main`, and each change is marked "Delta 4" where it lands. **Formula depth:** the board's open item "formula depth (Architect)" is resolved: the design allows 5 levels of groups, and the tree depth goes to 12 counting the leaf (D2, fragment). The spec's AC-13 leaves this limit to the Architect. Also: the base and the facts (Context); D3's source queries take the evaluation's connection, which removes D3's clash with D7; grain is `category = grain`, own units convert exactly, and existing queries are reused (D3); the kernel's `contention` and the `upload_limit` gate pattern are named (D7); a fifth path that cannot end a membership is listed, and S1-P's party docs task changes (D8); the export is paged (D8); D9's feature flags and gate; the order in `migrate()` (D10); S1-D adds its own workspace lines, S1-K also edits `events/mod.rs` (D12); the redirect's catalog gate (D11). Nothing of #80, #88 or ADR 0029 is built on main: no `dashboard` crate, no `MemberRemoved`, no `num-rational`.
 - **Delta 5 (2026-12-24, charts, S2; proposed; accepted in review on 2026-12-24 by the Database Architect, the screens and, for the figures, Code Review, whose text changes are folded in):** the design of the whole S2 is the new section D13, which answers the spec's 13 points for the Architect. It takes C-1 to C-7 as decided. It corrects the S2 row of D12, and marks in D2, D6, D7 and D8 what D13 changes. S1's cards, routes and values do not change. Nothing of S2 is built.
+- **Delta 6 (2026-12-25, the new model; proposed, not reviewed):** the grid, the sizes, the typed formula, functions, and a card used in another, for [custom-dashboard-grid](../product/features/custom-dashboard-grid.md): the new section D14. It replaces D11's empty start, its 3-column grid and its editor page, and marks in D2, D5, D6, D11, D12 and D13 what changes. No migration. The user's answers D-1 to D-4 are awaited; each is marked in D14.
 **Spec:** `docs/product/features/custom-dashboard.md` (backlog #80), rebuilt in parallel by the Product Owner (`agent/w198`). Aligned with `origin/agent/w198` @ e4c20bec (U-1, U-2, AC-2's expansion, AC-8b) and the user's answers of 2026-11-26: see "Alignment with the spec".
 **Contract fragment:** [0030-custom-dashboard.openapi.yaml](0030-custom-dashboard.openapi.yaml).
 **Base:** `port/cameras-service-contracts` (production lineage `build/first-round`); since Delta 4, `main` @ 566c6b52, which holds that lineage. **Related:** ADR 0011 (contracts totals), ADR 0013 (negative balances), ADR 0004 (assistant classes), `backend/docs/events-and-queries.md` (ports), `backend/docs/gateways-and-audit.md`, `backend/docs/production-data.md` (stored JSON).
@@ -62,7 +63,7 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
 
 - `kind`: `number` (S1). Charts are S2 (spec S2, "specified with the user after S1"). This layout leaves room for a `chart` kind with `series` (each `{ label, formula }`), whose labels are personal like titles (D8). **Delta 5:** D13.2 defines it.
 - `title`: 1 to 60 characters, trimmed, no control or bidi characters (the kernel's text rules). **Personal data** (D8).
-- `width`: 1, 2 or 3 columns of a 3-column grid on a wide screen; one column on a phone. The order of `cards` is the order on screen.
+- `width`: 1, 2 or 3 columns of a 3-column grid on a wide screen; one column on a phone. The order of `cards` is the order on screen. **Delta 6:** replaced by the grid for a card with a place; still written and read (D14.1).
 - `format` (Delta 3, Code Review lows): the API applies it (D5 condition 4); what the screen shows:
   - `auto`: the value rounded per unit, **with its unit** ("R$ 1.234,56", "1.234,56 sc");
   - `number`: the same rounding as `auto`, **without the unit** (the digits only); not an alias, it only hides the unit;
@@ -73,7 +74,7 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
 **Formula** (a tree, not a text to parse; the editor builds it with chips):
 - leaf `{ "metric": "<id>", "params": { … } }` (D3) or `{ "const": "<decimal>" }` (up to 13 integer digits and 6 decimals, sign allowed);
 - node `{ "op": "add" | "sub" | "mul" | "div", "args": [a, b] }` (`add` and `mul` take 2 to 8 args);
-- at most **12 leaves** per formula and a depth of at most **12**, counting the leaf (Delta 4; it was "depth 5"). Every node takes 2 or more args, so any tree with 12 leaves meets the depth limit. The depth check stays as a guard, enforced while parsing, before recursion goes deeper. The editor's **5 levels of groups** (`frontend/docs/design/screens/dashboard/formula-builder.md`) is a screen limit, not an API rule: one group level becomes up to four nodes (`sub` → `add` → `div` → `mul`), so a tree depth of 5 would refuse formulas the editor allows. Anything else: 422 `invalid` with the card's index and `field` (`cards/3/formula`).
+- at most **12 leaves** per formula and a depth of at most **12**, counting the leaf (Delta 4; it was "depth 5"). Every node takes 2 or more args, so any tree with 12 leaves meets the depth limit. The depth check stays as a guard, enforced while parsing, before recursion goes deeper. The editor's **5 levels of groups** (`frontend/docs/design/screens/dashboard/formula-builder.md`) is a screen limit, not an API rule: one group level becomes up to four nodes (`sub` → `add` → `div` → `mul`), so a tree depth of 5 would refuse formulas the editor allows. Anything else: 422 `invalid` with the card's index and `field` (`cards/3/formula`). **Delta 6:** the tree stays; the screen writes it from typed text (D14.2), functions and the reference to a card are new nodes (D14.3, D14.4), and the depth goes to 24.
 
 **Version** (Alicerce N1): the row has `version` (starts at 1, +1 on every write, the reset included). `PUT` carries the `version` it read; a stale one is 409 `conflict` ("O painel foi alterado em outra tela. Recarregue para ver a versão atual."). A member with no row reads `{ version: 0, cards: [] }`; the first `PUT` must send `version: 0`. The reset (`DELETE`) keeps the row with `cards: []` and a new version, and **`GET` returns that stored version**, so a tab that read before the reset gets 409 on its next save (round-trip test).
 
@@ -148,6 +149,7 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 - R$ ÷ sc gives **R$/sc** (likewise R$/kg and R$/t). **sc × R$/sc gives R$** (spec AC-11), likewise kg × R$/kg and t × R$/t. The same unit ÷ the same unit gives a unitless ratio, shown well as `percent`.
 - **Any other mix is allowed** (Q-3) and gives a unitless result with the warning `mixed_units`, which carries the units involved, e.g. `["brl", "sc"]`. The text is "Atenção: este card combina unidades diferentes (R$ e sc)." (spec AC-11), shown both in the editor and on the card.
 - `add`/`sub` of different units gives the same warning (it is one of those mixes).
+- **Delta 6:** the functions' units are in D14.3. `round` is the only rounding before the answer, because the member asked for it.
 
 ## D6. Routes (contract: the OpenAPI fragment)
 
@@ -191,6 +193,7 @@ Values are evaluated as **`num_rational::Ratio<i128>`**: cents, grams and consta
 - Body limit 32 KB on `PUT` and `POST /dashboard/preview`; unknown fields 400, as elsewhere.
 - No route returns another member's data.
 - **Delta 5:** `GET /dashboard/values` leaves charts out, and the new `POST /dashboard/charts/preview` answers one chart (D13.3, D13.5).
+- **Delta 6:** the bodies of `PUT` and of the preview go to 36 KB (D14.1), `POST /dashboard/suggestions` takes `replace` (every card replaced in one versioned write; nothing written when a source fails or nothing can be suggested), the preview takes `uses` (D14.4), the charts' preview also answers the history of a number (D14.5), and `reason` gains `card_removed` and `card_not_usable`.
 
 ## D7. Bounded evaluation (Ferrolho N-1, N-2, I-5..I-7)
 
@@ -287,6 +290,8 @@ CREATE TABLE dashboard.inbox (
 
 ## D11. The frontend
 
+**Delta 6:** the empty start, the name "Resumo", who sees the menu entry, the order and width of the cards and the editor page are replaced by the new model's file and D14. The explicit save and the card states stay.
+
 - The home becomes: **"Avisos"** on top (today's `ContractsSummaryHome` cards as they are, Q-2; "Precisa de atenção" renamed "Avisos"; #72's "Saldos negativos" alert card is never added there, decided 2026-11-26), then **"Meu painel"** with the member's cards (`GET /dashboard` + `GET /dashboard/values`).
 - **Who lands on the home** (decided 2026-11-26, spec Q-B (b)): a member with at least one card or one "Avisos" card the member may see. Everyone else keeps today's redirect to their first menu entry, **only from `/`** (Delta 3, designer Q-H1). **`/painel` always renders the page and never redirects**, and the menu entry "Resumo" is visible to every member and opens `/painel`, so a member with no card reaches the empty state and "Começar com sugestões". The redirect (`components/shared/home-redirect.tsx`) reads `GET /dashboard` (a `cards` length above 0) together with the "Avisos" permissions it already checks. It keeps its permission-catalog gate (`useNavCatalog`, added for the cameras; Delta 4), and "Resumo" stops being `requires: "contract:read"` (`SUMMARY_HREF` is `/` today). **For a member with a card or a notice, `/` renders the same page component as `/painel`, with no redirect** (Code Review low, Delta 3): both addresses show the one page, and the menu entry is current on both.
 - Empty dashboard: the empty state with **"Começar com sugestões"** (`POST /dashboard/suggestions`) and "Adicionar card" (Q-5).
@@ -310,6 +315,7 @@ One writer per file. `backend-qa` and Code Review on each backend merge; QA [Sec
 | S1-A | backend-dev (Integration) | S1-D, S1-Q, S1-K, S1-P | `backend/Cargo.toml` and `Cargo.lock` (`num-rational`, the new crate), `backend/app/**` (`dashboard::migrate` in `main.rs`, the port adapters on the evaluation's executor with their test, `DashboardCompanyData`, the mount, the caps of D7 (server-wide, member, company), the `REPEATABLE READ READ ONLY` evaluation transaction with its 20 s deadline, a savepoint per port call and its local `statement_timeout`, the subscriber registration (`UserPurged`, `CompanyPurged`, `MemberRemoved`), `NEVER_GRANTED`/catalog tests as needed), `assistant-operations.txt` (all seven `closed`), `backend/openapi.json`, `crates/data_export/docs/contents-and-format.md` and the `LEIA-ME.txt` text in `crates/data_export` (D8's `paineis` notes); the D9 gate output |
 | S1-FE | frontend-dev (`Owns: dashboard`) + Integration for the home page | UX; MSW from the fragment at once; S1-A for the real API | `frontend/src/features/dashboard/**`, `frontend/src/app/(app)/painel/**` (`page.tsx`, `novo/`, `[card_id]/`); the integration task: `frontend/src/app/(app)/page.tsx`, `frontend/src/components/shared/home-redirect.tsx` (D11, who lands on the home), `frontend/src/lib/navigation.ts` and its tests ("Resumo" visible to every member, opening `/painel`), `src/lib/api/schema.ts` |
 | S2 | see D13.11 | S1 released; the DBA and Code Review on D13; the spec's texts approved | charts, in S2-0 and S2a to S2d. **Corrected by Delta 5:** a chart over time reads the dated records and needs no value stored by day. Only these would need it, and none is in S2: contracts to deliver and to receive, the uncovered position and the receiving capacity in the past; any figure exactly as the screen showed it that day; and, to be exact, what was open or overdue at a past month's end |
+| G1 to G14 | see D14.7 | Delta 6 reviewed; the user's D-1 to D-4; the texts approved. G1 and G2 wait for none of them | the new model, before S2b, S2c and S2d |
 | S3 | after the user's go | S1 | the assistant builds and changes the member's cards with preview and confirmation (Q-7): the routes' classes and the MCP tools, an ADR delta |
 | S4 | after the user's go | S1 | the company model: a dashboard the owner offers to members (Q-1, later); a new ADR |
 | S5 | after the user's go | S3, S4 | ready-made dashboards by the assistant that a member uses as a base (the Addition); a new ADR |
@@ -346,6 +352,8 @@ PostgreSQL 16.16, default settings, invented data, 12-month window, JIT off, sec
 - **S2b measures own stock again with 1,000,000 movements on disk,** right after a restart of the database (DBA H3). Above 4 s it comes back to the DBA before merging.
 
 ### D13.2 How a chart is stored (point 2)
+
+**Delta 6:** a chart is placed and sized by cells, and its derived `width` is 1 to 3 (D14.1).
 
 A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `width` of 2 ("Médio") or 3 ("Largo"), and **exactly one** of `ready` or `series`:
 
@@ -420,7 +428,8 @@ A port call answers the chart's **whole window** in one statement, never one per
 | `FinanceFigures::account_months(account, window)` | per month: in, out, balance at the end or none | 1, 2, 5 | custom |
 | `account_balances()` | each counted account now, with its name | 7 | |
 | `open_by_due(window)` | open amount by kind: each delay band, each month, later | 3, 6, 8 | |
-| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10, 11 | custom |
+| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10 | custom |
+| `category_by_month(category, window)` | the same statement for one category, whose kind only its row tells; not found when removed or inter-company (`find_category_by_month` in `finance`) | 11 | custom |
 | `trades_by_month(product, harvest, window)` | per month and side: quantity, priced quantity, priced value | 12, 15, 16, 21 | custom |
 | `board_prices_by_month(product, ends)` | the lousa in effect at each month's end | 17 | |
 | `StockFigures::own_stock_by_month(product, harvest, ends)` | quantity at each month's end | 13 | custom |
@@ -446,7 +455,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 ### D13.5 Loading by view (point 10)
 
 - **`GET /dashboard/values` leaves charts out**: `cards` has the number cards only. With no number card it evaluates nothing. The screen knows from `GET /dashboard` which cards are charts, and keeps their space.
-- **Each chart is one `POST /dashboard/charts/preview`,** with the body of S1's preview (`card_id`, or an unsaved `card`). It is a route apart so that D7's gate, which decides by path, tells charts from numbers. A number card there, or a chart in `/dashboard/preview`, is 422 `invalid`. One request holds one chart, and "Tentar de novo" is the same call. The route is `closed` to the assistant, as the others.
+- **Each chart is one `POST /dashboard/charts/preview`,** with the body of S1's preview (`card_id`, or an unsaved `card`). It is a route apart so that D7's gate, which decides by path, tells charts from numbers. A number card there, or a chart in `/dashboard/preview`, is 422 `invalid` (**Delta 6:** from G10 a number card there answers its history, D14.5). One request holds one chart, and "Tentar de novo" is the same call. The route is `closed` to the assistant, as the others.
 - **At most two charts at once per person.** The screen asks for the nearest to the view first. The second starts only when the first took more than 3 s and no `values` is running, so one slow chart does not hold the others. A chart waiting its turn leaves the queue when it goes out of view; one already asked is not canceled, and its answer is kept.
 - **`meta.version`** is the version of the layout the chart was read from. When it is newer than the screen's, the screen reads the layout again and does not draw the values under an old title.
 - **503 `busy`:** S1's rule, one retry after 2 s; then the card shows its error with "Tentar de novo".
@@ -462,7 +471,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 
 A chart takes its own three slots first and then one of the server's, so at least half of the server's slots are never held by charts. Numbers wait only for numbers.
 
-- The timing log counts a chart as an evaluation of one card, with no title, label or name.
+- The timing log counts a chart as an evaluation of one card, with no title, label or name. The numbers and the charts have a window of percentiles each (`of`), so many short charts do not hide a slow `GET /dashboard/values`.
 
 ### D13.6 The limits (point 9)
 
@@ -487,7 +496,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **What is an expense or an income, and in which month** | the expense report, the category report's `done`, `categories_by_month` | subtracts refunds; the bill's payment is in none |
 | **Which purchases and sales count** (S2b) | S1's `HARVEST_TRADE_TOTALS`, `trades_by_month`: a purchase by its item line 1, a sale by its items, without `canceled` and `reverted` | nothing |
 
-- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
+- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report, removed ones aside; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
 - **Settled without money moving:** charts 4, 9, 10 and 11 count compensations, as "Pago" does: barter today, and what was paid by someone else's card with ADR 0053. Their note is `offsets_included`, always.
 - An inter-company category in `category_id`, which the catalog never offers, answers `unavailable` with `not_found`.
 - **The order of the two works does not matter.** Whichever comes second changes or uses the fragment. S2a extracts the first two and the third with no change of behaviour; #146 then edits one place. Until #146, every card account is in the set, as today.
@@ -505,7 +514,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 
 ### D13.9 The catalog (points 6 and 12)
 
-`GET /dashboard/catalog` gains `charts` (what the member may add: id, shape, each option with whether it is required, `customizable`, and from S2c the equivalent `series` and `format`), `categories` (id, name, kind, only with `category:read`; payroll ones only with a payroll permission; never the inter-company ones) and, on each metric, `reads`: a list of `now`, `month`, `month_end`. A number card takes only metrics that read `now`; a formula by month takes only the other two.
+`GET /dashboard/catalog` gains `charts` (what the member may add: id, shape, each option with whether it is required, `customizable`, and from S2c the equivalent `series` and `format`), `categories` (id, name, kind, only with `category:read`; payroll ones only with a payroll permission; never the inter-company ones) and, on each metric, `reads`: a list of `now`, `month`, `month_end`. A number card takes only metrics that read `now`; a formula by month takes only the other two. **Delta 6:** `reads` comes with G10, for the history of a number (D14.5).
 
 | Metric | Reads | Permission |
 |---|---|---|
@@ -539,6 +548,10 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **S2b** grain | `finance`: `trades_by_month`, `board_prices_by_month`. `inventory`: the three stock calls. The same others | charts 12 to 21 |
 | **S2c** own charts | `dashboard`: `series`, D13.8, `reads`, Personalizar; the migration and the body limit of D13.6. Integration, frontend | "Monte o seu gráfico" |
 | **S2d** the rest | one module at a time | charts 22 to 34 |
+
+- **The label waits for S2c.** S2a reads only `ready`, so a stored card with `series` is an unsupported card and personal data as a whole. `/cards/{i}/series/{j}/label` enters `personal_fields` in the commit that starts to read `series`.
+- **`reads` on the catalog's metrics comes with S2c** (D13.9): only a formula by month uses it.
+- **Publishing.** S2-0 goes on air in a publish of its own, before S2a. S2a's branch contains S2-0, so it is merged only after that publish, and its server and the charts' screens go out together.
 
 Each slice goes through the whole track, with its `EXPLAIN` for the DBA and QA [Security] on the permissions.
 
@@ -576,6 +589,177 @@ Texts that wait for the user's approval, in the product owner's list:
 6. the note for money dated after the current month, an account's opening included;
 7. the note for what was settled without money moving, in charts 4, 9, 10 and 11.
 
+## D14. The new model: grid, sizes and typed formulas (Delta 6, proposed)
+
+The rules are in [custom-dashboard-grid](../product/features/custom-dashboard-grid.md) (G1 to G14, AC-61 to AC-107); this section says how they are stored, evaluated, bounded and built. **Waiting for the user:** D-1 to D-4 of that file. Each one is marked where it lands, with the recommended option written in; none is decided.
+
+Checked on 2026-12-25 against `main` @ f5592415, the tolerant reader @ 3b290483, S2a's server @ 7598e8ba and G2's work in progress. S2-0 and S2a are not on `main`.
+
+### D14.1 The stored card
+
+Three optional fields on a card of any kind. `layout_schema` stays 1 (D13.2's reasoning) and there is **no migration**.
+
+```json
+{ "id": "…", "kind": "number", "title": "Caixa", "width": 2, "format": "auto", "formula": { "…": "…" },
+  "grid": { "x": 0, "y": 0, "w": 6, "h": 4 }, "model": "number_chart", "phone": 3 }
+```
+
+| Field | Value | Absent when stored |
+|---|---|---|
+| `grid` | whole cells on 12 columns: `x`, `y` from 0; `w`, `h` from 1; `x + w` at most 12; `y` at most 999 | the screen places the card (below) |
+| `model` | the chosen model, a token `^[a-z_]{1,40}$` | automatic: the richest that fits |
+| `phone` | the order on the phone, 0 to 999; ties follow the reading order | after the ones that have it, in reading order |
+
+- **`width` is still written,** for older readers. With a `grid`, the server derives it and ignores the one sent: `w` up to 4 is 1, up to 8 is 2, more is 3. So 1, 2 and 3 come back from 4, 8 and 12. S2a's code refuses a chart of width 1, which a 4 × 3 chart derives: G8 accepts 1 to 3 before any chart is saved.
+- **Old cards are placed by the screen, when it reads** (AC-70, AC-71), and written only by the member's save, every card at once. The height of 3 rows is decided from the formula alone (a bare figure with `harvest: current` and no `season`), so nothing moves when the values arrive. A card without a readable place, or whose place is taken, goes after the last row by the same rule. The server computes no placement.
+- **In a `PUT`, an absent field keeps what is stored** under that id, so an older tab loses nothing. `model: null` goes back to automatic. A removed card takes its fields away.
+- **The server refuses** (422 on `cards/3/grid`) a sent place out of the grid, a sent size out of the kind's bounds, and an overlap between two places **sent**. Bounds: number 3 to 12 by 2 to 6, chart 4 to 12 by 3 to 8. The narrower limits by model are the screen's, because "Número" or "Safras" may depend on the product.
+- **Overlap is checked on the merged layout.** A place sent wins over one kept from the stored card, whose `grid` is dropped; of two kept ones, the first in the order of `cards` stays. The card without a place goes after the last row. It is never a 422: an older tab doesn't send places and couldn't correct them.
+- **Empty rows are not refused**: closing them is the screen's rule. **D-3 (waiting):** (a), empty rows close by themselves. Option (b) would change only the screen.
+- **Presentation never makes a card unreadable.** A stored `grid`, `model` or `phone` that this version doesn't accept is kept, takes no part in the overlap check, and is **never answered**, by the `GET` or by a save: the screen sees it as absent, and replaces it only by sending a new one. The server doesn't check `model` against the list, so a new model needs no server change; the screen treats a name it doesn't know as automatic.
+- **An unsupported card** may be sent with `grid` and `phone`: only these two (and `width`) change in the stored card. Without this, a member couldn't move it out of another's way. The rest stays as stored. **Its kind's bounds don't apply,** since this version doesn't know them: only the grid's do (`x + w` at most 12, `h` 1 to 999), on reading and on saving, so a later version's tall card can still be moved.
+- The screen sends the cards in reading order, which is what an older version shows.
+- **Size.** The three fields add about 2 KB to 24 cards, so a dashboard near 32 KB could never save its first place. The body of `PUT /dashboard` goes to **36 KB**, in `dashboard` and in `dashboard_limit.rs`, **already in G2**: the version one may return to must accept a dashboard that G3 let grow. The table's 65,536 still covers it. The routes share one limit, so the preview's body goes to 36 KB too. Going back from G2 to the version before it, a dashboard above 32 KB is read as it is, but a save is refused until it fits.
+- **Audit and export:** a field this version accepts is not personal. One that is kept without being accepted stays personal, as all three are in G2.
+- **D-2 (waiting):** (a), the phone edits and has its own order. With (b), `phone` is never written.
+
+**Release rule.** G2, which reads and keeps the three fields and accepts 36 KB, is **published before** G3, which writes them. After G2 no slice needs a publish of its own before it: a new kind, function or reference is an unsupported card to an older version (D13.2), kept whole. `api` and `web` go up and back together. After the first place is saved, going back to release 1 is not allowed.
+
+### D14.2 The typed formula
+
+**The tree stays the only contract.** One parser and one printer, both on the screen; the server receives and validates the tree and never sees text. A second parser would be a second definition of precedence.
+
+- **Precedence:** unary minus, then × ÷, then + −, left to right. The decimal comma, `;` and the refused dot are the product's.
+- **Trees written:** a run of + is one `add` and a run of × is one `mul` (up to 8, then nested), as today's editor writes them, so the units and the warning come out the same. The rest is nested to the left: `[A]/[B]*[C]` is `mul(div(A, B), C)`, which gives R$ from R$ ÷ sc × sc.
+- **`-5` is the constant −5; `-x` is `mul(-1, x)`,** and prints as `-x`. The −1 counts as one of the 12 numbers.
+- **Untouched text keeps the stored tree.** The editor holds the original and replaces it only when the text changes (AC-94). The printer writes the parentheses the tree needs, and a test proves parse(print(tree)) has the same value, unit and warning.
+- **A figure is one token,** stored as `metric` and `params`. The text is printed from the current catalog, so no name is stored. A name typed or pasted becomes a token only when exactly one option has it.
+- **The field uses ProseMirror,** already installed and already used for chips in `printable_forms`: a plain text input can't hold a token with an id. It has the role of a text box. No new dependency.
+- **Names the screen can't print:** with `product:read`, `harvest:read` or `account:read`, an id out of the catalog is "não encontrado"; without it, the token says only that the name can't be seen, never that the record was removed. The name of an unreadable metric is in the screen's own list (`metrics.ts`).
+- **Live result:** `POST /dashboard/preview`, half a second after the last key, one at a time; an answer to an older text is dropped.
+
+### D14.3 Functions (G11)
+
+New nodes, beside `op`:
+
+```json
+{ "fn": "sum" | "avg" | "min" | "max" | "if" | "if_error" | "abs" | "round", "args": [ … ] }
+{ "cmp": "eq" | "ne" | "lt" | "le" | "gt" | "ge", "args": [a, b] }
+```
+
+`cmp` is accepted only as the first argument of `if`; anywhere else, and any unknown name or wrong number of arguments, is refused at save and preview. The names are kept, so a formula reopens as written (AC-102).
+
+| Function | `args` | Value | Unit |
+|---|---|---|---|
+| SOMA `sum` | 2 to 12 | as `add` | as `add` |
+| MÉDIA `avg` | 2 to 12 | the sum ÷ how many; the count is not a number of the formula | as `add` |
+| MÍNIMO `min`, MÁXIMO `max` | 2 to 12 | exact comparison | one unit, below |
+| SE `if` | `[cmp, a, b]` | evaluates `cmp`, then **only the chosen side** | one unit for `a` and `b`; the comparison adds its own warning |
+| SEERRO `if_error` | `[a, b]` | `a`; `b` **only** when `a` is a division by zero | one unit |
+| ABS `abs` | 1 | without the sign | kept |
+| ARRED `round` | `[a, {"const": "0".."6"}]` | half away from zero, by quotient and remainder as `Amount` already does | kept |
+
+- **Comparisons are exact,** before any rounding: two numbers that look equal on the screen may differ. ARRED on both sides compares what is seen. `Ratio`'s ordering doesn't multiply, so it can't overflow.
+- **Units come from the shape, never from the side chosen;** otherwise the warning would come and go with the values.
+- **A side made only of constants takes the other side's unit** in `min`, `max`, `if`, `if_error` and `cmp` (as the series of D13.8). `sum` and `avg` keep the rule of `+`. Without this, `MÁXIMO([Saldo];0)`, a `SEERRO` of R$ ÷ sc with 0 and the product's own example `SE([Estoque]>1000;1;0)` would warn of mixed units, and the first two would lose their unit. AC-104 says the same. Only the values decide it: an `if` between two constants is made only of constants whatever its condition compares, also inside another function, and a condition that mixes units keeps its own warning.
+- **Permission and missing values come before the arithmetic.** Every figure of every branch, the condition included, is checked and then read, as `card_value` does today. One that is `no_permission`, `unavailable`, `failed` or `no_current_harvest` gives the whole card that state, also in the side not chosen. So the state never tells which way the condition went.
+- **For the developer of G11 and G13:** that check rests on `Formula::metrics()`. It must walk every argument of `fn` and both sides of `cmp`, and be called on the **resolved** formula (D14.4) in all its callers: `evaluate`, `without_permission`, `card_value`, `needs.rs`, `product_rules.rs` and `distinct_leaves`. An unresolved `card` leaf has no metric, so a caller that skips this would let a hidden figure pass as permitted. On the screen, `leaves.ts` walks only `op` and has the same need in G12 and G14.
+- **SEERRO catches `division_by_zero` and nothing else.** Not `too_large`, not a missing price, not a permission.
+- **Lazy evaluation is only about arithmetic:** a division by zero or a value too large in the side not chosen doesn't matter.
+- **By month (D13.8)** the same rule holds inside each month: a figure missing in any branch makes that month missing.
+- **Limits.** 12 numbers, every constant included, ARRED's places too. **Depth goes from 12 to 24 for every formula:** with one-argument functions, 12 numbers no longer bound it (`ABS` over a chain of 12 is 13). A tree of 24 stays far from the JSON reader's own limit of 128. A formula with a function is never "a bare figure", so a current-harvest leaf in it names its `season`, and it never answers `lines`.
+
+### D14.4 A card used in another (G13)
+
+A new leaf, `{ "card": "<id>" }`, alone in its object, for a card of the same dashboard.
+
+- **Resolved first.** The server replaces the leaf with the other card's formula before the permission check, the product rules, the 48 calls and the evaluation. So permissions, states, units and "same snapshot" need no rule of their own. The value is the exact one, before rounding and before that card's `format`.
+- **Limits, without building the tree.** Numbers and depth of each card are computed once per card, from those of the cards it uses, with saturating sums. A card over 12 numbers or depth 24 is never expanded: a chain of cards that each use the previous one twice doubles at every step.
+- **What breaks a rule:** a circle, itself included; more than 12 numbers or depth 24; using a chart or a card that answers `lines`.
+- **A save refuses only what it introduces.** The whole merged layout is checked, and a card that breaks a rule is 422 on its formula when that card, or one it uses directly or not, **is new or has another formula** in this save. So enlarging a card that pushes another over the limit is refused, and renaming or moving one is not. Today `update.rs` checks before the merge; G13 checks after it.
+- **A violation already stored never blocks a save.** It can exist: a version that can't read card A accepts a B that closes the circle, and a used card starts to answer `lines` when its product becomes a grain. The card is kept and answers `unavailable` with `card_not_usable`, and so does every card that uses it. It is not expanded, reads nothing and counts nothing in the 48 calls, at a save and at a read. The resolver marks what it visits, so a circle ends.
+- **Also accepted, and `unavailable`:** a card not in the layout, `card_removed`; an unsupported card, `card_not_usable`.
+- **Preview.** Since nothing is saved until "Salvar", a formula may use a card that is new or changed on the screen. `POST /dashboard/preview` gains `uses`: the unsaved cards it needs, directly or not. They win over the stored ones, and nothing of them is stored or logged. **From G13 `POST /dashboard/charts/preview` takes `uses` too,** with a number card, or its history would come from the stored version of the cards used. In a preview, a broken rule is 422 for an unsaved `card` and `card_not_usable` for a `card_id`.
+
+### D14.5 Sizes and past values (G8 to G10)
+
+**No answer depends on the size.** The server doesn't know which model is drawn. The screen picks it, and asks for nothing when an element changes size, unless the new model needs the history below and it wasn't read yet.
+
+**History of a number.** `POST /dashboard/charts/preview` also takes a number card, and always answers the same: `chart`, with the last 6 months (the current one `in_progress`) in one series with the key `value`; `value`, today's; and `comparison: { month, value, difference }` with the end of last month, or `null`. The server subtracts, exactly. `GET /dashboard/values` doesn't change, so the number never waits for its history. The history **loads by view, as a chart (D13.5):** asked only for a card on the screen whose model needs it, after `values` has answered, in the same queue of at most two. While it loads, or if it fails, the number stays. It uses the charts' caps and counts alone in the 48 calls, where 12 figures always fit.
+
+Offered only when **every** figure has a past value and there is at least one figure:
+
+| Figure | Past value | Available |
+|---|---|---|
+| `finance.account_balance` | month's end; also asks for `transaction:read` | G10, with S2a's `account_months` |
+| `inventory.stock` (own and third parties'), `finance.board_price` | month's end | **only with S2b**, which writes their statements |
+| the totals to receive and to pay, overdue, contracts, position, average prices, capacity, the counts | none: only today's is known | never |
+
+- The catalog's `reads` (D13.9) says this to the screen. It comes with **G10**, not S2c, and leaves out `month_end` when the member lacks the extra permission.
+- A figure without a past value is 422 there; without the permission, `no_permission` for the history only.
+- `harvest: current` with a `season` uses **today's** harvest in every month. A bare one, "Safras", has several values and no history.
+- Today's balance counts entries dated ahead and a month's end doesn't, so the difference may include them: the note `money_dated_ahead` goes with the answer.
+
+**Where the product's size table doesn't fit the answers:**
+- "Resumido" shows "the current month's value". `overdue_by_delay` has delay bands and no month, and `open_by_due_month` also has "Vencidos" and "Depois". Proposed: the current month where there is one, else the first column.
+- "Número e comparação" and "Número e gráfico" are offered in G10 for the balance alone.
+- "Maiores" works as written: `{n}` is the bars not shown plus `rest.count`, a count and not a sum of money.
+
+**Models** (`model`): `number`, `number_details`, `number_comparison`, `number_chart`, `harvest_list`, `chart_small`, `chart`, `chart_table`, `bars_top`, `bars`.
+
+### D14.6 Dragging
+
+**Our own, with pointer events.** `react-grid-layout` is the fallback.
+
+| | `react-grid-layout` 3.1.0 | Ours |
+|---|---|---|
+| Registry, 2026-12-25 | MIT; peer React ≥ 16.3; depends on `react-draggable` and `react-resizable` 5.0.0, both MIT. 3.0.0, a rewrite, is of 2026-12-16 and 3.1.0 of the day after | no dependency |
+| Making room (AC-75) | each step starts from the layout the last step left. With only empty rows closing, whoever was pushed doesn't return when the element goes back. It needs a compactor of ours that recomputes from the start of the drag | the same function G3 already needs for buttons, keyboard and undo, called from the layout at the start |
+| Keyboard | resizing on its default handle, with labels in English; no moving | G3's |
+| What it saves | pointer to cell, the mark, scrolling at the edges, dropping from outside | to be written in G4 |
+
+G3 must write the rule of the grid as a pure function, `arrange(start, id, place)`, before any dragging exists. The library would then bring only the pointer handling, and would have to be kept from applying its own rule. If G4 doesn't fit in its day, it takes the library with that function as its compactor and our own handle, loaded only in "Editar". **The license gate runs in the slice that adds it.**
+
+**D-1 (waiting):** (a), "Avisos" stays a fixed strip, outside the grid and the stored layout. Option (b) would add a kind of card, after G2.
+
+### D14.7 Slices, owners and order
+
+At most two developers at once on this: one owner of `backend/crates/dashboard/**` and one of `frontend/src/features/dashboard/**` with `src/app/(app)/painel/**`. Two instances never share a module, so the screens go one after the other. **Integration** alone edits `backend/app/**`, `openapi.json`, `schema.ts`, `package.json`, the navigation and the home page.
+
+| Slice | Server | Screen | Integration |
+|---|---|---|---|
+| **G1** | none | the ready-made dashboard by itself | navigation, home |
+| **G2** | S2-0, keeping the three fields, 36 KB | S2-0 and passing them back | 36 KB in `dashboard_limit.rs` |
+| **G3** | **accepts `grid`, `phone` and `model` together:** one change to the same merge and validation | `arrange`, placing old cards, the grid; then "Editar". Two branches, published together | contract |
+| **G4**, **G5** | none | dragging; the gallery | none |
+| **G6** | done in G3 | the phone | none |
+| **G7** | none | parser, printer, the bar | none |
+| **G8** | S2a's server on top of G2 and G3: chart width 1 to 3, the three fields on a chart card | the charts' sizes | S2a's adapters, caps and route; contract |
+| **G9** | none | bars | none |
+| **G10** | the history of a number, `reads` | choosing the model, comparison, small chart | contract |
+| **G11**, **G12** | D14.3 (G11) | the functions in the bar (G12) | contract |
+| **G13**, **G14** | D14.4 (G13) | the same in the bar, and removing a card in use (G14) | contract |
+
+- **Server:** G2 → G3 → G8 → G10 → G11 → G13. **Screen:** G1 → G3 → G4 → G5 → G6 → G7 → G8 → G9 → G10 → G12 → G14. The two run in parallel; a screen whose slice changes the contract (G3, G8, G10, G12, G14) waits for its server slice **and for the integration's `schema.ts`**. G11 and G13 don't depend on G8 and may go first.
+- **D-4 (waiting):** (a), G7 before G8 and G9. Option (b) swaps them on the screen's side and changes nothing here.
+- **S2a's server doesn't enter `main` before G8.** Not publishing it isn't enough: everything on `main` goes out in the next publish, and S2a as it is saves charts of width 2 or 3 with no place. G8 merges it with its corrections.
+- **Publishes:** G1 and G2 first; everything else after, in any grouping that keeps a server slice with or before its screen.
+- **S2b and S2c after.** S2b brings the history of the stock and the lousa. S2c keeps its migration and its one-way release (D13.6), and `reads` is already there.
+- **Track:** Full for G2, G3, G8, G10, G11 and G13 (stored data, permissions, money); QA [Security] on G11 and G13 checks D14.3's states.
+
+### D14.8 Validation
+
+- **Layout:** AC-70's example; a dashboard of release 1 read, not written, then saved whole; every `w` against its `width`; an absent field kept, `model: null` cleared; an overlap, a place out of the grid and a size out of bounds refused; an unknown model and a malformed stored place kept; neither of them answered; a place sent over a kept one, and an older tab's save, never a 422; an unsupported card taller than any known kind moved with the rest intact; 24 cards at the old limit still save with places.
+- **`arrange`:** never an overlap nor a column past 12; going back to the start gives the start; random sequences.
+- **Text:** AC-88 to AC-95; the round trip of random trees, those of today's editor included.
+- **Functions:** AC-101 to AC-104; D14.3's units row by row; the property test of D5 with every function; for each state and each function, a hidden or missing figure in the condition, in the chosen side and in the other; SEERRO over each state.
+- **References:** AC-105 to AC-107; circles of 1, 2 and 24 cards, refused when introduced; a stored circle, a stored card over the limit and a used card that became `lines`: another card is still saved, and they answer `card_not_usable`; a doubling chain never expanded; an edit that breaks another card; `uses` over the stored card, in both previews; a hidden figure two cards away, in each side of a `cmp` and of an `if`.
+- **History:** AC-100; the month's end equals chart 2's; without `transaction:read`; an entry dated ahead; the number answers while its history is slow.
+
+### D14.9 Texts that wait for the user
+
+Beyond the product file's list: a place or size refused; another card pushed over 12 numbers by this edit; a card that can't be used in this version; a name the member can't see inside a figure; a function typed before G12, when there is no list to show; the depth message, now reachable in the bar.
+
 ## Validation expectations
 
 - **dashboard:** the formula limits (depth, leaves, card count, size); the units table of D5 row by row; exact division (`(a ÷ 3) × 3 = a`), overflow → `too_large`, zero → `division_by_zero`, rounding per unit; each `format` applied once by the API (`integer`, `percent` of a ratio, on `value` and on `lines`); `percent` on a result with a unit is 422 at save and preview, and not for an unknown product; each `reason` code and `product_id` only with `no_board_price` and never for another company's id; preview by `card_id` (the stored card, 404 for one not in the layout, both or neither 422, counted in the caps); each state; a leaf without permission never computes the card; the version rules (0 then 1, stale 409, reset keeps the row and `GET` returns its version, a tab before the reset gets 409); suggestions only on an empty dashboard, only readable metrics and only the company's kind and modules (a farm gets no contracts to deliver or receive and no capacity, but may add `contracts_to_deliver` by hand), the expansion of 5 to 8 per product with no empty card, the cap of 24 with `meta.truncated`, a stale `version` is 409; `DELETE` with a stale `version` is 409; the current harvest per crop and type (one crop, several crops in a formula, none; a corn verão and a corn safrinha both current: two `lines` on a one-leaf card, a formula leaf without `season` is 422, with `season` one value; an untyped harvest in progress is its own line; `harvest` on a non-grain product is 422; a formula with one leaf at `no_current_harvest` is that state; the state precedence of D6; `lines` present means `ok`, `value` null); a failing source makes only its cards `failed`; `MemberRemoved` deletes the row once (a replayed event changes nothing) and leaves a row created after `removed_at`; the evaluator's zero-divisor check, the 10^36 clamp, checked rounding and percent, and the property test (D5); the catalog's empty `products` without `product:read` and `harvests` without `harvest:read`; another company's product and harvest ids at save and preview (accepted, `unavailable`, no product-dependent 422, no name); the 48-call cap (422); the audit's `personal_fields` for titles and labels; the purges; another member's row unreachable.
@@ -583,7 +767,7 @@ Texts that wait for the user's approval, in the product owner's list:
 - **party:** each path of D8's table publishes `MemberRemoved` once per active membership it ends, built by the usecase and written by the save in the same transaction (a soft remove one, with `removed_at` = `deleted_at`; a leave one; a user remove with two companies two beside `UserRemoved`; a purge after a soft remove none; a purge of an active member one; user purge one per active membership); remove → re-add → purge of the old row publishes nothing and leaves the re-added member's dashboard; a rolled-back transaction publishes nothing.
 - **app:** the adapters, each on the evaluation's transaction and never the pool, none changing `statement_timeout`; the caps (the server-wide cap, a third concurrent evaluation of a member or company waits, then 503; the `WARN` line); the evaluation's bounds (a fake source issuing two statements in one port call fails the adapter test; a slow source query is canceled at its statement timeout and fails only its cards, the next port call still answers; past the 20 s deadline the remaining cards are `failed` and the answer is 200; one snapshot for every card; the connection returned to the pool has no `statement_timeout` left); the export JSON (`paineis/<user_id>.json`) has no value, no name and only current members; the operations coverage; integration keys get 403.
 - **frontend:** Avisos unchanged on top; who lands on the home (a card or a notice, else the redirect); empty state and suggestions; the editor's preview; every card state; the warning.
-- **Charts (Delta 5):** D13.12.
+- **Charts (Delta 5):** D13.12. **The new model (Delta 6):** D14.8.
 - **E2E:** a member builds "Saldo das contas − A pagar em aberto" and sees it after a reload; a member without `account:read` sees `no_permission` on that card.
 
 ## Consequences
@@ -614,6 +798,6 @@ Aligned with the PO's rebuilt spec (`origin/agent/w198` @ e4c20bec, `docs/produc
 
 ## Questions for the user
 
-None open. U-1 and U-2 were decided on 2026-11-26 (Context).
+**Delta 6:** D-1 to D-4 of [custom-dashboard-grid](../product/features/custom-dashboard-grid.md#open-questions) are open. Before it, none: U-1 and U-2 were decided on 2026-11-26 (Context).
 
 The 2026-11-26 answers closed the spec's Q-A to Q-E and U-1, U-2; a removed member's dashboard is deleted, and charts over time belong to the spec's S2.

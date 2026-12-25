@@ -2,6 +2,7 @@ use shared_kernel::Actor;
 use shared_kernel::value_objects::CompanyKind;
 
 use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::ready_chart::ChartId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogUnit {
@@ -85,6 +86,32 @@ impl Metric {
 
     pub fn offered_to(self, actor: &Actor, kind: CompanyKind) -> bool {
         self.served_to(kind) && self.readable_by(actor)
+    }
+}
+
+pub fn reads_payroll(actor: &Actor) -> bool {
+    actor.has("payroll_summary:read") || actor.has("payroll:read")
+}
+
+impl ChartId {
+    pub fn permissions(self) -> &'static [&'static str] {
+        match self {
+            Self::MoneyInAndOut | Self::MoneyLeftByMonth => &["transaction:read"],
+            Self::AccountBalanceByMonth => &["account:read", "transaction:read"],
+            Self::OpenByDueMonth | Self::OverdueByDelay => &["title:read"],
+            Self::ExpensesByCategory | Self::IncomeByCategory | Self::ExpensesByMonth => {
+                &["finance_report:read"]
+            }
+            Self::ExpectedCash => &["account:read", "title:read"],
+            Self::BalanceByAccount => &["account:read"],
+            Self::CategoryByMonth => &["finance_report:read", "category:read"],
+        }
+    }
+
+    pub fn readable_by(self, actor: &Actor) -> bool {
+        self.permissions()
+            .iter()
+            .all(|permission| actor.has(permission))
     }
 }
 
