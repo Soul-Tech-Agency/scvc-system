@@ -66,7 +66,12 @@ const VALUES = [
   aValue({ ...NOTHING, id: cardId(8), state: "division_by_zero" }),
 ];
 
-async function open(page: Page, cards: LayoutCard[], held: Promise<void> = Promise.resolve()): Promise<string[]> {
+async function open(
+  page: Page,
+  cards: LayoutCard[],
+  held: Promise<void> = Promise.resolve(),
+  values = VALUES,
+): Promise<string[]> {
   const calls = await mockApi(page, {
     ...signedIn({ companies: [owner] }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
@@ -74,7 +79,7 @@ async function open(page: Page, cards: LayoutCard[], held: Promise<void> = Promi
       await held;
       return {
         status: 200,
-        body: { data: { version: 1, evaluated_at: "2026-12-24T17:32:00Z", cards: VALUES } },
+        body: { data: { version: 1, evaluated_at: "2026-12-24T17:32:00Z", cards: values } },
       };
     },
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
@@ -219,4 +224,36 @@ test.describe("the dashboard's grid (G3a)", () => {
     await page.keyboard.press("Escape");
     await expect(seeAll).toBeFocused();
   });
+
+  for (const width of [360, 1440]) {
+    test(`shows a long number whole in "Ver tudo" at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const value = aValue({ id: cardId(1), value: "-90071992547409.90", unit: "brl_per_sc" });
+      const card = aCard(1, { title: LONG, formula: LONG_FORMULA, grid: { x: 0, y: 0, w: 3, h: 2 } });
+      await open(page, [card], undefined, [value]);
+      const widest = await page.evaluateHandle(() => {
+        const seen = { excess: 0 };
+        const look = () => {
+          for (const element of document.querySelectorAll("[role=dialog], [role=dialog] [data-card-needs]")) {
+            seen.excess = Math.max(seen.excess, element.scrollWidth - element.clientWidth);
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+        return seen;
+      });
+      await page.getByRole("button", { name: `Ver tudo: ${LONG}` }).click();
+      const dialog = page.getByRole("dialog", { name: LONG });
+      await expect(dialog).toBeVisible();
+      expect((await widest.jsonValue()).excess, "no frame shows the number cut").toBe(0);
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready);
+      const tooWide = (elements: Element[]) => elements.map(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth);
+      await expect(async () => {
+        expect(Math.max(...(await dialog.evaluateAll(tooWide)))).toBeLessThanOrEqual(0);
+        expect(Math.max(...(await dialog.locator("[data-card-needs]").evaluateAll(tooWide)))).toBeLessThanOrEqual(0);
+      }).toPass({ timeout: 5000 });
+      await expect(dialog.locator("[data-card-needs]")).toHaveText("−R$\u00a090.071.992.547.409,90/sc");
+    });
+  }
 });
