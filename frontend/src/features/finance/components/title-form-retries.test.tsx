@@ -354,6 +354,58 @@ describe("TitleCreatePage: sending again", () => {
     await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(REUSED));
   });
 
+  it.each([
+    [409, "conflict", "A categoria foi removida."],
+    [422, "invalid", "A descrição tem caracteres inválidos."],
+    [403, "forbidden", "Você não tem permissão para esta ação."],
+    [429, "too_many_requests", "Muitas tentativas. Aguarde um minuto."],
+  ])("tells of a %s once, in a toast, after the member left", async (status, code, message) => {
+    serveTitles();
+    const hanging = hangTitles(() => Response.json(errorBody(code, message), { status }));
+    const error = vi.spyOn(notify, "error");
+    const { unmount } = open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    unmount();
+    hanging.drop();
+
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(message));
+  });
+
+  it("leaves the end of the session to the shell after the member left", async () => {
+    serveTitles();
+    const ended = Response.json(errorBody("unauthenticated", "Sua sessão terminou."), { status: 401 });
+    const hanging = hangTitles(() => ended);
+    const error = vi.spyOn(notify, "error");
+    const { unmount, queryClient } = open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    unmount();
+    hanging.drop();
+
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()[0]?.state.status).toBe("error"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("tells of a late success in a toast and stays where the member is", async () => {
+    serveTitles();
+    const hanging = hangTitles(() => Response.json({ data: aTitle() }, { status: 201 }));
+    const success = vi.spyOn(notify, "success");
+    const { unmount } = open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    unmount();
+    hanging.drop();
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta a pagar registrada."));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows a lost answer only in the form while it is open, and reads the lists again", async () => {
     const world = serveTitles();
     const error = vi.spyOn(notify, "error");

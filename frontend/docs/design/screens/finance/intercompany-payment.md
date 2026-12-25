@@ -107,7 +107,7 @@ When the chosen account is an offered one, the dialog changes in three places; e
 | 422 `invalid` on `settled_on` | under "Data da baixa" | the API's message, "A data é anterior à abertura desta conta." (**no** date of A's account: the screen never shows one, AC-34) |
 | 422 `settlement_exceeds_installment`, 409 `conflict` | as in `settlement-dialog.md` | as there |
 | 422 `intercompany_payable_only`, `intercompany_title_own_account` | `Alert` destructive at the top | the API's message (the picker never offers this case; it is a stale screen) |
-| Network failure | `Alert` destructive | "Sem conexão com o servidor. Confira a internet e tente de novo." The clerk checks the conta before trying again (the list shows whether it was paid) |
+| Lost answer, 200, 422 `idempotency_key_reused` and `idempotency_record_removed` | as in `settlement-dialog.md`, "Sending again" | as there |
 
 ## 3. How B (the expense's company) shows it
 

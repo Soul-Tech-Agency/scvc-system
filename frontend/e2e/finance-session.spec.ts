@@ -21,7 +21,6 @@ import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
-const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 const LOST_ANSWER_TEXT = "Não recebemos a resposta do servidor. O registro pode ter sido salvo.";
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 
