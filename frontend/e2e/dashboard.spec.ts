@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
+import { aChartCard, aChartValue, catalogWithCharts, SAMPLE_BARS, SAMPLE_CHARTS } from "@/features/dashboard/test/chart-factories";
 import {
   aCard,
   aCatalog,
@@ -94,7 +95,62 @@ async function expectClean(page: Page) {
   expect(await wcagViolations(page)).toEqual([]);
 }
 
+const CHART_CARDS = [
+  aCard(1, { title: "Saldo das contas" }),
+  aChartCard("money_in_and_out", { id: cardId(2), title: "Entradas e saídas por mês" }),
+  aChartCard("expenses_by_category", { id: cardId(3), title: "Despesas por categoria" }),
+  aChartCard("account_balance_by_month", { id: cardId(4), title: "Fora da tela" }),
+];
+
+function chartHandlers(asked: string[]): Handlers {
+  return {
+    "GET /dashboard/catalog": () => ({ status: 200, body: { data: catalogWithCharts() } }),
+    "POST /dashboard/charts/preview": ({ request }) => {
+      const body = request.postDataJSON() as { card_id?: string; card?: LayoutCard };
+      const card = body.card ?? CHART_CARDS.find(({ id }) => id === body.card_id);
+      asked.push(card?.id ?? "");
+      const id = card?.kind === "chart" ? card.ready.chart : "money_in_and_out";
+      return {
+        status: 200,
+        body: {
+          data: { ...aChartValue({ ...SAMPLE_CHARTS, ...SAMPLE_BARS }[id]), id: card?.id },
+          meta: { version: 1, evaluated_at: "2026-12-24T17:30:00Z" },
+        },
+      };
+    },
+  };
+}
+
 test.describe("#80 the custom dashboard", () => {
+  test("draws the charts near the screen, and the others as they come", async ({ page }) => {
+    const asked: string[] = [];
+    await page.setViewportSize({ width: 360, height: 400 });
+    await open(page, "/painel", CHART_CARDS, owner, chartHandlers(asked));
+    const last = page.getByRole("region", { name: "Fora da tela" });
+    await page.getByRole("region", { name: "Entradas e saídas por mês" }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("region", { name: "Entradas e saídas por mês" }).getByText("dez/26").first()).toBeVisible();
+    expect(asked).not.toContain(cardId(4));
+    await last.scrollIntoViewIfNeeded();
+    await expect(last.getByText("R$ 195.331,00").first()).toBeVisible();
+    expect(new Set(asked).size).toBe(asked.length);
+    await expect(page.getByText("Atualizado às 14:30", { exact: true })).toBeVisible();
+    await expectClean(page);
+  });
+
+  test("builds a chart with the keyboard", async ({ page }) => {
+    await open(page, "/painel/novo", CHART_CARDS, owner, chartHandlers([]));
+    await page.getByRole("radio", { name: "Número", exact: true }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "Gráfico", exact: true })).toBeChecked();
+    await page.getByRole("combobox", { name: "Qual gráfico" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Despesas por cat");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Despesas por categoria");
+    await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("Óleo diesel").first()).toBeVisible();
+    await expectClean(page);
+  });
+
   test("shows every kind of card and organizes them", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel");
     await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
