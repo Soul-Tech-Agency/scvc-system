@@ -434,7 +434,6 @@ test.describe("The page always leaves the form after a save", () => {
       let answer = () => {};
       const answered = new Promise<void>((resolve) => (answer = resolve));
       const { world } = await openHeld(page, NEW_CONTRACT, RECORD, {
-        "DELETE /auth/sessions/current": () => ({ status: 204 }),
         "POST /contracts": async () => {
           await answered;
           return signsOut
