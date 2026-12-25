@@ -1364,6 +1364,8 @@ mod qa_intercompany_tests;
 #[cfg(test)]
 mod qa_service_tests;
 #[cfg(test)]
+mod register_retry_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;

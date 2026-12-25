@@ -352,6 +352,7 @@ async fn the_salary_payments_since_a_month_are_the_registered_salaries_of_the_em
     pg.launched("2026-11-01").await;
     pg.launched("2026-08-01").await;
     let register = |kind: &str, month: &str| RegisterEmployeePaymentRequest {
+        retry: None,
         employee_id: pg.employee,
         kind: Some(kind.to_string()),
         reference_month: Some(month.to_string()),

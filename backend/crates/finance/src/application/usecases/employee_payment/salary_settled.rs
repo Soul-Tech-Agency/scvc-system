@@ -430,6 +430,7 @@ mod flow_tests {
                 .handle(
                     &kit.owner(),
                     RegisterEmployeePaymentRequest {
+                        retry: None,
                         employee_id: kit.employee("José"),
                         kind: Some("salary".to_string()),
                         reference_month: Some("2026-11".to_string()),

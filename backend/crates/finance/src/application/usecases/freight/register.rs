@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -9,7 +10,8 @@ use super::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_partner, system_category,
+    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
+    system_category,
 };
 use crate::enterprise::entities::freight::{Freight, FreightTermsDraft, company_pays};
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
@@ -22,11 +24,14 @@ pub struct RegisterFreightRequest {
     pub company_pays: Option<bool>,
     pub payment: Option<PaymentInput>,
     pub informed_value: Option<i64>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterFreightResponse {
     pub data: Freight,
     pub labels: Labels,
+    /// The freight an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterFreightUseCase {
@@ -48,6 +53,37 @@ impl RegisterFreightUseCase {
         request: RegisterFreightRequest,
     ) -> Result<RegisterFreightResponse, UseCaseError> {
         actor.require("freight:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let freight = self
+                    .repositories
+                    .freights
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if freight.version() != 0 && !actor.has("freight:read") {
+                    return Err(key_reused());
+                }
+                self.respond(actor, freight, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterFreightRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterFreightResponse, UseCaseError> {
         request
             .informed_value
             .map(|value| capped_money("informed_value", value))
@@ -111,19 +147,28 @@ impl RegisterFreightUseCase {
         if let Some(title) = title {
             changes.titles.push(Stored::New(title));
         }
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), freight.id()));
         changes.freights.push(Stored::New(freight.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&freight)),
-        )
-        .await?;
+        self.respond(actor, freight, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        freight: Freight,
+        replayed: bool,
+    ) -> Result<RegisterFreightResponse, UseCaseError> {
+        let mut ids = label_ids(std::iter::once(&freight));
+        if replayed && !actor.has("freight:read") {
+            ids.titles.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterFreightResponse {
             data: freight,
             labels,
+            replayed,
         })
     }
 }
@@ -142,6 +187,7 @@ mod tests {
 
     fn request(ticket_id: Option<Uuid>, terms: &str) -> RegisterFreightRequest {
         RegisterFreightRequest {
+            retry: None,
             ticket_id,
             carrier_id: None,
             terms: terms.to_string(),
@@ -200,6 +246,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFreightRequest {
+                    retry: None,
                     payment: None,
                     informed_value: Some(90_000),
                     ..request(Some(ticket.id), "fob")
@@ -229,6 +276,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterFreightRequest {
+                        retry: None,
                         company_pays: Some(true),
                         ..request(None, "cif")
                     }
@@ -243,6 +291,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFreightRequest {
+                    retry: None,
                     company_pays: Some(true),
                     carrier_id: Some(kit.carrier),
                     payment: Some(PaymentInput {
@@ -276,6 +325,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterFreightRequest {
+                        retry: None,
                         company_pays: Some(false),
                         carrier_id: Some(Uuid::now_v7()),
                         payment: None,
@@ -313,6 +363,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterFreightRequest {
+                    retry: None,
                     carrier_id: Some(kit.supplier),
                     company_pays: Some(true),
                     payment: Some(PaymentInput {

@@ -13,6 +13,7 @@ pub mod idempotency {
     pub struct Attempt { pub company_id: Uuid, pub caller_kind: &'static str, pub caller_id: Uuid, pub key: Uuid, pub request_hash: String }
     pub struct Stored { pub request_hash: String, pub record_id: Uuid }
     pub enum Outcome<T> { Saved(T), Replayed(Uuid) }
+    pub fn key_reused() -> UseCaseError; // 422 `idempotency_key_reused`
 
     impl Attempt { pub fn new(actor: &Actor, request: RequestKey) -> Result<Self, UseCaseError>; }
 
