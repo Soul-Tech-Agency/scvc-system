@@ -72,10 +72,10 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
     await page.keyboard.press("Enter");
     await page.getByRole("dialog", { name: "Loja A", exact: true }).getByRole("button", { name: "Escolher esta" }).focus();
   } else {
-    await page.getByRole("button", { name: "Escolher a Loja A" }).focus();
+    await page.getByRole("button", { name: "Escolher Loja A" }).focus();
   }
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Escolher a Loja A?" });
+  const dialog = page.getByRole("dialog", { name: "Escolher Loja A?" });
   await expect(dialog).toBeVisible();
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Escolher esta" }).focus();
@@ -87,7 +87,7 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
 
 test("shows the quotes of a request and opens its links safely", { tag: "@visual" }, async ({ page }) => {
   await open(page, REQUEST, () => cameras({ mark: aMark() }));
-  const link = page.getByRole("link", { name: "Link da Loja A: loja-a.example (abre em outra aba)" });
+  const link = page.getByRole("link", { name: "Link (Loja A): loja-a.example (abre em outra aba)" });
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(link).toHaveAttribute("target", "_blank");
   await expectAccessible(page);
@@ -159,7 +159,7 @@ test("reads the request again when someone changed it meanwhile", { tag: "@visua
   await page.getByRole("menuitem", { name: "Escolher esta" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Escolher esta" }).click();
   await expect(page.getByText("O pedido foi alterado por outra pessoa.").first()).toBeVisible();
-  const dialog = page.getByRole("dialog", { name: "Escolher a Loja A?" });
+  const dialog = page.getByRole("dialog", { name: "Escolher Loja A?" });
   await dialog.getByRole("textbox").fill("Entrega antes");
   await dialog.getByRole("button", { name: "Atualizar" }).focus();
   await page.keyboard.press("Enter");

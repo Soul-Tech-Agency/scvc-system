@@ -44,7 +44,7 @@ describe("a quote's model, quantity, freight, link and note", () => {
     expect(first.getByText("Modelo 1")).toBeInTheDocument();
     expect(first.getByText("Frete: R$ 80,00")).toBeInTheDocument();
     expect(first.getByText("R$ 2.080,00")).toBeInTheDocument();
-    expect(first.getByRole("link", { name: "Link da Loja A: loja-a.example (abre em outra aba)" })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(first.getByRole("link", { name: "Link (Loja A): loja-a.example (abre em outra aba)" })).toHaveAttribute("rel", "noopener noreferrer");
     const kit = within(await row("Loja B"));
     expect(kit.getByText("Quantidade nesta loja: 2 Unidade")).toBeInTheDocument();
     expect(kit.getByText("Anotação: Kit com 4")).toBeInTheDocument();
@@ -63,7 +63,7 @@ describe("a quote's model, quantity, freight, link and note", () => {
     await userEvent.type(dialog.getByRole("combobox", { name: "Loja" }), "Loja E");
     await userEvent.type(dialog.getByRole("textbox", { name: "Link" }), "ftp://loja-e.example");
     await userEvent.type(dialog.getByRole("textbox", { name: "Produto ou modelo" }), "Modelo 3");
-    await userEvent.type(dialog.getByRole("textbox", { name: /^Preço do produto/ }), "25000");
+    await userEvent.type(dialog.getByRole("textbox", { name: /^Preço por unidade/ }), "25000");
     await userEvent.type(dialog.getByRole("textbox", { name: "Frete" }), "8000");
     expect(dialog.getAllByText("Total da loja: R$ 2.080,00").length).toBeGreaterThan(0);
     await userEvent.click(dialog.getByRole("button", { name: "Mais campos" }));
@@ -100,7 +100,7 @@ describe("a quote's model, quantity, freight, link and note", () => {
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: BUYER });
     const dialog = await addQuoteDialog();
     await userEvent.type(dialog.getByRole("combobox", { name: "Loja" }), "Loja E");
-    await userEvent.type(dialog.getByRole("textbox", { name: /^Preço do produto/ }), "100");
+    await userEvent.type(dialog.getByRole("textbox", { name: /^Preço por unidade/ }), "100");
     await userEvent.click(dialog.getByRole("button", { name: "Salvar cotação" }));
     expect(await dialog.findByText("O produto ou modelo tem caracteres inválidos.")).toBeInTheDocument();
     expect(dialog.getByRole("textbox", { name: "Produto ou modelo" })).toHaveAttribute("aria-invalid", "true");
@@ -138,14 +138,14 @@ describe("the marked quote", () => {
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: BUYER });
     await openMenu("Loja A");
     await userEvent.click(await screen.findByRole("menuitem", { name: "Escolher esta" }));
-    const element = await screen.findByRole("dialog", { name: "Escolher a Loja A?" });
+    const element = await screen.findByRole("dialog", { name: "Escolher Loja A?" });
     const dialog = within(element);
     expect(dialog.getByText("R$ 2.080,00")).toBeInTheDocument();
     expect(dialog.getByText("R$ 280,00")).toBeInTheDocument();
     expect(dialog.getByText("Há uma mais barata: Loja B, Modelo 2, R$ 1.800,00.")).toBeInTheDocument();
     expect(dialog.getByText("Escolher não compra nada. Dá para mudar até a compra.")).toBeInTheDocument();
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
-    await userEvent.type(dialog.getByRole("textbox", { name: /Por que não é o menor preço\?/ }), "Entrega antes");
+    await userEvent.type(dialog.getByRole("textbox", { name: /Por que não escolheu o menor preço\?/ }), "Entrega antes");
     await userEvent.click(dialog.getByRole("button", { name: "Escolher esta" }));
 
     expect(await screen.findByText("Escolhida: Loja A, R$ 2.080,00 · Motivo: Entrega antes · R$ 280,00 a mais que o menor preço.")).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("the marked quote", () => {
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: BUYER });
     await userEvent.click(await screen.findByRole("button", { name: "Marcar compra na Loja A" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("textbox", { name: "Por que não é o menor preço?" })).toHaveValue("Entrega antes");
+    expect(dialog.getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveValue("Entrega antes");
     expect(dialog.getByText("Total com frete")).toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Voltar" }));
 
@@ -176,7 +176,7 @@ describe("the marked quote", () => {
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: BUYER });
     await openMenu("Loja B");
     await userEvent.click(await screen.findByRole("menuitem", { name: "Escolher esta" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "Escolher a Loja B?" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Escolher Loja B?" }));
     expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Escolher esta" }));
     expect(await dialog.findByText("Este registro foi alterado por outra pessoa.")).toBeInTheDocument();

@@ -47,7 +47,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Preencha só se for diferente, como em um kit. | Cotação | Ajuda de Quantidade nesta loja |
 | Mais campos | Cotação e Nova tarefa | Abre os campos menos usados |
 | Todos os modelos | Tarefa | Filtro das cotações |
-| Escolher · Escolher esta · Escolher a {loja}? | Cotação | Marca a cotação escolhida |
+| Escolher · Escolher esta · Escolher {loja}? | Cotação | Marca a cotação escolhida |
 | Escolhida: {loja}, {total} · Motivo: {motivo} · É o menor preço. · {valor} a mais que o menor preço. | Tarefa | Resumo da escolha |
 | Menor preço do modelo | Cotação | Selo da mais barata de cada modelo, quando há mais de um |
 | Há uma mais barata: {loja}, {modelo}, {total}. | Escolher e Compra | Explica por que o motivo é pedido |
@@ -56,7 +56,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Tirar a escolha | Cotação | Desfaz a marca |
 | Transformar em compra | Tarefa | Leva a escolhida para a compra |
 | Enviar para aprovação | Tarefa | No lugar do anterior, se a companhia exige aprovação |
-| Por que não é o menor preço? | Compra | Campo, só quando há uma mais barata |
+| Por que não escolheu o menor preço? | Compra | Campo, só quando há uma mais barata |
 | Total com frete | Compra | Linha do resumo |
 | Cole um endereço que comece com http:// ou https://. | Cotação | Erro do link |
 | O frete não pode ser negativo. | Cotação | Erro do frete |

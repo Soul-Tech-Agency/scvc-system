@@ -178,7 +178,7 @@ function QuoteRows({
                     <QuoteBadges request={request} compared={compared} />
                   </span>
                   {quote.model ? <span className="text-sm text-muted-foreground wrap-anywhere">{quote.model}</span> : null}
-                  {quote.link ? <ExternalLink address={quote.link} label={`Link da ${quote.store_name}:`} className="text-sm" /> : null}
+                  {quote.link ? <ExternalLink address={quote.link} label={`Link (${quote.store_name}):`} className="text-sm" /> : null}
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">
@@ -204,7 +204,7 @@ function QuoteRows({
                     type="button"
                     size="sm"
                     variant="outline"
-                    aria-label={`Escolher a ${quote.store_name}`}
+                    aria-label={`Escolher ${quote.store_name}`}
                     onClick={() => open({ kind: "mark", quote })}
                   >
                     Escolher

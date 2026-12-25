@@ -51,7 +51,7 @@ describe("PurchaseRequestPage", () => {
     const { unmount } = renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
     expect(await screen.findByText("2 lojas consultadas. Menor preço: Loja A e Loja B, R$ 410,00.")).toBeInTheDocument();
     expect(screen.getAllByText("Menor preço")).toHaveLength(2);
-    expect(await screen.findByRole("button", { name: "Escolher a Loja A" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Escolher Loja A" })).toBeInTheDocument();
     unmount();
 
     serveRequest(quoting({ quotes: [aQuote({ lowest: true })], lowest_total: 43000 }));
@@ -137,7 +137,7 @@ describe("PurchaseRequestPage", () => {
     serveSettings(true);
     await user.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "Escolher a Loja B" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Escolher Loja B" })).toBeInTheDocument();
   });
 
   it("lets the approver decide and tells who will be notified (AC-9, AC-11b)", async () => {
@@ -254,7 +254,7 @@ describe("PurchaseRequestPage", () => {
     expect(within(dialog).getByText("Informe o preço do produto ou do serviço.")).toBeInTheDocument();
 
     await user.type(within(dialog).getByRole("combobox", { name: "Loja" }), "Loja C");
-    await user.type(within(dialog).getByRole("textbox", { name: "Preço do produto, por saco" }), "3650");
+    await user.type(within(dialog).getByRole("textbox", { name: "Preço por unidade, por saco" }), "3650");
     await user.type(within(dialog).getByRole("textbox", { name: "Preço da mão de obra, por saco" }), "800");
     expect(within(dialog).getByText("Total da loja: R$ 445,00")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Salvar cotação" }));

@@ -24,7 +24,7 @@ function renderDialog(quote: Quote | null) {
   });
 }
 
-const product = () => screen.findByRole("textbox", { name: "Preço do produto, por saco" });
+const product = () => screen.findByRole("textbox", { name: "Preço por unidade, por saco" });
 const service = () => screen.findByRole("textbox", { name: "Preço da mão de obra, por saco" });
 
 describe("QuoteDialog", () => {

@@ -48,8 +48,8 @@ The page decides the face from the request's status, whether it has quotes, and 
 | Data da compra                 Quem comprou                  |
 | [ 14/10/2026 ] [cal]           [ Marquinho              ]    |
 |                                                              |
-| Ao marcar, o pedido passa para Comprado e fica em «Falta     |
-| lançar» até o financeiro lançar a despesa.                   |
+| Ao marcar, o pedido passa para Comprado e fica em “Falta     |
+| lançar” até o financeiro lançar a despesa.                   |
 |                                           [ Voltar ] [ Marcar compra ] |
 +--------------------------------------------------------------+
 ```
@@ -73,8 +73,8 @@ The summary of the store (name, total, the two prices per unit) is plain text, w
 | [ 11/10/2026 ] [cal]           [ Marquinho              ]    |
 |                                                              |
 | Sem cotação: não há preço de outras lojas para comparar.     |
-| Ao marcar, o pedido passa para Comprado e fica em «Falta     |
-| lançar» até o financeiro lançar a despesa.                   |
+| Ao marcar, o pedido passa para Comprado e fica em “Falta     |
+| lançar” até o financeiro lançar a despesa.                   |
 |                                           [ Voltar ] [ Marcar compra ] |
 +--------------------------------------------------------------+
 ```
@@ -84,7 +84,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 "Escolher loja" (approval on):
 
 ```
-| Escolher a Loja C?                                           |
+| Escolher Loja C?                                             |
 | Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
 |                                                              |
 | Loja C                                          R$ 445,00    |

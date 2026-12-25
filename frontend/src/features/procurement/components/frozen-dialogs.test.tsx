@@ -66,7 +66,7 @@ describe("a dialog open while someone else changes the request", () => {
 
     expect(text(dialog)).toContain("R$ 2.080,00");
     expect(text(dialog)).not.toContain("R$ 4.080,00");
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Por que não é o menor preço?" }), "Entrega antes");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" }), "Entrega antes");
     await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Marcar compra" }));
     await waitFor(() => expect(recorded.bodies).toHaveLength(1));
@@ -76,8 +76,8 @@ describe("a dialog open while someone else changes the request", () => {
   it("chooses the total it shows, and keeps the reason after Atualizar", async () => {
     current = cameras();
     const { queryClient } = renderPage(TASK, { membership: BUYER });
-    await userEvent.click(await screen.findByRole("button", { name: "Escolher a Loja A" }));
-    const dialog = await screen.findByRole("dialog", { name: "Escolher a Loja A?" });
+    await userEvent.click(await screen.findByRole("button", { name: "Escolher Loja A" }));
+    const dialog = await screen.findByRole("dialog", { name: "Escolher Loja A?" });
     const refused = servePost("mark", CONFLICT);
     current = dearer();
     await act(() => queryClient.refetchQueries());
@@ -104,7 +104,7 @@ describe("a dialog open while someone else changes the request", () => {
     await act(() => queryClient.refetchQueries());
     expect(text(sheet)).toContain("R$ 4.080,00");
     await userEvent.click(within(sheet).getByRole("button", { name: "Escolher esta" }));
-    expect(text(await screen.findByRole("dialog", { name: "Escolher a Loja A?" }))).toContain("R$ 4.080,00");
+    expect(text(await screen.findByRole("dialog", { name: "Escolher Loja A?" }))).toContain("R$ 4.080,00");
   });
 
   it("leaves the focus where the member types a quote", async () => {

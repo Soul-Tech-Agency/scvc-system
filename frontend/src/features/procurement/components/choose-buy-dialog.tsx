@@ -102,7 +102,7 @@ export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: Bu
   if (face === "buy-free") return "Marcar compra sem cotação";
   if (face === "choose-free") return "Escolher loja sem cotação";
   if (face === "choose" && request.task) return SEND_LABEL;
-  if (face === "choose") return `Escolher a ${storeOf(request, quote, face)}?`;
+  if (face === "choose") return `Escolher ${storeOf(request, quote, face)}?`;
   return `Marcar compra na ${storeOf(request, quote, face)}?`;
 }
 
@@ -221,7 +221,7 @@ function BuyForm({
   };
 
   const consequence = isBuy(face)
-    ? "Ao marcar, o pedido passa para Comprado e fica em «Falta lançar» até o financeiro lançar a despesa."
+    ? "Ao marcar, o pedido passa para Comprado e fica em “Falta lançar” até o financeiro lançar a despesa."
     : `O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. ${noticeSentence(canApprove)}`;
 
   return (
@@ -237,7 +237,7 @@ function BuyForm({
         <FormField
           control={form.control}
           name="reason"
-          label={request.task ? "Por que não é o menor preço?" : "Por que não escolheu o menor preço?"}
+          label="Por que não escolheu o menor preço?"
           description="Escreva em poucas palavras. Fica guardado no pedido."
           render={({ field, controlProps }) => (
             <Textarea

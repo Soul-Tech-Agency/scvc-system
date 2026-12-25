@@ -22,7 +22,7 @@ export function QuoteFacts({ request, quote, model = true, notes = true }: { req
           {line}
         </span>
       ))}
-      {quote.link ? <ExternalLink address={quote.link} label={`Link da ${quote.store_name}:`} className="self-start" /> : null}
+      {quote.link ? <ExternalLink address={quote.link} label={`Link (${quote.store_name}):`} className="self-start" /> : null}
       {notes && quote.notes ? <LinkedText text={`Anotação: ${quote.notes}`} /> : null}
     </span>
   );

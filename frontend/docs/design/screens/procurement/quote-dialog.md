@@ -24,7 +24,7 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 | Loja                                                         |
 | [ Casa do Construtor                                    ]    |
 |   Casa do Construtor            (suggestions as you type)    |
-| Preço do produto                                             |
+| Preço por unidade                                            |
 | [ R$ 38,00 ] por saco                                        |
 | Mão de obra                                                  |
 | [ R$ 5,00  ] por saco                                        |
@@ -53,10 +53,10 @@ Remove: a `simple` `ConfirmDialog` titled "Remover a cotação da {loja}?", text
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Loja | `NameInput`, max 200 characters; suggestions from `GET /purchase-requests/store-names?search=` (the distinct names of the company's earlier quotes that contain the term, without case or accents, at most 20), so "constru" offers "Casa do Construtor" (AC-16); picking one fills the exact spelling, and a new name is just typed. Placeholder "Ex.: Casa do Construtor" | yes | empty; autofocus | "Informe a loja." | `store_name` |
-| Preço do produto | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço do produto ou do serviço." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
-| Mão de obra | `MoneyInput` with the same addon; an empty field counts as R$ 0,00 | one of the two | empty | the same message, shown under "Preço do produto" once, not twice | `service_unit_price` (cents per unit) |
+| Preço por unidade | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço do produto ou do serviço." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
+| Mão de obra | `MoneyInput` with the same addon; an empty field counts as R$ 0,00 | one of the two | empty | the same message, shown under "Preço por unidade" once, not twice | `service_unit_price` (cents per unit) |
 
-- **A price left blank when correcting:** when the saved price was above zero and its field is empty, the field shows under it, with the warning icon and tied by `aria-describedby`, "Este campo ficou em branco e será salvo como R$ 0,00."; "Salvar" goes on working. The same for "Preço do produto" and "Mão de obra". A typed R$ 0,00, a price saved as zero, and a new quote show nothing; with both prices empty or R$ 0,00 neither field shows it, because "Salvar" is refused with the message above.
+- **A price left blank when correcting:** when the saved price was above zero and its field is empty, the field shows under it, with the warning icon and tied by `aria-describedby`, "Este campo ficou em branco e será salvo como R$ 0,00."; "Salvar" goes on working. The same for "Preço por unidade" and "Mão de obra". A typed R$ 0,00, a price saved as zero, and a new quote show nothing; with both prices empty or R$ 0,00 neither field shows it, because "Salvar" is refused with the message above.
 - **Two stores with the same name are allowed** (a second quote of the same store a day later, a different price): the dialog does not warn.
 - **No limit of stores** (AC-7): a fourth or tenth quote is accepted; the dialog never counts.
 - **Total of the store** (display only, before the API answers): `quantidade × (produto + mão de obra)`, computed with the quantity as a decimal string and the prices in cents by integer math, rounded half up to the cent (AC-6: 2,5 × R$ 33,33 = R$ 83,33). The line "10 Saco × (R$ 38,00 + R$ 5,00)" shows how it was reached. It appears as soon as one price has a value, updates politely at most once per second, and is tied to the price fields by `aria-describedby`. The API's total is the one saved and shown on the page.
@@ -99,7 +99,7 @@ As under Layout. The footer stacks below 640 px (6.4).
 
 - The dialog has a title and a description; focus goes to "Loja" and returns to the button that opened it (the focus rule of the page says where it goes after a save).
 - "Loja" is a combobox (`aria-autocomplete="list"`), the suggestions are a listbox with arrow keys and Enter to choose; Enter on a typed name that matches no suggestion submits the form. The count is announced politely ("3 sugestões").
-- The addon "por saco" is part of each price field's accessible name ("Preço do produto, por saco").
+- The addon "por saco" is part of each price field's accessible name ("Preço por unidade, por saco").
 - The total line is plain text, not a color or an icon; the messages under the prices are tied to their fields.
 
 ## Acceptance criteria covered

@@ -126,8 +126,8 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await page.goto(`/tarefas/${task.id}`);
   await waitForHydration(page);
 
-  await page.getByRole("button", { name: "Escolher a Loja Um" }).first().click();
-  const marking = page.getByRole("dialog", { name: "Escolher a Loja Um?" });
+  await page.getByRole("button", { name: "Escolher Loja Um" }).first().click();
+  const marking = page.getByRole("dialog", { name: "Escolher Loja Um?" });
   await expect(marking).toBeVisible();
   const before = await read();
   const other = before.quotes.find((quote) => quote.store_name === "Loja Dois");

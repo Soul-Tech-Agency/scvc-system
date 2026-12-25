@@ -253,7 +253,7 @@ function rowButton(
         size="sm"
         variant="outline"
         className={className}
-        aria-label={choose ? `Escolher a ${quote.store_name}` : `Marcar compra na ${quote.store_name}`}
+        aria-label={choose ? `Escolher ${quote.store_name}` : `Marcar compra na ${quote.store_name}`}
         onClick={() => open({ kind: "buy", face: choose ? "choose" : "buy", quote })}
       >
         {choose ? "Escolher loja" : "Marcar compra"}
@@ -387,7 +387,7 @@ function QuotesSection({
                 <span aria-hidden="true">
                   Produto <span className="block font-normal text-muted-foreground">{per}</span>
                 </span>
-                <span className="sr-only">{`Preço do produto, ${per}`}</span>
+                <span className="sr-only">{`Preço por unidade, ${per}`}</span>
               </TableHead>
               <TableHead scope="col" className="text-right">
                 <span aria-hidden="true">

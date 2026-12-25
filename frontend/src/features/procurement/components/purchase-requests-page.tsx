@@ -71,7 +71,7 @@ export const REQUESTS_TEXTS = {
   noneText:
     "Aqui ficam os pedidos de quem precisa de algo para a lavoura, a oficina ou o escritório, o que cada loja cotou e onde foi comprado.",
   openEmptyTitle: "Nenhum pedido em andamento",
-  openEmptyText: "Todos os pedidos foram comprados ou cancelados. Veja-os em «Situação: Todas».",
+  openEmptyText: "Todos os pedidos foram comprados ou cancelados. Veja-os em “Situação: Todas”.",
   seeAll: "Ver todos",
   filteredText:
     "Nenhum pedido corresponde à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
@@ -107,8 +107,8 @@ export function rejectedLine(count: number): string {
 
 export function pendingExpenseLine(count: number): string {
   return count === 1
-    ? "1 pedido comprado ainda falta lançar como despesa."
-    : `${count} pedidos comprados ainda faltam lançar como despesa.`;
+    ? "Falta lançar a despesa de 1 pedido comprado."
+    : `Falta lançar a despesa de ${count} pedidos comprados.`;
 }
 
 export function statusParam(situation: string | null): string | undefined {
@@ -442,7 +442,7 @@ function RequestsList() {
     empty = (
       <EmptyState
         icon={CheckCircle2}
-        title="Nada falta lançar"
+        title="Nenhuma despesa para lançar"
         description="Todo pedido comprado já tem a despesa lançada no financeiro."
         action={
           <Button type="button" variant="outline" onClick={() => setFilters({ situacao: ALL_SITUATIONS })}>
