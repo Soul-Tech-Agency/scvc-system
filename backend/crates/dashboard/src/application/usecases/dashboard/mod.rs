@@ -5,6 +5,7 @@ pub mod preview;
 pub mod product_rules;
 pub mod purge_of_company;
 pub mod purge_of_user;
+pub mod reference_rules;
 pub mod reset;
 pub mod suggest;
 pub mod update;

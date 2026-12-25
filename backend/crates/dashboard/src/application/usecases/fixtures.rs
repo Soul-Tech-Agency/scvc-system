@@ -88,6 +88,11 @@ pub fn function(name: &str, args: &[Value]) -> Value {
     json!({ "fn": name, "args": args })
 }
 
+/// The leaf that uses `card`.
+pub fn used(card: &Value) -> Value {
+    json!({ "card": card["id"] })
+}
+
 pub fn compared(comparator: &str, left: &Value, right: &Value) -> Value {
     json!({ "cmp": comparator, "args": [left, right] })
 }

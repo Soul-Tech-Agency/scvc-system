@@ -184,8 +184,17 @@ pub enum DashboardFunctionArgData {
     Comparison(DashboardComparisonData),
 }
 
-/// A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant
-/// included, and a depth of at most 24, counting the leaf.
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardCardFormulaData {
+    /// Another number card of the same dashboard, by its id: its exact value, before rounding and
+    /// before its `format`, with its filters, its unit and its state.
+    card: Uuid,
+}
+
+/// A leaf (`metric`, `const` or `card`), an operation or a function; at most 12 leaves, every
+/// constant and those of the cards used included, and a depth of at most 24, counting the leaf.
 #[derive(ToSchema)]
 #[serde(untagged)]
 #[allow(dead_code)]
@@ -194,6 +203,7 @@ pub enum DashboardFormulaData {
     Constant(DashboardConstantFormulaData),
     Operation(DashboardOperationFormulaData),
     Function(DashboardFunctionFormulaData),
+    Card(DashboardCardFormulaData),
 }
 
 /// A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
@@ -459,6 +469,8 @@ pub enum DashboardReasonCodeData {
     NoPricedPurchase,
     NoPricedSale,
     NotServed,
+    CardRemoved,
+    CardNotUsable,
     SourceFailed,
     Deadline,
 }
@@ -582,6 +594,8 @@ impl From<&CardValue> for DashboardCardValueData {
                     }
                     Unavailable::NoPricedSale => DashboardReasonCodeData::NoPricedSale.alone(),
                     Unavailable::NotServed => DashboardReasonCodeData::NotServed.alone(),
+                    Unavailable::CardRemoved => DashboardReasonCodeData::CardRemoved.alone(),
+                    Unavailable::CardNotUsable => DashboardReasonCodeData::CardNotUsable.alone(),
                     Unavailable::NoBoardPrice(product_id) => DashboardReasonData {
                         code: DashboardReasonCodeData::NoBoardPrice,
                         product_id: *product_id,

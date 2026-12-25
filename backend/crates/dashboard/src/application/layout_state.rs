@@ -58,6 +58,7 @@ pub fn formula_state(formula: &Formula) -> Value {
     match formula {
         Formula::Metric(leaf) => metric_state(leaf),
         Formula::Constant(constant) => json!({ "const": constant.text() }),
+        Formula::Card(id) => json!({ "card": id }),
         Formula::Operation { operator, args } => json!({
             "op": operator.as_str(),
             "args": args.iter().map(formula_state).collect::<Vec<_>>(),

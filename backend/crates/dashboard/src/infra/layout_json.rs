@@ -234,6 +234,15 @@ fn formula(value: &Value, depth: usize, field: &'static str) -> Result<Formula, 
                 .into()
             });
     }
+    if object.contains_key("card") {
+        only(object, &["card"])?;
+        return object
+            .get("card")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse().ok())
+            .map(Formula::Card)
+            .ok_or_else(|| unreadable(field));
+    }
     if object.contains_key("fn") {
         only(object, &["fn", "args"])?;
         return function(object, depth, field);
@@ -493,7 +502,8 @@ mod tests {
         }
         formulas.extend([
             json!({ "fn": "if_error", "args": [one, two] }),
-            json!({ "fn": "abs", "args": [two] }),
+            json!({ "fn": "abs", "args": [{ "card": Uuid::now_v7() }] }),
+            json!({ "card": Uuid::now_v7() }),
             json!({ "fn": "round", "args": [{ "fn": "abs", "args": [one] }, { "const": "6" }] }),
         ]);
         for formula in formulas {
@@ -575,6 +585,7 @@ mod tests {
             json!({ "metric": "finance.account_balance", "extra": 1 }),
             json!({ "metric": "finance.account_balance", "params": { "company_id": "x" } }),
             json!({ "const": "1", "op": "add" }),
+            json!({ "card": Uuid::now_v7(), "title": "Caixa" }),
             json!({ "op": "add", "args": [], "label": "x" }),
         ] {
             assert!(
@@ -595,6 +606,8 @@ mod tests {
             json!({ "metric": "finance.receivable_open", "params": { "due_until": "31/12/2026" } }),
             json!({ "metric": "inventory.stock" }),
             json!({ "const": 1 }),
+            json!({ "card": "Caixa" }),
+            json!({ "card": 1 }),
             json!({ "const": "1,5" }),
             json!({ "op": "pow", "args": [{ "const": "1" }, { "const": "1" }] }),
             json!({ "op": "add", "args": [{ "const": "1" }] }),

@@ -27,6 +27,8 @@ const REASONS: Record<NonNullable<CardValue["reason"]>["code"], true> = {
   no_priced_purchase: true,
   no_priced_sale: true,
   not_served: true,
+  card_removed: true,
+  card_not_usable: true,
   source_failed: true,
   deadline: true,
 };
