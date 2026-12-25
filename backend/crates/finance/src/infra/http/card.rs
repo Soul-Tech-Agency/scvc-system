@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -264,22 +264,24 @@ pub struct CardListQuery {
     tag = "finance",
     description = "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing")),
     request_body = RegisterCardBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the card the first request saved, as it is now; nothing is saved", body = CardBody),
         (status = 201, description = "The card", body = CardBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The bank account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card; the `Idempotency-Key` already saved a record with another body, or the card changed since and the caller lacks `account:read` (`idempotency_key_reused`); the card was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterCardBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterCardBody>,
 ) -> Result<(StatusCode, Json<CardBody>), UseCaseError> {
     let response = RegisterCardUseCase::new(finance.repositories.clone())
         .handle(
@@ -291,11 +293,17 @@ pub async fn register(
                 last_digits: body.last_digits,
                 bank_account_id: body.bank_account_id,
                 credit: body.credit.map(RegisterCreditBody::input).transpose()?,
+                retry,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(CardBody {
             data: CardData::from(&response.data),
         }),

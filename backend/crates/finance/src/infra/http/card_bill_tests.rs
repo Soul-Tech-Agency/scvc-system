@@ -84,6 +84,7 @@ impl Api {
                             })
                             .collect(),
                     }),
+                    retry: None,
                 },
             )
             .await

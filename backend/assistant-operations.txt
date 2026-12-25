@@ -133,6 +133,7 @@ finance_card_bill_payment_remove           closed     soft     Estornar pagament
 finance_card_bill_to_close                 closed     -        -
 finance_card_get                           read       -        Consultar cartão
 finance_card_list                          read       -        Listar cartões
+finance_card_purchase_bills                closed     -        -
 finance_card_register                      write      -        Cadastrar cartão
 finance_card_remove                        write      soft     Remover cartão
 finance_card_update                        write      -        Atualizar cartão

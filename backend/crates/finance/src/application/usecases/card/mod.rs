@@ -4,6 +4,7 @@ pub mod get_bill;
 pub mod list;
 pub mod list_bills;
 pub mod pay_bill;
+pub mod purchase_bills;
 pub mod register;
 pub mod remove;
 pub mod remove_payment;

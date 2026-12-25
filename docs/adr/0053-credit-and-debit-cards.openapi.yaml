@@ -17,6 +17,8 @@ paths:
     post:
       operationId: finance_card_register
       description: C1 accepts kind debit; credit is refused (422 invalid) until C2 to C5 are in the same release. account:create.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/RegisterCard' } } }
@@ -172,6 +174,20 @@ paths:
       responses:
         "200": { description: A page, content: { application/json: { schema: { $ref: '#/components/schemas/BillList' } } } }
         "404": { description: not_found }
+  /cards/{id}/purchase-bills:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      operationId: finance_card_purchase_bills
+      description: C2. The bill each installment of a purchase would enter, by the rule POST /settlements uses, before it is saved. Read only; the register checks again. settlement:create. Class closed for the assistant.
+      parameters:
+        - { name: amount, in: query, required: true, schema: { $ref: '#/components/schemas/Money' }, description: "amount + interest - discount" }
+        - { name: settled_on, in: query, required: true, schema: { type: string, format: date } }
+        - { name: installments, in: query, schema: { type: integer, minimum: 1, maximum: 99, default: 1 } }
+      responses:
+        "200": { description: One bill per installment, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseBillsBody' } } } }
+        "403": { description: forbidden }
+        "404": { description: "not_found (card, or a debit card)" }
+        "422": { description: "card_before_start; invalid, with field (amount, installments)" }
   /card-bills/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -185,14 +201,17 @@ paths:
     post:
       operationId: finance_card_bill_pay
       description: C2. Pays all or part of a bill from a bank or cash account of the company. Never an expense, except interest. settlement:create.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/PayBill' } } }
       responses:
+        "200": { description: "The same Idempotency-Key and body again: the payment the first request saved" }
         "201": { description: "The payment only, never the bill", content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/BillPayment' } } } } } }
         "404": { description: "not_found (bill, account or category)" }
         "409": { description: "conflict (expected_open_amount is no longer what is open)" }
-        "422": { description: "card_bill_overpaid; period_closed; invalid, with field (account_id of a card; interest without interest_category_id)" }
+        "422": { description: "card_bill_overpaid; period_closed; invalid, with field (account_id of a card; interest without interest_category_id); idempotency_key_reused; idempotency_record_removed (the payment was undone since)" }
   /card-bill-payments/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     delete:
@@ -205,6 +224,7 @@ paths:
 components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, format: uuid }, description: "the same key and body again answer the record saved first, with 200" }
     Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
   schemas:
@@ -372,6 +392,28 @@ components:
       type: object
       required: [data, meta]
       properties: { data: { type: array, items: { $ref: '#/components/schemas/Bill' } }, meta: { $ref: '#/components/schemas/Meta' } }
+    PurchaseBillsBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [bills, refused]
+          properties:
+            refused: { type: boolean, description: "POST /settlements would answer period_closed: a bill here is closed, or the month of settled_on is" }
+            bills:
+              type: array
+              items:
+                type: object
+                required: [installment, month, closes_on, due_on, amount, paid, closed]
+                properties:
+                  installment: { type: integer }
+                  month: { type: string, example: "2026-01" }
+                  closes_on: { type: string, format: date }
+                  due_on: { type: string, format: date }
+                  amount: { $ref: '#/components/schemas/Money' }
+                  paid: { type: boolean, description: "it holds something and nothing of it is open" }
+                  closed: { type: boolean, description: "its month was already checked against the printed bill" }
     PayBill:
       type: object
       additionalProperties: false

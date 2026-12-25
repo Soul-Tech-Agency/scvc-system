@@ -987,3 +987,6 @@ async fn a_payroll_title_paid_by_card_is_known_with_its_entry(pool: PgPool) {
 
 #[path = "card_payment_document_tests.rs"]
 mod documents;
+
+#[path = "card_retry_tests.rs"]
+mod retries;

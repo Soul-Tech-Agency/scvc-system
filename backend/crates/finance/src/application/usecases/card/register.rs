@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -12,7 +13,9 @@ use crate::application::repositories::traits::card_repository::CardView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::account::NAME_IN_USE;
 use crate::application::usecases::period_close::months::checked_month_of;
-use crate::application::usecases::{Repositories, conflict, invalid, period_lock};
+use crate::application::usecases::{
+    Repositories, attempt_of, conflict, invalid, period_lock, record_removed,
+};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::credit_card::{BillDays, CardEntry, CreditCard, MAX_INSTALLMENTS};
@@ -41,10 +44,13 @@ pub struct RegisterCardRequest {
     pub last_digits: String,
     pub bank_account_id: Uuid,
     pub credit: Option<RegisterCredit>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterCardResponse {
     pub data: CardView,
+    /// The card an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterCardUseCase {
@@ -77,6 +83,43 @@ impl RegisterCardUseCase {
         if kind == CardKind::Credit && !self.credit_offered {
             return Err(invalid("kind", "Tipo de cartão inválido."));
         }
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, kind, &request, attempt.as_ref()),
+        )
+        .await?;
+        let (id, replayed) = match outcome {
+            Outcome::Saved(id) => (id, false),
+            Outcome::Replayed(id) => (id, true),
+        };
+        let data = self
+            .repositories
+            .cards
+            .find(actor.company_id(), id)
+            .await?
+            .ok_or_else(|| {
+                if replayed {
+                    record_removed()
+                } else {
+                    UseCaseError::NotFound("card")
+                }
+            })?;
+        if replayed && !actor.has("account:read") && !as_registered(&data, &request) {
+            return Err(key_reused());
+        }
+        Ok(RegisterCardResponse { data, replayed })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        kind: CardKind,
+        request: &RegisterCardRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<Uuid, UseCaseError> {
         let card = Card::new(
             kind,
             actor.company_id(),
@@ -130,6 +173,7 @@ impl RegisterCardUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let id = card.id();
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), id));
         changes.cards.push(Stored::New(card));
         let written: Result<bool, UseCaseError> = match credit {
             None => self
@@ -162,15 +206,19 @@ impl RegisterCardUseCase {
             }
         };
         written.map_err(refused)?;
-
-        let data = self
-            .repositories
-            .cards
-            .find(actor.company_id(), id)
-            .await?
-            .ok_or(UseCaseError::NotFound("card"))?;
-        Ok(RegisterCardResponse { data })
+        Ok(id)
     }
+}
+
+/// Nothing changed since the register: the card was never edited and owes only its starting debt.
+fn as_registered(view: &CardView, request: &RegisterCardRequest) -> bool {
+    let opening = request.credit.iter().flat_map(|credit| &credit.opening);
+    let owed: i64 = opening.map(|debt| debt.amount).sum();
+    view.card.version() == 0
+        && view
+            .credit
+            .as_ref()
+            .is_none_or(|credit| credit.balance == -owed)
 }
 
 /// The card's own account, which opens owing the starting debt, its days and one entry for each
