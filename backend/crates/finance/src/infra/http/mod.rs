@@ -2,6 +2,7 @@ mod account;
 mod attach_targets;
 mod board_price;
 mod card;
+mod card_bill;
 mod category;
 mod commission;
 mod common;
@@ -21,6 +22,7 @@ mod intercompany;
 mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
+mod payable;
 mod period_close;
 mod period_month;
 mod purchase;
@@ -119,6 +121,13 @@ pub fn router(
             "/cards/{id}",
             get(card::get).patch(card::update).delete(card::remove),
         )
+        .route("/cards/{id}/bills", get(card_bill::list))
+        .route("/card-bills/{id}", get(card_bill::get))
+        .route(
+            "/accounts/{id}/bill-to-close/{month}",
+            get(card_bill::to_close),
+        )
+        .route("/payables", get(payable::list))
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
         .route(
@@ -794,6 +803,10 @@ pub struct StatementsApiDoc;
         card::get,
         card::update,
         card::remove,
+        card_bill::list,
+        card_bill::get,
+        card_bill::to_close,
+        payable::list,
         transaction::register,
         transaction::list,
         transaction::get,
@@ -995,6 +1008,8 @@ pub struct StatementsApiDoc;
         account::AccountBody,
         account::AccountDetailData,
         account::AccountDetailBody,
+        account::AccountTotalsData,
+        account::AccountListMeta,
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
@@ -1007,6 +1022,15 @@ pub struct StatementsApiDoc;
         card::CardData,
         card::CardBody,
         card::CardListBody,
+        card_bill::CardBillLineData,
+        card_bill::CardBillPaymentData,
+        card_bill::CardBillDetailData,
+        card_bill::CardBillDetailBody,
+        card_bill::CardBillListBody,
+        card_bill::CardBillToCloseData,
+        card_bill::CardBillToCloseBody,
+        payable::PayableData,
+        payable::PayableListBody,
         common::PaymentCardData,
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,

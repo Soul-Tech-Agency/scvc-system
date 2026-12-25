@@ -35,6 +35,28 @@ pub struct ListTitlesRequest {
     pub not_charged: Option<bool>,
 }
 
+impl ListTitlesRequest {
+    pub(super) fn filter(self) -> Result<TitleFilter, UseCaseError> {
+        Ok(TitleFilter {
+            kind: parse(self.kind.as_deref())?,
+            partner_id: self.partner_id,
+            category_id: self.category_id,
+            status: parse(self.status.as_deref())?,
+            due: DatePeriod::new(self.from, self.to)?,
+            origin: parse(self.origin.as_deref())?,
+            origin_id: self.origin_id,
+            planting_id: self.planting_id,
+            receipt: parse::<Presence>(self.receipt.as_deref())?,
+            invoice: parse::<Presence>(self.invoice.as_deref())
+                .map_err(|_| invalid("invoice", "Use with ou without."))?,
+            mismatch: self.mismatch == Some(true),
+            payroll: self.payroll,
+            q: self.q.filter(|q| !q.trim().is_empty()),
+            not_charged: self.not_charged == Some(true),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TitleTotals {
     pub open_amount: i64,
@@ -69,23 +91,7 @@ impl ListTitlesUseCase {
     ) -> Result<ListTitlesResponse, UseCaseError> {
         actor.require("title:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = TitleFilter {
-            kind: parse(request.kind.as_deref())?,
-            partner_id: request.partner_id,
-            category_id: request.category_id,
-            status: parse(request.status.as_deref())?,
-            due: DatePeriod::new(request.from, request.to)?,
-            origin: parse(request.origin.as_deref())?,
-            origin_id: request.origin_id,
-            planting_id: request.planting_id,
-            receipt: parse::<Presence>(request.receipt.as_deref())?,
-            invoice: parse::<Presence>(request.invoice.as_deref())
-                .map_err(|_| invalid("invoice", "Use with ou without."))?,
-            mismatch: request.mismatch == Some(true),
-            payroll: request.payroll,
-            q: request.q.filter(|q| !q.trim().is_empty()),
-            not_charged: request.not_charged == Some(true),
-        };
+        let filter = request.filter()?;
 
         let titles = self
             .repositories

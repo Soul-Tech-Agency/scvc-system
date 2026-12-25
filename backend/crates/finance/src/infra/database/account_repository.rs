@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountTotals, AccountView,
 };
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -191,6 +191,29 @@ impl AccountRepository for PgAccountRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
+    }
+
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError> {
+        let (balance, cards_owed) = sqlx::query_as(
+            "SELECT COALESCE(SUM(balance) FILTER (WHERE NOT has_bills), 0)::bigint,
+                    COALESCE(SUM(GREATEST(-balance, 0)) FILTER (WHERE has_bills), 0)::bigint
+             FROM (
+               SELECT k.card_id IS NOT NULL AS has_bills, a.opening_balance + COALESCE((
+                        SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                        FROM finance.transactions t
+                        WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0) AS balance
+               FROM finance.accounts a
+               LEFT JOIN finance.credit_cards k ON k.account_id = a.id
+               WHERE a.company_id = $1 AND a.deleted_at IS NULL
+             ) balances",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(AccountTotals {
+            balance,
+            cards_owed,
+        })
     }
 
     async fn names(

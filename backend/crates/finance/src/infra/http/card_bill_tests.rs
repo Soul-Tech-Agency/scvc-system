@@ -705,6 +705,7 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
             "/titles",
             json!({
                 "kind": "receivable", "description": "Venda", "category_id": income,
+                "partner_id": api.buyer,
                 "installments": [{ "due_on": "2026-04-10", "amount": 100 }]
             }),
         )
@@ -865,4 +866,371 @@ async fn purchases_at_the_same_time_all_enter_the_same_bills(pool: PgPool) {
             ("2026-04-05", 600)
         ])
     );
+}
+
+fn amounts(items: &[Value]) -> Vec<(&str, i64, i64, &str)> {
+    items
+        .iter()
+        .map(|bill| {
+            (
+                bill["due_on"].as_str().unwrap(),
+                bill["total"].as_i64().unwrap(),
+                bill["open_amount"].as_i64().unwrap(),
+                bill["state"].as_str().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_bill_shows_its_purchases_by_installment(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api
+        .credit_card(
+            &bank,
+            NewCard {
+                opening: &[("2026-02-01", 5_000)],
+                ..NewCard::default()
+            },
+        )
+        .await;
+    let paid = api.bought(&card, 9_000, "2026-01-20", 3).await;
+    let gone = api.bought(&card, 700, "2026-01-26", 1).await;
+    api.ok(Method::DELETE, &at("settlements", &gone), None)
+        .await;
+
+    let bills = api
+        .ok(Method::GET, &format!("{}/bills", at("cards", &card)), None)
+        .await;
+    assert_eq!(bills["meta"]["total"], 3);
+    assert_eq!(
+        amounts(bills["data"].as_array().unwrap()),
+        [
+            ("2026-04-05", 3_000, 3_000, "overdue"),
+            ("2026-03-05", 8_000, 8_000, "overdue"),
+            ("2026-02-05", 3_000, 3_000, "overdue"),
+        ]
+    );
+    let second = api
+        .ok(
+            Method::GET,
+            &format!("{}/bills?page=2&per_page=1", at("cards", &card)),
+            None,
+        )
+        .await;
+    assert_eq!(second["data"], json!([bills["data"][1]]));
+
+    let bill = api
+        .ok(Method::GET, &at("card-bills", &bills["data"][1]), None)
+        .await;
+    assert_eq!(bill["data"]["bill"], bills["data"][1]);
+    assert_eq!(bill["data"]["lines_restricted"], false);
+    assert_eq!(bill["data"]["payments"], json!([]));
+    let lines: Vec<Value> = bill["data"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            json!([
+                line["kind"],
+                line["description"],
+                line["occurred_on"],
+                line["installment"],
+                line["installments"],
+                line["amount"],
+                line["settlement_id"],
+                line["reversed"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            json!(["opening", "Valor já devido", null, 1, 1, 5_000, null, false]),
+            json!([
+                "purchase",
+                "Energia",
+                "2026-01-20",
+                2,
+                3,
+                3_000,
+                paid["id"],
+                false
+            ]),
+            json!([
+                "purchase",
+                "Energia",
+                "2026-01-26",
+                1,
+                1,
+                700,
+                gone["id"],
+                true
+            ]),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.bought(&card, 6_000, "2026-01-20", 2).await;
+    let gone = api.bought(&card, 700, "2026-05-01", 1).await;
+    api.ok(Method::DELETE, &at("settlements", &gone), None)
+        .await;
+    let open = api.bill_to_pay(1_000).await;
+
+    let all = api.ok(Method::GET, "/payables", None).await;
+    let titles = api.ok(Method::GET, "/titles?kind=payable", None).await;
+    let kinds: Vec<(&Value, &Value)> = all["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["type"], &item["bill"]["due_on"]))
+        .collect();
+
+    assert_eq!(
+        kinds,
+        [
+            (&json!("card_bill"), &json!("2026-02-05")),
+            (&json!("card_bill"), &json!("2026-03-05")),
+            (&json!("title"), &Value::Null),
+            (&json!("title"), &Value::Null),
+            (&json!("title"), &Value::Null),
+        ]
+    );
+    assert_eq!(all["data"][2]["title"]["id"], open["id"]);
+    assert_eq!(all["data"][2]["bill"], Value::Null);
+    assert_eq!(all["data"][0]["title"], Value::Null);
+    assert_eq!(all["meta"]["total"], 5);
+    assert_eq!(titles["meta"]["total"], 3);
+    assert_eq!(
+        all["meta"]["totals"],
+        json!({
+            "open_amount": titles["meta"]["totals"]["open_amount"].as_i64().unwrap() + 6_000,
+            "overdue_amount": titles["meta"]["totals"]["overdue_amount"].as_i64().unwrap() + 6_000,
+        })
+    );
+    let mut paged = Vec::new();
+    for page in 1..=3 {
+        let read = api
+            .ok(
+                Method::GET,
+                &format!("/payables?per_page=2&page={page}"),
+                None,
+            )
+            .await;
+        assert_eq!(read["meta"]["totals"], all["meta"]["totals"]);
+        paged.extend(read["data"].as_array().unwrap().clone());
+    }
+    assert_eq!(json!(paged), all["data"]);
+
+    let category = open["category_id"].as_str().unwrap();
+    for (query, bills, titles) in [
+        ("status=open".to_string(), 2, 2),
+        ("status=overdue".to_string(), 2, 2),
+        ("status=settled".to_string(), 0, 1),
+        ("status=not_charged".to_string(), 0, 0),
+        ("from=2026-03-01&to=2026-03-31".to_string(), 1, 0),
+        ("q=exemplo".to_string(), 2, 0),
+        ("q=energia".to_string(), 0, 3),
+        (format!("category_id={category}"), 0, 3),
+        (format!("partner_id={category}"), 0, 0),
+        ("origin=manual".to_string(), 0, 3),
+        ("payroll=true".to_string(), 0, 0),
+        ("payroll=false".to_string(), 2, 3),
+        ("receipt=without".to_string(), 0, 1),
+    ] {
+        let read = api
+            .ok(Method::GET, &format!("/payables?{query}"), None)
+            .await;
+        let found = read["data"].as_array().unwrap();
+        let of = |kind: &str| found.iter().filter(|item| item["type"] == kind).count();
+        assert_eq!((of("card_bill"), of("title")), (bills, titles), "{query}");
+        assert_eq!(read["meta"]["total"], bills + titles, "{query}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_bill_to_close_counts_the_credit_before_and_what_was_not_printed(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.bought(&card, 40_000, "2026-01-20", 1).await;
+    api.bought(&card, 5_000, "2026-01-25", 1).await;
+    api.bought(&card, 16_000, "2026-01-31", 2).await;
+    let account = card["credit"]["account_id"].as_str().unwrap();
+    let before = api.count("card_bills").await;
+
+    let read = api
+        .ok(
+            Method::GET,
+            &format!("/accounts/{account}/bill-to-close/2026-01"),
+            None,
+        )
+        .await;
+    let empty = api
+        .ok(
+            Method::GET,
+            &format!("/accounts/{account}/bill-to-close/2026-06"),
+            None,
+        )
+        .await;
+
+    let data = &read["data"];
+    assert_eq!(data["month"], "2026-01");
+    assert_eq!(data["closes_on"], "2026-01-25");
+    assert_eq!(
+        (&data["total"], &data["credit_in"], &data["figure"]),
+        (&json!(40_000), &json!(0), &json!(40_000))
+    );
+    assert_eq!(data["not_printed"].as_array().unwrap().len(), 2);
+    assert_eq!(data["not_printed_total"], 13_000);
+    assert_eq!(data["not_printed_due_on"], "2026-03-05");
+    assert_eq!(
+        empty["data"],
+        json!({
+            "month": "2026-06", "closes_on": "2026-06-25", "total": 0, "credit_in": 0,
+            "figure": 0, "not_printed": [], "not_printed_total": 0, "not_printed_due_on": null
+        })
+    );
+    assert_eq!(api.count("card_bills").await, before);
+    assert_eq!(
+        api.error(
+            Method::GET,
+            &format!("/accounts/{}/bill-to-close/2026-01", id(&bank)),
+            None
+        )
+        .await,
+        (StatusCode::NOT_FOUND, "not_found".to_string())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let owing = api.credit_card(&bank, NewCard::default()).await;
+    api.credit_card(
+        &bank,
+        NewCard {
+            name: "Outro",
+            opening: &[("2026-01-01", 7_000)],
+            ..NewCard::default()
+        },
+    )
+    .await;
+    api.created(
+        "/accounts",
+        json!({
+            "name": "Cartão antigo", "kind": "card", "opening_balance": -20_000,
+            "opening_on": "2026-01-01"
+        }),
+    )
+    .await;
+    api.bought(&owing, 120_000, "2026-01-20", 1).await;
+
+    let accounts = api.ok(Method::GET, "/accounts?per_page=1", None).await;
+    assert_eq!(
+        accounts["meta"]["totals"],
+        json!({ "balance": 980_000, "cards_owed": 127_000 })
+    );
+    let capacity = api
+        .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+        .await;
+    assert_eq!(
+        (
+            &capacity["data"]["cash_in_accounts"],
+            &capacity["data"]["cash_on_cards"],
+            &capacity["data"]["cash"]
+        ),
+        (&json!(1_000_000), &json!(147_000), &json!(853_000))
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    let own = owing["credit"]["account_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let total = crate::find_account_balance_total(&mut conn, api.company_id, None)
+        .await
+        .unwrap();
+    let named = crate::find_account_balance_total(&mut conn, api.company_id, Some(own))
+        .await
+        .unwrap();
+    let owed = crate::find_cards_owed_total(&mut conn, api.company_id)
+        .await
+        .unwrap();
+    let payable = crate::find_title_totals(&mut conn, api.company_id, None, today())
+        .await
+        .unwrap()
+        .payable;
+    assert_eq!((total, named, owed), (Some(980_000), None, 127_000));
+    assert_eq!(
+        (payable.open_amount, payable.overdue_amount),
+        (127_000, 127_000)
+    );
+    let until =
+        crate::find_title_totals(&mut conn, api.company_id, Some(date("2026-01-31")), today())
+            .await
+            .unwrap();
+    assert_eq!(until.payable.open_amount, 0);
+    let names: Vec<String> = crate::find_account_names(&pool, api.company_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|account| account.name)
+        .collect();
+    assert_eq!(names, ["Banco Exemplo", "Cartão antigo"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_bills_need_their_permission_and_stay_in_their_company(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api
+        .credit_card(
+            &bank,
+            NewCard {
+                opening: &[("2026-01-01", 100)],
+                ..NewCard::default()
+            },
+        )
+        .await;
+    let account = card["credit"]["account_id"].as_str().unwrap();
+    let bills = format!("{}/bills", at("cards", &card));
+    let listed = api.ok(Method::GET, &bills, None).await;
+    let bill = at("card-bills", &listed["data"][0]);
+    let to_close = format!("/accounts/{account}/bill-to-close/2026-01");
+    let forbidden = (StatusCode::FORBIDDEN, "forbidden".to_string());
+
+    for uri in [&bills, &bill, &"/payables".to_string(), &to_close] {
+        let (status, body) = api
+            .call(Some(&["account:read"]), Method::GET, uri, None)
+            .await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str().unwrap().to_string()),
+            forbidden,
+            "{uri}"
+        );
+    }
+    let (status, _) = api
+        .call(Some(&["title:read"]), Method::GET, &bill, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let mut other = super::api(&pool).await;
+    other.company_id = Uuid::now_v7();
+    for uri in [&bills, &bill, &to_close] {
+        assert_eq!(
+            other.error(Method::GET, uri, None).await,
+            (StatusCode::NOT_FOUND, "not_found".to_string()),
+            "{uri}"
+        );
+    }
+    let none = other.ok(Method::GET, "/payables", None).await;
+    assert_eq!(none["meta"]["total"], 0);
 }

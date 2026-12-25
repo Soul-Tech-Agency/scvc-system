@@ -1,6 +1,7 @@
 pub mod from_fiscal_note;
 pub mod get;
 pub mod list;
+pub mod payables;
 pub mod purge;
 pub mod register;
 pub mod remove;

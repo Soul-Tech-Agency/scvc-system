@@ -2,13 +2,16 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::RepositoryError;
+use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::title_repository::TitleFilter;
 use super::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
     BillFigures, CardBill, CardEntry, CardTerm, CreditCard,
 };
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
 
 /// Step 4 of ADR 0053 D4's lock order: the credit card's row, locked, and only then the card's
 /// version compared with the one the use case decided on.
@@ -54,6 +57,61 @@ pub struct SettlementBill {
     pub due_on: NaiveDate,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedBill {
+    pub figures: BillFigures,
+    pub card_name: String,
+}
+
+/// One installment on a bill, a reversed one included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillLine {
+    pub entry_id: Uuid,
+    pub kind: CardEntryKind,
+    /// The title paid; `None` for what was already owed when the card started.
+    pub description: Option<String>,
+    pub occurred_on: Option<NaiveDate>,
+    pub installment: i16,
+    pub installments: i64,
+    pub amount: i64,
+    pub title_id: Option<Uuid>,
+    pub settlement_id: Option<Uuid>,
+    pub reversed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillPaymentView {
+    pub id: Uuid,
+    pub amount: i64,
+    pub interest: i64,
+    pub paid_on: NaiveDate,
+    pub account_id: Uuid,
+    pub account_name: String,
+    pub reversed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillDetail {
+    pub bill: NamedBill,
+    pub lines: Vec<BillLine>,
+    pub payments: Vec<BillPaymentView>,
+}
+
+/// An item of Contas a pagar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Payable {
+    Title(Box<Title>),
+    Bill(Box<NamedBill>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayablePage {
+    pub items: Vec<Payable>,
+    pub total: i64,
+    pub open_amount: i64,
+    pub overdue_amount: i64,
+}
+
 #[async_trait]
 pub trait CreditCardRepository: Send + Sync {
     /// The cards whose own account is one of these, removed or not.
@@ -90,4 +148,29 @@ pub trait CreditCardRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<SettlementBill>>, RepositoryError>;
+
+    /// The bill, its lines and its payments, in one snapshot.
+    async fn bill(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<BillDetail>, RepositoryError>;
+
+    /// The live entries dated in the period, each by its first installment, that aren't on the
+    /// bill of `month`, with the due date of the bill they are on.
+    async fn entries_outside(
+        &self,
+        company_id: Uuid,
+        card_id: Uuid,
+        month: NaiveDate,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<(BillLine, NaiveDate)>, RepositoryError>;
+
+    /// The payable titles and the bills that hold something, in one order, one page and one
+    /// snapshot; a filter that only a title answers leaves the bills out.
+    async fn payables(
+        &self,
+        company_id: Uuid,
+        filter: &TitleFilter,
+        today: NaiveDate,
+        page: &PageRequest,
+    ) -> Result<PayablePage, RepositoryError>;
 }

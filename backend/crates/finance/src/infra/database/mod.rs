@@ -174,6 +174,8 @@ mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
+mod card_bill_explain_tests;
+#[cfg(test)]
 mod card_bill_guard_tests;
 #[cfg(test)]
 mod card_bill_migration_tests;

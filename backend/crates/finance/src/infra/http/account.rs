@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -185,9 +185,28 @@ pub struct AccountDetailBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AccountTotalsData {
+    /// Every account's balance added up, without the credit cards with bills
+    #[schema(example = 35_000_000)]
+    balance: i64,
+    /// What each credit card with bills owes, added up; a card in credit doesn't lower it
+    #[schema(example = 120_000)]
+    cards_owed: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountListMeta {
+    page: u32,
+    per_page: u32,
+    total: i64,
+    /// Of the whole company, not of the page
+    totals: AccountTotalsData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AccountListBody {
     data: Vec<AccountData>,
-    meta: PageMeta,
+    meta: AccountListMeta,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -285,7 +304,15 @@ pub async fn list(
         .await?;
     Ok(Json(AccountListBody {
         data: response.data.iter().map(AccountData::from).collect(),
-        meta: response.meta,
+        meta: AccountListMeta {
+            page: response.meta.page,
+            per_page: response.meta.per_page,
+            total: response.meta.total,
+            totals: AccountTotalsData {
+                balance: response.totals.balance,
+                cards_owed: response.totals.cards_owed,
+            },
+        },
     }))
 }
 

@@ -1,5 +1,8 @@
+pub mod bill_to_close;
 pub mod get;
+pub mod get_bill;
 pub mod list;
+pub mod list_bills;
 pub mod register;
 pub mod remove;
 pub mod update;

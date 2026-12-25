@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -16,7 +16,9 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
-use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+use crate::application::usecases::title::list::{
+    ListTitlesRequest, ListTitlesUseCase, TitleTotals,
+};
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
@@ -561,6 +563,20 @@ pub struct TitleListMeta {
     totals: TitleTotalsData,
 }
 
+impl TitleListMeta {
+    pub(super) fn new(meta: &PageMeta, totals: TitleTotals) -> Self {
+        Self {
+            page: meta.page,
+            per_page: meta.per_page,
+            total: meta.total,
+            totals: TitleTotalsData {
+                open_amount: totals.open_amount,
+                overdue_amount: totals.overdue_amount,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleListBody {
     data: Vec<TitleData>,
@@ -709,15 +725,7 @@ pub async fn list(
                     .with_documents(response.documents.get(&title.id()))
             })
             .collect(),
-        meta: TitleListMeta {
-            page: response.meta.page,
-            per_page: response.meta.per_page,
-            total: response.meta.total,
-            totals: TitleTotalsData {
-                open_amount: response.totals.open_amount,
-                overdue_amount: response.totals.overdue_amount,
-            },
-        },
+        meta: TitleListMeta::new(&response.meta, response.totals),
     }))
 }
 

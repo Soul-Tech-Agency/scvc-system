@@ -1,0 +1,281 @@
+use axum::Json;
+use axum::extract::State;
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::card::CardBillData;
+use super::common::FinanceState;
+use super::statement::month;
+use crate::application::repositories::traits::credit_card_repository::{
+    BillDetail, BillLine, BillPaymentView,
+};
+use crate::application::usecases::card::bill_to_close::{
+    BillToClose, GetBillToCloseRequest, GetBillToCloseUseCase,
+};
+use crate::application::usecases::card::get_bill::{GetCardBillRequest, GetCardBillUseCase};
+use crate::application::usecases::card::list_bills::{ListCardBillsRequest, ListCardBillsUseCase};
+use crate::application::usecases::invalid;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillLineData {
+    entry_id: Uuid,
+    /// `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
+    #[schema(example = "purchase")]
+    kind: String,
+    #[schema(example = "Energia")]
+    description: String,
+    /// `null` for what was already owed when the card started
+    #[schema(required = true)]
+    occurred_on: Option<NaiveDate>,
+    #[schema(example = 2)]
+    installment: i16,
+    #[schema(example = 3)]
+    installments: i64,
+    #[schema(example = 40_000)]
+    amount: i64,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true)]
+    settlement_id: Option<Uuid>,
+    reversed: bool,
+}
+
+impl From<BillLine> for CardBillLineData {
+    fn from(line: BillLine) -> Self {
+        Self {
+            entry_id: line.entry_id,
+            kind: line.kind.as_str().to_string(),
+            description: line
+                .description
+                .unwrap_or_else(|| "Valor já devido".to_string()),
+            occurred_on: line.occurred_on,
+            installment: line.installment,
+            installments: line.installments,
+            amount: line.amount,
+            title_id: line.title_id,
+            settlement_id: line.settlement_id,
+            reversed: line.reversed,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillPaymentData {
+    id: Uuid,
+    /// Without the interest
+    amount: i64,
+    /// The expense paid with it, 0 without one
+    interest: i64,
+    paid_on: NaiveDate,
+    account_id: Uuid,
+    #[schema(example = "Banco Exemplo")]
+    account_name: String,
+    reversed: bool,
+}
+
+impl From<BillPaymentView> for CardBillPaymentData {
+    fn from(payment: BillPaymentView) -> Self {
+        Self {
+            id: payment.id,
+            amount: payment.amount,
+            interest: payment.interest,
+            paid_on: payment.paid_on,
+            account_id: payment.account_id,
+            account_name: payment.account_name,
+            reversed: payment.reversed,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillDetailData {
+    bill: CardBillData,
+    /// The purchases and the other entries, reversed ones included; `null` only for the
+    /// assistant, on a bill with a payroll line
+    #[schema(required = true)]
+    lines: Option<Vec<CardBillLineData>>,
+    /// `true` only for the assistant, on a bill with a payroll line
+    lines_restricted: bool,
+    /// Reversed ones included
+    payments: Vec<CardBillPaymentData>,
+}
+
+impl From<BillDetail> for CardBillDetailData {
+    fn from(detail: BillDetail) -> Self {
+        Self {
+            bill: CardBillData::new(&detail.bill.figures, &detail.bill.card_name),
+            lines: Some(detail.lines.into_iter().map(Into::into).collect()),
+            lines_restricted: false,
+            payments: detail.payments.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillDetailBody {
+    data: CardBillDetailData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillListBody {
+    data: Vec<CardBillData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CardBillListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillToCloseData {
+    #[schema(example = "2026-01")]
+    month: String,
+    closes_on: NaiveDate,
+    total: i64,
+    /// The credit received from the bill before
+    credit_in: i64,
+    /// What the printed bill must show: `total - credit_in`; it may be negative
+    figure: i64,
+    /// The entries dated from `closes_on` to the month's end: they are on a later bill
+    not_printed: Vec<CardBillLineData>,
+    not_printed_total: i64,
+    /// The due date of the bill they are on
+    #[schema(required = true)]
+    not_printed_due_on: Option<NaiveDate>,
+}
+
+impl From<BillToClose> for CardBillToCloseData {
+    fn from(bill: BillToClose) -> Self {
+        Self {
+            month: bill.month.format("%Y-%m").to_string(),
+            closes_on: bill.closes_on,
+            total: bill.total,
+            credit_in: bill.credit_in,
+            figure: bill.figure(),
+            not_printed_total: bill.not_printed.iter().map(|line| line.amount).sum(),
+            not_printed: bill.not_printed.into_iter().map(Into::into).collect(),
+            not_printed_due_on: bill.not_printed_due_on,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillToCloseBody {
+    data: CardBillToCloseData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/cards/{id}/bills",
+    operation_id = "finance_card_bill_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The credit card's id"), CardBillListQuery),
+    responses(
+        (status = 200, description = "The credit card's bills, latest first. A bill is what the card charges in a month; it is no expense", body = CardBillListBody),
+        (status = 400, description = "Malformed id or query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such credit card in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<CardBillListQuery>,
+) -> Result<Json<CardBillListBody>, UseCaseError> {
+    let response = ListCardBillsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListCardBillsRequest {
+                card_id: id,
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(CardBillListBody {
+        data: response
+            .data
+            .iter()
+            .map(|bill| CardBillData::new(&bill.figures, &bill.card_name))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/card-bills/{id}",
+    operation_id = "finance_card_bill_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The bill's id")),
+    responses(
+        (status = 200, description = "The bill, its lines and its payments", body = CardBillDetailBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such bill in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<CardBillDetailBody>, UseCaseError> {
+    let response = GetCardBillUseCase::new(finance.repositories.clone())
+        .handle(&actor, GetCardBillRequest { id })
+        .await?;
+    Ok(Json(CardBillDetailBody {
+        data: response.data.into(),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/{id}/bill-to-close/{month}",
+    operation_id = "finance_card_bill_to_close",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The credit card's own account"),
+        ("month" = String, Path, description = "The month, `yyyy-MM`", example = "2026-01"),
+    ),
+    responses(
+        (status = 200, description = "What the owner compares with the printed bill before closing the month. Without a bill in the month, `total` is 0 and `credit_in` is what the last bill before it passes on. Nothing is written", body = CardBillToCloseBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such live account in the company, or one without bills (`not_found`)", body = ErrorBody),
+        (status = 422, description = "`month` malformed or outside 2000 to 2100 (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn to_close(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath((account_id, month_text)): ApiPath<(Uuid, String)>,
+) -> Result<Json<CardBillToCloseBody>, UseCaseError> {
+    let month =
+        month(&month_text).ok_or_else(|| invalid("month", "Informe o mês como aaaa-mm."))?;
+    let response = GetBillToCloseUseCase::new(finance.repositories.clone())
+        .handle(&actor, GetBillToCloseRequest { account_id, month })
+        .await?;
+    Ok(Json(CardBillToCloseBody {
+        data: response.data.into(),
+    }))
+}

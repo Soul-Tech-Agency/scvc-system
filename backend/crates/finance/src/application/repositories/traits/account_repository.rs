@@ -40,6 +40,13 @@ pub struct AccountView {
     pub close: AccountCloseView,
 }
 
+/// ADR 0053 D11: a card with bills counts by what it owes, never in the accounts' balance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccountTotals {
+    pub balance: i64,
+    pub cards_owed: i64,
+}
+
 #[async_trait]
 pub trait AccountRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError>;
@@ -61,6 +68,8 @@ pub trait AccountRepository: Send + Sync {
         company_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError>;
+
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError>;
 
     async fn names(
         &self,

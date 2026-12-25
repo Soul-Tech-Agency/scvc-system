@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::RepositoryError;
+use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::FakeFinance;
 use crate::application::repositories::traits::credit_card_repository::{
-    CreditCardRepository, SettlementBill,
+    BillDetail, BillLine, CreditCardRepository, PayablePage, SettlementBill,
 };
+use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::enterprise::entities::credit_card::{BillFigures, CardEntry, CreditCard};
 
 /// No credit card lives in the fake: their rules are the database's, tested against it.
@@ -52,5 +53,39 @@ impl CreditCardRepository for FakeFinance {
         _ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<SettlementBill>>, RepositoryError> {
         Ok(HashMap::new())
+    }
+
+    async fn bill(
+        &self,
+        _company_id: Uuid,
+        _id: Uuid,
+    ) -> Result<Option<BillDetail>, RepositoryError> {
+        Ok(None)
+    }
+
+    async fn entries_outside(
+        &self,
+        _company_id: Uuid,
+        _card_id: Uuid,
+        _month: NaiveDate,
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> Result<Vec<(BillLine, NaiveDate)>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
+    async fn payables(
+        &self,
+        _company_id: Uuid,
+        _filter: &TitleFilter,
+        _today: NaiveDate,
+        _page: &PageRequest,
+    ) -> Result<PayablePage, RepositoryError> {
+        Ok(PayablePage {
+            items: Vec::new(),
+            total: 0,
+            open_amount: 0,
+            overdue_amount: 0,
+        })
     }
 }

@@ -2,21 +2,25 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::RepositoryError;
+use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
 use crate::application::repositories::traits::credit_card_repository::{
-    CreditCardLock, CreditCardRepository, CreditChanges, SettlementBill, TermsChange,
+    BillDetail, BillLine, BillPaymentView, CreditCardLock, CreditCardRepository, CreditChanges,
+    NamedBill, Payable, PayablePage, SettlementBill, TermsChange,
 };
+use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
     BillDays, BillFigures, CardBill, CardEntry, CardInstallment, CardTerm, CreditCard,
     CreditCardRecord,
 };
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 #[derive(sqlx::FromRow)]
 struct CreditCardRow {
@@ -221,6 +225,241 @@ impl EntryRow {
     }
 }
 
+/// Every bill of the company `$1` with its amounts (ADR 0053 D4), as the CTE `bills`, to follow
+/// other CTEs. `finance.card_bill_figures` is the same query for one card.
+macro_rules! company_bills {
+    () => {
+        ", bill_lines AS (
+           SELECT i.bill_id, SUM(i.amount) AS total
+           FROM finance.card_installments i
+           JOIN finance.card_entries e ON e.id = i.entry_id AND e.reversed_at IS NULL
+           WHERE i.company_id = $1 GROUP BY i.bill_id
+         ), bill_paid AS (
+           SELECT bill_id, SUM(amount) AS paid FROM finance.card_bill_payments
+           WHERE company_id = $1 AND reversed_at IS NULL GROUP BY bill_id
+         ), bill_taken AS (
+           SELECT r.from_bill_id AS bill_id, SUM(r.amount) AS taken FROM finance.card_carries r
+           JOIN finance.card_entries e ON e.id = r.entry_id AND e.reversed_at IS NULL
+           WHERE r.company_id = $1 GROUP BY r.from_bill_id
+         ), bill_base AS (
+           SELECT b.id, b.card_id, b.month, b.closes_on, b.due_on, b.created_at,
+                  l.bill_id IS NOT NULL OR p.bill_id IS NOT NULL OR t.bill_id IS NOT NULL
+                    AS holds,
+                  COALESCE(l.total, 0) AS total, COALESCE(p.paid, 0) AS paid,
+                  COALESCE(t.taken, 0) AS taken,
+                  SUM(COALESCE(l.total, 0) - COALESCE(p.paid, 0) - COALESCE(t.taken, 0))
+                    OVER (PARTITION BY b.card_id ORDER BY b.month) AS running
+           FROM finance.card_bills b
+           LEFT JOIN bill_lines l ON l.bill_id = b.id
+           LEFT JOIN bill_paid p ON p.bill_id = b.id
+           LEFT JOIN bill_taken t ON t.bill_id = b.id
+           WHERE b.company_id = $1
+         ), bill_credit AS (
+           SELECT bill_base.*,
+                  GREATEST(0, MAX(running) OVER (PARTITION BY card_id ORDER BY month)) - running
+                    AS credit_out
+           FROM bill_base
+         ), bill_received AS (
+           SELECT bill_credit.*,
+                  COALESCE(LAG(credit_out) OVER (PARTITION BY card_id ORDER BY month), 0)
+                    AS credit_in
+           FROM bill_credit
+         ), bills AS (
+           SELECT id, card_id, month, closes_on, due_on, created_at, holds, total::bigint,
+                  paid::bigint, taken::bigint, credit_in::bigint, credit_out::bigint,
+                  GREATEST(0, total - paid - taken - credit_in)::bigint AS open_amount
+           FROM bill_received
+         )"
+    };
+}
+pub(super) use company_bills;
+
+/// The filtered titles and the bills as one set, `payable`, over the same parameters as the
+/// titles' list; `q` is the parameter of its search.
+pub(super) fn payables_sql(filter: &TitleFilter, tail: &str, q: usize) -> String {
+    let titles_only = filter.partner_id.is_some()
+        || filter.category_id.is_some()
+        || filter.origin.is_some()
+        || filter.origin_id.is_some()
+        || filter.planting_id.is_some()
+        || filter.receipt.is_some()
+        || filter.invoice.is_some()
+        || filter.mismatch
+        || filter.payroll == Some(true)
+        || filter.not_charged;
+    let mut bills = String::new();
+    if titles_only {
+        bills.push_str(" AND FALSE");
+    }
+    if filter.q.is_some() {
+        bills.push_str(&format!(" AND own.name ILIKE ${q} ESCAPE '\\'"));
+    }
+    filtered_sql(
+        filter,
+        &format!(
+            "{}, payable AS (
+               SELECT f.id AS title_id, NULL::uuid AS bill_id, NULL::text AS card_name, f.id,
+                      f.next_due_on, t.created_at, f.open_amount, f.overdue_amount
+               FROM filtered f JOIN finance.titles t ON t.id = f.id
+               UNION ALL
+               SELECT NULL, b.id, own.name, b.id,
+                      CASE WHEN b.open_amount > 0 THEN b.due_on END, b.created_at, b.open_amount,
+                      CASE WHEN b.due_on < $9 THEN b.open_amount ELSE 0 END
+               FROM bills b
+               JOIN finance.credit_cards k ON k.card_id = b.card_id
+               JOIN finance.accounts own ON own.id = k.account_id
+               WHERE b.holds AND ($7::date IS NULL OR b.due_on >= $7)
+                 AND ($8::date IS NULL OR b.due_on <= $8)
+                 AND ($10::text IS NULL OR ($10 = 'open' AND b.open_amount > 0)
+                      OR ($10 = 'overdue' AND b.open_amount > 0 AND b.due_on < $9)
+                      OR ($10 = 'settled' AND b.open_amount = 0)){bills}
+             ){tail}",
+            company_bills!()
+        ),
+        q,
+    )
+}
+
+pub(super) const PAYABLES_PAGE: &str = " SELECT p.title_id, p.card_name, b.id, b.card_id, b.month,
+            b.closes_on, b.due_on, b.total, b.paid, b.taken, b.credit_in, b.credit_out,
+            b.open_amount
+     FROM payable p LEFT JOIN bills b ON b.id = p.bill_id
+     ORDER BY p.next_due_on ASC NULLS LAST, p.created_at DESC, p.id DESC
+     LIMIT $12 OFFSET $13";
+
+const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
+            COALESCE(SUM(overdue_amount), 0)::bigint
+     FROM payable";
+
+macro_rules! select_bill_lines {
+    () => {
+        "SELECT e.id AS entry_id, e.kind, title.description, t.occurred_on,
+                i.number AS installment,
+                (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
+                  AS installments,
+                i.amount, s.title_id, s.id AS settlement_id,
+                e.reversed_at IS NOT NULL AS reversed, b.due_on
+         FROM finance.card_installments i
+         JOIN finance.card_entries e ON e.id = i.entry_id
+         JOIN finance.card_bills b ON b.id = i.bill_id
+         LEFT JOIN finance.transactions t ON t.id = e.transaction_id
+         LEFT JOIN finance.settlements s ON t.origin = 'settlement' AND s.id = t.origin_id
+         LEFT JOIN finance.titles title ON title.id = s.title_id
+         WHERE i.company_id = $1"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct LineRow {
+    entry_id: Uuid,
+    kind: String,
+    description: Option<String>,
+    occurred_on: Option<NaiveDate>,
+    installment: i16,
+    installments: i64,
+    amount: i64,
+    title_id: Option<Uuid>,
+    settlement_id: Option<Uuid>,
+    reversed: bool,
+    due_on: NaiveDate,
+}
+
+impl LineRow {
+    fn into_line(self) -> Result<(BillLine, NaiveDate), RepositoryError> {
+        Ok((
+            BillLine {
+                entry_id: self.entry_id,
+                kind: self.kind.parse().map_err(corrupt)?,
+                description: self.description,
+                occurred_on: self.occurred_on,
+                installment: self.installment,
+                installments: self.installments,
+                amount: self.amount,
+                title_id: self.title_id,
+                settlement_id: self.settlement_id,
+                reversed: self.reversed,
+            },
+            self.due_on,
+        ))
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct PaymentRow {
+    id: Uuid,
+    amount: i64,
+    interest: i64,
+    paid_on: NaiveDate,
+    account_id: Uuid,
+    account_name: String,
+    reversed: bool,
+}
+
+impl From<PaymentRow> for BillPaymentView {
+    fn from(row: PaymentRow) -> Self {
+        Self {
+            id: row.id,
+            amount: row.amount,
+            interest: row.interest,
+            paid_on: row.paid_on,
+            account_id: row.account_id,
+            account_name: row.account_name,
+            reversed: row.reversed,
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct PayableRow {
+    title_id: Option<Uuid>,
+    card_name: Option<String>,
+    #[sqlx(flatten)]
+    bill: OptionalFigures,
+}
+
+#[derive(sqlx::FromRow)]
+struct OptionalFigures {
+    id: Option<Uuid>,
+    card_id: Option<Uuid>,
+    month: Option<NaiveDate>,
+    closes_on: Option<NaiveDate>,
+    due_on: Option<NaiveDate>,
+    total: Option<i64>,
+    paid: Option<i64>,
+    taken: Option<i64>,
+    credit_in: Option<i64>,
+    credit_out: Option<i64>,
+    open_amount: Option<i64>,
+}
+
+impl OptionalFigures {
+    fn into_row(self) -> Option<FiguresRow> {
+        Some(FiguresRow {
+            id: self.id?,
+            card_id: self.card_id?,
+            month: self.month?,
+            closes_on: self.closes_on?,
+            due_on: self.due_on?,
+            total: self.total?,
+            paid: self.paid?,
+            taken: self.taken?,
+            credit_in: self.credit_in?,
+            credit_out: self.credit_out?,
+            open_amount: self.open_amount?,
+        })
+    }
+}
+
+async fn snapshot(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 pub struct PgCreditCardRepository {
     pool: PgPool,
 }
@@ -332,6 +571,183 @@ impl CreditCardRepository for PgCreditCardRepository {
                 });
         }
         Ok(bills)
+    }
+
+    async fn bill(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<BillDetail>, RepositoryError> {
+        let mut tx = snapshot(&self.pool).await?;
+        let Some((card_id, card_name)): Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT b.card_id, own.name FROM finance.card_bills b
+             JOIN finance.credit_cards k ON k.card_id = b.card_id
+             JOIN finance.accounts own ON own.id = k.account_id
+             WHERE b.company_id = $1 AND b.id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let Some(bill) = figures(&mut *tx, company_id, card_id)
+            .await?
+            .into_iter()
+            .find(|figures| figures.bill.id == id)
+        else {
+            return Ok(None);
+        };
+        let lines = sqlx::query_as::<_, LineRow>(concat!(
+            select_bill_lines!(),
+            " AND i.bill_id = $2
+              ORDER BY t.occurred_on NULLS FIRST, e.created_at, e.id, i.number"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|row| row.into_line().map(|(line, _)| line))
+        .collect::<Result<_, _>>()?;
+        let payments = sqlx::query_as::<_, PaymentRow>(
+            "SELECT p.id, p.amount, COALESCE(j.amount, 0) AS interest, p.paid_on,
+                    a.id AS account_id, a.name AS account_name,
+                    p.reversed_at IS NOT NULL AS reversed
+             FROM finance.card_bill_payments p
+             JOIN finance.transactions t ON t.id = p.bank_transaction_id
+             JOIN finance.accounts a ON a.id = t.account_id
+             LEFT JOIN finance.transactions j ON j.id = p.interest_transaction_id
+             WHERE p.company_id = $1 AND p.bill_id = $2
+             ORDER BY p.paid_on, p.created_at, p.id",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(BillPaymentView::from)
+        .collect();
+        Ok(Some(BillDetail {
+            bill: NamedBill {
+                figures: bill,
+                card_name,
+            },
+            lines,
+            payments,
+        }))
+    }
+
+    async fn entries_outside(
+        &self,
+        company_id: Uuid,
+        card_id: Uuid,
+        month: NaiveDate,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<(BillLine, NaiveDate)>, RepositoryError> {
+        sqlx::query_as::<_, LineRow>(concat!(
+            select_bill_lines!(),
+            " AND e.card_id = $2 AND i.number = 1 AND e.reversed_at IS NULL AND b.month <> $3
+              AND t.occurred_on BETWEEN $4 AND $5
+              ORDER BY t.occurred_on, e.created_at, e.id"
+        ))
+        .bind(company_id)
+        .bind(card_id)
+        .bind(month)
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(LineRow::into_line)
+        .collect()
+    }
+
+    async fn payables(
+        &self,
+        company_id: Uuid,
+        filter: &TitleFilter,
+        today: NaiveDate,
+        page: &PageRequest,
+    ) -> Result<PayablePage, RepositoryError> {
+        let origin = filter.origin.map(|origin| origin.as_str());
+        let status = filter.status.map(status_text);
+        let search = like_pattern(filter.q.as_deref());
+        let mut tx = snapshot(&self.pool).await?;
+        let rows = sqlx::query_as::<_, PayableRow>(sqlx::AssertSqlSafe(payables_sql(
+            filter,
+            PAYABLES_PAGE,
+            14,
+        )))
+        .bind(company_id)
+        .bind(TitleKind::Payable.as_str())
+        .bind(filter.partner_id)
+        .bind(filter.category_id)
+        .bind(origin)
+        .bind(filter.origin_id)
+        .bind(filter.due.from())
+        .bind(filter.due.to())
+        .bind(today)
+        .bind(status)
+        .bind(filter.planting_id)
+        .bind(page.limit())
+        .bind(page.offset());
+        let rows = match &search {
+            Some(pattern) => rows.bind(pattern),
+            None => rows,
+        }
+        .fetch_all(&mut *tx)
+        .await?;
+        let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(payables_sql(
+            filter,
+            PAYABLES_TOTALS,
+            12,
+        )))
+        .bind(company_id)
+        .bind(TitleKind::Payable.as_str())
+        .bind(filter.partner_id)
+        .bind(filter.category_id)
+        .bind(origin)
+        .bind(filter.origin_id)
+        .bind(filter.due.from())
+        .bind(filter.due.to())
+        .bind(today)
+        .bind(status)
+        .bind(filter.planting_id);
+        let (total, open_amount, overdue_amount) = match &search {
+            Some(pattern) => totals.bind(pattern),
+            None => totals,
+        }
+        .fetch_one(&mut *tx)
+        .await?;
+        let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.title_id).collect();
+        let mut titles = titles_by_id(&mut tx, company_id, &ids).await?;
+        let items = rows
+            .into_iter()
+            .filter_map(|row| match row.title_id {
+                Some(id) => titles
+                    .remove(&id)
+                    .map(|title| Payable::Title(Box::new(title))),
+                None => row
+                    .bill
+                    .into_row()
+                    .zip(row.card_name)
+                    .map(|(row, card_name)| {
+                        Payable::Bill(Box::new(NamedBill {
+                            figures: row.into_figures(company_id),
+                            card_name,
+                        }))
+                    }),
+            })
+            .collect();
+        Ok(PayablePage {
+            items,
+            total,
+            open_amount,
+            overdue_amount,
+        })
     }
 }
 

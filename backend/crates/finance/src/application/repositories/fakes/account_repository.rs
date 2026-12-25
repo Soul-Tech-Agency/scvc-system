@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountTotals, AccountView,
 };
 use crate::enterprise::entities::account::Account;
 
@@ -96,6 +96,19 @@ impl AccountRepository for FakeFinance {
                 .collect(),
             page,
         ))
+    }
+
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError> {
+        let state = self.state();
+        Ok(AccountTotals {
+            balance: state
+                .accounts
+                .iter()
+                .filter(|account| account.company_id() == company_id && !account.is_removed())
+                .map(|account| view(&state, account).balance)
+                .sum(),
+            cards_owed: 0,
+        })
     }
 
     async fn names(
