@@ -26,7 +26,7 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments |
 | payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
 | pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
-| undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself |
+| undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`).
@@ -59,6 +59,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_bill_has_payment` | 422 | A fatura que vence em {data} já tem pagamento. Estorne o pagamento da fatura antes. |
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
 | `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
+| `card_removed` | 422 | O cartão desta fatura foi removido. O pagamento não pode ser desfeito. |
 | `transaction_of_card_bill` | 422 | Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover. |
 | `counted_balance_differs` | 422 | O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar. |
 | `conflict` | 409 | O valor em aberto desta fatura mudou. Confira e tente de novo. |

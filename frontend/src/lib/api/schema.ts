@@ -25081,7 +25081,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`) */
+            /** @description The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

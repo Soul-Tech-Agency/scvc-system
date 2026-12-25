@@ -220,7 +220,7 @@ paths:
       responses:
         "204": { description: Reversed }
         "404": { description: "not_found, or already reversed" }
-        "422": { description: "period_closed (the bank account's month), or card_credit_in_closed_bill (it would change the credit of a bill already checked)" }
+        "422": { description: "period_closed (the bank account's month), or card_credit_in_closed_bill (it would change the credit of a bill already checked), or card_removed" }
 components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }

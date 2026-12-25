@@ -511,6 +511,28 @@ async fn credit_on(api: &Api, card: &Value, bill: &Value, amount: i64, on: &str)
 }
 
 #[sqlx::test(migrations = false)]
+async fn undoing_a_payment_of_a_removed_card_says_why_it_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    let paid = api
+        .pay(&bill, payment(&bank, 1_000, 1_000, "2026-02-05"))
+        .await;
+    let (status, _) = api.owner(Method::DELETE, &at("cards", &card), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let before = api.balance_of(&bank["id"]).await;
+
+    assert_eq!(
+        api.error(Method::DELETE, &at("card-bill-payments", &paid), None)
+            .await,
+        refused("card_removed")
+    );
+    assert_eq!(api.balance_of(&bank["id"]).await, before);
+}
+
+#[sqlx::test(migrations = false)]
 async fn undoing_a_payment_behind_the_credit_of_a_checked_bill_is_refused(pool: PgPool) {
     let api = closing_api(&pool).await;
     let bank = api.paying_bank().await;

@@ -355,7 +355,7 @@ pub async fn pay(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The payment or the card changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`)", body = ErrorBody),
+        (status = 422, description = "The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

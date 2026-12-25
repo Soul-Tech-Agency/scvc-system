@@ -33,6 +33,13 @@ fn credit_in_checked_bill(month: NaiveDate) -> UseCaseError {
     )
 }
 
+fn card_removed() -> UseCaseError {
+    rule(
+        "card_removed",
+        "O cartão desta fatura foi removido. O pagamento não pode ser desfeito.",
+    )
+}
+
 impl RemoveCardBillPaymentUseCase {
     pub fn new(repositories: Repositories) -> Self {
         Self { repositories }
@@ -57,7 +64,7 @@ impl RemoveCardBillPaymentUseCase {
             .cards
             .find(company_id, payment.card_id)
             .await?
-            .ok_or(UseCaseError::NotFound("card_bill_payment"))?;
+            .ok_or_else(card_removed)?;
         let lock = credit_lock(&card);
         let account_id = card
             .credit
