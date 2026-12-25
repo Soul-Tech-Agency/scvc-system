@@ -314,7 +314,7 @@ describe("the charts while editing", () => {
     await waitFor(() => expect(region("Sobra do mês")).toHaveTextContent("em andamento"));
     expect(region("Dinheiro do mês")).toHaveTextContent("Entradas");
     await user.click(button("Salvar"));
-    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    const dialog = await screen.findByRole("alertdialog", { name: "O dashboard foi alterado em outra tela" });
     await user.click(within(dialog).getByRole("button", { name: "Voltar" }));
     expect(region("Dinheiro do mês")).toHaveTextContent("Entradas");
     expect(region("Sobra do mês")).toBeInTheDocument();
