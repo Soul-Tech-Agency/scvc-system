@@ -6,7 +6,7 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::expense_refunds::expense_refunds;
+use super::expense_refunds::{expense_refunds, refunded_by_category};
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -280,6 +280,8 @@ pub async fn find_category_expenses(
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
         "WITH ",
         expense_refunds!(),
+        ", ",
+        refunded_by_category!("$3", "$4"),
         "
          SELECT c.id,
                 (COALESCE((
@@ -293,9 +295,7 @@ pub async fn find_category_expenses(
                     AND x.origin = 'manual' AND x.direction = 'out'
                     AND x.occurred_on BETWEEN $3 AND $4), 0)
                  - COALESCE((
-                  SELECT SUM(r.amount) FROM refunds r
-                  WHERE r.category_id = c.id AND r.reversed_at IS NULL
-                    AND r.refunded_on BETWEEN $3 AND $4), 0))::bigint
+                  SELECT r.amount FROM refunded r WHERE r.category_id = c.id), 0))::bigint
          FROM finance.categories c
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
          ORDER BY c.id"

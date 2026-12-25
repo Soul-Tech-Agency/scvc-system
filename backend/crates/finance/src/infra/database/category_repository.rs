@@ -6,7 +6,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
-use super::expense_refunds::expense_refunds;
+use super::expense_refunds::{expense_refunds, refunded_by_category};
+use super::figure_rules::{is_charged, is_own_category, settled_amount};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
 };
@@ -310,32 +311,33 @@ impl CategoryRepository for PgCategoryRepository {
         let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(concat!(
             "WITH ",
             expense_refunds!(),
-            "
-             SELECT c.id,
+            ", ",
+            refunded_by_category!("$2", "$3"),
+            " SELECT c.id,
                     COALESCE((
                       SELECT SUM(i.amount) FROM finance.titles t
                       JOIN finance.installments i ON i.title_id = t.id
                       WHERE t.category_id = c.id AND t.deleted_at IS NULL
                         AND i.due_on BETWEEN $2 AND $3), 0)::bigint AS due,
                     (COALESCE((
-                      SELECT SUM(s.amount + s.interest - s.discount) FROM finance.titles t
+                      SELECT SUM(",
+            settled_amount!(),
+            ") FROM finance.titles t
                       JOIN finance.settlements s ON s.title_id = t.id
                       LEFT JOIN finance.offsets o
                         ON o.id = s.offset_id AND o.company_id = s.company_id
                       WHERE t.category_id = c.id AND t.deleted_at IS NULL
                         AND t.company_id = $1 AND s.company_id = $1
                         AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
-                        AND o.purpose IS DISTINCT FROM 'not_charged'
-                        AND o.purpose IS DISTINCT FROM 'creditor_forgave'
-                        AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)
+                        AND ",
+            is_charged!(),
+            "), 0)
                      + COALESCE((
                       SELECT SUM(x.amount) FROM finance.transactions x
                       WHERE x.category_id = c.id AND x.deleted_at IS NULL
                         AND x.occurred_on BETWEEN $2 AND $3), 0)
                      - COALESCE((
-                      SELECT SUM(r.amount) FROM refunds r
-                      WHERE r.category_id = c.id AND r.reversed_at IS NULL
-                        AND r.refunded_on BETWEEN $2 AND $3), 0))::bigint AS done,
+                      SELECT r.amount FROM refunded r WHERE r.category_id = c.id), 0))::bigint AS done,
                     COALESCE((
                       SELECT SUM(s.amount) FROM finance.titles t
                       JOIN finance.settlements s ON s.title_id = t.id
@@ -350,8 +352,9 @@ impl CategoryRepository for PgCategoryRepository {
                       AS not_charged
              FROM finance.categories c
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
-               AND c.system_key IS DISTINCT FROM 'intercompany_receivable'
-               AND c.system_key IS DISTINCT FROM 'intercompany_payable'
+               AND ",
+            is_own_category!(),
+            "
              ORDER BY c.kind, c.name, c.id"
         ))
         .bind(company_id)

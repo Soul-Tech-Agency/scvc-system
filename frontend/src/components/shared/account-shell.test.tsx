@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { getActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
 import { requestCompanyChoice, settleCompanyChoice } from "@/lib/company-required";
+import { askBeforeLeaving } from "@/lib/leaving";
 import { aCompany, aUser, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -226,6 +227,31 @@ describe("AccountShell", () => {
     expect(getActiveCompanyId()).toBeNull();
     expect(window.sessionStorage.getItem("rascunho:u1:c1:parceiro")).toBeNull();
     expect(window.sessionStorage.getItem("rascunho:u1:c2:parceiro")).toBeNull();
+  });
+
+  it("asks a page with unsaved changes before Sair", async () => {
+    api();
+    const ended = vi.fn();
+    server.use(
+      http.delete("/auth/sessions/current", ({ response }) => {
+        ended();
+        return response(404).json(errorBody("not_found", "A sessão não está mais ativa."));
+      }),
+    );
+    setActiveCompanyId("c1");
+    const ask = vi.fn<(leave: () => void) => void>();
+    const forget = askBeforeLeaving(ask);
+    visit("/companhia");
+    await screen.findByRole("heading", { name: "Página de Cerealista Boa Safra" });
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
+    forget();
+
+    expect(ask).toHaveBeenCalledOnce();
+    expect(ended).not.toHaveBeenCalled();
+    act(() => ask.mock.calls[0][0]());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/entrar"));
+    expect(ended).toHaveBeenCalledOnce();
   });
 
   it("shows an error state with a retry when the user cannot be loaded", async () => {

@@ -9,6 +9,7 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 | `finance.account_balance` | `account_id` | `account:read` | both |
 | `finance.receivable_open`, `finance.payable_open` | `due_until` | `title:read` | both |
 | `finance.receivable_overdue`, `finance.payable_overdue` | none | `title:read` | both |
+| `finance.cards_owed` | none | `account:read` | both |
 | `inventory.stock` | `product_id`, `owner`, `harvest`, `season`, `unit` | `stock_balance:read` | both |
 | `inventory.negative_count` | none | `stock_balance:read` | both |
 | `finance.contracts_to_deliver` | `product_id`, `harvest`, `season` | `contract:read` | both |
@@ -19,11 +20,12 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 | `finance.receiving_capacity` | `product_id` | `receiving_capacity:read` | `GrainMerchant` |
 | `finance.board_price` | `product_id` | `board_price:read` | `GrainMerchant` |
 
+- **Cards** (ADR 0053 D11): "Saldo das contas" leaves the credit cards out, and one named is `unavailable` with `card_has_bills`, never a number. "Total devido nos cartões" is what each card owes, never below zero; it is already in "A pagar em aberto", so a formula never adds or subtracts both.
 - Grain is read in grams: 60 kg a sack, the default unit. A product that is not grain uses its own unit and has no harvest.
 - **Stock of `third_parties`** adds only the balances above zero, and leaves the sócios out. If the sócios cannot be read, the card is `failed`; it never shows a figure with them in.
 - **Uncovered** = to deliver − (own stock + to receive), of the same product and harvest.
 - **Average price** = priced value ÷ priced quantity, exact. With nothing priced the card is `unavailable`, with `no_priced_purchase` or `no_priced_sale`, never `division_by_zero`.
-- The catalog route offers only what the member reads and the kind has. `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`.
+- The catalog route offers only what the member reads and the kind has. `reads` is `now` for every metric, and `month_end` too for `finance.account_balance` with `transaction:read` (`charts.md`, "History of a number"). `accounts`, `products` and `harvests` are empty without `account:read`, `product:read` and `harvest:read`. `charts` has the ready-made charts the member may read, and `categories` is empty without `category:read`, leaves the payroll ones out without a payroll permission, and never has an inter-company one.
 
 ## Harvest
 
@@ -38,7 +40,7 @@ The first that applies to any leaf, in this order:
 | State | When |
 |---|---|
 | `no_permission` | a metric the member cannot read; no source is called for the card |
-| `unavailable` | `not_found`, `no_board_price` (with the `product_id` of the product without a price: the leaf's own when it is one of them, else the first by id), `no_priced_purchase` or `no_priced_sale` (an average with nothing priced, without an id) or `not_served` (the kind does not have the metric) |
+| `unavailable` | `not_found`, `no_board_price` (with the `product_id` of the product without a price: the leaf's own when it is one of them, else the first by id), `no_priced_purchase` or `no_priced_sale` (an average with nothing priced, without an id) `not_served` (the kind does not have the metric), `card_removed` or `card_not_usable` (a card used in the formula, `layout-and-formula.md`), `card_has_bills` (the account of a credit card) |
 | `failed` | `source_failed` or `deadline`; only the cards that use the source |
 | `no_current_harvest` | no harvest of the crop and type in progress |
 | `division_by_zero`, `too_large` | the arithmetic |
@@ -49,7 +51,8 @@ The first that applies to any leaf, in this order:
 - `SourceReader` remembers every answer: leaves that one query answers share one call.
 - At most 48 calls. `needs.rs` counts the worst case at a save, a preview and in the suggestions; a current leaf without `season` counts four harvests, each with its own stock call. The contracts and the positions of every harvest are one call each, and so are the sócios, only when a card reads the stock of `third_parties`.
 - 20 s for the whole evaluation. Each call gets the smaller of 8 s and the time left, in `SourceCall::time_limit`; the adapter applies it to the statement. Past the deadline no other call is made.
-- One `INFO` line per evaluation with the number of cards, of distinct leaves and the duration, and p50, p95 and p99 in the first evaluation after each window of 15 minutes.
+- One `INFO` line per evaluation with the number of cards, of distinct leaves and the duration, and p50, p95 and p99 in the first evaluation after each window of 15 minutes. Number cards and charts have a window each, named in `of` (`numbers` or `charts`).
+- `GET /dashboard/values`, the suggestions and the count of calls look at the number cards only. A chart is an evaluation of its own (`charts.md`), counted as one card in the log.
 - The caps on evaluations at once, the 503 `busy` and the read-only transaction are `app`'s.
 
 ## Suggestions

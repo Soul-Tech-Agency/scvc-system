@@ -1,5 +1,6 @@
 pub mod application_repository;
 pub mod company_data_repository;
+pub mod dashboard_queries;
 pub mod export;
 pub mod field_repository;
 pub mod harvest_record_repository;

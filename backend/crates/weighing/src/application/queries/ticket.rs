@@ -14,6 +14,13 @@ pub struct TicketSummary {
     pub second_weighing_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeighedMonth {
+    pub month: NaiveDate,
+    pub inbound_grams: i64,
+    pub outbound_grams: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboundTotal {
     pub product_id: Uuid,

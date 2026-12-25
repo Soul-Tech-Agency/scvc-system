@@ -7,8 +7,13 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::credit_card_repository::company_bills;
+use super::figure_rules::{
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
+    is_own_category,
+};
 use super::title_repository::filtered_sql;
 use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -19,6 +24,14 @@ type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 pub struct AccountName {
     pub id: Uuid,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryName {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: CategoryKind,
+    pub is_payroll: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -66,24 +79,46 @@ pub struct ReceivingCapacityTotals {
     pub missing_board_prices: Vec<Uuid>,
 }
 
-/// "Saldo das contas" (ADR 0053 D11). A credit card's own account has no balance to show: what the
-/// card owes is `find_cards_owed_total`, already in "A pagar em aberto".
+/// Why one account has no balance to show. A credit card's own account has bills instead: what the
+/// card owes is `find_cards_owed_total`, already in "A pagar em aberto" (ADR 0053 D11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountBalance {
-    Total(i64),
-    CardHasBills,
+pub enum AccountProblem {
     NotFound,
+    CardHasBills,
 }
 
-const ACCOUNT_BALANCE_TOTAL: &str =
-    "SELECT count(*), COALESCE(bool_or(k.card_id IS NOT NULL), FALSE),
-            COALESCE(SUM(a.opening_balance + COALESCE((
-              SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-              FROM finance.transactions t
-              WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))
-              FILTER (WHERE k.card_id IS NULL), 0)::bigint
-     FROM finance.accounts a LEFT JOIN finance.credit_cards k ON k.account_id = a.id
-     WHERE a.company_id = $1 AND a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)";
+impl AccountProblem {
+    pub(super) fn of(
+        account_id: Option<Uuid>,
+        accounts: i64,
+        has_bills: bool,
+    ) -> Result<(), AccountProblem> {
+        match account_id {
+            Some(_) if has_bills => Err(Self::CardHasBills),
+            Some(_) if accounts == 0 => Err(Self::NotFound),
+            _ => Ok(()),
+        }
+    }
+}
+
+const ACCOUNT_BALANCE_TOTAL: &str = concat!(
+    "SELECT count(*), ",
+    is_card_with_bills!("$2"),
+    ", COALESCE(SUM(",
+    account_balance!(),
+    "), 0)::bigint
+     FROM (",
+    counted_accounts!(),
+    ") a
+     WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id = $2)"
+);
+
+const CATEGORY_NAMES: &str = concat!(
+    "SELECT c.id, c.name, c.kind, c.is_payroll FROM finance.categories c
+     WHERE c.company_id = $1 AND c.deleted_at IS NULL AND ",
+    is_own_category!(),
+    " ORDER BY c.name, c.id"
+);
 
 const TITLE_TOTALS_TAIL: &str = concat!(
     company_bills!(),
@@ -127,21 +162,23 @@ const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
      FROM open_contracts c LEFT JOIN moved m ON m.contract_id = c.id
      GROUP BY c.harvest_id, c.product_id";
 
-const HARVEST_TRADE_TOTALS: &str = "WITH trades AS (
+const HARVEST_TRADE_TOTALS: &str = concat!(
+    "WITH trades AS (
        SELECT p.harvest_id, p.product_id, true AS bought, i.quantity, i.value
-       FROM finance.purchases p
-       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
-       WHERE p.company_id = $1 AND p.harvest_id = ANY($2) AND p.status NOT IN ('canceled', 'reverted')
+       ",
+    counted_purchases!(),
+    " AND p.harvest_id = ANY($2)
        UNION ALL
        SELECT s.harvest_id, s.product_id, false, i.quantity, i.value
-       FROM finance.sales s
-       JOIN finance.sale_items i ON i.sale_id = s.id
-       WHERE s.company_id = $1 AND s.harvest_id = ANY($2) AND s.status NOT IN ('canceled', 'reverted')
+       ",
+    counted_sales!(),
+    " AND s.harvest_id = ANY($2)
      )
      SELECT harvest_id, product_id, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
             COALESCE(SUM(value), 0)::bigint
-     FROM trades GROUP BY harvest_id, product_id, bought";
+     FROM trades GROUP BY harvest_id, product_id, bought"
+);
 
 const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
        SELECT COALESCE(SUM(CASE WHEN has_bills THEN LEAST(balance, 0) ELSE balance END), 0)
@@ -238,21 +275,37 @@ pub async fn find_account_names(
         .collect())
 }
 
+pub async fn find_category_names(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<CategoryName>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(CATEGORY_NAMES)
+        .bind(company_id)
+        .fetch_all(pool)
+        .await?;
+    rows.into_iter()
+        .map(|(id, name, kind, is_payroll)| {
+            Ok(CategoryName {
+                id,
+                name,
+                kind: kind.parse().map_err(corrupt)?,
+                is_payroll,
+            })
+        })
+        .collect()
+}
+
 pub async fn find_account_balance_total(
     conn: &mut PgConnection,
     company_id: Uuid,
     account_id: Option<Uuid>,
-) -> Result<AccountBalance, RepositoryError> {
+) -> Result<Result<i64, AccountProblem>, RepositoryError> {
     let (accounts, has_bills, balance): (i64, bool, i64) = sqlx::query_as(ACCOUNT_BALANCE_TOTAL)
         .bind(company_id)
         .bind(account_id)
         .fetch_one(conn)
         .await?;
-    Ok(match account_id {
-        Some(_) if accounts == 0 => AccountBalance::NotFound,
-        Some(_) if has_bills => AccountBalance::CardHasBills,
-        _ => AccountBalance::Total(balance),
-    })
+    Ok(AccountProblem::of(account_id, accounts, has_bills).map(|()| balance))
 }
 
 /// "Total devido nos cartões" (ADR 0053 D11): card by card, never below zero.

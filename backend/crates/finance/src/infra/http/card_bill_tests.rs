@@ -1172,8 +1172,8 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
     assert_eq!(
         (total, named, owed),
         (
-            crate::AccountBalance::Total(980_000),
-            crate::AccountBalance::CardHasBills,
+            Ok(980_000),
+            Err(crate::AccountProblem::CardHasBills),
             127_000
         )
     );
