@@ -14,6 +14,7 @@ pub mod idempotency {
     pub struct Stored { pub request_hash: String, pub record_id: Uuid }
     pub enum Outcome<T> { Saved(T), Replayed(Uuid) }
     pub fn key_reused() -> UseCaseError; // 422 `idempotency_key_reused`
+    pub fn record_removed() -> UseCaseError; // 422 `idempotency_record_removed`
 
     impl Attempt { pub fn new(actor: &Actor, request: RequestKey) -> Result<Self, UseCaseError>; }
 

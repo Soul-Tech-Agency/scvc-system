@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+pub use shared_kernel::idempotency::record_removed;
 use shared_kernel::idempotency::{Attempt, RequestKey};
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
@@ -185,13 +186,6 @@ pub fn attempt_of(
     retry
         .map(|retry| Attempt::new(actor, retry.clone()))
         .transpose()
-}
-
-pub fn record_removed() -> UseCaseError {
-    rule(
-        "idempotency_record_removed",
-        "Este registro já tinha sido salvo e depois foi removido.",
-    )
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
