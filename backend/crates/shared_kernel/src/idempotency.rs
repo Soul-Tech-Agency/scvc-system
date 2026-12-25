@@ -58,7 +58,7 @@ impl Attempt {
 pub fn key_reused() -> UseCaseError {
     DomainError::Rule {
         code: "idempotency_key_reused",
-        message: "A tentativa anterior já foi salva. \
+        message: "O registro anterior já foi salvo. \
                   Confira na lista antes de registrar outro."
             .to_string(),
     }
@@ -69,7 +69,9 @@ pub fn key_reused() -> UseCaseError {
 pub fn record_removed() -> UseCaseError {
     DomainError::Rule {
         code: "idempotency_record_removed",
-        message: "Este registro já tinha sido salvo e depois foi removido.".to_string(),
+        message: "Este registro já tinha sido salvo e depois foi removido. \
+                  Para registrar outra vez, toque em Registrar outro."
+            .to_string(),
     }
     .into()
 }
@@ -172,7 +174,7 @@ mod tests {
         matches!(
             result,
             Err(UseCaseError::Domain(DomainError::Rule { code: "idempotency_key_reused", message }))
-                if message == "A tentativa anterior já foi salva. Confira na lista antes de registrar outro."
+                if message == "O registro anterior já foi salvo. Confira na lista antes de registrar outro."
         )
     }
 

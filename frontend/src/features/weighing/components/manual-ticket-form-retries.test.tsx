@@ -84,7 +84,7 @@ describe("a manual ticket sent again", () => {
     expect(screen.queryByRole("link", { name: /^Ver tickets/ })).not.toBeInTheDocument();
 
     world.resent = false;
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect((await screen.findAllByText(new RegExp(`^${ticket.done} Formulário limpo\\.`))).length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
   });

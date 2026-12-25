@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::purchase_request_expense::title_changed;
 use crate::enterprise::entities::title::Title;
 
 pub struct RemoveTitleRequest {
@@ -54,6 +55,7 @@ impl RemoveTitleUseCase {
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title.clone()));
+        changes.events.extend(title_changed(actor, &title, false));
         self.repositories.unit_of_work.commit(changes).await?;
 
         Ok(RemoveTitleResponse { data: title })

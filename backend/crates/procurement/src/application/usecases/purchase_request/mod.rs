@@ -4,12 +4,14 @@ pub mod cancel;
 pub mod choose;
 pub mod get;
 pub mod list;
+pub mod mark;
 pub mod person_names;
 pub mod record_expense;
 pub mod register;
 pub mod reject;
 pub mod undo_buy;
 pub mod undo_choice;
+pub mod unmark;
 pub mod update;
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseApprovalDecided};

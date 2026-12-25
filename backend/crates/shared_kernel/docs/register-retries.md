@@ -64,6 +64,6 @@ CREATE INDEX write_idempotency_created_idx ON <module>.write_idempotency (create
 3. `write` calls `claim` as the first statement of the transaction that saves the record, with the id the record will have. A second request with the same key waits there, holding no other lock: if the first commits, it gets `RepositoryError::Conflict(CLAIMED)`; if the first rolls back, it saves.
 4. A usecase that tries again on a conflict lets `Conflict(CLAIMED)` through, so it reaches `once`.
 5. On any error of `write`, `once` looks the key up again and replays what it finds. If it finds nothing, or that lookup fails, it returns the original error.
-6. A key found with another `request_hash`, in either lookup, is 422 `idempotency_key_reused` ("A tentativa anterior já foi salva. Confira na lista antes de registrar outro."), never the conflict.
+6. A key found with another `request_hash`, in either lookup, is 422 `idempotency_key_reused` ("O registro anterior já foi salvo. Confira na lista antes de registrar outro."), never the conflict.
 7. `Outcome::Replayed` carries only the record's id. The module loads the record and shows only what the creation shows to that caller; it also decides what to answer when the record was removed since. A replay answers 200, and a new record 201.
 8. The OpenAPI of each route that uses `IdempotentJson` documents the optional `Idempotency-Key` header, the 200 of a replay beside the 201, and the 422 `idempotency_key_reused`.

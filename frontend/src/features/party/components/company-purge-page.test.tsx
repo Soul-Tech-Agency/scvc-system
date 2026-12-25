@@ -434,6 +434,20 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
     await waitFor(() => expect(email()).toHaveFocus());
   });
 
+  it("does not announce the second step after going back to the choice", async () => {
+    const user = setupUser();
+    serveActive();
+    renderActive();
+
+    await user.click(await screen.findByRole("radio", { name: "E-mail" }));
+    await user.click(screen.getByRole("button", { name: "Receber código" }));
+    await user.click(await screen.findByRole("button", { name: "Receber em outro lugar" }));
+    await screen.findByRole("radio", { name: "E-mail" });
+    act(() => void vi.advanceTimersByTime(1_000));
+
+    expect(screen.queryByText("Passo 2 de 2: confirme o pedido")).not.toBeInTheDocument();
+  });
+
   it("registers the request: waits for the date, then shows it with a toast", async () => {
     const user = setupUser();
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);

@@ -117,7 +117,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Read-only (edit without `field_harvest:update`) | `LabeledValue`s, `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", only "Voltar" (and "Remover colheita" for a member with `field_harvest:delete`) |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver colheitas", in another tab, and the button "Registrar como novo"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver colheitas", in another tab, and the button "Registrar outro"; what was typed stays |
 | Restored draft | the notice of 6.20 |
 | No permission | `ForbiddenState` |
 | Not available (grain merchant) | `NotAvailableState` |
@@ -128,7 +128,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/harvest-records`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar como novo" after "Registrar e adicionar outra carga" clears the form for another, opened on step 1; otherwise it goes to the colheitas, or to the plantio it was opened from.
+- "Registrar outro" after "Registrar e adicionar outra carga" clears the form for another, opened on step 1; otherwise it goes to the colheitas, or to the plantio it was opened from.
 - Only registering takes a key; saving a change of a colheita keeps its answers.
 - A repeated one after "Registrar e adicionar outra carga" says "Este registro já tinha sido salvo. Nada foi duplicado. Formulário limpo para a próxima carga."
 - After a lost answer or an earlier record the colheitas, the costs of the plantios and the comparison are read again.

@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub struct CompanyProcurementCounts {
     pub purchase_requests: i64,
     pub quotes: i64,
+    pub request_marks: i64,
     pub settings: i64,
 }
 

@@ -56,6 +56,11 @@ function SelectTrigger({
   )
 }
 
+function releaseFocusedItem({ currentTarget }: React.TouchEvent<HTMLElement>) {
+  if (!currentTarget.contains(document.activeElement)) return
+  currentTarget.closest<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true })
+}
+
 function SelectContent({
   className,
   children,
@@ -75,6 +80,7 @@ function SelectContent({
       >
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
+          onTouchMove={releaseFocusedItem}
           data-position={position}
           className={cn(
             "data-[position=popper]:h-(--radix-select-trigger-height) data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",

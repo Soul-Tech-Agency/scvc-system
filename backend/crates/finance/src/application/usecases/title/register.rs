@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::purchase_request_expense::{
+    has_expense_refusal, refuse_payroll, require_bought, title_changed,
+};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_partner,
     require_planting,
@@ -21,6 +24,7 @@ pub struct RegisterTitleRequest {
     pub installments: Vec<InstallmentInput>,
     pub planting_id: Option<Uuid>,
     pub retry: Option<RequestKey>,
+    pub purchase_request_id: Option<Uuid>,
 }
 
 pub struct RegisterTitleResponse {
@@ -90,6 +94,7 @@ impl RegisterTitleUseCase {
             installments: drafts(&request.installments),
         })?;
         title.plant(request.planting_id)?;
+        title.name_purchase_request(request.purchase_request_id)?;
         if let Some(partner_id) = request.partner_id {
             require_partner(&self.ports, actor.company_id(), partner_id).await?;
         }
@@ -100,7 +105,14 @@ impl RegisterTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         kind.check_category(category.kind())?;
+        refuse_payroll(
+            "purchase_request_id",
+            request.purchase_request_id,
+            &category,
+        )?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
+        let purchase_request =
+            require_bought(&self.ports, actor.company_id(), request.purchase_request_id).await?;
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
@@ -109,7 +121,12 @@ impl RegisterTitleUseCase {
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), title.id()));
         changes.titles.push(Stored::New(title.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        changes.events.extend(title_changed(actor, &title, true));
+        self.repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), error.into()))?;
 
         self.respond(actor, title, false).await
     }
@@ -167,6 +184,7 @@ mod tests {
             ],
             planting_id: None,
             retry: None,
+            purchase_request_id: None,
         }
     }
 

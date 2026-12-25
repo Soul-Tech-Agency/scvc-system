@@ -23,6 +23,7 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
@@ -46,6 +47,7 @@ pub fn fiscal_note_titles_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     notes: Arc<dyn FiscalNoteReader>,
 ) -> Router {
     let deps = FromNoteDeps {
@@ -58,6 +60,7 @@ pub fn fiscal_note_titles_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         notes,
         titles: Arc::new(PgFiscalNoteTitles::new(pool)),

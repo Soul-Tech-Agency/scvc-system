@@ -397,7 +397,7 @@ async fn preview(
         _ => {
             return Err(UseCaseError::from(invalid(
                 "card",
-                "Informe um card novo ou o identificador de um card do painel.",
+                "Informe um card novo ou o identificador de um card do dashboard.",
             ))
             .into());
         }

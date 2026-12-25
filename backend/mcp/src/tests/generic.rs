@@ -1,32 +1,81 @@
 use std::sync::Arc;
 
 use axum::extract::Path;
-use axum::response::Json;
-use axum::routing::get;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Json};
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 
-use super::writes::{Shared, write_api};
-use super::{CONNECTION, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
+use super::writes::{Shared, write, write_api};
+use super::{CONNECTION, EMPLOYEE, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
 const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
 const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
+const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
+const OTHER_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
+const BOUGHT_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a4";
+const FORBIDDEN_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a5";
+const TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b2";
+const UNTITLED_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b3";
+const EMPLOYEE_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b4";
+const FORBIDDEN_TASK: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000b5";
 const OTHER_CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000099";
 
 async fn full() -> (super::Server, Shared) {
     let ledger = Shared::default();
     let shared = Arc::clone(&ledger);
+    let steps = Arc::clone(&ledger);
+    let tasks = Arc::clone(&ledger);
+    let requests = Arc::clone(&ledger);
     let server = server_with(move |resource| {
         write_api(resource, shared)
             .route(
-                "/purchase-requests/{id}",
-                get(|Path(id): Path<String>| async move {
+                "/purchase-requests/{id}/{step}",
+                post(
+                    move |headers: HeaderMap,
+                          Path((id, step)): Path<(String, String)>,
+                          Json(body): Json<Value>| {
+                        let path = format!("/purchase-requests/{id}/{step}");
+                        write(steps.clone(), headers, "POST", path, body)
+                    },
+                ),
+            )
+            .route(
+                "/tasks/{id}",
+                get(move |Path(id): Path<String>| async move {
+                    tasks.lock().unwrap().task_reads += 1;
+                    let (title, responsible) = match id.as_str() {
+                        TASK => ("Cotação das\u{202e} câm\u{2028}eras", ACCOUNT),
+                        UNTITLED_TASK => (" ", ACCOUNT),
+                        EMPLOYEE_TASK => ("Trocar a lona", EMPLOYEE),
+                        _ => return StatusCode::FORBIDDEN.into_response(),
+                    };
                     Json(json!({ "data": {
-                    "id": id, "number": 7, "version": 4,
-                    "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
-                } }))
+                        "id": id, "number": 12, "title": title,
+                        "responsibles": [{ "kind": "member", "id": responsible }],
+                    } }))
+                    .into_response()
+                }),
+            )
+            .route(
+                "/purchase-requests/{id}",
+                get(move |Path(id): Path<String>| async move {
+                    requests.lock().unwrap().request_reads += 1;
+                    if id == FORBIDDEN_REQUEST {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    let (number, item) = match id.as_str() {
+                        BOUGHT_REQUEST => (json!("012/2026"), "Cimen\u{202e}to"),
+                        _ => (json!(7), " "),
+                    };
+                    Json(json!({ "data": {
+                        "id": id, "number": number, "item": item, "version": 4,
+                        "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
+                    } }))
+                    .into_response()
                 }),
             )
             .route(
@@ -1051,6 +1100,352 @@ async fn every_id_an_enricher_reads_from_a_body_must_be_a_uuid() {
         );
     }
     assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn choosing_buying_and_marking_bind_the_version_the_preview_read() {
+    let (server, _) = full().await;
+    let request = "0190a8a8-7b1c-7c3e-8f00-000000000032";
+    for (operation, body) in [
+        ("choose", json!({ "quote_id": QUOTE })),
+        (
+            "buy",
+            json!({ "quote_id": QUOTE, "bought_by": "Marquinho" }),
+        ),
+        ("mark", json!({ "quote_id": QUOTE })),
+    ] {
+        let (error, answer) = preview(
+            &server,
+            FULL,
+            json!([{
+                "operation_id": format!("procurement_purchase_request_{operation}"),
+                "path_params": { "id": request },
+                "body": body,
+            }]),
+        )
+        .await;
+        assert!(!error, "{operation}: {answer}");
+        assert_eq!(
+            answer["apply"]["items"][0]["body"]["version"], 4,
+            "{operation}: {answer}"
+        );
+    }
+}
+
+fn request_step(operation: &str, request: &str, body: Option<Value>) -> Value {
+    let mut item = json!({
+        "operation_id": format!("procurement_{operation}"),
+        "path_params": { "id": request },
+    });
+    if let Some(body) = body {
+        item["body"] = body;
+    }
+    item
+}
+
+async fn applies_the_version_read(step: &str, bodies: &[Option<Value>]) {
+    let operation = format!("purchase_request_{step}");
+    let (server, ledger) = full().await;
+    for body in bodies {
+        let items = json!([request_step(&operation, REQUEST, body.clone())]);
+        let (error, answer) = preview(&server, FULL, items).await;
+        assert!(!error, "{step} {body:?}: {answer}");
+        let mut expected = match body {
+            Some(Value::Object(fields)) => Value::Object(fields.clone()),
+            _ => json!({}),
+        };
+        expected["version"] = json!(4);
+        let sent = &answer["apply"]["items"][0];
+        assert_eq!(sent["body"], expected, "{step} {body:?}");
+        assert_eq!(
+            sent["path"],
+            format!("/purchase-requests/{REQUEST}/{}", step.replace('_', "-"))
+        );
+    }
+
+    let last = bodies.last().cloned().flatten();
+    let items = json!([request_step(&operation, REQUEST, last.clone())]);
+    let (_, answer) = preview(&server, FULL, items).await;
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", answer["apply"].clone())
+        .await;
+    assert!(!error, "{step}: {text}");
+    let applied: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(applied["items"][0]["status"], "done", "{step}: {applied}");
+    assert_eq!(ledger.lock().unwrap().runs, 1, "{step}");
+
+    let mut chosen = last.filter(Value::is_object).unwrap_or_else(|| json!({}));
+    chosen["version"] = json!(2);
+    let items = json!([request_step(&operation, REQUEST, Some(chosen.clone()))]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{step}: {answer}");
+    assert_eq!(answer["apply"]["items"][0]["body"], chosen, "{step}");
+}
+
+fn optional_bodies() -> [Option<Value>; 4] {
+    [
+        Some(json!({})),
+        Some(json!({ "version": null })),
+        Some(Value::Null),
+        None,
+    ]
+}
+
+#[tokio::test]
+async fn unmarking_binds_the_version_the_preview_read() {
+    applies_the_version_read("unmark", &optional_bodies()).await;
+}
+
+#[tokio::test]
+async fn approving_binds_the_version_the_preview_read() {
+    applies_the_version_read("approve", &optional_bodies()).await;
+    applies_the_version_read("approve", &[Some(json!({ "note": "Compre na Loja" }))]).await;
+}
+
+#[tokio::test]
+async fn rejecting_binds_the_version_the_preview_read() {
+    applies_the_version_read("reject", &optional_bodies()).await;
+    applies_the_version_read("reject", &[Some(json!({ "note": "Está caro" }))]).await;
+}
+
+#[tokio::test]
+async fn canceling_binds_the_version_the_preview_read() {
+    applies_the_version_read("cancel", &[Some(json!({ "reason": "Não precisa mais" }))]).await;
+}
+
+#[tokio::test]
+async fn undoing_the_choice_binds_the_version_the_preview_read() {
+    applies_the_version_read("undo_choice", &optional_bodies()).await;
+}
+
+#[tokio::test]
+async fn undoing_the_purchase_binds_the_version_the_preview_read() {
+    applies_the_version_read("undo_buy", &optional_bodies()).await;
+}
+
+fn quote_of(request: &str) -> Value {
+    request_step(
+        "quote_register",
+        request,
+        Some(json!({
+            "store_name": "Loja B", "product_unit_price": 900, "service_unit_price": 0,
+        })),
+    )
+}
+
+#[tokio::test]
+async fn two_items_on_the_same_purchase_request_are_refused_before_the_registration() {
+    let (server, ledger) = full().await;
+    let mut removal = request_step("quote_remove", REQUEST, None);
+    removal["path_params"]["quote_id"] = json!(QUOTE);
+    for second in [
+        quote_of(REQUEST),
+        quote_of(&REQUEST.to_uppercase()),
+        quote_of(&REQUEST.replace('-', "")),
+        removal,
+        request_step(
+            "purchase_request_update",
+            REQUEST,
+            Some(json!({ "notes": "Urgente" })),
+        ),
+        request_step("purchase_request_unmark", REQUEST, None),
+    ] {
+        let first = request_step(
+            "purchase_request_mark",
+            REQUEST,
+            Some(json!({ "quote_id": QUOTE })),
+        );
+        let items = json!([first, quote_of(OTHER_REQUEST), second]);
+        let (error, answer) = preview(&server, FULL, items).await;
+        assert!(error, "{second}: {answer}");
+        assert_eq!(
+            answer, "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.",
+            "{second}"
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn items_on_two_purchase_requests_go_in_one_batch() {
+    let (server, ledger) = full().await;
+    let items = json!([quote_of(REQUEST), quote_of(OTHER_REQUEST)]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+fn expense_of(operation: &str, request: Option<Value>) -> Value {
+    let mut body = match operation {
+        "finance_title_register" => json!({
+            "kind": "payable", "description": "Cimento", "category_id": ACCOUNT,
+            "installments": [{ "due_on": "2026-12-28", "amount": 50_000 }],
+        }),
+        _ => json!({
+            "supplier_id": INCOMPLETE_PARTNER, "purchased_on": "2026-12-20",
+            "category_id": ACCOUNT,
+            "items": [{ "product_id": OTHER_ACCOUNT, "quantity": 10, "cost": 50_000 }],
+            "installments": [{ "due_on": "2026-12-28", "amount": 50_000 }],
+        }),
+    };
+    if let Some(request) = request {
+        body["purchase_request_id"] = request;
+    }
+    json!({ "operation_id": operation, "body": body })
+}
+
+#[tokio::test]
+async fn an_expense_shows_the_number_and_the_item_of_its_purchase_request_read_once() {
+    let (server, ledger) = full().await;
+    let items = json!([
+        expense_of("finance_title_register", Some(json!(BOUGHT_REQUEST))),
+        expense_of(
+            "finance_input_purchase_register",
+            Some(json!(BOUGHT_REQUEST))
+        ),
+        expense_of("finance_title_register", Some(json!(FORBIDDEN_REQUEST))),
+        expense_of("finance_title_register", None),
+        expense_of("finance_input_purchase_register", Some(Value::Null)),
+    ]);
+
+    let (error, answer) = preview(&server, FULL, items).await;
+
+    assert!(!error, "{answer}");
+    let lines = |index: usize| {
+        answer["items"][index]["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|line| line.as_str().unwrap().contains("pedido de compra"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let named = json!("Do pedido de compra nº 012/2026: Cimento");
+    assert_eq!(lines(0), std::slice::from_ref(&named));
+    assert_eq!(lines(1), std::slice::from_ref(&named));
+    assert_eq!(
+        lines(2),
+        [json!(format!(
+            "Do pedido de compra {FORBIDDEN_REQUEST} (nome não disponível)"
+        ))]
+    );
+    assert!(lines(3).is_empty());
+    assert!(lines(4).is_empty());
+    assert_eq!(
+        answer["apply"]["items"][0]["body"]["purchase_request_id"],
+        BOUGHT_REQUEST
+    );
+    assert_eq!(ledger.lock().unwrap().request_reads, 2);
+}
+
+#[tokio::test]
+async fn a_new_title_shows_the_purchase_request_it_names() {
+    let (server, _) = full().await;
+    let title = |request: &str| {
+        json!({ "action": "create", "body": {
+            "kind": "payable", "description": "Cimento", "category_id": ACCOUNT,
+            "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+            "purchase_request_id": request,
+        } })
+    };
+
+    let (is_error, shown) = super::writes::preview(
+        &server,
+        "finance_preview_titles",
+        json!([title(BOUGHT_REQUEST), title(FORBIDDEN_REQUEST)]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    for (index, line) in [
+        "Do pedido de compra nº 012/2026: Cimento".to_owned(),
+        format!("Do pedido de compra {FORBIDDEN_REQUEST} (nome não disponível)"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lines = shown["items"][index]["lines"].as_array().unwrap();
+        assert!(lines.contains(&json!(line)), "{lines:?}");
+    }
+}
+
+async fn new_request_lines(task: Option<Value>) -> Value {
+    let (server, ledger) = full().await;
+    let mut body = json!({
+        "item": "Câmera externa", "quantity": "8", "unit": "unit", "requested_by": "Ana",
+    });
+    if let Some(task) = task {
+        body["task_id"] = task;
+    }
+    let item = json!({ "operation_id": "procurement_purchase_request_register", "body": body });
+    let (error, answer) = preview(&server, FULL, json!([item, item])).await;
+    assert!(!error, "{answer}");
+    let lines = |index: usize| {
+        let lines = answer["items"][index]["lines"].as_array().unwrap();
+        lines
+            .iter()
+            .filter(|line| line.as_str().unwrap().contains("tarefa"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(0), lines(1));
+    let reads = usize::from(body.get("task_id").is_some_and(Value::is_string));
+    assert_eq!(ledger.lock().unwrap().task_reads, reads);
+    Value::Array(lines(0))
+}
+
+#[tokio::test]
+async fn a_new_request_shows_the_number_and_the_title_of_its_task() {
+    assert_eq!(
+        new_request_lines(Some(json!(TASK))).await,
+        json!(["Da tarefa nº 12: Cotação das câmeras"])
+    );
+}
+
+#[tokio::test]
+async fn a_new_request_shows_only_the_number_of_a_task_without_a_readable_title() {
+    assert_eq!(
+        new_request_lines(Some(json!(UNTITLED_TASK))).await,
+        json!(["Da tarefa nº 12"])
+    );
+}
+
+#[tokio::test]
+async fn a_new_request_shows_the_id_of_a_task_that_cannot_be_read() {
+    assert_eq!(
+        new_request_lines(Some(json!(FORBIDDEN_TASK))).await,
+        json!([format!("Da tarefa {FORBIDDEN_TASK} (nome não disponível)")])
+    );
+}
+
+#[tokio::test]
+async fn a_task_with_an_employee_shows_its_title_and_never_the_employee() {
+    assert_eq!(
+        new_request_lines(Some(json!(EMPLOYEE_TASK))).await,
+        json!(["Da tarefa nº 12: Trocar a lona"])
+    );
+}
+
+#[tokio::test]
+async fn quotes_added_to_one_request_go_in_one_batch_until_another_write_joins_them() {
+    let (server, _) = full().await;
+    let quotes = json!([quote_of(REQUEST), quote_of(REQUEST), quote_of(REQUEST)]);
+    let (error, answer) = preview(&server, FULL, quotes).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"].as_array().unwrap().len(), 3);
+
+    let mut versioned = quote_of(REQUEST);
+    versioned["body"]["version"] = json!(4);
+    let (error, answer) = preview(&server, FULL, json!([quote_of(REQUEST), versioned])).await;
+    assert!(error, "{answer}");
+}
+
+#[tokio::test]
+async fn a_new_request_without_a_task_shows_no_task_line() {
+    for task in [None, Some(Value::Null)] {
+        assert_eq!(new_request_lines(task).await, json!([]));
+    }
 }
 
 #[tokio::test]

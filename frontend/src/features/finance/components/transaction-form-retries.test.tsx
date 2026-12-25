@@ -25,7 +25,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar saída";
 const TRANSFER = "Transferir";
 const URL_PARAMS = `?tipo=saida&conta=${ACCOUNT_ID}`;
@@ -126,7 +126,7 @@ describe("TransactionFormPage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect(await screen.findByText("Saída registrada. Formulário limpo.")).toBeInTheDocument();
     expect(world.saved.size).toBe(2);
   });
@@ -160,7 +160,7 @@ describe("TransactionFormPage: sending again", () => {
       "/financeiro/lancamentos",
     );
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(success).toHaveBeenCalledWith("Entrada registrada."));
     expect(world.saved.size).toBe(2);
   });
@@ -240,12 +240,12 @@ describe("TransactionFormPage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(world.saved.size).toBe(2);
   });
 
-  it("asks when a first request was already saved, and keeps its key until 'Registrar como novo'", async () => {
+  it("asks when a first request was already saved, and keeps its key until 'Registrar outro'", async () => {
     const world = serveTransactions();
     openTransfer();
     await fillTransfer();
@@ -258,7 +258,7 @@ describe("TransactionFormPage: sending again", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(world.saved.size).toBe(2);
   });
@@ -280,7 +280,7 @@ describe("TransactionFormPage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("forgets the lost answer after 'Registrar como novo'", async () => {
+  it("forgets the lost answer after 'Registrar outro'", async () => {
     const world = serveTransactions();
     openTransfer();
     await fillTransfer();
@@ -289,7 +289,7 @@ describe("TransactionFormPage: sending again", () => {
     await press(TRANSFER);
     await alertSays(REUSED);
     world.resent = true;
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await alertSays(ALREADY_SAVED);
     expect(router.push).not.toHaveBeenCalled();
   });

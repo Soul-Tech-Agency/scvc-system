@@ -28,8 +28,8 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
-const REMOVED = "Este registro já tinha sido salvo e depois foi removido.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+const REMOVED = "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro.";
 const SUBMIT = "Registrar conta a pagar";
 
 type Sent = { key: string | null; company: string | null };
@@ -129,7 +129,7 @@ describe("TitleCreatePage: sending again", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
-    expect(screen.queryByRole("button", { name: "Registrar como novo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar outro" })).not.toBeInTheDocument();
 
     await press(SUBMIT);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
@@ -162,7 +162,7 @@ describe("TitleCreatePage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect(await screen.findByText("Conta a pagar registrada. Formulário limpo.")).toBeInTheDocument();
     expect(world.saved.size).toBe(2);
   });
@@ -187,7 +187,7 @@ describe("TitleCreatePage: sending again", () => {
     expect(world.saved.size).toBe(1);
   });
 
-  it("asks when a first request was already saved, and keeps its key until 'Registrar como novo'", async () => {
+  it("asks when a first request was already saved, and keeps its key until 'Registrar outro'", async () => {
     const world = serveTitles();
     open();
     await fill();
@@ -200,7 +200,7 @@ describe("TitleCreatePage: sending again", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(world.saved.size).toBe(2);
   });
@@ -221,7 +221,7 @@ describe("TitleCreatePage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("forgets the lost answer after 'Registrar como novo'", async () => {
+  it("forgets the lost answer after 'Registrar outro'", async () => {
     const world = serveTitles();
     open();
     await fill();
@@ -230,7 +230,7 @@ describe("TitleCreatePage: sending again", () => {
     await press(SUBMIT);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REUSED));
     world.resent = true;
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -275,7 +275,7 @@ describe("TitleCreatePage: sending again", () => {
     );
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro e outubro");
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta a pagar registrada."));
     expect(world.sent[1].key).toBe(world.sent[0].key);
     expect(world.sent[2].key).not.toBe(world.sent[0].key);
@@ -290,7 +290,7 @@ describe("TitleCreatePage: sending again", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), " e outubro");
     await press("Registrar e cadastrar outra");
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REUSED));
-    await press("Registrar como novo");
+    await press("Registrar outro");
 
     expect(await screen.findByText("Conta a pagar registrada. Formulário limpo.")).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
@@ -312,7 +312,7 @@ describe("TitleCreatePage: sending again", () => {
     await press(SUBMIT);
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REMOVED));
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta a pagar registrada."));
     expect(world.sent[1].key).not.toBe(world.sent[0].key);
   });

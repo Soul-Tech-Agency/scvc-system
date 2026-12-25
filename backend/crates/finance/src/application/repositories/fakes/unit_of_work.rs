@@ -19,7 +19,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    PURCHASE_REQUEST_HAS_EXPENSE, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored,
+    TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -787,7 +788,29 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
     Err(refusal_of(closed, name.as_deref()))
 }
 
+fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for (company_id, request_id) in changes.named_purchase_requests() {
+        let titled = state.titles.iter().any(|title| {
+            title.company_id() == company_id
+                && title.purchase_request_id() == Some(request_id)
+                && !title.is_removed()
+        });
+        if titled
+            || state
+                .input_purchases
+                .iter()
+                .any(|purchase| purchase.is_live_expense_of(company_id, request_id))
+        {
+            return Err(RepositoryError::Conflict(
+                PURCHASE_REQUEST_HAS_EXPENSE.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    check_purchase_requests(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_cards(state, changes)?;

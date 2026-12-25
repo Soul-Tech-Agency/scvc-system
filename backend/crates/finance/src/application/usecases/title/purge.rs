@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::document::link_json as document_link_json;
+use crate::application::usecases::purchase_request_expense::title_changed;
 use crate::application::usecases::{Repositories, rule, shareholder};
 use crate::enterprise::entities::title::Title;
 
@@ -106,6 +107,9 @@ impl PurgeTitleUseCase {
         audit_purged_links(&self.repositories, actor, &title, &mut changes).await?;
         shareholder::audit_purged_marks(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());
+        if !title.is_removed() {
+            changes.events.extend(title_changed(actor, &title, false));
+        }
         self.repositories
             .unit_of_work
             .commit(changes)

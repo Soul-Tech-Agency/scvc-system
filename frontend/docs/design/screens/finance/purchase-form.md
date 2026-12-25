@@ -209,7 +209,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de grão", in another tab, and the button "Registrar como novo"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de grão", in another tab, and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras", "os contratos", "a lousa"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toasts above |
@@ -235,7 +235,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - The lousa `Select` options are written in full ("R$ 120,00, das 08:00 às 14:00"), so the interval is read, not just shown.
 - After "Registrar e adicionar outra" focus lands on "Produtor" and a polite status says "Compra registrada. Formulário limpo."
 - "Impostos retidos" is a `fieldset` with a legend and real checkboxes; each checkbox's line about the producer's default is tied to it by `aria-describedby`. When the producer is chosen the block appears and a polite status says "Impostos retidos mostrados"; a change of producer re-reads the defaults and says "Impostos retidos atualizados para o novo produtor." only when the person had not touched them. The tax lines of the "Resumo" are part of the same polite summary.
-- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar como novo", when they are shown.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

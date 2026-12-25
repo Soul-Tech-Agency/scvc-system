@@ -19,7 +19,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const TOTAL = 184_000;
 
 async function openPage(page: Page, path: string, accounts = [anAccount()]) {
@@ -122,7 +122,7 @@ test.describe("Sending a baixa again after the answer was lost", () => {
     await expectFocusedAlert(page, REUSED);
     expect(world.paid).toBe(50_000);
 
-    await dialog.getByRole("button", { name: "Registrar como novo" }).click();
+    await dialog.getByRole("button", { name: "Registrar outro" }).click();
     await expect(page.getByText("Baixa registrada.")).toBeVisible();
     expect(world.paid).toBe(100_000);
   });
@@ -148,7 +148,7 @@ test.describe("Sending a lançamento again after the answer was lost", () => {
     await expectFocusedAlert(page, ALREADY_SAVED);
     expect(world.saved.size).toBe(1);
 
-    await page.getByRole("button", { name: "Registrar como novo" }).click();
+    await page.getByRole("button", { name: "Registrar outro" }).click();
     await expect(page.getByText("Saída registrada.")).toBeVisible();
     expect(world.saved.size).toBe(2);
   });
@@ -173,7 +173,7 @@ test("asks before a second transfer when the page was reloaded after the answer 
   await expectFocusedAlert(page, ALREADY_SAVED);
   expect(world.saved.size).toBe(1);
 
-  await page.getByRole("button", { name: "Registrar como novo" }).click();
+  await page.getByRole("button", { name: "Registrar outro" }).click();
   await expect(page.getByText("Transferência registrada.")).toBeVisible();
   expect(world.saved.size).toBe(2);
 });

@@ -103,12 +103,12 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByText("Divisão por zero.")).toBeVisible();
     await expectClean(page);
 
-    await page.getByRole("button", { name: "Mais ações do painel" }).click();
+    await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
     await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    await expect(page.getByRole("heading", { name: "Cards · Organizando" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Organizando os cards" })).toBeFocused();
     await expectClean(page);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Mais ações do dashboard" })).toBeFocused();
   });
 
   test("shows a card of a newer version among the others", { tag: "@visual" }, async ({ page }) => {
@@ -121,7 +121,7 @@ test.describe("#80 the custom dashboard", () => {
     await page.goto(`/painel/${cardId(9)}`);
     await waitForHydration(page);
     await expect(page.getByRole("heading", { name: "Vendas por mês" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Voltar ao painel" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Voltar ao dashboard" })).toBeVisible();
     await expectClean(page);
   });
 

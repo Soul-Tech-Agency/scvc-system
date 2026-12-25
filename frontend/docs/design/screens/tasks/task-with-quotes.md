@@ -1,0 +1,91 @@
+# Uma tarefa, com cotações, arquivos, passos e histórico
+
+**Status:** approved by the user on 2026-12-24, with its texts; built in the slices of the spec, in the new look · **Route:** `/tarefas/{id}` (the same page as [task.md](task.md), which stays the spec of what is built until then) · **Spec:** [tasks-with-quotes](../../../../../docs/product/features/tasks-with-quotes.md) · **Decision:** [ADR 0054](../../../../../docs/adr/0054-tasks-linked-to-purchase-requests.md)
+
+The design is the "Tarefa" page of the app-look pilot (item 8 of the improvement round): one design of this screen, with that pilot's shapes and the colors of `globals.css` unchanged. Everything in it is fictitious.
+
+## Order on the page
+
+| Phone | Desktop |
+|---|---|
+| title, badges, deadline, responsibles | the same, with the actions beside the title |
+| description, links clickable | the same |
+| Cotações | Cotações, full width, as a table |
+| Passos | left: Histórico with the comment field; right: Passos, Arquivos, Detalhes |
+| Arquivos | |
+| Histórico | |
+| Detalhes | |
+| fixed bar: camera, Comentar, Iniciar or Concluir | no bar |
+
+A task without quotes shows one short card in the place of Cotações; on the desktop it goes to the end. "Registrar observação" moves to the "Mais ações" menu and works as today.
+
+## Rules of the screen
+
+- **One green button.** While a chosen quote waits for its next step, that step is the green one and "Concluir" is neutral. Otherwise "Iniciar" or "Concluir" is green.
+- **The next step of the chosen quote:** "Transformar em compra", or "Enviar para aprovação"; then "Marcar compra" once approved; then "Lançar despesa"; then the expense's state, "Despesa lançada", "Pago em parte" or "Pago", with the link to the account (here and in Pedidos de compra; spec AC-14c). Each is shown only to who may do it; the others see the state.
+- **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. The comparison is inside the model (spec AC-4): with a model in the filter, "Menor preço" and "{valor} a mais" look only at it; with "Todos os modelos" and more than one model, the lowest of each has "Menor preço do modelo". The confirmation of the choice and the purchase compare with the lowest of the item, any model, because that is what asks for the reason, and they name the cheaper quote. **The pilot still compares across models;** this is to be built from this text, not from the pilot.
+- **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
+- **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
+- **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
+- **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
+- **Several items:** one card per item, in the order they were created.
+- **Steps** are checkboxes; the new step field keeps the focus after "Adicionar".
+- **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
+- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending gets no answer, the block reloads before the form can be sent again.
+- **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
+
+## New texts
+
+Approved by the user with the design. What is not here already exists in the system with the same words.
+
+| Text | Where | What for |
+|---|---|---|
+| Cotações | Tarefa | Título do bloco; já existe em Pedidos de compra |
+| Precisa comprar algo para esta tarefa? Registre o preço de cada loja e compare os totais aqui. | Tarefa sem cotação | Convite para a primeira cotação |
+| Cotar outro item | Tarefa | Mais uma coisa a comprar na mesma tarefa |
+| O que comprar · Produto ou modelo · Preço por unidade · Frete · Quantidade nesta loja · Anotação · Link | Cotação | Campos |
+| Preencha só se for diferente, como em um kit. | Cotação | Ajuda de Quantidade nesta loja |
+| Mais campos | Cotação e Nova tarefa | Abre os campos menos usados |
+| Todos os modelos | Tarefa | Filtro das cotações |
+| Escolher · Escolher esta · Escolher a {loja}? | Cotação | Marca a cotação escolhida |
+| Escolhida: {loja}, {total} · Motivo: {motivo} · É o menor preço. · {valor} a mais que o menor preço. | Tarefa | Resumo da escolha |
+| Menor preço do modelo | Cotação | Selo da mais barata de cada modelo, quando há mais de um |
+| Há uma mais barata: {loja}, {modelo}, {total}. | Escolher e Compra | Explica por que o motivo é pedido |
+| Diferença para o menor preço | Escolher | Linha da confirmação |
+| Escolher não compra nada. Dá para mudar até a compra. | Escolher | Explica que nada é gasto |
+| Tirar a escolha | Cotação | Desfaz a marca |
+| Transformar em compra | Tarefa | Leva a escolhida para a compra |
+| Enviar para aprovação | Tarefa | No lugar do anterior, se a companhia exige aprovação |
+| Por que não é o menor preço? | Compra | Campo, só quando há uma mais barata |
+| Total com frete | Compra | Linha do resumo |
+| Cole um endereço que comece com http:// ou https://. | Cotação | Erro do link |
+| O frete não pode ser negativo. | Cotação | Erro do frete |
+| Da tarefa nº {n} | Pedido de compra | Link de volta para a tarefa |
+| Despesa lançada: {valor} · Pago em parte · Pago: {valor} | Tarefa e Pedidos de compra | Situação da despesa: em aberto, paga em parte, paga por inteiro |
+| Cotação corrigida. Como a loja ou o valor mudou, escolha de novo. | Aviso rápido | A cotação escolhida mudou de loja ou de valor |
+| Item corrigido. Como o total da escolhida mudou, escolha de novo. | Aviso rápido | A quantidade do item mudou |
+| Esta tarefa já tem 20 itens para comprar. / Este item já tem 30 cotações. | Cotação | Limite de quem não tem permissão de compras |
+| Já preenchido com a cotação escolhida. | Lançar despesa | Aviso no alto do formulário |
+| Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |
+| Falta 1 passo. / Faltam {n} passos. | Concluir | Aviso, não impede |
+| O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
+| Arquivos · Adicionar arquivo · Tirar foto · Escolher arquivo | Tarefa | Bloco e botões |
+| Nenhum arquivo ainda. Envie PDF, foto, Word ou Excel. | Tarefa | Sem arquivos |
+| PDF, foto, Word ou Excel. Fotos até 10 MB, os outros até 20 MB. | Adicionar arquivo | Limites |
+| Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
+| Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
+| Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
+| Tarefa criada · Tarefa concluída · Integração | Histórico | Tarefa antiga, sem o nome de quem fez; mudança feita por uma integração |
+| criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
+| Completar a tarefa | Tarefa criada só com o título | Abre a edição |
+| Você fica como responsável. Prazo, área e o resto podem ser completados depois. | Nova tarefa | Explica o que falta |
+| O que precisa ser feito | Nova tarefa | Exemplo dentro do campo |
+| Criar tarefa | Nova tarefa | Botão |
+| Sem área | Tarefa e Resumo do mês | Tarefa ainda sem área |
+| {n} tarefa nova para você / tarefas novas para você | Resumo e Minhas tarefas | Aviso |
+| {n} tarefa sua vence hoje / tarefas suas vencem hoje | Resumo e Minhas tarefas | Aviso |
+| {n} tarefa sua está atrasada / tarefas suas estão atrasadas | Resumo e Minhas tarefas | Aviso |
+| Ver minhas tarefas | Resumo | Link do aviso |
+| Nova | Minhas tarefas | Selo até a pessoa abrir a tarefa |
+| {n} precisa de você / precisam de você | Leitor de tela | Número ao lado de Tarefas |
+| Cotação adicionada. · Cotação corrigida. · Cotação removida. · Cotação escolhida. · Escolha retirada. · Enviado para aprovação. · Compra marcada. · Despesa lançada. · Arquivo adicionado. · Foto adicionada. · Comentário adicionado. · Tarefa criada. | Avisos rápidos | Confirmam a ação |

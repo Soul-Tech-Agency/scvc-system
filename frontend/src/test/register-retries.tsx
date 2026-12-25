@@ -20,8 +20,8 @@ import { renderInCompany } from "./render";
 export const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 export const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-export const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
-export const REMOVED = "Este registro já tinha sido salvo e depois foi removido.";
+export const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+export const REMOVED = "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro.";
 const CONFIRM = "Confirme para registrar.";
 
 type Body = Record<string, unknown>;
@@ -166,7 +166,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
 
       await waitFor(() => expect(formAlert()).toHaveFocus());
       for (const queryKey of form.refreshed) expect(invalidate).toHaveBeenCalledWith({ queryKey });
-      expect(screen.queryByRole("button", { name: "Registrar como novo" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Registrar outro" })).not.toBeInTheDocument();
       expect(world.sent[0].company).toBe("c1");
 
       await press(form.submit);
@@ -200,7 +200,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
       expect(world.saved.size).toBe(1);
 
-      await press("Registrar como novo");
+      await press("Registrar outro");
       await finished(form);
       expect(success).toHaveBeenCalledWith(form.done);
       expect(world.saved.size).toBe(2);
@@ -217,7 +217,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       expect(world.sent[1].key).toBe(world.sent[0].key);
 
       world.resent = true;
-      await press("Registrar como novo");
+      await press("Registrar outro");
       await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
       expect(world.sent[2].key).not.toBe(world.sent[0].key);
       expect(router.push).not.toHaveBeenCalled();
@@ -236,7 +236,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       expect(world.sent).toHaveLength(1);
       expect(screen.getByRole("link", { name: form.link.name })).toHaveAttribute("href", form.link.href);
 
-      await press("Registrar como novo");
+      await press("Registrar outro");
       await waitFor(() => expect(world.sent).toHaveLength(2));
       expect(world.sent[1].key).not.toBe(world.sent[0].key);
     });
@@ -249,7 +249,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       world.removed = true;
       await press(form.submit);
       await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
-      expect(screen.getByRole("button", { name: "Registrar como novo" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
     });
 
     it("tells the outcome in a toast when the form was left", async () => {
@@ -300,7 +300,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       expect(router.push).not.toHaveBeenCalled();
     });
 
-    it("keeps the choice of another in Registrar como novo", async () => {
+    it("keeps the choice of another in Registrar outro", async () => {
       form.serve();
       const world = serveRegister(form.path, form.data);
       open(form.page);
@@ -309,7 +309,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await form.edit();
       await press(form.another ?? "");
       await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
-      await press("Registrar como novo");
+      await press("Registrar outro");
       expect((await screen.findAllByText(new RegExp(`^${form.done} ${cleared(form)}`))).length).toBeGreaterThan(0);
       expect(router.push).not.toHaveBeenCalled();
       expect(world.saved.size).toBe(2);
@@ -478,7 +478,7 @@ export function describeConfirmedRetries(form: RegisterCase) {
       expect(world.sent[2].key).toBe(world.sent[1].key);
       expect(world.saved.size).toBe(1);
 
-      await press("Registrar como novo");
+      await press("Registrar outro");
       await confirm();
       await finished(form);
       expect(world.saved.size).toBe(2);
@@ -497,7 +497,7 @@ export function describeConfirmedRetries(form: RegisterCase) {
       expect(world.saved.size).toBe(1);
     });
 
-    it("asks again when Registrar como novo sends it", async () => {
+    it("asks again when Registrar outro sends it", async () => {
       form.serve();
       const world = serveRegister(form.path, form.data, form.confirmation);
       world.needsConfirmation = true;
@@ -511,7 +511,7 @@ export function describeConfirmedRetries(form: RegisterCase) {
       world.removed = true;
       await press(form.submit);
       await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
-      await press("Registrar como novo");
+      await press("Registrar outro");
       expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
       expect(world.saved.size).toBe(1);
     });

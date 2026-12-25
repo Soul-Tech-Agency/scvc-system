@@ -20,6 +20,8 @@
 | Query | Returns | Used by |
 |---|---|---|
 | `export_company_page(company_id, page)` | the company's files for its data export, in `tarefas/`, in the format of `crates/data_export/docs/contents-and-format.md`; page 1: every CSV below, read in one `REPEATABLE READ` transaction; from page 2: the photos and videos not removed, 100 per page, as stored entries (`ExportEntry::stored`, see `crates/shared_kernel/docs/data-export.md`), in the order of the files' paths; nothing for a company without areas, tasks, or routines; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `find_task_summaries(company_id, ids)` | `Vec<TaskSummary>`: `id`, `number`, and `title` of the company's tasks that exist, whatever their status; the query checks no permission, so its reader decides who sees the title | `procurement`, through its `TaskDirectory` port |
+| `find_task_responsibles(company_id, ids)` | `Vec<TaskResponsible>`: each responsible stored on those tasks, a `Member` (`user_id`) or an `Employee` (`partner_id`), as stored: whoever reads it matches an employee to an account by his current record (see The responsible's own tasks in `docs/tasks.md`) | `procurement`, through its `TaskDirectory` port |
 
 **The CSVs.** People are their user ids, joined with `companhia/membros.csv`; each file keeps its ids and the ids it points to. Removed records are included with the date they were removed.
 

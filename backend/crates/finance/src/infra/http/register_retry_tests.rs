@@ -534,6 +534,7 @@ async fn deliver<E: Event>(http: &Http, event: &E) {
         kit.ports.stock.clone(),
         kit.ports.members.clone(),
         kit.ports.plantings.clone(),
+        kit.ports.purchase_requests.clone(),
         kit.storage.clone(),
     );
     subscribers
@@ -1401,4 +1402,83 @@ async fn a_replayed_price_is_the_one_saved_even_after_a_newer_one(pool: PgPool) 
             .await,
         2
     );
+}
+
+fn title(http: &Http) -> Case {
+    let mut other = http.body();
+    other["installments"][0]["amount"] = json!(20_001);
+    Case {
+        uri: "/titles",
+        permission: "title:create",
+        table: "finance.titles",
+        body: http.body(),
+        other,
+    }
+}
+
+/// The same register, now as the expense of a purchase request that was bought.
+fn expense_of_a_request(http: &Http, mut case: Case) -> Case {
+    let request = http.kit.purchase_request("012/2026", "bought");
+    case.body["purchase_request_id"] = json!(request);
+    case.other["purchase_request_id"] = json!(request);
+    case
+}
+
+async fn assert_a_request_gets_one_expense(http: &Http, case: Case) {
+    let (clerk, key) = (case.clerk(http), Uuid::now_v7());
+    let saved = case.saved(http, &clerk, Some(key)).await;
+    let once = case.rows(http).await;
+
+    let repeated = case.repeated(http, &clerk, key).await;
+    let another_key = case.refused(http, &clerk, Uuid::now_v7(), &case.body).await;
+    let another_body = case.refused(http, &clerk, key, &case.other).await;
+
+    assert_eq!(repeated["data"]["id"], saved["data"]["id"]);
+    assert_eq!(another_key, "purchase_request_has_expense");
+    assert_eq!(another_body, "idempotency_key_reused");
+    assert_eq!(case.rows(http).await, once);
+    assert_eq!(
+        http.count(
+            "SELECT count(*) FROM outbox.events
+             WHERE event_type = 'PurchaseRequestExpenseChanged'"
+        )
+        .await,
+        1
+    );
+}
+
+async fn assert_two_at_once_are_one_expense(http: &Http, case: Case) {
+    let [replayed, saved] = case.at_once(http, &case.body, &case.body).await;
+
+    assert_eq!(
+        (replayed.0, saved.0),
+        (StatusCode::OK, StatusCode::CREATED),
+        "{} {}",
+        replayed.1,
+        saved.1
+    );
+    assert_eq!(replayed.1["data"]["id"], saved.1["data"]["id"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_repeated_title_is_the_one_expense_of_its_purchase_request(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = expense_of_a_request(&http, title(&http));
+    assert_a_request_gets_one_expense(&http, case).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_repeated_input_purchase_is_the_one_expense_of_its_purchase_request(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = expense_of_a_request(&http, input_purchase(&http).await);
+    assert_a_request_gets_one_expense(&http, case).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_equal_expenses_of_a_purchase_request_at_once_are_one(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let titled = expense_of_a_request(&http, title(&http));
+    assert_two_at_once_are_one_expense(&http, titled).await;
+    let bought = expense_of_a_request(&http, input_purchase(&http).await);
+    assert_two_at_once_are_one_expense(&http, bought).await;
 }

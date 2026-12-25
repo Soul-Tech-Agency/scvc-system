@@ -190,7 +190,7 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 | 409 `conflict` | toast with the API's message |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver movimentos", in another tab, and the button "Registrar como novo"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver movimentos", in another tab, and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or partners, harvests); a required picker keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toasts above |
@@ -200,7 +200,7 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/movements`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar como novo" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the movements.
+- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the movements.
 - **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed movement loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the movement was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again. The repeated answer brings no negative balances, so nothing is said about the partner's balance.
 - When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.
 - After a lost answer or an earlier record the movements, the balances and the harvest costs are read again. "Disponível:" shows the new balance, but the harvests already in the form stay, also the suggested ones, so what goes again is the same movement.

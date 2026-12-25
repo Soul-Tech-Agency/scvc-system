@@ -335,7 +335,7 @@ async fn a_second_equal_part_with_the_new_version_is_refused_under_the_key_of_th
     assert_eq!(code(&refused), "idempotency_key_reused");
     assert_eq!(
         refused.1["error"]["message"],
-        "A tentativa anterior já foi salva. Confira na lista antes de registrar outro."
+        "O registro anterior já foi salvo. Confira na lista antes de registrar outro."
     );
     assert_eq!(
         (money.settlements().await, money.settled().await),

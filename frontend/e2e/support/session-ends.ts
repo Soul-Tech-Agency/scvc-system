@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import type { Handlers } from "./mock-api";
 
 const SESSION_CHECKS = ["GET /me", "GET /companies", "GET /company"];
@@ -19,4 +21,12 @@ export function sessionEndsOnUnauthorized(handlers: Handlers): Handlers {
     };
   }
   return wrapped;
+}
+
+export async function checkTheCompanyLater(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const later = Date.now() + 60_000;
+    Date.now = () => later;
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
 }

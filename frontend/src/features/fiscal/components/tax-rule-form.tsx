@@ -40,6 +40,7 @@ import { maskNcm } from "@/lib/fiscal-formats";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { onlyDigits } from "@/lib/masks";
 import { notify } from "@/lib/notify";
+import { useFormRouter } from "@/lib/use-form-router";
 
 import {
   taxRuleKeys,
@@ -384,7 +385,7 @@ function changesOf(values: TaxRuleValues, rule: TaxRule): UpdateTaxRuleBody {
 }
 
 function TaxRuleCreateForm({ preset }: { preset: Preset }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const pendingId = useId();
   const fromCellStart = preset.profile !== null && asDestination(preset.destination) !== null;
   const [fromCell, setFromCell] = useState(fromCellStart);
@@ -437,7 +438,7 @@ function TaxRuleCreateForm({ preset }: { preset: Preset }) {
 }
 
 function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const canReadProfiles = useCan("tax_profile:read");
   const update = useUpdateTaxRule(rule.id);

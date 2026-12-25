@@ -9,9 +9,8 @@ export const RENEWED_CODE = "lost_answer_of_renewed_key";
 export const LOST_ANSWER_MESSAGE =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 export const ALREADY_SAVED_MESSAGE = "Este registro já tinha sido salvo. Nada foi duplicado.";
-export const OLD_ATTEMPT_MESSAGE =
-  "A tentativa anterior pode ter sido salva. Confira na lista antes de registrar outro.";
-export const REGISTER_AS_NEW_LABEL = "Registrar como novo";
+export const OLD_ATTEMPT_MESSAGE = "O registro anterior pode ter sido salvo. Confira na lista antes de registrar outro.";
+export const REGISTER_AS_NEW_LABEL = "Registrar outro";
 
 export const REGISTER_KEY_ERRORS = {
   [LOST_ANSWER_CODE]: "alert",
@@ -83,6 +82,18 @@ function forgetKey(name: string): void {
   keysInMemory.delete(name);
   try {
     window.sessionStorage.removeItem(name);
+  } catch {
+    return;
+  }
+}
+
+export function forgetRegisterKeys(): void {
+  for (const use of keysInUse.values()) use.renewed = true;
+  keysInMemory.clear();
+  try {
+    for (const name of Object.keys(window.sessionStorage)) {
+      if (name.startsWith(STORAGE_PREFIX)) window.sessionStorage.removeItem(name);
+    }
   } catch {
     return;
   }

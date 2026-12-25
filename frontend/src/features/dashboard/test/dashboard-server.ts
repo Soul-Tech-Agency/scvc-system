@@ -12,8 +12,8 @@ import { aCatalog, aValue } from "./dashboard-factories";
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
 
 export const EVALUATED_AT = "2026-12-24T17:32:00Z";
-export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue para ver a versão atual.";
-export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
+export const CONFLICT_TEXT = "O dashboard foi alterado em outra tela. Recarregue para ver a versão atual.";
+export const HEAVY_TEXT = "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards.";
 
 type Route = "layout" | "values" | "catalog" | "preview" | "save" | "suggest";
 type Failure = { status: number; code: string; message: string; field?: string; times?: number };
@@ -34,8 +34,8 @@ export type FakeDashboard = {
 
 const MALFORMED: Failure = { status: 400, code: "bad_request", message: "Requisição inválida." };
 const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEXT };
-const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O painel já tem cards." };
-const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
+const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O dashboard já tem cards." };
+const FULL: Failure = { status: 422, code: "invalid", message: "O dashboard tem no máximo 24 cards.", field: "cards" };
 
 function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: LayoutCard[] } | Failure {
   const kept = new Map(stored.filter((card) => card.kind === "unsupported").map((card) => [card.id, card]));

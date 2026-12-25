@@ -676,6 +676,17 @@ mod tests {
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
+        for (path, method) in [
+            ("/purchase-requests", "post"),
+            ("/purchase-requests/{id}/quotes", "post"),
+            ("/purchase-requests/{id}/quotes/{quote_id}", "patch"),
+            ("/purchase-requests/{id}/mark", "post"),
+            ("/purchase-requests/{id}/unmark", "post"),
+            ("/observations", "post"),
+        ] {
+            assert!(has(path, method, "429"), "{method} {path} has no 429");
+        }
+        assert!(!has("/purchase-requests/{id}/choose", "post", "429"));
         assert!(!has("/company/purge/cancel", "post", "429"));
         assert!(!has("/companies/{id}/purge/cancel", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {

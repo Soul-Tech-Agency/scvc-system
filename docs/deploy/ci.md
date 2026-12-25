@@ -9,7 +9,7 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 | `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
 | `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
-| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards) |
+| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit` |
 | `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -101,6 +101,7 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
 ## Nightly only (`e2e-nightly.yml`)
 
 - **The full Playwright suite**: every spec in `frontend/e2e`, the four projects (`desktop`, `desktop-dark`, `tablet`, `mobile`), in 8 shards, on `build/first-round`. On push, only the smoke subset above runs.
+- **WebKit, at a phone's size**: only the long lists (`long-lists.spec.ts`) and the public forms while the page loads (`auth-screens.spec.ts`), in one job beside the shards, with `frontend/playwright.webkit.config.ts`.
 - GitHub runs `schedule` only from the default branch: the nightly starts once this file is on `main`. It can be started by hand (`workflow_dispatch`) on any branch.
 
 ## By hand only (`e2e-real-backend.yml`)

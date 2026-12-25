@@ -5,7 +5,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
-use sqlx::{PgConnection, PgPool};
+use sqlx::postgres::PgArguments;
+use sqlx::query::QueryAs;
+use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
@@ -13,12 +15,14 @@ use crate::application::repositories::traits::purchase_request_repository::{
     Audit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, RestoredPurchaseRequest};
-use crate::enterprise::entities::quote::Quote;
+use crate::enterprise::entities::quote::{Quote, RestoredQuote};
 use crate::enterprise::value_objects::approval::{Approval, RestoredApproval};
 use crate::enterprise::value_objects::bought::Bought;
 use crate::enterprise::value_objects::cancellation::Cancellation;
 use crate::enterprise::value_objects::choice::Choice;
 use crate::enterprise::value_objects::expense_link::ExpenseLink;
+use crate::enterprise::value_objects::mark::Mark;
+use crate::enterprise::value_objects::quantity::Quantity;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 
 macro_rules! list_filter {
@@ -40,7 +44,7 @@ macro_rules! list_filter {
 
 macro_rules! request_columns {
     () => {
-        "r.id, r.company_id, r.year, r.sequence, r.requested_on, r.item, r.product_id,
+        "r.id, r.company_id, r.task_id, r.year, r.sequence, r.requested_on, r.item, r.product_id,
          r.quantity, r.unit, r.requested_by, r.notes, r.status, r.version, r.created_at"
     };
 }
@@ -51,6 +55,20 @@ const LIST: &str = concat!(
     " FROM procurement.purchase_requests r ",
     list_filter!(),
     " ORDER BY r.year DESC, r.sequence DESC LIMIT $11 OFFSET $12"
+);
+
+pub(super) const LIST_OF_TASK: &str = concat!(
+    "SELECT ",
+    request_columns!(),
+    " FROM procurement.purchase_requests r ",
+    list_filter!(),
+    " AND r.task_id = $11 ORDER BY r.year, r.sequence LIMIT $12 OFFSET $13"
+);
+
+pub(super) const COUNT_OF_TASK: &str = concat!(
+    "SELECT COUNT(*) FROM procurement.purchase_requests r ",
+    list_filter!(),
+    " AND r.task_id = $11"
 );
 
 const COUNT: &str = concat!(
@@ -75,6 +93,7 @@ const ALL: &str = concat!(
 pub(super) struct RequestRow {
     id: Uuid,
     company_id: Uuid,
+    task_id: Option<Uuid>,
     year: i32,
     sequence: i32,
     requested_on: NaiveDate,
@@ -96,7 +115,21 @@ struct QuoteRow {
     store_name: String,
     product_unit_price: i64,
     service_unit_price: i64,
+    link: Option<String>,
+    model: Option<String>,
+    quantity: Option<Decimal>,
+    freight: i64,
+    notes: Option<String>,
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct MarkRow {
+    request_id: Uuid,
+    quote_id: Uuid,
+    reason: Option<String>,
+    marked_by: Option<Uuid>,
+    marked_at: DateTime<Utc>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -166,9 +199,17 @@ async fn load(
     }
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let quotes: Vec<QuoteRow> = sqlx::query_as(
-        "SELECT id, request_id, store_name, product_unit_price, service_unit_price, created_at
+        "SELECT id, request_id, store_name, product_unit_price, service_unit_price, link, model,
+                quantity, freight, notes, created_at
          FROM procurement.quotes WHERE request_id = ANY($1)
          ORDER BY created_at, id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let marks: Vec<MarkRow> = sqlx::query_as(
+        "SELECT request_id, quote_id, reason, marked_by, marked_at
+         FROM procurement.request_marks WHERE request_id = ANY($1)",
     )
     .bind(&ids)
     .fetch_all(&mut *conn)
@@ -212,16 +253,30 @@ async fn load(
     let mut quotes_of: HashMap<Uuid, Vec<Quote>> = HashMap::new();
     for row in quotes {
         quotes_of.entry(row.request_id).or_default().push(
-            Quote::restore(
-                row.id,
-                row.store_name,
-                row.product_unit_price,
-                row.service_unit_price,
-                row.created_at,
-            )
+            Quote::restore(RestoredQuote {
+                id: row.id,
+                store_name: row.store_name,
+                product_unit_price: row.product_unit_price,
+                service_unit_price: row.service_unit_price,
+                link: row.link,
+                model: row.model,
+                quantity: row.quantity,
+                freight: row.freight,
+                notes: row.notes,
+                created_at: row.created_at,
+            })
             .map_err(corrupt)?,
         );
     }
+    let mut mark_of: HashMap<Uuid, Mark> = marks
+        .into_iter()
+        .map(|row| {
+            (
+                row.request_id,
+                Mark::new(row.quote_id, row.reason, row.marked_by, row.marked_at),
+            )
+        })
+        .collect();
     let mut choice_of = HashMap::new();
     for row in choices {
         choice_of.insert(
@@ -281,9 +336,14 @@ async fn load(
 
     rows.into_iter()
         .map(|row| -> Result<PurchaseRequest, DomainError> {
+            let quotes = quotes_of.remove(&row.id).unwrap_or_default();
+            let mark = mark_of
+                .remove(&row.id)
+                .filter(|mark| quotes.iter().any(|quote| quote.id() == mark.quote_id()));
             PurchaseRequest::restore(RestoredPurchaseRequest {
                 id: row.id,
                 company_id: row.company_id,
+                task_id: row.task_id,
                 number: RequestNumber::new(row.year, row.sequence)?,
                 requested_on: row.requested_on,
                 item: row.item,
@@ -293,7 +353,8 @@ async fn load(
                 requested_by: row.requested_by,
                 notes: row.notes,
                 status: row.status.parse()?,
-                quotes: quotes_of.remove(&row.id).unwrap_or_default(),
+                quotes,
+                mark,
                 choice: choice_of.remove(&row.id),
                 approval: approval_of.remove(&row.id),
                 bought: bought_of.remove(&row.id),
@@ -314,8 +375,8 @@ async fn insert_request(
     sqlx::query(
         "INSERT INTO procurement.purchase_requests
            (id, company_id, year, sequence, requested_on, item, product_id, quantity, unit,
-            requested_by, notes, status, version, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            requested_by, notes, status, version, created_at, task_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(request.id())
     .bind(request.company_id())
@@ -331,6 +392,7 @@ async fn insert_request(
     .bind(request.status().as_str())
     .bind(request.version())
     .bind(request.created_at())
+    .bind(request.task_id())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -372,6 +434,7 @@ async fn write_parts(
     request: &PurchaseRequest,
 ) -> Result<(), RepositoryError> {
     for statement in [
+        "DELETE FROM procurement.request_marks WHERE request_id = $1",
         "DELETE FROM procurement.request_choices WHERE request_id = $1",
         "DELETE FROM procurement.request_approvals WHERE request_id = $1",
         "DELETE FROM procurement.request_buys WHERE request_id = $1",
@@ -394,15 +457,23 @@ async fn write_parts(
         sqlx::query(
             "INSERT INTO procurement.quotes
                (id, request_id, company_id, store_name, product_unit_price, service_unit_price,
-                created_at)
+                created_at, link, model, quantity, freight, notes)
              SELECT quote.id, $2, $3, quote.store_name, quote.product_unit_price,
-                    quote.service_unit_price, quote.created_at
-             FROM UNNEST($1::uuid[], $4::text[], $5::bigint[], $6::bigint[], $7::timestamptz[])
-                  AS quote (id, store_name, product_unit_price, service_unit_price, created_at)
+                    quote.service_unit_price, quote.created_at, quote.link, quote.model,
+                    quote.quantity, quote.freight, quote.notes
+             FROM UNNEST($1::uuid[], $4::text[], $5::bigint[], $6::bigint[], $7::timestamptz[],
+                         $8::text[], $9::text[], $10::numeric[], $11::bigint[], $12::text[])
+                  AS quote (id, store_name, product_unit_price, service_unit_price, created_at,
+                            link, model, quantity, freight, notes)
              ON CONFLICT (id) DO UPDATE SET
                store_name = EXCLUDED.store_name,
                product_unit_price = EXCLUDED.product_unit_price,
-               service_unit_price = EXCLUDED.service_unit_price
+               service_unit_price = EXCLUDED.service_unit_price,
+               link = EXCLUDED.link,
+               model = EXCLUDED.model,
+               quantity = EXCLUDED.quantity,
+               freight = EXCLUDED.freight,
+               notes = EXCLUDED.notes
              WHERE procurement.quotes.request_id = EXCLUDED.request_id",
         )
         .bind(&quote_ids)
@@ -427,6 +498,30 @@ async fn write_parts(
                 .collect::<Vec<_>>(),
         )
         .bind(quotes.iter().map(Quote::created_at).collect::<Vec<_>>())
+        .bind(quotes.iter().map(Quote::link).collect::<Vec<_>>())
+        .bind(quotes.iter().map(Quote::model).collect::<Vec<_>>())
+        .bind(
+            quotes
+                .iter()
+                .map(|quote| quote.quantity().map(Quantity::value))
+                .collect::<Vec<_>>(),
+        )
+        .bind(quotes.iter().map(Quote::freight).collect::<Vec<_>>())
+        .bind(quotes.iter().map(Quote::notes).collect::<Vec<_>>())
+        .execute(&mut *conn)
+        .await?;
+    }
+    if let Some(mark) = request.mark() {
+        sqlx::query(
+            "INSERT INTO procurement.request_marks
+               (request_id, quote_id, reason, marked_by, marked_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(request.id())
+        .bind(mark.quote_id())
+        .bind(mark.reason())
+        .bind(mark.marked_by())
+        .bind(mark.marked_at())
         .execute(&mut *conn)
         .await?;
     }
@@ -518,6 +613,68 @@ async fn highest(
     .await?)
 }
 
+struct Binds<'a> {
+    company_id: Uuid,
+    statuses: Option<Vec<&'static str>>,
+    filter: &'a PurchaseRequestFilter,
+}
+
+impl<'a> Binds<'a> {
+    fn of(company_id: Uuid, filter: &'a PurchaseRequestFilter) -> Self {
+        Self {
+            company_id,
+            statuses: (!filter.statuses.is_empty()).then(|| {
+                filter
+                    .statuses
+                    .iter()
+                    .map(|status| status.as_str())
+                    .collect()
+            }),
+            filter,
+        }
+    }
+
+    fn bind<'q, O>(
+        &'q self,
+        query: QueryAs<'q, Postgres, O, PgArguments>,
+    ) -> QueryAs<'q, Postgres, O, PgArguments> {
+        let search = self.filter.search.as_ref();
+        let number = search.and_then(|search| search.number);
+        query
+            .bind(self.company_id)
+            .bind(&self.statuses)
+            .bind(self.filter.pending_expense)
+            .bind(self.filter.from)
+            .bind(self.filter.to)
+            .bind(self.filter.requested_by.as_deref())
+            .bind(self.filter.product_id)
+            .bind(search.map(|search| search.text.as_str()))
+            .bind(number.map(|number| number.year()))
+            .bind(number.map(|number| number.sequence()))
+    }
+}
+
+async fn requests_of_task(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    task_id: Uuid,
+) -> Result<i64, RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "procurement.purchase_requests:{company_id}:task:{task_id}"
+        ))
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM procurement.purchase_requests
+         WHERE company_id = $1 AND task_id = $2",
+    )
+    .bind(company_id)
+    .bind(task_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 pub struct PgPurchaseRequestRepository {
     pool: PgPool,
 }
@@ -553,40 +710,41 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         filter: &PurchaseRequestFilter,
         page: &PageRequest,
     ) -> Result<Page<PurchaseRequest>, RepositoryError> {
-        let statuses: Option<Vec<&str>> = (!filter.statuses.is_empty()).then(|| {
-            filter
-                .statuses
-                .iter()
-                .map(|status| status.as_str())
-                .collect()
-        });
-        let search = filter.search.as_ref();
-        let number = search.and_then(|search| search.number);
+        let binds = Binds::of(company_id, filter);
         let mut conn = self.pool.acquire().await?;
-        let total: i64 = sqlx::query_scalar(COUNT)
-            .bind(company_id)
-            .bind(&statuses)
-            .bind(filter.pending_expense)
-            .bind(filter.from)
-            .bind(filter.to)
-            .bind(filter.requested_by.as_deref())
-            .bind(filter.product_id)
-            .bind(search.map(|search| search.text.as_str()))
-            .bind(number.map(|number| number.year()))
-            .bind(number.map(|number| number.sequence()))
+        let (total,): (i64,) = binds
+            .bind(sqlx::query_as(COUNT))
             .fetch_one(&mut *conn)
             .await?;
-        let rows: Vec<RequestRow> = sqlx::query_as(LIST)
-            .bind(company_id)
-            .bind(&statuses)
-            .bind(filter.pending_expense)
-            .bind(filter.from)
-            .bind(filter.to)
-            .bind(filter.requested_by.as_deref())
-            .bind(filter.product_id)
-            .bind(search.map(|search| search.text.as_str()))
-            .bind(number.map(|number| number.year()))
-            .bind(number.map(|number| number.sequence()))
+        let rows: Vec<RequestRow> = binds
+            .bind(sqlx::query_as(LIST))
+            .bind(page.limit())
+            .bind(page.offset())
+            .fetch_all(&mut *conn)
+            .await?;
+        Ok(Page {
+            items: load(&mut conn, rows).await?,
+            total,
+        })
+    }
+
+    async fn list_of_task(
+        &self,
+        company_id: Uuid,
+        task_id: Uuid,
+        filter: &PurchaseRequestFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PurchaseRequest>, RepositoryError> {
+        let binds = Binds::of(company_id, filter);
+        let mut conn = self.pool.acquire().await?;
+        let (total,): (i64,) = binds
+            .bind(sqlx::query_as(COUNT_OF_TASK))
+            .bind(task_id)
+            .fetch_one(&mut *conn)
+            .await?;
+        let rows: Vec<RequestRow> = binds
+            .bind(sqlx::query_as(LIST_OF_TASK))
+            .bind(task_id)
             .bind(page.limit())
             .bind(page.offset())
             .fetch_all(&mut *conn)
@@ -600,8 +758,9 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
     async fn register(
         &self,
         request: &PurchaseRequest,
+        task_limit: Option<i64>,
         audit: &Audit<'_>,
-    ) -> Result<PurchaseRequest, RepositoryError> {
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let year = request.number().year();
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -611,6 +770,11 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
             ))
             .execute(&mut *tx)
             .await?;
+        if let (Some(task_id), Some(limit)) = (request.task_id(), task_limit)
+            && requests_of_task(&mut tx, request.company_id(), task_id).await? >= limit
+        {
+            return Ok(None);
+        }
         let highest = highest(&mut tx, request.company_id(), year).await?;
         let mut numbered = request.clone();
         numbered.renumber(RequestNumber::following(highest, year));
@@ -618,7 +782,7 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         write_parts(&mut tx, &numbered).await?;
         outbox::enqueue(&mut tx, &audit(&numbered), &[]).await?;
         tx.commit().await?;
-        Ok(numbered)
+        Ok(Some(numbered))
     }
 
     async fn save(

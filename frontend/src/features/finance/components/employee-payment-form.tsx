@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -40,6 +39,7 @@ import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/mont
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -569,7 +569,7 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
 }
 
 function EmployeePaymentForm() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const [month] = useState(() => currentMonthInBrasilia());
@@ -668,6 +668,7 @@ function EmployeePaymentForm() {
     }
     answerLost.current = false;
     setRepeatAnother(false);
+    if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
     const duplicate = saved.salary_duplicate ?? null;
     const doneText = salaryDuplicateDone(duplicate);

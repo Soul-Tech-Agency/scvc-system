@@ -20,7 +20,7 @@ const findCard = (title: string) => screen.findByRole("region", { name: title })
 const button = (name: string) => screen.getByRole("button", { name });
 
 async function organize(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Mais ações do painel" }));
+  await user.click(await screen.findByRole("button", { name: "Mais ações do dashboard" }));
   await user.click(await screen.findByRole("menuitem", { name: "Organizar cards" }));
 }
 

@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
 import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
@@ -48,6 +47,7 @@ import { harvestKeys, harvestListQueryOptions, harvestQueryOptions } from "@/lib
 import { partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { formatQuantity } from "@/lib/units";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { MANUAL_REASONS } from "../lib/manual-ticket";
@@ -504,7 +504,7 @@ function consequenceText(values: ManualTicketInput, productName: string | null):
 }
 
 function ManualTicketForm() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const canReadProducts = useCan("product:read");

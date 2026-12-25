@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
@@ -74,6 +73,7 @@ import {
   productUnitSymbol,
   type QuantityUnit,
 } from "@/lib/units";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
@@ -454,7 +454,7 @@ function namedOwner(balances: readonly StockBalance[] | undefined): string | nul
 }
 
 function MovementForm() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [url] = useQueryStates(urlParsers);
   const [initial] = useState(() => defaultsFrom(url, new Date()));

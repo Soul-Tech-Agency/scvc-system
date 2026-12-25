@@ -300,7 +300,7 @@ A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with
 | 403 `forbidden` | toast with the API's message; the member's permissions are refreshed (8); if the permission is gone the page becomes the no-permission state |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of `Conferir`, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of `Conferir`, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver tickets", in another tab (only with `ticket:read`), and the button "Registrar como novo"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of `Conferir`, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver tickets", in another tab (only with `ticket:read`), and the button "Registrar outro"; what was typed stays |
 | No permission | `ForbiddenState` with "Você não tem permissão para criar ticket manual." and the link "Voltar para tickets" (only with `ticket:read`) |
 | Not available (farm) | `NotAvailableState` |
 | Success | the toast and the ticket's page (or the cleared form) |
@@ -310,7 +310,7 @@ A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/manual-tickets`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar como novo" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the ticket's page (without `ticket:read` the form is always cleared).
+- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the ticket's page (without `ticket:read` the form is always cleared).
 - The plates are never in the draft. A form opened again without them sends other data, and the API answers `idempotency_key_reused`.
 - **Weight:** `weight_confirmed` is part of the request, so after the confirmed ticket loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again.
 - When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.

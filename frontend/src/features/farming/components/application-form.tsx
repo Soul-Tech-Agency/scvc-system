@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, Info, Plus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -107,6 +106,7 @@ import {
   type DoseUnit,
 } from "@/lib/units";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { REGISTER_APPLICATION_PATH, useRegisterApplication } from "../api/applications";
@@ -789,7 +789,7 @@ function PickerStates() {
 }
 
 function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => applicationFormSchema(today), [today]);

@@ -26,6 +26,7 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
             }))
             .collect::<Vec<_>>(),
         "status": purchase.status().as_str(),
+        "purchase_request_id": purchase.purchase_request_id(),
         "created_at": purchase.created_at(),
     })
 }
@@ -35,6 +36,7 @@ pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a InputPurchase>) -> Labe
     for purchase in purchases {
         ids.partners.push(purchase.supplier_id());
         ids.categories.push(purchase.category_id());
+        ids.purchase_requests.extend(purchase.purchase_request_id());
         ids.products
             .extend(purchase.items().iter().map(|item| item.product_id()));
         ids.titles.push(TitleOrigin::InputPurchase(purchase.id()));

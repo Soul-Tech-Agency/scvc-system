@@ -294,7 +294,7 @@ describe("values read again after a lost answer", () => {
     await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
     expect(world.sent[1]).toEqual(world.sent[0]);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect(await screen.findByText(/^Passa do que falta fixar/)).toBeInTheDocument();
     expect(world.sent).toHaveLength(2);
   });

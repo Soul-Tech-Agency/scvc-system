@@ -111,7 +111,7 @@ impl StagedRefusal {
     pub fn other_target() -> UseCaseError {
         DomainError::Invalid {
             field: "upload_id",
-            message: "Este envio é de outro arquivo ou registro. Selecione o arquivo de novo."
+            message: "Este envio é de outro arquivo ou registro. Escolha o arquivo de novo."
                 .to_string(),
         }
         .into()

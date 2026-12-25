@@ -105,7 +105,7 @@ The dialog's contract line is the sentence-like name of `contract.md`, "How a co
 | 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the dialog, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the dialog, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver o contrato", in another tab, and the button "Registrar como novo"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the dialog, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver o contrato", in another tab, and the button "Registrar outro"; what was typed stays |
 | Success | the dialog closes and the toast "Fixação registrada." |
 
 ## Sending again
@@ -114,7 +114,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the contract (`/fixations` and the contract's id), so another contract has its own.
 - After a lost answer the contract is read again, and the line under the title shows what is left now. The fields keep the contract as it was when sent, so the same quantity goes again even when nothing is left: if the first try was saved, the API says so.
-- After an earlier record, `fixation_exceeds_contract` or "Atualizar", the fields follow the contract as it is now. "Registrar como novo" then refuses a quantity above what is left, before sending.
+- After an earlier record, `fixation_exceeds_contract` or "Atualizar", the fields follow the contract as it is now. "Registrar outro" then refuses a quantity above what is left, before sending.
 - The dialog doesn't close while the fixation is going. If the page itself is left, the answer comes in a toast.
 
 ## Responsive
@@ -126,7 +126,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - `role="dialog"` with the title as its name and the contract's line as its description; the info line is read after the description and is `role="status"`; an error `Alert` after a submit has `role="alert"`.
 - Focus starts in the quantity and returns to the button or menu item that opened the dialog.
 - "Usar o que falta" is named "Usar o que falta fixar: 9.000,00 sc". The primary button is "Registrar fixação", never "Salvar".
-- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar como novo", when they are shown.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

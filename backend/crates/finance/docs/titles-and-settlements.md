@@ -155,8 +155,8 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `idempotency_key_reused` | 422 | A tentativa anterior já foi salva. Confira na lista antes de registrar outro. | a register with a key that saved another body |
-| `idempotency_record_removed` | 422 | Este registro já tinha sido salvo e depois foi removido. | a register with the key of a record removed, reversed or purged since |
+| `idempotency_key_reused` | 422 | O registro anterior já foi salvo. Confira na lista antes de registrar outro. | a register with a key that saved another body |
+| `idempotency_record_removed` | 422 | Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro. | a register with the key of a record removed, reversed or purged since |
 | `title_generated` | 422 | Esta conta foi gerada por uma operação e não pode ser removida por aqui. Desfaça a operação. | title `remove` or `purge` of a generated title |
 | `title_has_settlements` | 422 | A conta já tem baixas. Estorne as baixas antes. | changing the installments, removing, or revaluing a title with settlements (title, withdrawal, freight, fixation, and sale usecases) |
 | `title_has_settlements` | 422 | Estorne o Não cobrado antes. | the same paths when the blocking title, receivable or payable, has a live `not_charged` or `creditor_forgave` (NC-19): cancel, revert, remove, or change the amount, carrier or partner |

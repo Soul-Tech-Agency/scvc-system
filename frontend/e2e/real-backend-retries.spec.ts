@@ -5,7 +5,19 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomCpf, randomMobile } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
+import {
+  BACKEND_LOG,
+  codeFor,
+  codesSent,
+  hasNewCode,
+  logInViaApi,
+  newPerson,
+  registerViaApi,
+  typeCode,
+  waitForAuthLimit,
+  type Person,
+} from "./support/real-backend";
+import { checkTheCompanyLater } from "./support/session-ends";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -13,7 +25,7 @@ const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3188";
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const ROUNDS = [
   { reload: false, saved: 1 },
   { reload: true, saved: 2 },
@@ -68,6 +80,7 @@ async function setup(page: Page, kind: "grain_merchant" | "farm" = "grain_mercha
   await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
   page.on("dialog", (dialog) => void dialog.accept());
   return {
+    person,
     accountId,
     companyId,
     newCompany,
@@ -135,7 +148,7 @@ async function sendTwice(
   await expect(page.getByText(reload ? afterReload : ALREADY_SAVED)).toBeVisible();
 }
 
-const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registrar como novo" }).click();
+const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registrar outro" }).click();
 
 async function fillSettlement(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
@@ -166,6 +179,70 @@ test("a bill whose answer was lost is saved once, also after a reload", async ({
   await registerAsNew(page);
   await expect(page.getByText("Conta a pagar registrada.")).toBeVisible();
   expect(await world.titles()).toBe(3);
+});
+
+async function signInAgain(page: Page, person: Person) {
+  const signIn = page.url();
+  const seen = codesSent(person.id, "login");
+  for (let attempt = 0; ; attempt += 1) {
+    await waitForAuthLimit();
+    await open(page, signIn);
+    await page.getByRole("textbox", { name: "E-mail ou celular" }).fill(person.email);
+    const asked = page.waitForResponse(
+      (response) => response.url().endsWith("/auth/codes") && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Receber código" }).click();
+    const status = (await asked).status();
+    if (status !== 429) {
+      expect(status).toBe(202);
+      if (await hasNewCode(person.id, seen)) break;
+    }
+    expect(attempt, "the login code was held back on every attempt").toBeLessThan(2);
+    await page.waitForTimeout(65_000);
+  }
+  await typeCode(page, await codeFor(person.id, "login", seen));
+}
+
+test("a bill sent again after the session ended during its save is saved once", async ({ page }) => {
+  test.setTimeout(300_000);
+  const world = await setup(page);
+  const fill = async () => {
+    await page.getByRole("textbox", { name: "Descrição" }).fill("Energia de setembro");
+    await chooseEnergia(page);
+    await page.getByRole("textbox", { name: "Valor total" }).fill("1.840,00");
+  };
+  const submit = page.getByRole("button", { name: "Registrar conta a pagar" });
+  await open(page, "/financeiro/contas-a-pagar/nova");
+  await fill();
+
+  const answers: number[] = [];
+  let lose = () => {};
+  const lost = new Promise<void>((resolve) => (lose = resolve));
+  await page.route(
+    `${API_URL}/titles`,
+    async (route) => {
+      answers.push((await route.fetch()).status());
+      await lost;
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await submit.click();
+  await expect.poll(() => answers).toEqual([201]);
+  await waitForAuthLimit();
+  const ended = await page.context().request.delete(`${API_URL}/auth/sessions/current`, { headers: { Origin: ORIGIN } });
+  expect(ended.ok(), await ended.text()).toBe(true);
+  await checkTheCompanyLater(page);
+  await expect(page).toHaveURL(/\/entrar\?retorno=.*motivo=sessao$/);
+  lose();
+  await expect(page.getByText(LOST)).toBeVisible();
+
+  await signInAgain(page, world.person);
+  await expect(page).toHaveURL(/\/financeiro\/contas-a-pagar\/nova/, { timeout: 15_000 });
+  await fill();
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: ALREADY_SAVED })).toBeFocused();
+  expect(await world.titles()).toBe(1);
 });
 
 test("a baixa whose answer was lost pays once, also after a reload", async ({ page }) => {
