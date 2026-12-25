@@ -2022,3 +2022,26 @@ async fn a_comparison_outside_a_condition_is_a_bad_request(pool: PgPool) {
     }
     assert_eq!(api.rows().await, 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_percent_follows_the_unit_of_a_choice_of_fixed_numbers(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    let fixed = |text: &str| json!({ "const": text });
+    let tier = function(
+        "if",
+        &[compared("gt", &soy, &fixed("50")), fixed("0.5"), fixed("0")],
+    );
+    let share = op("div", &[cash(), op("mul", &[cash(), fixed("4")])]);
+    let of_the_share = formatted("percent", function("max", &[share, tier.clone()]));
+    let in_money = formatted("percent", function("max", &[cash(), tier]));
+
+    let (status, body) = api.preview(json!({ "card": of_the_share })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["value"], "50.00");
+    assert_eq!(body["data"]["warnings"], json!([]));
+    let (status, body) = api.put(0, &[in_money]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error(&body, "field"), "cards/0/format");
+}

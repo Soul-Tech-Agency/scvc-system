@@ -885,6 +885,54 @@ async fn the_unit_of_a_function_comes_from_its_shape() {
         (choice(&money, &soy, &k, &k), Unit::None, two_units.clone()),
         (
             function("max", &args(&[&money, &choice(&soy, &k, &k, &k)])),
+            Unit::Brl,
+            vec![],
+        ),
+        (
+            choice(
+                &soy,
+                &k,
+                &money,
+                &choice(&soy, &k, &k, &choice(&soy, &k, &k, &k)),
+            ),
+            Unit::Brl,
+            vec![],
+        ),
+        (
+            function("max", &args(&[&money, &choice(&money, &soy, &k, &k)])),
+            Unit::Brl,
+            two_units.clone(),
+        ),
+        (
+            function(
+                "min",
+                &args(&[
+                    &money,
+                    &function(
+                        "round",
+                        &args(&[&op("mul", &args(&[&k, &choice(&soy, &k, &k, &k)])), &k]),
+                    ),
+                    &function(
+                        "if_error",
+                        &args(&[&function("abs", &args(&[&choice(&soy, &k, &k, &k)])), &k]),
+                    ),
+                ]),
+            ),
+            Unit::Brl,
+            vec![],
+        ),
+        (
+            choice(&money, &choice(&soy, &k, &k, &k), &k, &k),
+            Unit::None,
+            vec![],
+        ),
+        (
+            function("max", &args(&[&money, &choice(&k, &k, &k, &soy)])),
+            Unit::None,
+            two_units.clone(),
+        ),
+        (
+            op("add", &args(&[&money, &choice(&soy, &k, &k, &k)])),
             Unit::None,
             vec![Unit::Brl, Unit::None],
         ),
@@ -1013,5 +1061,24 @@ async fn a_missing_figure_anywhere_in_a_function_gives_the_card_its_state() {
                 "{formula}"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn a_choice_of_fixed_numbers_beside_a_balance_is_in_money() {
+    let world = World::new();
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    for (limit, expected) in [("1000", "1000.00"), ("50", "50000.00")] {
+        let condition = compared("gt", &soy, &fixed(limit));
+        let tier = function("if", &[condition, fixed("50000"), fixed("0")]);
+
+        assert_eq!(
+            state(&world, card(function("max", &[cash(), tier]))).await,
+            CardState::Ok {
+                shown: Shown::Value(expected.to_string()),
+                unit: Unit::Brl,
+                mixed_units: vec![],
+            }
+        );
     }
 }

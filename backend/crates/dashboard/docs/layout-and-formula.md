@@ -83,7 +83,7 @@ The name is stored, so a formula reopens as it was written.
 | `round` | value, `{ "const": "0" }` to `"6"` | half away from zero; the only rounding before the answer | kept |
 
 - `cmp` is `eq`, `ne`, `lt`, `le`, `gt` or `ge`, between exact values, only as the first argument of `if`.
-- **Common unit:** a side without any figure takes the unit of the others, with no warning; the rest follow `add`. A side with a figure only in the condition of an `if` is not a side of fixed numbers. All sides fixed: no unit. The unit and the warning come from the shape, never from the side chosen.
+- **Common unit:** a side made only of fixed numbers takes the unit of the others, with no warning of its own; the rest follow `add`. Only the values count: an `if` between two fixed numbers is fixed whatever its condition compares, also inside another function or operation. A condition that mixes units still warns. All sides fixed: no unit. The unit and the warning come from the shape, never from the side chosen.
 - **A figure without permission, unavailable, failed or without harvest** gives the card that state wherever it is: in the condition, in the side not chosen or inside `if_error`. `Formula::metrics()` walks all of them, and every check uses it.
 - A division by zero or a value too large in the side not chosen does not matter; in the condition it does. With two problems, the first in the order of the args is the card's, and `if_error` looks only at that one.
 - A formula with a function never answers `lines`: a current-harvest leaf in it names its `season`, even alone.

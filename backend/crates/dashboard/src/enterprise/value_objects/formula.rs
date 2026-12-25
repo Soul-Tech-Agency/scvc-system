@@ -327,6 +327,18 @@ impl Formula {
         }
     }
 
+    /// Whether the value is made only of fixed numbers, whatever a condition compares.
+    fn is_fixed(&self) -> bool {
+        match self {
+            Self::Metric(_) => false,
+            Self::Constant(_) => true,
+            Self::If {
+                then, otherwise, ..
+            } => then.is_fixed() && otherwise.is_fixed(),
+            _ => self.parts().into_iter().all(Self::is_fixed),
+        }
+    }
+
     pub fn single_metric(&self) -> Option<MetricLeaf> {
         match self {
             Self::Metric(leaf) => Some(*leaf),
@@ -415,15 +427,17 @@ fn common_unit<'a>(
     sides: impl IntoIterator<Item = &'a Formula>,
     of: &impl Fn(&MetricLeaf) -> Unit,
 ) -> ResultUnit {
-    let measured: Vec<ResultUnit> = sides
-        .into_iter()
-        .filter(|side| !side.metrics().is_empty())
-        .map(|side| side.unit(of))
-        .collect();
-    if measured.is_empty() {
-        return ResultUnit::of(Unit::None);
-    }
-    ResultUnit::combine(Operator::Add, measured)
+    let (fixed, measured): (Vec<&Formula>, Vec<&Formula>) =
+        sides.into_iter().partition(|side| side.is_fixed());
+    let units = |sides: Vec<&Formula>| -> Vec<ResultUnit> {
+        sides.into_iter().map(|side| side.unit(of)).collect()
+    };
+    let common = if measured.is_empty() {
+        ResultUnit::of(Unit::None)
+    } else {
+        ResultUnit::combine(Operator::Add, units(measured))
+    };
+    units(fixed).into_iter().fold(common, ResultUnit::warned_by)
 }
 
 fn folded(
@@ -927,6 +941,60 @@ mod tests {
             let args = vec![self.formula(left), self.formula(leaves - left)];
             operation(operator, args)
         }
+    }
+
+    /// Puts figures in every condition, and answers how many there are.
+    fn compare_figures(formula: &mut Formula, left: MetricLeaf, right: MetricLeaf) -> usize {
+        match formula {
+            Formula::Metric(_) | Formula::Constant(_) => 0,
+            Formula::Operation { args, .. } | Formula::Aggregate { args, .. } => args
+                .iter_mut()
+                .map(|arg| compare_figures(arg, left, right))
+                .sum(),
+            Formula::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                condition.left = Formula::Metric(left);
+                condition.right = Formula::Metric(right);
+                1 + compare_figures(then, left, right) + compare_figures(otherwise, left, right)
+            }
+            Formula::IfError { value, fallback } => {
+                compare_figures(value, left, right) + compare_figures(fallback, left, right)
+            }
+            Formula::Absolute(value) | Formula::Round { value, .. } => {
+                compare_figures(value, left, right)
+            }
+        }
+    }
+
+    #[test]
+    fn a_random_value_of_fixed_numbers_takes_the_other_unit_whatever_its_conditions_compare() {
+        let leaf = |metric| MetricLeaf::new(metric, Params::default(), FIELD).unwrap();
+        let (money, count) = (leaf(Metric::AccountBalance), leaf(Metric::NegativeCount));
+        let unit = |formula: &Formula| {
+            formula.unit(&|leaf| match leaf.metric() {
+                Metric::AccountBalance => Unit::Brl,
+                _ => Unit::Count,
+            })
+        };
+        let mut random = Random(0x2545_F491_4F6C_DD1D);
+        let mut with_a_condition = 0;
+        for _ in 0..5_000 {
+            let mut fixed = random.formula(8);
+            for (right, warning) in [(money, vec![]), (count, vec![Unit::Brl, Unit::Count])] {
+                let conditions = compare_figures(&mut fixed, money, right);
+                let warning = if conditions == 0 { vec![] } else { warning };
+                for function in [Aggregate::Smallest, Aggregate::Largest] {
+                    let args = vec![fixed.clone(), Formula::Metric(money)];
+                    let result = unit(&Formula::aggregate(function, args, FIELD).unwrap());
+                    assert_eq!((result.unit, result.mixed), (Unit::Brl, warning.clone()));
+                }
+                with_a_condition += conditions.min(1);
+            }
+        }
+        assert!(with_a_condition > 500, "{with_a_condition}");
     }
 
     #[test]
