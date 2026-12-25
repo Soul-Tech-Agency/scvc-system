@@ -50,7 +50,7 @@ function RequestNotice({ request, kind }: { request: PurchaseRequest; kind: Expe
           <AlertDescription className="flex flex-col items-start gap-3">
             <p>{OTHER_FORM[kind].text}</p>
             {rights[other] ? (
-              <Button asChild variant="outline" className="text-foreground max-md:h-11 max-md:w-full">
+              <Button asChild variant="outline" className="text-foreground no-underline! max-md:h-11 max-md:w-full">
                 <Link href={launchHref(other, request.id)}>{OTHER_FORM[kind].button}</Link>
               </Button>
             ) : null}
@@ -89,7 +89,7 @@ function Blocked({ request }: { request: PurchaseRequest }) {
             ? "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo."
             : "Marque a compra no pedido antes de lançar a despesa."}
         </p>
-        <Button asChild variant="outline" className="text-foreground max-md:h-11">
+        <Button asChild variant="outline" className="text-foreground no-underline! max-md:h-11">
           <Link href={requestHref(request.id)}>{SEE_REQUEST}</Link>
         </Button>
       </AlertDescription>

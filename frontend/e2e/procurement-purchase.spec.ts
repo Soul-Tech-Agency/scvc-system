@@ -4,7 +4,7 @@ import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/te
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aMark, cameras } from "@/features/procurement/test/factories";
 import { aTask } from "@/features/tasks/test/factories";
-import { aPartner, errorBody, pageOf } from "@/test/factories";
+import { aPartner, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
@@ -28,7 +28,7 @@ async function open(page: Page, path: string, request: () => PurchaseRequest, ha
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...handlers,
-    ...signedIn(),
+    ...signedIn({ user: aUser({ name: "Ana Souza" }) }),
     "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
     "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: ["Loja A"] } }),
     "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: ["Ana"] } }),
@@ -66,10 +66,15 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   await expect(page.getByText("R$ 2.080,00").first()).toBeVisible();
   await expectAccessible(page);
 
-  const choose = page.getByRole("button", { name: "Escolher a Loja A" }).first();
-  await choose.focus();
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page.getByRole("button", { name: "Loja A", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog", { name: "Loja A", exact: true }).getByRole("button", { name: "Escolher esta" }).focus();
+  } else {
+    await page.getByRole("button", { name: "Escolher a Loja A" }).focus();
+  }
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Escolher a Loja A?" });
   await expect(dialog).toBeVisible();
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Escolher esta" }).focus();

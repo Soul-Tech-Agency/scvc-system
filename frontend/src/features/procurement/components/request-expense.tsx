@@ -109,7 +109,7 @@ export function RequestExpense({
           ))}
         </div>
         <div className="flex flex-wrap gap-2 max-md:flex-col">
-          <Button asChild className="max-md:h-11">
+          <Button asChild className="no-underline! hover:text-primary-foreground! max-md:h-11">
             <Link href={launchHref(kind, request.id)}>Lançar despesa</Link>
           </Button>
           {rights[other] ? (

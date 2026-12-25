@@ -653,7 +653,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             <CircleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{refusal}</p>
-              <Button asChild variant="outline" className="text-foreground max-md:h-11">
+              <Button asChild variant="outline" className="text-foreground no-underline! max-md:h-11">
                 <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
               </Button>
             </AlertDescription>

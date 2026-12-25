@@ -397,7 +397,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                     {TITLE_FORM_TEXTS.seeTitle}
                   </Link>
                 ) : preset ? (
-                  <Button asChild variant="outline" className="mt-2 text-foreground max-md:h-11">
+                  <Button asChild variant="outline" className="mt-2 text-foreground no-underline! max-md:h-11">
                     <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
                   </Button>
                 ) : null}

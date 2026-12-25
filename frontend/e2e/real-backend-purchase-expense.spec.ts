@@ -75,7 +75,8 @@ test("from a task's request to its paid expense", async ({ page }) => {
   const category = (await call<Row[]>(request, "get", company, "/categories?per_page=100")).find((row) => row.name === "Energia");
   expect(category).toBeTruthy();
   const area = await call<Row>(request, "post", company, "/areas", { name: "Segurança QA" });
-  const task = await call<Row>(request, "post", company, "/tasks", { title: "Cotação das câmeras", area_id: area.id });
+  const me = await call<Row>(request, "get", company, "/me");
+  const task = await call<Row>(request, "post", company, "/tasks", { title: "Cotação das câmeras", area_id: area.id, responsibles: [{ kind: "member", id: me.id }] });
   const purchase = await call<Row>(request, "post", company, "/purchase-requests", {
     item: "Câmera externa",
     quantity: "8",
