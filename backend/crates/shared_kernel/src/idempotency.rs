@@ -50,7 +50,7 @@ impl Attempt {
         } else {
             Err(DomainError::Rule {
                 code: "idempotency_key_reused",
-                message: "A tentativa anterior foi salva com outros dados. \
+                message: "A tentativa anterior já foi salva. \
                           Confira na lista antes de registrar outro."
                     .to_string(),
             }
@@ -157,7 +157,7 @@ mod tests {
         matches!(
             result,
             Err(UseCaseError::Domain(DomainError::Rule { code: "idempotency_key_reused", message }))
-                if message == "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro."
+                if message == "A tentativa anterior já foi salva. Confira na lista antes de registrar outro."
         )
     }
 
