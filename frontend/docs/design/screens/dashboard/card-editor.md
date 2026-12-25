@@ -74,7 +74,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 | Período | charts by month | Últimos 6 meses (default) · Últimos 12 meses | `ready.options.months` |
 | Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
 
-- Only the options that the chart takes are sent. A stored choice whose name the member can't see is "nome oculto" and stays as it is.
+- Only the options that the chart takes are sent. A stored choice whose name the member can't see is "nome oculto" and stays as it is; the category of someone who can't see payroll is gone only when the preview says so.
 - **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category, "{gráfico} · {produto} · {safra}" in the grain charts. The size starts at "Médio". "Formato" is not shown.
 - Going to "Gráfico" and back keeps the formula typed.
 - **Preview:** the chart itself, whole, by `POST /dashboard/charts/preview`, asked at each choice. The preview of a number has no past months.

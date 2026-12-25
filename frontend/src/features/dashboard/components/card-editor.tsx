@@ -76,7 +76,10 @@ function OpenedEditor({
   const accounts = useCan("account:read");
   const products = useCan("product:read");
   const harvests = useCan("harvest:read");
-  const categories = useCan("category:read");
+  const readsCategories = useCan("category:read");
+  const readsPayrollSummary = useCan("payroll_summary:read");
+  const readsPayroll = useCan("payroll:read");
+  const categories = readsCategories && (readsPayrollSummary || readsPayroll);
   const readable = useMemo<ReadableChoices>(
     () => ({ accounts, products, harvests, categories }),
     [accounts, products, harvests, categories],

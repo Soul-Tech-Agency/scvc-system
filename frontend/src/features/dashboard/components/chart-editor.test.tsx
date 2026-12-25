@@ -9,7 +9,7 @@ import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { ChartCard } from "../api/chart-types";
 import type { LayoutInput } from "../api/types";
-import { aChartCard, catalogWithCharts, FUEL } from "../test/chart-factories";
+import { aChartCard, aChartValue, catalogWithCharts, FUEL } from "../test/chart-factories";
 import { aCard, cardId, IDS } from "../test/dashboard-factories";
 import { fakeDashboard } from "../test/dashboard-server";
 import { CardEditor } from "./card-editor";
@@ -262,6 +262,23 @@ describe("a stored chart", () => {
     await waitFor(() =>
       expect(savedCards(fake)?.[0]).toMatchObject({ ready: { options: { months: 6, category_id: FUEL } } }),
     );
+  });
+
+  it("takes a category that the member can't see for hidden, and for gone only when the server says so", async () => {
+    const fake = withCharts([aChartCard("category_by_month", { title: "Folha" })]);
+    const hidden = restrictedTo("finance_report:read", "category:read");
+    fake.chart = () => aChartValue(null, { state: "no_permission", unit: null });
+    const first = open(cardId(1), hidden);
+    await waitFor(() => expect(preview()).toHaveTextContent("Sem permissão para ver este dado."));
+    expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("nome oculto");
+    expect(screen.queryByText("Esta categoria não existe mais. Escolha outra.")).not.toBeInTheDocument();
+    first.unmount();
+    fake.chart = () => aChartValue(null, { state: "unavailable", unit: null, reason: { code: "not_found" } as never });
+    const { user } = open(cardId(1), hidden);
+    expect(await screen.findByText("Esta categoria não existe mais. Escolha outra.")).toBeInTheDocument();
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAttribute("aria-invalid", "true"));
+    expect(fake.callsTo("save")).toHaveLength(0);
   });
 
   it("says that the name of its account is hidden, and keeps it", async () => {

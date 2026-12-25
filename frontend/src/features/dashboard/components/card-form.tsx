@@ -149,8 +149,13 @@ export function CardEditorForm({
   const cache = useDashboardCache();
   const save = useSaveDashboard();
   const opening = start.draft ?? start.saved;
+  const [goneCategory, setGoneCategory] = useState<string | null>(null);
+  const readableFor = ({ categoryId }: ChartChoice): ReadableChoices => ({
+    ...readable,
+    categories: readable.categories || (goneCategory !== null && goneCategory === categoryId),
+  });
   const form = useForm<CardForm>({
-    resolver: zodResolver(cardFormSchema((choice) => goneChoices(choice, catalog, readable))),
+    resolver: zodResolver(cardFormSchema((choice) => goneChoices(choice, catalog, readableFor(choice)))),
     defaultValues: start.saved,
     mode: "onTouched",
     shouldFocusError: false,
@@ -182,6 +187,9 @@ export function CardEditorForm({
   const ready = isChart ? choiceToReady(choice) : null;
   const chart = useChartPreview(ready);
   const chartError = chart.isFetching ? null : chart.error;
+  if (ready?.options.category_id && chart.data?.data.state === "unavailable" && goneCategory !== choice.categoryId) {
+    setGoneCategory(choice.categoryId);
+  }
 
   const [notice, setNotice] = useState<Notice | null>(start.draft ? "restored" : null);
   const [isFull, setIsFull] = useState(false);
@@ -399,7 +407,7 @@ export function CardEditorForm({
                 control={control}
                 choice={choice}
                 catalog={catalog}
-                readable={readable}
+                readable={readableFor(choice)}
                 refusalOf={(name) => (fieldOf(chartError) === name ? errorMessage(chartError) : undefined)}
                 onChange={changeChoice}
               />
