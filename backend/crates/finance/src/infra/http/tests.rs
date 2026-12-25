@@ -2140,6 +2140,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/settlements",
                     "/transactions",
                     "/intercompany-payments",
+                    "/accounts/{id}/transfer",
                 ]
                 .contains(&path.as_str())
                     && method == "post"

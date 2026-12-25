@@ -44,7 +44,7 @@ pub(super) fn user(user_id: Uuid, company_id: Uuid, granted: &[&str]) -> Actor {
     Actor::user(None, user_id, company_id, false, permissions(granted))
 }
 
-fn permissions(granted: &[&str]) -> BTreeSet<String> {
+pub(super) fn permissions(granted: &[&str]) -> BTreeSet<String> {
     granted.iter().map(|name| name.to_string()).collect()
 }
 
