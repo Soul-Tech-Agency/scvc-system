@@ -10297,9 +10297,14 @@ mod tests {
         };
         let (status, _, area) = send("/areas", json!({ "name": "Barracão" })).await;
         assert_eq!(status, StatusCode::CREATED, "{area}");
+        let (_, _, me) = api.call("GET", "/me", Some(&session), None, None).await;
         let (status, _, task) = send(
             "/tasks",
-            json!({ "title": "Trocar a correia", "area_id": area["data"]["id"] }),
+            json!({
+                "title": "Trocar a correia",
+                "area_id": area["data"]["id"],
+                "responsible_ids": [me["data"]["id"]]
+            }),
         )
         .await;
         assert_eq!(status, StatusCode::CREATED, "{task}");

@@ -188,7 +188,8 @@ test.describe("#81 files sent in parts against the real API", () => {
   test("a file of a task: cut by the network, resumed after a reload, then removed", async ({ page }) => {
     const session = await owner(page);
     const area = await created(session, "/areas", { name: "Pátio E2E" });
-    const task = await created(session, "/tasks", { title: "Trocar a correia", area_id: area });
+    const me = await call(session, "get", "/me");
+    const task = await created(session, "/tasks", { title: "Trocar a correia", area_id: area, responsible_ids: [me.data.id] });
     const seen = watch(page);
     await open(page, `/tarefas/${task}`);
     const file = pdf("orcamento.pdf", 5);
