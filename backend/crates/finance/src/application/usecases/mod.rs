@@ -414,7 +414,7 @@ async fn add_missing_system_categories(
             .categories
             .by_name(actor.company_id(), key.name())
             .await?;
-        let (change, action) = match existing {
+        match existing {
             Some(stored) if stored.can_become(key) => {
                 let mut category = stored.clone();
                 category.become_system(key);
@@ -427,7 +427,8 @@ async fn add_missing_system_categories(
                 .before(category_json(&stored))
                 .after(category_json(&category))
                 .personal_fields(["/name"]);
-                (Stored::Changed(category), action)
+                changes.categories.push(Stored::Changed(category));
+                changes.actions.push(action);
             }
             existing => {
                 let category = match existing {
@@ -441,11 +442,12 @@ async fn add_missing_system_categories(
                     category.id(),
                 )
                 .after(category_json(&category));
-                (Stored::New(category), action)
+                repositories
+                    .categories
+                    .ensure_system(&category, &action)
+                    .await?;
             }
-        };
-        changes.categories.push(change);
-        changes.actions.push(action);
+        }
     }
     if !changes.categories.is_empty() {
         repositories.unit_of_work.commit(changes).await?;

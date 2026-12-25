@@ -22,7 +22,7 @@ use crate::application::usecases::settlement::register::{
 };
 use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
-use crate::application::usecases::{Ports, Repositories, system_category_of};
+use crate::application::usecases::{Ports, Repositories, ensure_categories, system_category_of};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
@@ -8748,6 +8748,47 @@ async fn two_first_uses_at_once_share_the_one_system_category(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!((saved, audited), (500, 500));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_first_reads_at_once_add_the_missing_system_categories_once(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let companies: Vec<Uuid> = (0..100).map(|_| Uuid::now_v7()).collect();
+
+    for company_id in &companies {
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES (gen_random_uuid(), $1, 'Arrendamento', 'expense', now())",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let actor = Actor::system(None, *company_id);
+        let (first, second) = tokio::join!(
+            ensure_categories(&pg.repositories, &actor),
+            ensure_categories(&pg.repositories, &actor),
+        );
+        first.unwrap();
+        second.unwrap();
+    }
+
+    let saved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.categories
+         WHERE company_id = ANY($1) AND system_key IS NOT NULL",
+    )
+    .bind(&companies)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events
+         WHERE payload->'payload'->>'action' = 'finance.category.register_system'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((saved, audited), (600, 600));
 }
 
 #[sqlx::test(migrations = false)]
