@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -503,27 +503,30 @@ const FIGURES: &str = "With its `quality_items` (a sale contract's classificatio
         content = RegisterContractBody,
         description = "Without `number`, the contract gets the next number of its kind and year (`NNN/AAAA`, the year of the registration in Brasília time) when it is saved, so it may be a later one than `finance_contract_next_number` answered; with `number`, it keeps the typed one, trimmed. A sale contract without `quality_items` starts with a copy of its product's classification standard (none when the product has none); with them, it takes those (an empty list for none), in the shape of `finance_quality_standard_update`'s `items`. A purchase contract takes no `quality_items`. `brokerage` sets the broker (any partner of the company), his commission (`rate`: `per_sack` or `fixed` in cents, or `percentage` as a decimal string with up to 2 places), and the payment date agreed with him (`due_on`, optional); the company pays every commission. `additional_buyer_ids` (only a `fixed` sale contract without a barter part): up to 9 other partners of the company, besides the principal `partner_id`, whose sales may be allocated to the contract; no repeated id and never the principal"
     ),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per contract, sent again with every retry of the same request. For 7 days, the same key and body answer the contract the first request saved, and save nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the contract the first request saved, as it is now, or as it was registered for a caller without `contract:read`; nothing is saved", body = ContractBody),
         (status = 201, description = "The contract, open, with its `number` and its `brokerage`; a `fixed` commission is earned at once and, with a `due_on`, becomes the broker's payable (`Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`, in the category `Comissão de corretagem`)", body = ContractBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The partner, an additional buyer, the broker, the product, or the harvest doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another contract of the same kind, not removed, has the typed number, compared trimmed and without case (`contract_number_in_use`), or the next number was taken at the same time too often (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract (\"Só contratos de venda têm padrão de classificação.\") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`)", body = ErrorBody),
+        (status = 422, description = "A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract (\"Só contratos de venda têm padrão de classificação.\") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`); the `Idempotency-Key` already saved a contract with another body, or one changed since or with a barter part for a caller without `contract:read` (`idempotency_key_reused`), or that contract was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterContractBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterContractBody>,
 ) -> Result<(StatusCode, Json<ContractBody>), UseCaseError> {
     let response =
         RegisterContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterContractRequest {
+                    retry,
                     kind: body.kind,
                     number: body.number,
                     partner_id: body.partner_id,
@@ -546,8 +549,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(ContractBody {
             data: ContractData::new(&response.data, &response.labels),
         }),

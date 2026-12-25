@@ -14,6 +14,12 @@ use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
 
+/// The permission of a case only an owner may send.
+const OWNER: &str = "owner";
+
+/// The registers an integration key can't call.
+const USERS_ONLY: [&str; 2] = ["/partner-contracts", "/shareholder-reference-prices"];
+
 /// A register that can be repeated, with everything it writes.
 struct Case {
     uri: &'static str,
@@ -26,7 +32,17 @@ struct Case {
 
 impl Case {
     fn clerk(&self, http: &Http) -> Actor {
-        user(Uuid::now_v7(), http.kit.company_id, &[self.permission])
+        self.sender(Uuid::now_v7(), http.kit.company_id)
+    }
+
+    fn sender(&self, user_id: Uuid, company_id: Uuid) -> Actor {
+        Actor::user(
+            None,
+            user_id,
+            company_id,
+            self.permission == OWNER,
+            permissions(&[self.permission]),
+        )
     }
 
     async fn post(
@@ -62,7 +78,8 @@ impl Case {
     }
 
     /// The rows of every table the register may write, but the keys: its own, titles, months of
-    /// taxes withheld, settlements, transactions, and the outbox.
+    /// taxes withheld, settlements, transactions, brokerages, commissions, contracts'
+    /// classification, categories, and the outbox.
     async fn rows(&self, http: &Http) -> Vec<i64> {
         let mut rows = Vec::new();
         for table in [
@@ -71,6 +88,10 @@ impl Case {
             "finance.monthly_withholdings",
             "finance.settlements",
             "finance.transactions",
+            "finance.brokerages",
+            "finance.commissions",
+            "finance.contract_quality_items",
+            "finance.categories",
             "outbox.events",
         ] {
             let sql = format!("SELECT count(*) FROM {table}");
@@ -229,19 +250,26 @@ impl Case {
         other: &Http,
     ) {
         let (key, caller) = (Some(Uuid::now_v7()), Uuid::now_v7());
-        let granted = &[self.permission];
         let company = http.kit.company_id;
-        let integration = Actor::integration(None, caller, company, permissions(granted));
+        let integration =
+            Actor::integration(None, caller, company, permissions(&[self.permission]));
 
-        let first = self.saved(http, &user(caller, company, granted), key).await;
-        let second = self.saved(http, &integration, key).await;
+        let first = self.saved(http, &self.sender(caller, company), key).await;
         let third = elsewhere
-            .saved(other, &user(caller, other.kit.company_id, granted), key)
+            .saved(other, &elsewhere.sender(caller, other.kit.company_id), key)
             .await;
+        let (status, second) = self.post(http, &integration, key, &self.body).await;
 
-        assert_ne!(first["data"]["id"], second["data"]["id"]);
         assert_ne!(first["data"]["id"], third["data"]["id"]);
-        assert_eq!(http.keys().await, 3);
+        if USERS_ONLY.contains(&self.uri) {
+            assert!(status.is_client_error(), "{second}");
+            assert!(second["data"].is_null());
+            assert_eq!(http.keys().await, 2);
+        } else {
+            assert_eq!(status, StatusCode::CREATED, "{second}");
+            assert_ne!(first["data"]["id"], second["data"]["id"]);
+            assert_eq!(http.keys().await, 3);
+        }
     }
 }
 
@@ -1044,4 +1072,333 @@ async fn the_key_of_a_purchase_undone_since_is_refused(pool: PgPool) {
     let refused = case.refused(&http, &clerk, key, &case.body).await;
 
     assert_eq!(refused, "idempotency_record_removed");
+}
+
+/// A sale contract with a broker whose commission is owed at once, so it comes with a payable.
+async fn contract(http: &Http) -> Case {
+    let body = |sacks: i64| {
+        json!({
+            "kind": "sale", "partner_id": http.kit.buyer, "product_id": http.kit.soybean.id,
+            "harvest_id": http.kit.harvest.id, "quantity": sacks * SACK,
+            "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+            "pricing": "fixed", "price_per_sack": 13_000, "payment_modality": "term",
+            "payment_term_days": 30,
+            "quality_items": [{
+                "name": "Umidade",
+                "limit": {
+                    "kind": "maximum", "value": "13", "unit": "percent", "allowed": null,
+                    "text": null
+                }
+            }],
+            "brokerage": {
+                "broker_id": http.kit.broker, "rate": { "kind": "fixed", "value": 50_000 },
+                "due_on": "2026-06-30"
+            }
+        })
+    };
+    Case {
+        uri: "/contracts",
+        permission: "contract:create",
+        table: "finance.contracts",
+        body: body(1_000),
+        other: body(1_100),
+    }
+}
+
+async fn with_shareholder(http: &Http) {
+    owner_calls(
+        http,
+        Method::PATCH,
+        "/finance/settings",
+        json!({ "shareholder_ids": [http.kit.producer] }),
+    )
+    .await;
+}
+
+async fn partner_contract(http: &Http) -> Case {
+    with_shareholder(http).await;
+    let body = |price: i64| {
+        json!({
+            "seller_id": http.kit.producer, "buyer_id": http.kit.buyer,
+            "product_id": http.kit.soybean.id, "harvest_id": http.kit.harvest.id,
+            "quantity": 1_000 * SACK, "price_per_sack": price,
+            "delivery_from": "2026-03-01", "delivery_until": "2026-05-31"
+        })
+    };
+    Case {
+        uri: "/partner-contracts",
+        permission: "partner_contract:create",
+        table: "finance.partner_contracts",
+        body: body(13_000),
+        other: body(13_100),
+    }
+}
+
+async fn service_contract(http: &Http) -> Case {
+    let body = |price: i64| {
+        json!({
+            "partner_id": http.kit.producer, "product_id": http.kit.soybean.id,
+            "harvest_id": http.kit.harvest.id, "estimated_quantity": 1_000 * SACK,
+            "payment_modality": "term", "payment_term_days": 30,
+            "delivery_from": "2026-11-01", "delivery_until": "2026-11-30",
+            "lines": [{ "service_type": "cleaning", "pricing": "per_sack", "price": price }]
+        })
+    };
+    Case {
+        uri: "/service-contracts",
+        permission: "service_contract:create",
+        table: "finance.service_contracts",
+        body: body(150),
+        other: body(160),
+    }
+}
+
+async fn reference_price(http: &Http) -> Case {
+    with_shareholder(http).await;
+    let body = |price: i64| {
+        json!({
+            "partner_id": http.kit.producer, "product_id": http.kit.soybean.id,
+            "price_per_sack": price
+        })
+    };
+    Case {
+        uri: "/shareholder-reference-prices",
+        permission: OWNER,
+        table: "finance.shareholder_reference_prices",
+        body: body(6_000),
+        other: body(6_100),
+    }
+}
+
+retries!(contract);
+retries!(partner_contract);
+retries!(service_contract);
+retries!(reference_price);
+
+/// The contracts, each with its read permission and the body that corrects it.
+async fn contracts(http: &Http) -> [(Case, &'static str, Value); 3] {
+    [
+        (
+            contract(http).await,
+            "contract:read",
+            json!({ "notes": "Entrega no porto" }),
+        ),
+        (
+            partner_contract(http).await,
+            "partner_contract:read",
+            json!({ "version": 0, "notes": "Entrega no porto" }),
+        ),
+        (
+            service_contract(http).await,
+            "service_contract:read",
+            json!({ "version": 0, "notes": "Entrega no porto" }),
+        ),
+    ]
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_contract_is_shown_as_registered_with_or_without_the_read_permission(
+    pool: PgPool,
+) {
+    let http = Http::new(&pool).await;
+    for (case, read, _) in contracts(&http).await {
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+        let saved = case.saved(&http, &clerk, Some(key)).await;
+
+        let hidden = case.repeated(&http, &clerk, key).await;
+        let reader = reader(&clerk, &[case.permission, read]);
+        let shown = case.repeated(&http, &reader, key).await;
+
+        assert!(saved["data"]["number"].is_string());
+        assert_eq!(record(&hidden), record(&saved), "{}", case.uri);
+        assert_eq!(record(&shown), record(&saved), "{}", case.uri);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_corrected_since_is_shown_only_to_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for (case, read, change) in contracts(&http).await {
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+        let saved = case.saved(&http, &clerk, Some(key)).await;
+        owner_calls(&http, Method::PATCH, &uri_of(case.uri, &saved), change).await;
+
+        let refused = case.refused(&http, &clerk, key, &case.body).await;
+        let reader = reader(&clerk, &[case.permission, read]);
+        let shown = case.repeated(&http, &reader, key).await;
+
+        assert_eq!(refused, "idempotency_key_reused", "{}", case.uri);
+        assert_eq!(shown["data"]["id"], saved["data"]["id"]);
+        assert_eq!(shown["data"]["notes"], "Entrega no porto");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_contract_removed_since_is_refused(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for (case, _, _) in contracts(&http).await {
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+        let saved = case.saved(&http, &clerk, Some(key)).await;
+        let uri = format!("{}?version=0", uri_of(case.uri, &saved));
+        owner_calls(&http, Method::DELETE, &uri, json!({})).await;
+
+        let refused = case.refused(&http, &clerk, key, &case.body).await;
+
+        assert_eq!(refused, "idempotency_record_removed", "{}", case.uri);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_delivered_since_is_shown_only_to_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let mut case = contract(&http).await;
+    case.body.as_object_mut().unwrap().remove("brokerage");
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    delivered(&http, &saved["data"]["id"], 60).await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+    let reader = reader(&clerk, &["contract:create", "contract:read"]);
+    let shown = case.repeated(&http, &reader, key).await;
+
+    assert_eq!(refused, "idempotency_key_reused");
+    assert_eq!(shown["data"]["delivered"], 60 * SACK);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_barter_contract_is_replayed_only_to_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let purchase = owner_posts(
+        &http,
+        &http.kit.owner(),
+        "/input-purchases",
+        json!({
+            "supplier_id": http.kit.buyer, "purchased_on": "2026-03-10",
+            "category_id": http.kit.expense().id(),
+            "items": [{ "product_id": http.kit.diesel.id, "quantity": 2_000_000, "cost": 1_300_000 }],
+            "installments": [{ "due_on": "2026-05-10", "amount": 1_300_000 }]
+        }),
+    )
+    .await;
+    let mut case = contract(&http).await;
+    case.body["barter"] = json!({ "input_purchase_ids": [purchase["id"]] });
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+    let reader = reader(&clerk, &["contract:create", "contract:read"]);
+    let shown = case.repeated(&http, &reader, key).await;
+
+    assert_eq!(refused, "idempotency_key_reused");
+    assert_eq!(record(&shown), record(&saved));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_contract_owes_its_broker_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = contract(&http).await;
+    let granted = &["contract:create", "commission:read"];
+    let (clerk, key) = (reader(&case.clerk(&http), granted), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let again = case.repeated(&http, &clerk, key).await;
+
+    let title = &saved["data"]["brokerage"]["title_id"];
+    assert!(title.is_string());
+    assert_eq!(again["data"]["brokerage"], saved["data"]["brokerage"]);
+    for sql in [
+        "SELECT count(*) FROM finance.titles",
+        "SELECT count(*) FROM finance.brokerages",
+        "SELECT count(*) FROM finance.commissions",
+        "SELECT count(*) FROM finance.contract_quality_items",
+    ] {
+        assert_eq!(http.count(sql).await, 1, "{sql}");
+    }
+}
+
+/// Without a typed number, two keys at once wait together, read the same last number, and the
+/// second one tries again with the next.
+#[sqlx::test(migrations = false)]
+async fn two_keys_at_once_save_two_contracts_with_the_next_numbers(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for (case, _, _) in contracts(&http).await {
+        let clerk = case.clerk(&http);
+        let before = http.keys().await;
+        let held = http.hold_claims().await;
+        let (first, second, ()) = tokio::join!(
+            case.post(&http, &clerk, Some(Uuid::now_v7()), &case.body),
+            case.post(&http, &clerk, Some(Uuid::now_v7()), &case.body),
+            async {
+                http.until_waiting(2).await;
+                held.rollback().await.unwrap();
+            }
+        );
+
+        let mut numbers = [first, second].map(|(status, answer)| {
+            assert_eq!(status, StatusCode::CREATED, "{} {answer}", case.uri);
+            answer["data"]["number"].as_str().unwrap()[..3].to_string()
+        });
+        numbers.sort();
+        assert_eq!(numbers, ["001", "002"], "{}", case.uri);
+        assert_eq!(http.keys().await, before + 2);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_typed_number_is_replayed_and_not_refused_as_in_use(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    for (mut case, _, _) in contracts(&http).await {
+        case.body["number"] = json!("CT-7781");
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+
+        let [replayed, saved] = case.at_once(&http, &case.body, &case.body).await;
+        let again = case.post(&http, &clerk, Some(key), &case.body).await;
+
+        assert_eq!(
+            (replayed.0, saved.0),
+            (StatusCode::OK, StatusCode::CREATED),
+            "{} {}",
+            replayed.1,
+            saved.1
+        );
+        assert_eq!(replayed.1["data"]["number"], "CT-7781");
+        assert_eq!(again.0, StatusCode::CONFLICT, "{}", again.1);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_equal_first_service_contracts_at_once_create_the_categories_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = service_contract(&http).await;
+
+    let [replayed, saved] = case.at_once(&http, &case.body, &case.body).await;
+
+    assert_eq!((replayed.0, saved.0), (StatusCode::OK, StatusCode::CREATED));
+    assert_eq!(
+        http.count(
+            "SELECT count(*) FROM finance.categories
+             WHERE name IN ('Receita de limpeza', 'Receita de secagem')"
+        )
+        .await,
+        2
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_price_is_the_one_saved_even_after_a_newer_one(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = reference_price(&http).await;
+    let (owner, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &owner, Some(key)).await;
+    case.post(&http, &owner, None, &case.other).await;
+
+    let again = case.repeated(&http, &owner, key).await;
+
+    assert_eq!(again["data"]["id"], saved["data"]["id"]);
+    assert_eq!(again["data"]["price_per_sack"], 6_000);
+    assert_eq!(
+        http.count("SELECT count(*) FROM finance.shareholder_reference_prices")
+            .await,
+        2
+    );
 }
