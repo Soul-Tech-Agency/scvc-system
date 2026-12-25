@@ -158,8 +158,8 @@ function kindOf(value: string): SalaryKind {
   return value === "registered" || value === "contractor" ? value : "day_laborer";
 }
 
-function useLastSalaryCategory(enabled: boolean): string | null {
-  const list = useEmployees({ status: "all", per_page: 100 }, { enabled });
+function useLastSalaryCategory(enabled: boolean, companyId: string | undefined): string | null {
+  const list = useEmployees({ status: "all", per_page: 100 }, { enabled, companyId });
   const latest = [...(list.data?.data ?? [])]
     .filter((employee) => employee.salary_category_id)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -239,7 +239,7 @@ function EmployeeCreate() {
   const payDay = useWatch({ control: form.control, name: "pay_day" });
   const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
   const withSalary = canSetSalary && salaryKind !== "day_laborer";
-  const lastUsed = useLastSalaryCategory(canSetSalary);
+  const lastUsed = useLastSalaryCategory(canSetSalary, companyId);
   useEffect(() => {
     if (failure?.code === "forbidden") forbiddenRef.current?.focus();
   }, [failure]);
@@ -266,7 +266,7 @@ function EmployeeCreate() {
   const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
     ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}) }
     : null;
-  const preview = useSalaryPreview(previewParams);
+  const preview = useSalaryPreview(previewParams, companyId);
   const dayLaborer = kind === "day_laborer";
 
   const searchStatus = !searchable
@@ -637,7 +637,7 @@ function SalarySection({
           ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
         }
       : null;
-  const preview = useSalaryPreview(previewParams);
+  const preview = useSalaryPreview(previewParams, useActiveCompany()?.company.id);
   return (
     <section aria-labelledby="salario" className="flex flex-col gap-4">
       <h2 id="salario" className="text-lg font-semibold">

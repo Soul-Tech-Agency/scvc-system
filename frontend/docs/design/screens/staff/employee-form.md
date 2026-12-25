@@ -175,7 +175,7 @@ flowchart TD
 
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
-- The employee form registers in its own company: the search by CPF, the person and the employee all go to the company on the screen. When another tab changed the company, a success goes to the list of employees.
+- The employee form registers in its own company: the search by CPF, the person, the employee, the preview of the due dates and the last salary category all go to the company on the screen. When another tab changed the company, a success goes to the list of employees.
 - The pending key is of the path `/partners`, of this form (`employee`), apart from the one of the partner's form. It is renewed when the search by CPF finds the person, and when the employee is registered.
 - After a lost answer or an earlier record the partners, and the search by CPF, are read again.
 
