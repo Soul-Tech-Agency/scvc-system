@@ -318,7 +318,13 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Ver Parceiros" }));
     await userEvent.click(submit("Salvar"));
 
-    await waitFor(() => expect(sent).toEqual({ permissions: ["partner:read"] }));
+    await waitFor(() =>
+      expect(sent).toEqual({
+        permissions: ["partner:read"],
+        current_role: "restricted",
+        current_permissions: ["dryer:read", "partner:read"],
+      }),
+    );
   });
 
   it("keeps a permission of a removed screen when something else changes, and never offers it on a new member", async () => {

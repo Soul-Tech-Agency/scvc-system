@@ -93,7 +93,15 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("checkbox", { name: "Editar Padrões de classificação" })).not.toBeInTheDocument();
     await userEvent.click(save());
 
-    await waitFor(() => expect(bodies).toEqual([{ permissions: scale.permissions }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          permissions: scale.permissions,
+          current_name: scale.name,
+          current_permissions: [...scale.permissions, "quality_standard:read"],
+        },
+      ]),
+    );
   });
 
   it("shows a skeleton, then the key with its ending, date, name, and permissions", async () => {
