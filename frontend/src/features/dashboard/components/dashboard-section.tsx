@@ -190,9 +190,16 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         return;
       }
     } catch (error) {
-      if (settleWrite(error)) afterDialog.current = stayPut;
-      else if (!isHandledByTheShell(error)) notify.error(RESTORE.failed);
-      return;
+      if (settleWrite(error)) {
+        afterDialog.current = stayPut;
+        return;
+      }
+      if (isHandledByTheShell(error)) return;
+      const current = await cache.reloadLayout().catch(() => null);
+      if (!current || current.version === version) {
+        notify.error(current ? RESTORE.failed : RESTORE.unknown);
+        return;
+      }
     }
     void values.refetch();
     setIsNoticeClosed(false);
@@ -201,6 +208,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const prepare = () => {
     if (!layout.data) return;
+    restore.reset();
+    setIsNoticeClosed(false);
     if (fillFrom === layout.data.version) void ready.refetch();
     else setFillFrom(layout.data.version);
     focusNext(findHeading);

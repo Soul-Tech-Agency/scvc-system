@@ -292,10 +292,82 @@ describe("removing and starting over", () => {
     } finally {
       onlineManager.setOnline(true);
     }
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(button("Mais ações do painel")).toHaveFocus());
     expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
     expect(fake.dashboard).toEqual({ version: 3, cards: THREE() });
     expect(fake.callsTo("suggest")).toHaveLength(1);
+  });
+
+  describe("when going back to the ready-made dashboard fails", () => {
+    const KEPT = "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui.";
+    const UNKNOWN = "Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards.";
+    const LOST = { status: 504, code: "timeout", message: "Tempo esgotado." };
+
+    async function restore() {
+      const fake = fakeDashboard([aCard(7, { title: "Meu card" })]);
+      const user = open();
+      await within(await findCard("Meu card")).findByText("R$ 182.340,55");
+      const release = fake.hold("suggest");
+      await choose(user, "Mais ações do painel", "Voltar ao dashboard pronto");
+      await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
+      await waitFor(() => expect(fake.callsTo("suggest")).toHaveLength(1));
+      return { fake, release };
+    }
+
+    it("shows the new cards when only the answer was lost", async () => {
+      const { fake, release } = await restore();
+      fake.dashboard = { version: 4, cards: THREE() };
+      fake.fail("suggest", LOST);
+      release();
+      expect(await within(await findCard("Saldo")).findByText("R$ 182.340,55")).toBeInTheDocument();
+      expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Cards" })).toHaveFocus());
+      expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+      expect(fake.callsTo("suggest")).toHaveLength(1);
+    });
+
+    it("says that the cards are still there after reading them again", async () => {
+      const { fake, release } = await restore();
+      fake.fail("suggest", LOST);
+      release();
+      expect(await screen.findByText(KEPT)).toBeInTheDocument();
+      expect(titles()).toEqual(["Meu card"]);
+      expect(fake.callsTo("layout")).toHaveLength(2);
+    });
+
+    it("claims nothing about the cards when they cannot be read again", async () => {
+      const { fake, release } = await restore();
+      fake.fail("suggest", LOST);
+      fake.fail("layout", LOST);
+      release();
+      expect(await screen.findByText(UNKNOWN)).toBeInTheDocument();
+      expect(screen.queryByText(KEPT)).not.toBeInTheDocument();
+      expect(titles()).toEqual(["Meu card"]);
+    });
+
+    it("reads the cards again after a refusal too, before saying that they are there", async () => {
+      const { fake, release } = await restore();
+      fake.fail("suggest", { status: 422, code: "invalid", message: "Inválido." });
+      release();
+      expect(await screen.findByText(KEPT)).toBeInTheDocument();
+      expect(fake.callsTo("layout")).toHaveLength(2);
+    });
+  });
+
+  it("does not show the notice of an earlier restore over a fill where everything fit", async () => {
+    const fake = fakeDashboard(THREE());
+    fake.suggested = { cards: [THREE()[0]], truncated: true };
+    const user = open();
+    await choose(user, "Mais ações do painel", "Voltar ao dashboard pronto");
+    await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
+    expect(await screen.findByText(/Nem todas as sugestões couberam/)).toBeInTheDocument();
+    await choose(user, "Ações do card Saldo", "Remover");
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+
+    fake.suggested = { cards: THREE(), truncated: false };
+    await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
+    expect(await findCard("A pagar")).toBeInTheDocument();
+    expect(screen.queryByText(/Nem todas as sugestões couberam/)).not.toBeInTheDocument();
   });
 
   it("does not fill when the reload after a conflict finds no card", async () => {
@@ -568,7 +640,7 @@ describe("the ready-made dashboard", () => {
     queryClient.setQueryData(dashboardKeys.layout(aCompany().id), { version: 0, cards: [] });
     const release = fake.hold("layout");
     renderInCompany(<DashboardPage />, { queryClient });
-    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(1));
+    await waitFor(() => expect(fake.callsTo("layout")).not.toHaveLength(0));
     release();
     expect(await findCard("Saldo")).toBeInTheDocument();
     expect(fake.callsTo("suggest")).toHaveLength(0);

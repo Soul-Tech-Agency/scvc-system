@@ -167,7 +167,7 @@ Cards · Organizando
 - Buttons: "Cancelar", "Voltar ao dashboard pronto" (`destructive`); pending "Montando seu dashboard…".
 - Call: one `POST /dashboard/suggestions` with `{ version, replace: true }`. The server works out the cards first and replaces all of them in one write, so no failure loses a card. Focus goes to the section heading and the values are read again.
 - The answer has the same `version`: nothing is suggested now. The cards stay and a toast (info) says "Ainda não há números para o dashboard pronto. Seus cards continuam aqui."
-- An error: the cards stay and a toast says "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui."
+- An error, whatever it is: the page reads the layout again before it says anything. A new `version` means it was done, and the new cards show; the same one keeps the cards, with the toast "Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui."; if this read fails too, the toast is "Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards."
 - A stale `version` is a conflict (below).
 
 ## Conflict (409 `conflict`, ADR 0030 D2)
