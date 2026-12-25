@@ -481,7 +481,7 @@ pub async fn list_removed(
         (status = 200, description = "The account, back in the list with the transactions it had", body = AccountBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it isn't removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
