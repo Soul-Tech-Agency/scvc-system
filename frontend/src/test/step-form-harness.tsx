@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { configure, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { vi } from "vitest";
 import { z } from "zod";
@@ -86,6 +86,7 @@ export type HarnessProps = {
   apiErrors?: StepFormProps<HarnessValues, unknown, HarnessValues>["apiErrors"];
   defaults?: Partial<HarnessValues>;
   errorSummary?: boolean;
+  filledNotes?: string;
 };
 
 function textField(
@@ -115,6 +116,7 @@ export function StepFormHarness({
   apiErrors,
   defaults,
   errorSummary,
+  filledNotes,
 }: HarnessProps) {
   const form = useForm<HarnessValues>({
     resolver: zodResolver(schema),
@@ -122,6 +124,9 @@ export function StepFormHarness({
     defaultValues: { ...HARNESS_DEFAULTS, ...defaults },
     shouldUnregister: false,
   });
+  useEffect(() => {
+    if (filledNotes !== undefined) form.setValue("notes", filledNotes);
+  }, [filledNotes, form]);
   const steps: StepDefinition<HarnessValues>[] = [
     {
       id: "parceiro",
@@ -209,6 +214,7 @@ export function StepFormHarness({
           : undefined
       }
       hasPreset={hasPreset}
+      filledByForm={filledNotes === undefined ? undefined : ["notes"]}
       apiErrors={apiErrors}
       errorSummary={errorSummary}
       another={
@@ -232,6 +238,7 @@ type RenderOptions = {
   searchParams?: string;
   onUrlUpdate?: OnUrlUpdateFunction;
   company?: CompanyData;
+  page?: () => ReactNode;
 };
 
 export function renderStepForm(props: HarnessProps = {}, options: RenderOptions = {}) {
@@ -265,17 +272,18 @@ export function renderStepForm(props: HarnessProps = {}, options: RenderOptions 
     );
   }
 
-  const view = render(<StepFormHarness {...props} />, { wrapper: Providers });
+  const page = options.page ?? (() => <StepFormHarness {...props} />);
+  const view = render(page(), { wrapper: Providers });
   return {
     ...view,
     queryClient,
     switchCompany: (company: CompanyData) => {
       active.company = company;
-      view.rerender(<StepFormHarness {...props} />);
+      view.rerender(page());
     },
     browserTo: (search: string) => {
       active.search = search;
-      view.rerender(<StepFormHarness {...props} />);
+      view.rerender(page());
     },
   };
 }

@@ -701,6 +701,7 @@ function NewObservationForm({
         onCancel={() => router.push(cancelPath)}
         apiErrors={API_ERRORS}
         hasPreset={sectorPreset !== null || task !== null || situationPreset !== null}
+        filledByForm={["action.responsibles", "action.priority"]}
       />
     </div>
   );

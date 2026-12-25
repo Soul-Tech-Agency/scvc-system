@@ -894,6 +894,7 @@ function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
         formId="contrato-de-servico"
         draftVersion={1}
         hasPreset={hasPreset}
+        filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
         submitLabel={SERVICE_FORM_TEXTS.submit}
         pendingLabel={SERVICE_FORM_TEXTS.submitting}
         apiErrors={apiErrorsOf({ cleaning, drying })}
