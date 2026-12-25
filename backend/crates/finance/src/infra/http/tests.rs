@@ -2077,6 +2077,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/cancel")
                 && !path.ends_with("/reopen")
                 && !path.ends_with("/restore")
+                && path != "/card-entries/{id}/move"
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
@@ -2092,6 +2093,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     || path == "/partner-contracts/{id}"
                     || path == "/cards/{id}"
                     || path == "/card-bill-payments/{id}"
+                    || path == "/card-entries/{id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2167,6 +2169,9 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/shareholder-reference-prices",
                     "/cards",
                     "/card-bills/{id}/payments",
+                    "/card-bills/{id}/carry",
+                    "/cards/{id}/charges",
+                    "/cards/{id}/refunds",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2193,7 +2198,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 180);
+    assert_eq!(total, 185);
 }
 
 impl Api {
@@ -2280,6 +2285,38 @@ fn routes() -> Vec<Route> {
             Some("account:update"),
         ),
         route(Method::DELETE, "/cards/{a}", None, Some("account:delete")),
+        route(
+            Method::POST,
+            "/cards/{a}/charges",
+            Some(
+                json!({ "amount": 1, "occurred_on": "2026-01-10", "description": "X", "category_id": "{a}" }),
+            ),
+            Some("transaction:create"),
+        ),
+        route(
+            Method::POST,
+            "/cards/{a}/refunds",
+            Some(json!({ "amount": 1, "refunded_on": "2026-01-10", "category_id": "{a}" })),
+            Some("transaction:create"),
+        ),
+        route(
+            Method::POST,
+            "/card-entries/{a}/move",
+            Some(json!({ "shift": 1 })),
+            Some("settlement:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/card-entries/{a}",
+            None,
+            Some("transaction:delete"),
+        ),
+        route(
+            Method::POST,
+            "/card-bills/{a}/carry",
+            Some(json!({ "expected_open_amount": 1 })),
+            Some("settlement:update"),
+        ),
         route(Method::GET, "/accounts/{a}", None, Some("account:read")),
         route(
             Method::PATCH,
@@ -2749,7 +2786,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 102);
+    assert_eq!(routes.len(), 107);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);

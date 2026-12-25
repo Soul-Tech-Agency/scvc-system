@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::FakeFinance;
 use crate::application::repositories::traits::credit_card_repository::{
-    BillDetail, BillLine, CreditCardRepository, PayablePage, SettlementBill,
+    BillDetail, BillLine, CreditCardRepository, EntryView, PayablePage, SettlementBill,
 };
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::enterprise::entities::credit_card::{BillFigures, BillPayment, CardEntry, CreditCard};
@@ -61,6 +61,14 @@ impl CreditCardRepository for FakeFinance {
         _card_id: Uuid,
     ) -> Result<Vec<BillFigures>, RepositoryError> {
         Ok(Vec::new())
+    }
+
+    async fn entry(
+        &self,
+        _company_id: Uuid,
+        _id: Uuid,
+    ) -> Result<Option<EntryView>, RepositoryError> {
+        Ok(None)
     }
 
     async fn entry_of(

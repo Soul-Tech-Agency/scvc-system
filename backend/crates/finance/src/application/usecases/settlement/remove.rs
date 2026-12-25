@@ -7,12 +7,13 @@ use super::settlement_json;
 use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
-use crate::application::usecases::card::{bill_touches, credit_lock};
+use crate::application::usecases::card::{
+    bill_touches, card_of_entry, check_not_refunded, check_unpaid,
+};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Repositories, rule};
 use crate::enterprise::entities::credit_card::{CardEntry, CreditCard};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
-use crate::enterprise::value_objects::calendar::format_date;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const OFFSET_REASON_REQUIRED: &str =
@@ -152,37 +153,14 @@ impl RemoveSettlementUseCase {
         else {
             return Ok(None);
         };
-        if let Some(paid) = self
-            .repositories
-            .credit_cards
-            .figures(actor.company_id(), entry.card_id)
-            .await?
-            .iter()
-            .find(|figures| {
-                figures.paid > 0
-                    && entry
-                        .installments
-                        .iter()
-                        .any(|part| part.month == figures.bill.month)
-            })
-        {
-            return Err(rule(
-                "card_bill_has_payment",
-                &format!(
-                    "A fatura que vence em {} já tem pagamento. Estorne o pagamento da fatura antes.",
-                    format_date(paid.bill.due_on)
-                ),
-            ));
+        let credit_cards = &self.repositories.credit_cards;
+        if let Some(view) = credit_cards.entry(actor.company_id(), entry.id).await? {
+            check_not_refunded(&view)?;
         }
-        let view = self
-            .repositories
-            .cards
-            .find(actor.company_id(), entry.card_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("card"))?;
-        let lock = credit_lock(&view);
-        let credit = view.credit.ok_or(UseCaseError::NotFound("card"))?;
-        Ok(Some((lock, credit.card, entry)))
+        check_unpaid(&self.repositories, &entry).await?;
+        let (lock, card) =
+            card_of_entry(&self.repositories, actor.company_id(), entry.card_id).await?;
+        Ok(Some((lock, card, entry)))
     }
 }
 

@@ -724,6 +724,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/card-bills/{id}/carry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes all that a closed bill has open to the next ones, in equal parts. No money moves and nothing is an expense. */
+        post: operations["finance_card_bill_carry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/card-bills/{id}/payments": {
         parameters: {
             query?: never;
@@ -735,6 +752,40 @@ export interface paths {
         put?: never;
         /** @description Pays all or part of a credit card's bill from a bank or cash account. It is no expense: the purchases already are; only `interest` is one. */
         post: operations["finance_card_bill_pay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/card-entries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Reverses a charge, a refund, or the rest of a bill with all its parts. A purchase is reversed by `DELETE /settlements/{id}`. */
+        delete: operations["finance_card_entry_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/card-entries/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves a purchase, a charge or a refund, with all its installments, to the bill before or after the one its date gives. Its date, amount and expense don't change. */
+        post: operations["finance_card_entry_move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -791,6 +842,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cards/{id}/charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A charge printed on the bill (juros, anuidade, IOF): an expense on its date, in the bill of that date. */
+        post: operations["finance_card_charge_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cards/{id}/purchase-bills": {
         parameters: {
             query?: never;
@@ -802,6 +870,23 @@ export interface paths {
         get: operations["finance_card_purchase_bills"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cards/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A refund printed on the bill: a credit in the bill of its date that lowers the expense refunded on that date. It is no income, and the title paid stays paid. */
+        post: operations["finance_card_refund_register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7688,6 +7773,27 @@ export interface components {
             /** @example Não precisa mais */
             reason: string;
         };
+        /** @description The rest of the bill, taken to the next ones */
+        CardBillCarryData: {
+            /**
+             * Format: int64
+             * @example 60000
+             */
+            amount: number;
+            /** Format: uuid */
+            entry_id: string;
+            /**
+             * Format: date
+             * @description The due date of the first bill that received a part
+             */
+            first_due_on: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            parts: number;
+            reversed: boolean;
+        };
         /** @description A credit card's bill. The printed total is `total - credit_in` */
         CardBillData: {
             /** Format: uuid */
@@ -7727,6 +7833,8 @@ export interface components {
         };
         CardBillDetailData: {
             bill: components["schemas"]["CardBillData"];
+            /** @description What was taken from this bill to the next ones, reversed ones included */
+            carries: components["schemas"]["CardBillCarryData"][];
             /**
              * @description The purchases and the other entries, reversed ones included; `null` only for the
              *     assistant, on a bill with a payroll line
@@ -7764,12 +7872,18 @@ export interface components {
             kind: string;
             /**
              * Format: date
-             * @description `null` for what was already owed when the card started
+             * @description `null` for what was already owed when the card started and for the rest of another bill
              */
             occurred_on: string | null;
             reversed: boolean;
             /** Format: uuid */
             settlement_id: string | null;
+            /**
+             * Format: int32
+             * @description How many bills it was moved from the ones its date gives: -1, 0 or 1
+             * @example 0
+             */
+            shift: number;
             /** Format: uuid */
             title_id: string | null;
         };
@@ -7861,6 +7975,39 @@ export interface components {
              */
             version: number;
         };
+        CardEntryBody: {
+            data: components["schemas"]["CardEntryData"];
+        };
+        CardEntryData: {
+            /**
+             * Format: int64
+             * @description In cents; negative for a refund
+             * @example 4500
+             */
+            amount: number;
+            /** @description The bills it is in, in installment order */
+            bills: components["schemas"]["SettlementBillData"][];
+            /** Format: uuid */
+            card_id: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `purchase`, `charge`, `credit` or `carry`
+             * @example charge
+             */
+            kind: string;
+            /**
+             * Format: date
+             * @description `null` for the rest of another bill
+             */
+            occurred_on: string | null;
+            /**
+             * Format: int32
+             * @description How many bills it was moved from the ones its date gives: -1, 0 or 1
+             * @example 0
+             */
+            shift: number;
+        };
         CardListBody: {
             data: components["schemas"]["CardData"][];
             meta: components["schemas"]["PageMeta"];
@@ -7905,6 +8052,32 @@ export interface components {
              *     `settled_on` is
              */
             refused: boolean;
+            /** @description Later bills, out of the purchase, that the credit passed on no longer pays: each owes more after it. Empty without `title:read` */
+            reopened: components["schemas"]["CardReopenedBillData"][];
+        };
+        CardReopenedBillData: {
+            /** Format: date */
+            due_on: string;
+            /**
+             * Format: int64
+             * @description What it has open after the purchase
+             * @example 10000
+             */
+            open_amount: number;
+        };
+        CarryCardBillBody: {
+            /**
+             * Format: int64
+             * @description What the screen showed as open, all of it taken: another value now answers 409
+             * @example 60000
+             */
+            expected_open_amount: number;
+            /**
+             * Format: int32
+             * @description The next bills that receive an equal part each, the leftover cents on the first
+             * @example 1
+             */
+            parts?: number;
         };
         CatalogBody: {
             data: components["schemas"]["CatalogData"];
@@ -12165,6 +12338,14 @@ export interface components {
         MonthWriteBody: {
             data: components["schemas"]["MonthDetailData"] | null;
         };
+        MoveCardEntryBody: {
+            /**
+             * Format: int32
+             * @description -1, 0 or 1 bill from the ones its date gives, whatever it is now; 0 undoes a move
+             * @example 1
+             */
+            shift: number;
+        };
         MovementBatchBody: {
             /** @description 1 to 50 movements, each exactly the body of `POST /movements`. */
             movements: components["schemas"]["RegisterMovementBody"][];
@@ -14806,6 +14987,49 @@ export interface components {
             last_digits: string;
             /** @example Cartão Exemplo */
             name: string;
+        };
+        RegisterCardChargeBody: {
+            /**
+             * Format: int64
+             * @example 4500
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description An expense category
+             */
+            category_id: string;
+            /** @example Anuidade */
+            description: string;
+            /**
+             * Format: date
+             * @description Its bill is found by this date
+             * @example 2026-02-10
+             */
+            occurred_on: string;
+        };
+        RegisterCardRefundBody: {
+            /**
+             * Format: int64
+             * @example 10000
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description For a credit with no purchase in the system: the expense category it lowers
+             */
+            category_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The purchase or the charge refunded, of this card. Exactly one of `entry_id` and `category_id`
+             */
+            entry_id?: string | null;
+            /**
+             * Format: date
+             * @description Its bill is found by this date, and the expense is lowered on it
+             * @example 2026-01-28
+             */
+            refunded_on: string;
         };
         RegisterCategoryBody: {
             /** @example expense */
@@ -17944,7 +18168,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` or `card_bill` (the payment of a credit card's bill)
+             * @description `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
              * @example settlement
              */
             origin: string;
@@ -18938,7 +19162,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
              * @example manual
              */
             origin: string;
@@ -25182,6 +25406,111 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_card_bill_carry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per operation, sent again with every retry of the same request. For 7 days, the same key and body answer the entry the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The bill's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CarryCardBillBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the entry the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description The entry with the parts in the bills that received them */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such bill in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The bill hasn't closed yet (`card_bill_open`), a bill that would receive a part was already checked (`period_closed`), the card was removed (`card_removed`), or `invalid`, with `field`: nothing open, or `parts` outside 1 to 99 or making one of less than R$ 0.01; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the entry was reversed since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_card_bill_pay: {
         parameters: {
             query?: never;
@@ -25267,6 +25596,188 @@ export interface operations {
                 };
             };
             /** @description More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was undone since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_entry_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The entry's id, as in the bill's lines */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversed: its lines stay in the bills, outside the totals */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `transaction:delete`, or `settlement:update` for the rest of a bill (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live charge, refund or rest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The entry or the card changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description One of its bills has a payment (`card_bill_has_payment`), the charge has a refund (`card_purchase_has_refund`), one of its bills or its month is closed (`period_closed`), or the card was removed (`card_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_entry_move: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The entry's id, as in the bill's lines */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveCardEntryBody"];
+            };
+        };
+        responses: {
+            /** @description The entry in its bills; the same `shift` again writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such live purchase, charge or refund in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The entry or the card changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bill it leaves has a payment (`card_bill_has_payment`), a bill it leaves or enters was already checked (`period_closed`), the card was removed (`card_removed`), or `shift` outside -1 to 1 (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -25803,6 +26314,111 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_card_charge_register: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Required: a UUID per charge, sent again with every retry of the same request. For 7 days, the same key and body answer the charge the first request saved, and save nothing */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description The credit card's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterCardChargeBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the charge the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `transaction:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The credit card or the category doesn't exist in the company, or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The card changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the charge was reversed since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_card_purchase_bills: {
         parameters: {
             query: {
@@ -25877,6 +26493,111 @@ export interface operations {
                 };
             };
             /** @description A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_refund_register: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Required: a UUID per refund, sent again with every retry of the same request. For 7 days, the same key and body answer the refund the first request saved, and save nothing */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description The credit card's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterCardRefundBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the refund the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardEntryBody"];
+                };
+            };
+            /** @description Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `transaction:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The credit card, the category, or a live purchase or charge of this card doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The card changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than what is left of the purchase (`card_refund_over_purchase`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

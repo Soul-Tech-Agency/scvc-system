@@ -40,6 +40,14 @@ pub struct GetPurchaseBillsResponse {
     pub data: Vec<PurchaseBill>,
     /// The settlement would be refused with `period_closed`.
     pub refused: bool,
+    /// Bills out of the purchase that owe more after it (AC-25). Only for who reads the bills.
+    pub reopened: Vec<ReopenedBill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReopenedBill {
+    pub due_on: NaiveDate,
+    pub open_amount: i64,
 }
 
 pub struct GetPurchaseBillsUseCase {
@@ -127,6 +135,26 @@ impl GetPurchaseBillsUseCase {
                 }
             })
             .collect();
-        Ok(GetPurchaseBillsResponse { data, refused })
+        let reopened = figures
+            .iter()
+            .filter(|bill| {
+                !entry
+                    .installments
+                    .iter()
+                    .any(|part| part.month == bill.bill.month)
+            })
+            .filter_map(|bill| {
+                let open_amount = *open.get(&bill.bill.month)?;
+                (open_amount > bill.open_amount).then_some(ReopenedBill {
+                    due_on: bill.bill.due_on,
+                    open_amount,
+                })
+            })
+            .collect();
+        Ok(GetPurchaseBillsResponse {
+            data,
+            refused,
+            reopened,
+        })
     }
 }

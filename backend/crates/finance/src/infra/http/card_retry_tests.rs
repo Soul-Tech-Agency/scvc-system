@@ -325,7 +325,8 @@ async fn the_bills_shown_say_which_is_paid_and_which_is_closed(pool: PgPool) {
                   "due_on": "2026-03-05", "amount": 100, "open_amount": 100,
                   "paid": false, "closed": false }
             ],
-            "refused": false
+            "refused": false,
+            "reopened": []
         })
     );
 
@@ -443,3 +444,6 @@ async fn the_account_of_a_removed_credit_card_never_comes_back_by_itself(pool: P
     assert_eq!((listed.items.len(), listed.total), (0, 0));
     assert!(found.is_none());
 }
+
+#[path = "card_entry_tests.rs"]
+mod entries;

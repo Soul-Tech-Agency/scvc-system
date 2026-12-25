@@ -1,6 +1,6 @@
 # Credit cards and their bills
 
-A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D2, D4, D7, #146). **Not offered yet:** `POST /cards` refuses `kind: credit` (422 `invalid`) until refunds, labels and cards between companies are in the same release (`CREDIT_CARDS_OFFERED` in `usecases/card/mod.rs`); the tests call the usecase directly. An account of kind `card` without a `credit_cards` row behaves as before.
+A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D2, D4, D7, D8, #146). **Not offered yet:** `POST /cards` refuses `kind: credit` (422 `invalid`) until labels and cards between companies are in the same release (`CREDIT_CARDS_OFFERED` in `usecases/card/mod.rs`); the tests call the usecase directly. An account of kind `card` without a `credit_cards` row behaves as before.
 
 ## Money
 
@@ -27,14 +27,27 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
 | pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
 | undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
+| record a charge | owner or `transaction:create` | `POST /cards/{id}/charges`: an expense of its own on its date, in the bill of that date |
+| record a refund | owner or `transaction:create` | `POST /cards/{id}/refunds`: see Refunds |
+| move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment |
+| take the rest of a bill to the next ones | owner or `settlement:update` | `POST /card-bills/{id}/carry`: all that a closed bill has open (`expected_open_amount`), in 1 to 99 equal parts; no transaction and no expense |
+| reverse an entry | owner or `transaction:delete` (charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. A purchase is reversed by its settlement |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
-Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`).
+Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`); `finance.card_entry.charge`, `.refund`, `.move` and `.reverse`, and `finance.card_bill.carry` (entity `card_entry`).
+
+## Refunds
+
+- An `In` of origin `card_refund`, with no category, plus an entry `credit` in the bill of its date, plus a row of `finance.expense_refunds`. It is no income, and the title paid stays paid.
+- It lowers an expense on the date of the refund, so a category may be negative in a month. The row points at the settlement or the manual transaction refunded and reads the category, the supplier and the planting from there; without a purchase in the system it points at the expense category chosen.
+- Every report that counts paid expenses by date subtracts the live refunds: the CTE of `infra/database/expense_refunds.rs`, and the bills paid in a shareholder's name.
+- Only a live purchase or charge of the same card is refunded (anything else is 404), up to what entered this card for it, less its live refunds, read under the card's lock. While it has one, it can't be reversed.
 
 ## Before a purchase, and retries
 
-- `GET /cards/{id}/purchase-bills` answers the bill of each installment (month, closing, due date, amount, and `open_amount`, what the whole bill has open after the purchase, less the credit it receives, `null` without `title:read`) before the purchase is saved, with `paid` (it holds something and nothing is open) and `closed` (checked against the printed bill). It builds the same `CardEntry::purchase` and asks the same `period_lock::first_closed` as `POST /settlements`, so `refused` is that register's `period_closed`. Permission `settlement:create`; it writes and holds nothing.
+- `GET /cards/{id}/purchase-bills` answers the bill of each installment (month, closing, due date, amount, and `open_amount`, what the whole bill has open after the purchase, less the credit it receives, `null` without `title:read`) before the purchase is saved, with `paid` (it holds something and nothing is open) and `closed` (checked against the printed bill). It builds the same `CardEntry::purchase` and asks the same `period_lock::first_closed` as `POST /settlements`, so `refused` is that register's `period_closed`. `reopened` lists the later bills, out of the purchase, that the credit passed on no longer pays (empty without `title:read`). Permission `settlement:create`; it writes and holds nothing.
 - `POST /card-bills/{id}/payments` and `POST /cards` take an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again. A payment sent again answers the payment, whatever the bill has open now; one undone since answers `idempotency_record_removed`. Two equal parts of a bill are two payments, each with its own key. A card sent again is answered as it is now; without `account:read`, one changed or used since answers `idempotency_key_reused`.
+- Charges and refunds require the `Idempotency-Key` (400 `bad_request` without it); taking the rest of a bill accepts it. The entry is answered as it is now; without `title:read`, one moved since answers `idempotency_key_reused`.
 - The own account of a removed credit card isn't among the removed accounts and can't be restored.
 
 ## Documents
@@ -60,6 +73,11 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
 | `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
 | `card_removed` | 422 | O cartão desta fatura foi removido. O pagamento não pode ser desfeito. |
+| `card_removed` | 422 | O cartão desta fatura foi removido. Nada mais muda nela. (proposed) |
+| `card_refund_over_purchase` | 422 | O reembolso passa do valor da compra. |
+| `card_purchase_has_refund` | 422 | Esta compra tem reembolso. Estorne o reembolso antes. (proposed) |
+| `card_bill_open` | 422 | Esta fatura ainda não fechou. Só o que falta de uma fatura fechada vai para a próxima. (proposed) |
+| `transaction_on_card` | 422 | Este lançamento é de um cartão de crédito: estorne pela fatura para mudar ou remover. (proposed) |
 | `transaction_of_card_bill` | 422 | Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover. |
 | `counted_balance_differs` | 422 | O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar. |
 | `conflict` | 409 | O valor em aberto desta fatura mudou. Confira e tente de novo. |
@@ -70,9 +88,9 @@ The lock order, after the company's month keys and the names' key: the cards by 
 
 ## Export, purge, assistant
 
-- Files, in `financeiro/`: `cartoes.csv` ends with the card's account, start and limit; `fechamento_dos_cartoes.csv`, `faturas_dos_cartoes.csv`, `lancamentos_das_faturas.csv`, `pagamentos_das_faturas.csv` and `saldos_passados_entre_faturas.csv`.
+- Files, in `financeiro/`: `cartoes.csv` ends with the card's account, start and limit; `fechamento_dos_cartoes.csv`, `faturas_dos_cartoes.csv`, `lancamentos_das_faturas.csv`, `pagamentos_das_faturas.csv` `saldos_passados_entre_faturas.csv` and `reembolsos.csv`.
 - The company's purge deletes the tables below, children first.
-- The assistant reads bills and payables. A bill with a payroll purchase comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying and undoing stay closed to it until their previews exist.
+- The assistant reads bills and payables. A bill with a payroll purchase comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying, undoing, charges, refunds, moves and the rest of a bill stay closed to it until their previews exist.
 
 ## Tables
 
@@ -84,6 +102,7 @@ The lock order, after the company's month keys and the names' key: the cards by 
 | `finance.card_entries` | a starting debt, purchase, charge, credit, or the rest of another bill | `reversed_at`, once; `shift` |
 | `finance.card_installments` | the part of an entry in one bill | `bill_id` |
 | `finance.card_carries` | the rest taken out of a bill | nothing |
+| `finance.expense_refunds` | what a refund lowers: a settlement, a manual transaction or a category | `reversed_at`, once |
 | `finance.card_bill_payments` | one payment of a bill | `reversed_at`, once |
 
 `finance.card_bill_figures(card_id)` gives each bill's total, paid, taken, credit in and out, and open amount. `document_links` has a third target, `card_bill_payment`.

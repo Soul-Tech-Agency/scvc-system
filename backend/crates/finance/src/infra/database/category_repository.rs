@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::expense_refunds::expense_refunds;
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
 };
@@ -288,7 +289,11 @@ impl CategoryRepository for PgCategoryRepository {
                WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
              OR EXISTS (
                SELECT 1 FROM finance.transactions
-               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)",
+               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
+             OR EXISTS (
+               SELECT 1 FROM finance.expense_refunds
+               WHERE company_id = $1 AND origin = 'category' AND origin_id = $2
+                 AND reversed_at IS NULL)",
         )
         .bind(company_id)
         .bind(id)
@@ -302,8 +307,11 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
-            "SELECT c.id,
+        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(concat!(
+            "WITH ",
+            expense_refunds!(),
+            "
+             SELECT c.id,
                     COALESCE((
                       SELECT SUM(i.amount) FROM finance.titles t
                       JOIN finance.installments i ON i.title_id = t.id
@@ -323,7 +331,11 @@ impl CategoryRepository for PgCategoryRepository {
                      + COALESCE((
                       SELECT SUM(x.amount) FROM finance.transactions x
                       WHERE x.category_id = c.id AND x.deleted_at IS NULL
-                        AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done,
+                        AND x.occurred_on BETWEEN $2 AND $3), 0)
+                     - COALESCE((
+                      SELECT SUM(r.amount) FROM refunds r
+                      WHERE r.category_id = c.id AND r.reversed_at IS NULL
+                        AND r.refunded_on BETWEEN $2 AND $3), 0))::bigint AS done,
                     COALESCE((
                       SELECT SUM(s.amount) FROM finance.titles t
                       JOIN finance.settlements s ON s.title_id = t.id
@@ -340,8 +352,8 @@ impl CategoryRepository for PgCategoryRepository {
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
                AND c.system_key IS DISTINCT FROM 'intercompany_receivable'
                AND c.system_key IS DISTINCT FROM 'intercompany_payable'
-             ORDER BY c.kind, c.name, c.id",
-        )
+             ORDER BY c.kind, c.name, c.id"
+        ))
         .bind(company_id)
         .bind(from)
         .bind(to)

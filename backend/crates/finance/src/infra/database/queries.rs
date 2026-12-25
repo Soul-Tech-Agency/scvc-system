@@ -6,6 +6,7 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::expense_refunds::expense_refunds;
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -276,8 +277,11 @@ pub async fn find_category_expenses(
     if category_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT c.id,
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+        "WITH ",
+        expense_refunds!(),
+        "
+         SELECT c.id,
                 (COALESCE((
                   SELECT SUM(i.amount) FROM finance.titles t
                   JOIN finance.installments i ON i.title_id = t.id
@@ -287,11 +291,15 @@ pub async fn find_category_expenses(
                   SELECT SUM(x.amount) FROM finance.transactions x
                   WHERE x.company_id = $1 AND x.category_id = c.id AND x.deleted_at IS NULL
                     AND x.origin = 'manual' AND x.direction = 'out'
-                    AND x.occurred_on BETWEEN $3 AND $4), 0))::bigint
+                    AND x.occurred_on BETWEEN $3 AND $4), 0)
+                 - COALESCE((
+                  SELECT SUM(r.amount) FROM refunds r
+                  WHERE r.category_id = c.id AND r.reversed_at IS NULL
+                    AND r.refunded_on BETWEEN $3 AND $4), 0))::bigint
          FROM finance.categories c
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
-         ORDER BY c.id",
-    )
+         ORDER BY c.id"
+    ))
     .bind(company_id)
     .bind(category_ids)
     .bind(from)
@@ -317,8 +325,11 @@ pub async fn find_planting_expenses(
     if planting_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<PlantingExpenseRow> = sqlx::query_as(
-        "SELECT t.planting_id, 'title', t.id, t.description, c.name,
+    let rows: Vec<PlantingExpenseRow> = sqlx::query_as(concat!(
+        "WITH ",
+        expense_refunds!(),
+        "
+         SELECT t.planting_id, 'title', t.id, t.description, c.name,
                 MIN(i.due_on), SUM(i.amount)::bigint
          FROM finance.titles t
          JOIN finance.installments i ON i.title_id = t.id
@@ -331,8 +342,15 @@ pub async fn find_planting_expenses(
          LEFT JOIN finance.categories c ON c.id = x.category_id
          WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
            AND x.origin = 'manual'
-         ORDER BY 6, 3",
-    )
+         UNION ALL
+         SELECT r.planting_id, 'transaction', x.id, x.description, c.name, r.refunded_on, -r.amount
+         FROM refunds r
+         JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
+         LEFT JOIN finance.categories c ON c.id = r.category_id
+         WHERE r.planting_id = ANY($2) AND r.reversed_at IS NULL
+         ORDER BY 6, 3"
+    ))
     .bind(company_id)
     .bind(planting_ids)
     .fetch_all(pool)
@@ -568,8 +586,11 @@ pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+    Ok(sqlx::query_scalar(concat!(
+        "WITH ",
+        expense_refunds!(),
+        "
+         SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
          UNION ALL
          SELECT t.origin_id FROM finance.titles t
          JOIN finance.payroll_titles p ON p.title_id = t.id AND p.company_id = t.company_id
@@ -588,8 +609,20 @@ pub async fn find_payroll_record_ids(
          SELECT l.id FROM finance.document_links l
          JOIN finance.restricted_documents r
            ON r.document_id = l.document_id AND r.company_id = l.company_id
-         WHERE l.company_id = $1 AND l.card_bill_payment_id IS NOT NULL",
-    )
+         WHERE l.company_id = $1 AND l.card_bill_payment_id IS NOT NULL
+         UNION ALL
+         SELECT unnest(ARRAY[r.id, x.id, e.id]) FROM refunds r
+         JOIN finance.categories c ON c.id = r.category_id
+         JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
+         JOIN finance.card_entries e ON e.transaction_id = x.id
+         WHERE r.employee_payment OR c.is_payroll
+         UNION ALL
+         SELECT unnest(ARRAY[x.id, e.id]) FROM finance.card_entries e
+         JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
+         JOIN finance.categories c ON c.id = x.category_id
+         WHERE e.company_id = $1 AND c.is_payroll"
+    ))
     .bind(company_id)
     .fetch_all(pool)
     .await?)

@@ -758,7 +758,10 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
         hits,
         [
             "account/transfer.rs",
+            "card/charge.rs",
             "card/pay_bill.rs",
+            "card/refund.rs",
+            "card/remove_entry.rs",
             "card/remove_payment.rs",
             "commercial.rs",
             "intercompany/register.rs",

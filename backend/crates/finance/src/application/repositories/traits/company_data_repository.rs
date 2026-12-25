@@ -65,6 +65,7 @@ pub struct CompanyFinanceCounts {
     pub card_bills: i64,
     pub card_entries: i64,
     pub card_bill_payments: i64,
+    pub expense_refunds: i64,
 }
 
 impl CompanyFinanceCounts {

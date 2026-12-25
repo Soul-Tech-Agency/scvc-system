@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::transaction_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::card::transaction_of_bill;
+use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, rule};
@@ -52,6 +52,7 @@ impl RemoveTransactionUseCase {
                 return Err(transaction_from_payment());
             }
             TransactionOrigin::CardBill(_) => return Err(transaction_of_bill()),
+            TransactionOrigin::CardRefund(_) => return Err(transaction_on_card()),
             TransactionOrigin::Manual(_) => {
                 if self
                     .repositories
@@ -60,6 +61,15 @@ impl RemoveTransactionUseCase {
                     .await?
                 {
                     return Err(transaction_of_bill());
+                }
+                if self
+                    .repositories
+                    .credit_cards
+                    .entry_of(actor.company_id(), transaction.id())
+                    .await?
+                    .is_some()
+                {
+                    return Err(transaction_on_card());
                 }
                 vec![transaction.clone()]
             }

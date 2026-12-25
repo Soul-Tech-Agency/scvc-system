@@ -16,6 +16,7 @@ pub mod credit_card_repository;
 pub mod dashboard_queries;
 pub mod document_repository;
 pub mod employee_payment_repository;
+mod expense_refunds;
 pub mod expense_report_repository;
 pub mod export;
 pub mod fiscal_note_titles;
