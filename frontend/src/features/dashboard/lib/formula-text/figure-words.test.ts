@@ -54,4 +54,10 @@ describe("the names of the figures", () => {
     expect(leafKey({ metric: "finance.account_balance", params: {} })).toBe(leafKey(BALANCE as MetricLeaf));
     expect(findFigure("Saldo das contas", namedFigures([{ ...BALANCE, params: {} } as MetricLeaf], aCatalog(), READABLE))).toEqual(BALANCE);
   });
+
+  it("has a key for each card, apart from the metrics", () => {
+    const keys = [{ card: IDS.soy }, { card: IDS.account }, BALANCE, stock()].map(leafKey);
+    expect(new Set(keys).size).toBe(4);
+    expect(leafKey({ card: IDS.soy })).toBe(keys[0]);
+  });
 });

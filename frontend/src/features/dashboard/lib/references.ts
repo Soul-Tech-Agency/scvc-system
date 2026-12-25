@@ -128,6 +128,9 @@ export function cardLabel(id: string, cards: readonly LayoutCard[]): string | nu
   const index = cards.findIndex((card) => card.id === id);
   if (index < 0) return null;
   const title = titleOf(cards[index]);
-  const isRepeated = cards.filter((card) => plainName(titleOf(card)) === plainName(title)).length > 1;
+  const isRepeated = cards.some((card, position) => {
+    const other = titleOf(card);
+    return card.id !== id && [other, UNTITLED.repeated(other, position + 1)].some((name) => plainName(name) === plainName(title));
+  });
   return isRepeated ? UNTITLED.repeated(title, index + 1) : title;
 }

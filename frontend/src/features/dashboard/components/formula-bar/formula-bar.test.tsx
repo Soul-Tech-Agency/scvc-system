@@ -29,20 +29,20 @@ function open(formula: Formula | null = null, props: { catalog?: Catalog; readab
   const fake = fakeDashboard();
   const onChange = vi.fn<(formula: Formula | null) => void>();
   const user = userEvent.setup();
-  const bar = (submitted: boolean) => (
+  const bar = (submitted: boolean, board = props.board) => (
     <FormulaBar
       formula={formula}
       title="Caixa projetado"
       format="auto"
       catalog={props.catalog ?? aCatalog()}
       readable={props.readable ?? ALL}
-      board={props.board}
+      board={board}
       submitted={submitted}
       onChange={onChange}
     />
   );
   const view = renderInCompany(bar(props.submitted ?? false));
-  return { fake, onChange, user, submit: () => view.rerender(bar(true)) };
+  return { fake, onChange, user, submit: () => view.rerender(bar(true)), change: ({ board }: { board: Board }) => view.rerender(bar(false, board)) };
 }
 
 const field = () => screen.getByRole("textbox", { name: "Conta" });
@@ -131,7 +131,7 @@ describe("FormulaBar", () => {
     expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [{ const: "2" }, stock({ season: "first" })] });
   });
 
-  it("shows the result half a second after the last change, once, and dims the last one while the text can't be read (AC-88)", async () => {
+  it("shows the result half a second after the last change, once, and keeps the last one while the text can't be read (AC-88)", async () => {
     const { fake } = open();
     fake.preview = () => ({ value: "77000.00" });
     paste("[Saldo das contas]+[A receber em aberto]");
@@ -142,7 +142,6 @@ describe("FormulaBar", () => {
     expect(screen.getByText("Prévia: R$ 77.000,00")).toHaveAttribute("role", "status");
 
     paste("+");
-    expect(within(result()).getByText("R$ 77.000,00").closest("[data-slot=card-content]")).toHaveClass("**:text-muted-foreground!");
     expect(screen.queryByText("Prévia: R$ 77.000,00")).not.toBeInTheDocument();
     expect(await screen.findByText("Falta um número depois de +.")).toBeInTheDocument();
     expect(formulasAsked(fake)).toEqual([CASH]);
@@ -302,7 +301,7 @@ describe("FormulaBar", () => {
     await user.type(due, "31022026");
     expect(due).toHaveValue("31/02/2026");
     expect(onChange).toHaveBeenLastCalledWith(null);
-    expect(within(result()).getByText("R$ 182.340,55").closest("[data-slot=card-content]")).toHaveClass("**:text-muted-foreground!");
+    expect(within(result()).getByText("R$ 182.340,55")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Filtros" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Data inválida. Use dd/mm/aaaa.");
     expect(figure("A receber em aberto · até 31/02/2026")).toBeInTheDocument();
@@ -428,6 +427,35 @@ describe("FormulaBar", () => {
     paste("+[Card: Volta]");
     expect(await screen.findByText("Este card já depende de Volta. A conta ficaria dando voltas.")).toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("asks for a new result when an unsaved card that it uses changes", async () => {
+    const boardWith = (formula: Formula): Board => {
+      const used = aCard(1, { title: "Caixa", formula });
+      return { cardId: cardId(9), cards: [used, aCard(9)], unsaved: [used.id] };
+    };
+    const { fake, change } = open({ card: cardId(1) }, { board: boardWith(PAYABLE) });
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(1));
+    change({ board: boardWith(RECEIVABLE) });
+    await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(2));
+    expect(fake.callsTo("preview")[1].body).toMatchObject({ uses: [{ formula: RECEIVABLE }] });
+  });
+
+  it("keeps the card of a repeated or untitled one that is cut and pasted, and never guesses from its text", () => {
+    const cards = [aCard(1, { title: "Caixa" }), aCard(2, { title: "Caixa" }), aCard(3, { title: "" }), aCard(4, { title: " " })];
+    const formula: Formula = { op: "add", args: [{ card: cardId(2) }, { card: cardId(4) }] };
+    const { onChange } = open(formula, { board: { cardId: cardId(9), cards } });
+    const copied: Record<string, string> = {};
+    const setData = (type: string, value: string) => void (copied[type] = value);
+    press("a", { ctrlKey: true });
+    fireEvent.cut(field(), { clipboardData: { setData, clearData: () => undefined } });
+    expect(copied["text/plain"]).toBe("=[Card: Caixa (posição 2)]+[Card: sem título (posição 4)]");
+    expect(field()).toHaveTextContent(/^$/);
+    paste(copied["text/plain"]);
+    expect(onChange).toHaveBeenLastCalledWith(formula);
+    paste("+[Card: Caixa (posição 1)]");
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(within(field()).getAllByRole("img")).toHaveLength(2);
   });
 
   it("says that the card used was removed", async () => {

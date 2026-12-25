@@ -681,6 +681,14 @@ A new leaf, `{ "card": "<id>" }`, alone in its object, for a card of the same da
 - **Also accepted, and `unavailable`:** a card not in the layout, `card_removed`; an unsupported card, `card_not_usable`.
 - **Preview.** Since nothing is saved until "Salvar", a formula may use a card that is new or changed on the screen. `POST /dashboard/preview` gains `uses`: the unsaved cards it needs, directly or not. They win over the stored ones, and nothing of them is stored or logged. **From G13 `POST /dashboard/charts/preview` takes `uses` too,** with a number card, or its history would come from the stored version of the cards used. In a preview, a broken rule is 422 for an unsaved `card` and `card_not_usable` for a `card_id`.
 
+**Wiring the screens to it (G14, still to do).** The parts are ready in `frontend/src/features/dashboard/` and no page uses them yet:
+
+- `FormulaBar` receives `board`: the cards as they are on the screen, unsaved changes included, the ids of the unsaved ones, and the values.
+- `RemoveCardDialog` replaces the removal dialog of `dashboard-section.tsx`, the only one today, and serves any removal added to the organize panel (`organize-panel.tsx`), whose dialog now only discards a new order.
+- `lib/known-card.ts` must accept `fn` and `card` in a formula, or the page shows those cards as unsupported.
+- A preview that reaches a card removed on the screen and not saved yet would get its stored value, because `uses` can't say that a card was removed. The screen says "O card usado nesta conta foi removido." instead of the answer.
+- A save refused because of `percent` on a result with a unit is 422 on the card's format, also when the change was in a card that it uses. The message goes to the format field when that card is open, and names the card when it isn't.
+
 ### D14.5 Sizes and past values (G8 to G10)
 
 **No answer depends on the size.** The server doesn't know which model is drawn. The screen picks it, and asks for nothing when an element changes size, unless the new model needs the history below and it wasn't read yet.
