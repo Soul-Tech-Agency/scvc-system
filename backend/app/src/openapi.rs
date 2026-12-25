@@ -21,7 +21,7 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 #[openapi(
     info(
         title = "Management API",
-        description = "API for managing grain storage and trading."
+        description = "API for managing grain storage and trading. After `idempotency_key_reused` or `idempotency_record_removed`, check the record before sending the request again with a new `Idempotency-Key`."
     ),
     paths(
         crate::router::health,
