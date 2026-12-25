@@ -170,6 +170,10 @@ mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
+mod card_bill_guard_tests;
+#[cfg(test)]
+mod card_bill_migration_tests;
+#[cfg(test)]
 mod card_tests;
 #[cfg(test)]
 mod competence_tests;
@@ -246,7 +250,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 12] = [
+    const LATEST: [(&str, &str, &str); 14] = [
         (
             "20261202100000",
             include_str!(
@@ -334,6 +338,16 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20261215100200_add_offsets_not_charged_reason.down.sql"
             ),
+        ),
+        (
+            "20261224130000",
+            include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.up.sql"),
+            include_str!("../../../migrations/20261224130000_add_credit_cards_and_bills.down.sql"),
+        ),
+        (
+            "20261224130100",
+            include_str!("../../../migrations/20261224130100_validate_credit_card_checks.up.sql"),
+            include_str!("../../../migrations/20261224130100_validate_credit_card_checks.down.sql"),
         ),
     ];
 
