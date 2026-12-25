@@ -367,6 +367,32 @@ describe("EmployeeHome", () => {
       expect(sent[1].key).not.toBe(sent[0].key);
     });
 
+    it("counts the 5 minutes from the first tap, not from its retries", async () => {
+      const sent = start([() => HttpResponse.error(), () => HttpResponse.error()]);
+      renderPage(<EmployeeHome />);
+      for (const minute of ["00", "04", "06"]) {
+        vi.setSystemTime(new Date(`2026-10-16T19:${minute}:00Z`));
+        await tap();
+        await screen.findByText(minute === "06" ? "Ponto registrado às 16:00." : "Não deu para confirmar o ponto.");
+      }
+
+      expect(sent).toHaveLength(3);
+      expect(sent[1].key).toBe(sent[0].key);
+      expect(sent[2].key).not.toBe(sent[0].key);
+    });
+
+    it("is another one when the phone's clock was set back", async () => {
+      const sent = start([() => HttpResponse.error()]);
+      renderPage(<EmployeeHome />);
+      await tap();
+      await screen.findByText("Não deu para confirmar o ponto.");
+      vi.setSystemTime(new Date("2026-10-16T18:00:00Z"));
+      await tap();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].key).not.toBe(sent[0].key);
+    });
+
     it("is another one in Registrar outro after a saved punch", async () => {
       const sent = start([
         () => {

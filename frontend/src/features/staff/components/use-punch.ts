@@ -173,9 +173,11 @@ export function usePunch(onNotAnEmployee: () => void) {
     const offline = isOffline();
     const tappedAt = Date.now();
     const earlier = unconfirmed ?? readPunchMark(ownerOf(target));
-    const sameTap = unconfirmed !== null && minutesSince(unconfirmed, tappedAt) < FIVE_MINUTES;
+    const age = unconfirmed ? minutesSince(unconfirmed, tappedAt) : null;
+    const sameTap = age !== null && age >= 0 && age < FIVE_MINUTES;
+    const sentAt = sameTap && unconfirmed ? unconfirmed.sentAt : tappedAt;
     setOutcome(null);
-    keepPunchMark(ownerOf(target), { sentAt: tappedAt, lastPunchId, saved: null });
+    keepPunchMark(ownerOf(target), { sentAt, lastPunchId, saved: null });
     try {
       const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, sameTap });
       keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
@@ -200,7 +202,7 @@ export function usePunch(onNotAnEmployee: () => void) {
           settle({ kind: "registered", punch: arrived });
           return;
         }
-        keepPunchMark(ownerOf(target), { sentAt: tappedAt, lastPunchId, saved: null });
+        keepPunchMark(ownerOf(target), { sentAt, lastPunchId, saved: null });
         unread.current.add(company.id);
         settle(NOT_CONFIRMED);
         return;
