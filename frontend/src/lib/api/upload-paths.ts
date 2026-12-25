@@ -7,7 +7,7 @@ type JsonError = JsonContent<ErrorBody>;
 type NoContent = { headers: { [name: string]: unknown }; content?: never };
 type CompanyHeader = { "X-Company-Id": string };
 
-export type StagedDocumentLink = { target: "title" | "settlement"; id: string };
+export type StagedDocumentLink = { target: "title" | "settlement" | "card_bill_payment"; id: string };
 
 export type StagedDocumentType =
   | "nota_fiscal"

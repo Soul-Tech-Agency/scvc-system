@@ -32,6 +32,7 @@ import { DOCUMENT_TEXTS } from "../documents/lib/labels";
 import { CARD_BILL_TEXTS, billTitle, installmentText, paidOfText, undoPaymentLabel } from "../lib/card-bill-texts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, titlePath } from "../lib/paths";
+import { CardBillPaymentReceipts } from "../documents/components/card-bill-payment-receipts";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
@@ -280,6 +281,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const { bill, lines, payments } = detail;
   const canPay = useCan("settlement:create");
   const canUndo = useCan("settlement:delete");
+  const canReadReceipts = useCan("settlement:read");
   const [paying, setPaying] = useState(false);
   const [undoing, setUndoing] = useState<CardBillPayment | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -328,6 +330,13 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
           }
         />
       </Section>
+      {canReadReceipts && payments.length > 0 ? (
+        <Section id="comprovantes" title={CARD_BILL_TEXTS.receipts}>
+          {payments.map((payment) => (
+            <CardBillPaymentReceipts key={payment.id} payment={payment} billTitle={title} companyId={companyId} />
+          ))}
+        </Section>
+      ) : null}
       <TextLink href={cardBillsPath(bill.card_id)} className="self-start">
         {CARD_BILL_TEXTS.see}
       </TextLink>

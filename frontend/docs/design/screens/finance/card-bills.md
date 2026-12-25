@@ -61,6 +61,10 @@ The last line is "Sai de {conta}: {valor com juros}". Buttons "Cancelar" and "Pa
 
 "Estornar" on each standing payment, with `settlement:delete`. `ConfirmDialog` "Estornar o pagamento de {data}?" · "{valor com juros} voltam para {conta}. A fatura volta a dever {valor}. O pagamento continua na lista, como estornado."; with interest, "voltam para {conta} e a despesa dos juros é desfeita". A refusal (422 `card_credit_in_closed_bill`, `period_closed`, 409 `conflict`) shows the API's message in the dialog. Toast "Pagamento estornado."; when someone else undid it, "Este pagamento já foi estornado.".
 
+## Comprovantes
+
+The section "Comprovantes" comes after the payments, with `settlement:read` and at least one payment. Each payment has the heading "Pagamento de {data}, {valor com juros}", its documents with the items of `document-attachments.md` (ver, editar, substituir, desvincular "do pagamento de {data}"), or "Nenhum documento neste pagamento." and, with `settlement:create`, "Anexar comprovante". The dialog "Anexar comprovante ao pagamento de {data}" offers Comprovante, Recibo and Outro, and links to this payment only. An undone payment keeps its documents, marked "Pagamento estornado", and takes no new one. At 10 documents: "Este pagamento já tem 10 documentos.". Attaching takes "Sem comprovante" out of the payment.
+
 ## Accessibility
 
 - Captions: "Lista de faturas do cartão", "Lançamentos da fatura", "Pagamentos da fatura". Each section is named by its heading.

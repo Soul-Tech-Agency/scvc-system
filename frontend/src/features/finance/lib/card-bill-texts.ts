@@ -31,6 +31,7 @@ export const CARD_BILL_TEXTS = {
   paymentsCaption: "Pagamentos da fatura",
   noPayments: "Nenhum pagamento nesta fatura.",
   account: "Conta",
+  receipts: "Comprovantes",
   interest: "Juros e multa",
   reversedPayment: "Estornado",
   pay: "Pagar fatura",
@@ -89,6 +90,10 @@ export function openOfBillText(open: number): string {
 
 export function leftOpenText(left: number): string {
   return `Continua em aberto: ${formatMoney(left)}.`;
+}
+
+export function paymentText(payment: { paid_on: string; amount: number; interest: number }): string {
+  return `Pagamento de ${formatCalendarDate(payment.paid_on)}, ${formatMoney(payment.amount + payment.interest)}`;
 }
 
 export function undoPaymentLabel(paidOn: string): string {

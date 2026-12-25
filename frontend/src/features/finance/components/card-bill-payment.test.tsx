@@ -6,6 +6,7 @@ import { setActiveCompanyId } from "@/lib/active-company";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
+import { servePaymentDocuments } from "@/test/finance-documents/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -41,6 +42,7 @@ let payments: Payment[];
 beforeEach(() => {
   bill = aCardBill({ state: "closed" });
   payments = [];
+  servePaymentDocuments();
   serveAccounts([anAccount(), aCashBox(), aCard()]);
   serveCards([aCreditCard()]);
   serveCategories([aCategory()]);

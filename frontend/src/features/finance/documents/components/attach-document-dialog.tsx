@@ -67,7 +67,7 @@ import { DocumentTargetPicker, pickerKind, type TargetChoice } from "./target-pi
 
 export type AttachTarget =
   | { kind: "title"; id: string; label: string }
-  | { kind: "settlement"; id: string; label: string; dateLabel: string };
+  | { kind: "settlement" | "card_bill_payment"; id: string; label: string; dateLabel: string };
 
 export type AttachMode = { kind: "attach" } | { kind: "edit"; document: FinanceDocument } | { kind: "replace"; document: FinanceDocument };
 
@@ -121,6 +121,7 @@ export const ATTACH_DIALOG_TEXTS = {
 function titleOf(target: AttachTarget, mode: AttachMode): string {
   if (mode.kind === "edit") return `Editar ${TYPE_LABELS[mode.document.type].toLocaleLowerCase("pt-BR")}`;
   if (mode.kind === "replace") return "Substituir arquivo";
+  if (target.kind === "card_bill_payment") return `Anexar comprovante ao pagamento de ${target.dateLabel}`;
   return target.kind === "title" ? `Anexar documento a ${target.label}` : `Anexar comprovante à baixa de ${target.dateLabel}`;
 }
 
@@ -689,7 +690,7 @@ function Form({
         </Collapsible>
       ) : null}
 
-      {mode.kind === "attach" && link_kind ? (
+      {mode.kind === "attach" && link_kind && target.kind !== "card_bill_payment" ? (
         <Collapsible open={linkOpen} onOpenChange={setLinkOpen} className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">
             <CollapsibleTrigger asChild>
