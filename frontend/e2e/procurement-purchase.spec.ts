@@ -128,7 +128,7 @@ test("reads the request again when someone changed it meanwhile", async ({ page 
   await open(page, REQUEST, () => request, {
     "POST /purchase-requests/*/mark": () => {
       request = cameras({ mark: aMark({ quote_id: "cam-b" }), version: 4 });
-      return { status: 409, body: errorBody("purchase_request_version_conflict", "O pedido foi alterado por outra pessoa.") };
+      return { status: 409, body: errorBody("conflict", "O pedido foi alterado por outra pessoa.") };
     },
   });
   await page.getByRole("button", { name: "Ações da cotação Loja A" }).first().click();
