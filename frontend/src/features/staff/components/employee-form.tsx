@@ -39,7 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
-import { REGISTER_KEY_ERRORS, RENEWED_CODE, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, isLostAnswer, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
@@ -214,6 +214,8 @@ function FoundNotice({ partner }: { partner: Partner }) {
 
 function EmployeeCreate() {
   const router = useFormRouter();
+  const canReadEmployees = useCan("employee:read");
+  const leavePath = canReadEmployees ? EMPLOYEES_PATH : "/";
   const queryClient = useQueryClient();
   const canReadPartner = useCan("partner:read");
   const savePartner = useSavePartner();
@@ -221,6 +223,7 @@ function EmployeeCreate() {
   const outcome = useRegisterOutcome();
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
+  const answerLostFor = useRef<string | null>(null);
   const [failure, setFailure] = useState<{ code: string; partnerId: string; salary: boolean } | null>(null);
   const refocusStep = useRef(false);
   const forbiddenRef = useRef<HTMLDivElement>(null);
@@ -559,19 +562,28 @@ function EmployeeCreate() {
       notify.success("Funcionário cadastrado.");
       const activeCompanyId = getActiveCompanyId();
       const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
-      router.push(companyChanged ? EMPLOYEES_PATH : employeeHref(employee.id));
+      router.push(canReadEmployees && !companyChanged ? employeeHref(employee.id) : leavePath);
     } catch (error) {
+      const lost = isLostAnswer(error);
+      if (lost) answerLostFor.current = person.id;
       if (!isApiError(error)) throw error;
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
-      throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas o funcionário não. ${error.message}` });
+      if (error.code === "employee_exists" && answerLostFor.current === person.id) {
+        throw new ApiError({
+          ...error,
+          message: `${person.name} já está em Funcionários. O envio anterior pode ter sido salvo, mesmo sem a resposta do servidor.`,
+        });
+      }
+      const employeeText = lost ? "não sabemos se o funcionário também foi" : "o funcionário não";
+      throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas ${employeeText}. ${error.message}` });
     }
   };
 
   return (
     <div className="mx-auto w-full max-w-2xl">
       <DocumentTitle title={TITLE} />
-      <PageHeader title={TITLE} breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />} />
+      <PageHeader title={TITLE} breadcrumb={<PageBreadcrumb trail={canReadEmployees ? TRAIL : [{ label: TRAIL[0].label }]} current={TITLE} />} />
       <StepForm
         form={form}
         steps={steps}
@@ -582,7 +594,7 @@ function EmployeeCreate() {
         submitLabel={TITLE}
         pendingLabel="Cadastrando…"
         apiErrors={API_ERRORS}
-        onCancel={() => router.push(EMPLOYEES_PATH)}
+        onCancel={() => router.push(leavePath)}
         onSubmit={onSubmit}
       />
     </div>
