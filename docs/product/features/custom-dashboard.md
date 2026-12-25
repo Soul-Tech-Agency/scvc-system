@@ -282,7 +282,7 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 
 ### Monte o seu gráfico
 
-A columns-by-month chart whose series the member writes with S1's formula builder ([formula-builder](../../../frontend/docs/design/screens/dashboard/formula-builder.md)): the same rows, + − × ÷, fixed numbers, groups, precedence, "Como a conta é lida", exact arithmetic, rounding once, units and messages. **The calculation is done separately in each month**, with that month's figures. ADR 0030 D2 left room for it (`series` of `{ label, formula }`).
+A columns-by-month chart whose series the member writes with S1's formula builder ([formula bar](../../../frontend/docs/design/screens/dashboard/formula-bar.md)): the same rows, + − × ÷, fixed numbers, groups, precedence, "Como a conta é lida", exact arithmetic, rounding once, units and messages. **The calculation is done separately in each month**, with that month's figures. ADR 0030 D2 left room for it (`series` of `{ label, formula }`).
 
 **Figures offered**, only those with a true value in every month:
 

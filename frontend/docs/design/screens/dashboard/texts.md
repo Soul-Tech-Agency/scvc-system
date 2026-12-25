@@ -33,7 +33,9 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Card menu items | Editar · Remover | approve |
 | Remove dialog title | Remover o card {título}? | system pattern |
 | Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body, used by others | Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} contas usam este card e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. | approve |
+| Remove dialog body, used by others | Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} contas usam este card e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove toast | Card removido. | system pattern |
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |
 | Start over: dialog body | Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. | approve |
@@ -97,7 +99,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Title help | Os títulos dos cards entram na exportação dos dados da companhia. | approve (the note the user asked for) |
 | Title errors | Dê um título ao card. · O título pode ter até 60 caracteres. | approve |
 | Suggested title link | Usar o título sugerido | approve |
-| Block | O que mostrar | approve |
+| Formula field | Conta | approve |
 | Size | Tamanho · Pequeno (1 de 3 colunas) · Médio (2 de 3 colunas) · Largo (a linha toda) | approve |
 | Size phone hint | No celular, todos os cards ocupam a linha toda. | approve |
 | Format | Formato · Automático (pela unidade) · Número · Número inteiro · Porcentagem | approve |
@@ -114,24 +116,18 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Not found | Card não encontrado · Ele pode ter sido removido. Volte ao painel e tente de novo. · Voltar ao painel | system pattern (6.7) |
 | Editor conflict | O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
 | Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel. | approve |
-| Gone product / harvest | Este produto não existe mais. Escolha outro. · Esta safra não existe mais. Escolha outra. | approve |
-| Gone account | Esta conta não existe mais. Escolha outra. | user, 2026-12-24 |
 
-## The formula builder
+## The formula bar
 
 | Where | Text | Source |
 |---|---|---|
-| Measure trigger | Escolha o número | approve |
-| Measure search · nothing found | Buscar número · Nenhum número encontrado. | user, 2026-12-24 |
-| Measure required | Escolha o número que o card mostra. | approve |
+| Buttons | Número · Filtros · Ir para o erro | approve |
+| List | Escolha o número, a função ou o card · Nenhum número encontrado. · {n} opções | approve |
+| Names in the bar | Card: {título} · não encontrado · sem permissão · nome oculto · sem tipo · até {data} | approve |
+| Hidden name | Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. | approve |
+| Problems of the formula | the messages of `lib/formula-text/texts.ts` (`FORMULA_ERRORS`), one per case of AC-89 | spec / approve |
+| Card used was removed | O card usado nesta conta foi removido. | spec |
 | Groups | Dinheiro · Estoque · Contratos · Posição da safra · Recebimento e lousa | approve |
-| Combine menu | Combinar com… · Outro número do sistema · Valor fixo · Grupo entre parênteses | approve |
-| Operations | + mais · − menos · × vezes · ÷ dividido por | approve |
-| Readout | Como a conta é lida | approve |
-| Counter | 3 de 12 números · A conta chegou ao máximo de 12 números. | approve |
-| Group limit | A conta chegou ao máximo de níveis de grupo. | approve |
-| Row buttons | Subir o número 2 · Descer o número 2 · Remover o número 2 | system pattern |
-| Row status | Número 2 movido para a posição 1 de 3. | system pattern |
 | Account | Conta · Todas as contas | approve |
 | Account trigger | Escolha a conta | user, 2026-12-24 |
 | Due until | Vencimento até · Deixe em branco para somar tudo que está em aberto. | approve |
@@ -149,11 +145,6 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | No filters | Sem filtros. | approve |
 | No product permission | Você não tem permissão para escolher produtos. | approve |
 | Stored measure, no permission | Você não pode ver este dado agora. | approve |
-| Fixed number | Valor fixo · Por exemplo 0,10 para dez por cento, ou 2 para dobrar. | approve |
-| Fixed number with a dot | Use vírgula para as casas decimais. | user |
-| Fixed number errors | Digite o valor fixo. · Digite um número, por exemplo 0,10. · Use até 13 dígitos antes da vírgula e até 6 depois. | approve |
-| Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
-| Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. O máximo é 5 níveis. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional) |
 
 ## The ready-made dashboard
 

@@ -31,7 +31,7 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 | `owner` | "Do estoque da companhia" / "Estoque de terceiros" |
 | `unit` kg or t | "Em quilos" / "Em toneladas" (sc is the default and says nothing) |
 | capacity with a product | "Capacidade de Soja, em sacas" / without: "Total em reais" |
-| formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-builder.md`, "The readout"), as many lines as the size gives (below) |
+| formula (two or more terms) | the readout of the formula, e.g. "Saldo das contas + A receber em aberto − A pagar em aberto" (`formula-bar.md`), as many lines as the size gives (below) |
 
 - **Safra atual says which harvest it used (AC-8):** the single line "Safra atual: Soja 2026/27". A formula that used several lists every harvest: "Safras usadas: Soja 2026/27 · Milho safrinha 2027".
 
@@ -75,7 +75,7 @@ Not on the page yet. Only for a card whose every figure is the accounts' balance
 | Without `transaction:read` | the model is not offered; if it was lost meanwhile, "Sem permissão para ver os meses passados." |
 | `money_dated_ahead` | O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês. |
 
-**Texts that wait for approval:** "Fim de {mês}: {valor}", "Não foi possível calcular os meses passados.", "Sem permissão para ver os meses passados.", "O valor de hoje inclui…", and "Valor no fim do mês" (the column of the table).
+**Texts that wait for approval:** "Fim de {mês}: {valor}", "Não foi possível calcular os meses passados.", "Sem permissão para ver os meses passados.", "O valor de hoje inclui…", "Valor no fim do mês" (the column of the table), "Últimos 5 meses" (when the month in progress is left out), and "Sem valor nos meses passados." (in place of the columns when it is left out and no other month has a value, as with an account opened this month).
 
 ## Value formats (AC-7, ADR 0030 D5)
 
@@ -149,7 +149,7 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 ## The units warning (AC-11)
 
-When `warnings` has `mixed_units`, the card shows, under the value and before the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-builder.md`). It is a warning, not an error: the card still saves and still shows its value.
+When `warnings` has `mixed_units`, the card shows, under the value and before the filters, a line with the icon `TriangleAlert` (`aria-hidden`) and the text **"Atenção: este card combina unidades diferentes (R$ e sc)."** in `text-sm`, color `warning-foreground` on the card's surface (the contrast of the `warning` text token, 6.9), never color alone. The value is shown without a unit (the API sends `unit: none`). The units are named `R$`, `sc`, `kg`, `t`, `R$/sc`, `R$/kg`, `R$/t`, "quantidade" (`count`), and the product's own label (for `product_unit`); three or more read "R$, sc e kg". The same sentence appears in the editor (`formula-bar.md`). It is a warning, not an error: the card still saves and still shows its value.
 
 ## Card menu
 

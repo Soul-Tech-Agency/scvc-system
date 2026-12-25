@@ -2,7 +2,7 @@
 
 **Routes:** `/painel/novo` (new card) and `/painel/{id}` (edit; `{id}` is the card's id in the member's layout) · **Layout:** App · **Users:** any member (their own dashboard only) · **Permission:** none; the catalog offers only what the member may read · **Company kinds:** every kind; the catalog follows the kind (AC-17) · **Backlog:** #80 S1 (AC-4, AC-5, AC-8b, AC-9 to AC-13)
 
-Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `design-system.md` 6.3 (forms), 6.12 (pickers), 7 (inputs), 6.8 (messages), 9 (errors), 10, 11. The "O que mostrar" block is its own file: `formula-builder.md`. The card shown in the preview is `card.md`.
+Rules: `custom-dashboard.md` and ADR 0030 (D2, D3, D6, D7, D11). Patterns: `design-system.md` 6.3 (forms), 6.12 (pickers), 7 (inputs), 6.8 (messages), 9 (errors), 10, 11. The formula is its own file: `formula-bar.md`. The card shown in the preview is `card.md`.
 
 ## Purpose
 
@@ -25,14 +25,9 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 | 21/60 · Os títulos dos cards entram na   |   | | Estoque · Soja           ⋯ | |
 | exportação dos dados da companhia.       |   | | 3.000,00 sc                | |
 |                                          |   | | Safra atual: Soja 2026/27  | |
-| O que mostrar                            |   | +----------------------------+ |
-| (formula-builder.md)                     |   | Atualizado agora               |
-|   Número  [ Estoque              v ]     |   +--------------------------------+
-|   Produto [ Soja                 v ]     |
-|   Safra   [ Safra atual          v ]     |
-|   Tipo    [ Todas em andamento   v ]     |
-|   Estoque [ Da companhia         v ]     |
-|   [ Combinar com…  v ]                   |
+| Conta                                    |   | +----------------------------+ |
+| [ =[Estoque · Soja · safra atual]      ] |   | Atualizado agora               |
+| [ + Número ]  [ Filtros ]                |   +--------------------------------+
 |                                          |
 | Aparência                                |
 |   Tamanho  (o) Pequeno ( ) Médio ( ) Largo
@@ -44,18 +39,18 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 Regions:
 
 1. **`PageHeader`**: breadcrumb "Dashboard" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Dashboard" goes to `/painel`.
-2. **Form** (`FieldGroup`): "Título", then the block "O que mostrar" (`formula-builder.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
+2. **Form** (`FieldGroup`): "Título", then "Conta" (`formula-bar.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
 3. **Preview** (`Card` headed "Prévia", sticky at `top-20` from 1024 px): the card of `card.md`, evaluated live; below it the line "Atualizado agora" or the state.
 4. **`FormActions`**: "Cancelar" (`outline`) and "Salvar card" (`default`), sticky on phones; summary text (left): empty, or "Há alterações não salvas" once dirty.
 
-Phone (360 px): one column in this order: title, "O que mostrar", **Prévia** (a plain card, full width, right after the formula so the member sees the result of what they just built), "Aparência", then the sticky `FormActions`. The measure picker opens as a bottom `Sheet` (6.12). Every control 44 px.
+Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain card, full width, right after the formula so the member sees the result of what they just built), "Aparência", then the sticky `FormActions`. Every control 44 px.
 
 ## Fields
 
 | Field | Component | Mask / format | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Título | `Input` with a counter "21/60" | text, trimmed, no line break | yes | the **suggested title** (below) | empty: "Dê um título ao card." · over 60: "O título pode ter até 60 caracteres." | `cards[i].title` |
-| O que mostrar | `FormulaBuilder` | see `formula-builder.md` | yes | one empty measure | the builder's messages | `cards[i].formula` |
+| Conta | `FormulaBar` | see `formula-bar.md` | yes | "=" | the bar's messages | `cards[i].formula` |
 | Tamanho | `RadioGroup` of three, each a bordered label | — | yes | "Pequeno" | — | `cards[i].width` (1, 2, 3) |
 | Formato | `Select` | — | yes | "Automático (pela unidade)" | — | `cards[i].format` (`auto`, `number`, `integer`, `percent`) |
 | (not shown) kind | — | — | — | `number` | — | `cards[i].kind` (S1 has only `number`) |
@@ -96,7 +91,7 @@ Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. 
 | Answer | What the member sees |
 |---|---|
 | 422 `invalid` with `field` `cards/{i}/title` | the message of the API under "Título" |
-| 422 `invalid` with `field` `cards/{i}/formula` (limits, a harvest on a product with no harvest, a leaf without type) | the API's message in the builder's error line, and the leaf it names when the message names a product; the client's own validation catches the same cases first |
+| 422 `invalid` on a formula or a format | at the bar or at "Formato", with the API's message (`formula-bar.md`, "The refusals of the server") |
 | 422 `invalid` with `field` `cards` ("dados demais") | the `Alert` above |
 | 409 `conflict` | **the conflict dialog of this page** (below) |
 | 403 | page `ForbiddenState` ("Sem permissão para ver esta página") |
@@ -133,13 +128,13 @@ flowchart TD
 | `/painel/{id}` of a card that is not in the layout (removed elsewhere, or a wrong link) | `NotFound`: icon `SearchX`, "Card não encontrado", "Ele pode ter sido removido. Volte ao painel e tente de novo.", button "Voltar ao painel" |
 | New, empty | the form with one empty measure; focus on the measure picker; the preview says "Preencha o que falta para ver o resultado." |
 | Editing | the form filled from the stored card; the preview runs at once |
-| A stored card that points to a removed product or harvest | the builder shows the stored measure, the filter that no longer exists as a field error "Este produto não existe mais. Escolha outro." / "Esta safra não existe mais. Escolha outra.", and the preview is `unavailable` |
+| A stored card that points to a removed product or harvest | the figure stays in the bar, marked "não encontrado"; the preview says why there is no value, and the card can still be saved (AC-95) |
 | Saved | toast and back to the panel |
 | Dirty and leaving | the discard confirmation above |
 
 ## Components
 
-`PageHeader` (breadcrumb), `Field` family, `Input`, `RadioGroup`, `Select`, `Card` (the preview), `Alert`, `AlertDialog`, `ConfirmDialog` `simple`, `FormActions`, `Skeleton`, `Spinner`, `Empty`, `sonner`. Feature-local: `CardEditor` (the page), `CardPreview` (debounce, drop of stale answers, uses `DashboardCard`), `TitleField` (counter, suggestion), `SizeField`, `FormatSelect`, and `FormulaBuilder` (`formula-builder.md`).
+`PageHeader` (breadcrumb), `Field` family, `Input`, `RadioGroup`, `Select`, `Card` (the preview), `Alert`, `AlertDialog`, `ConfirmDialog` `simple`, `FormActions`, `Skeleton`, `Spinner`, `Empty`, `sonner`. Feature-local: `CardEditor` (the page), `CardPreview` (debounce, drop of stale answers, uses `DashboardCard`), `TitleField` (counter, suggestion), `SizeField`, `FormatSelect`, and `FormulaBar` (`formula-bar.md`).
 
 ## Actions and calls
 
@@ -162,4 +157,4 @@ flowchart TD
 
 ## Acceptance criteria covered
 
-AC-4 (measure, filters, title suggested from the measure, the value and the filters in words), AC-5 (edit; saved for that member only), AC-8 and AC-8b (the safra and the required type: `formula-builder.md`), AC-9 to AC-13 (formulas, units warning, the incomplete-formula messages), AC-14 and AC-16 (a stored card that lost its permission opens with `no_permission` in the preview), AC-17 (the catalog follows the kind).
+AC-4 (measure, filters, title suggested from the measure, the value and the filters in words), AC-5 (edit; saved for that member only), AC-8 and AC-8b (the safra and the required type: `formula-bar.md`), AC-9 to AC-13 (formulas, units warning, the incomplete-formula messages), AC-14 and AC-16 (a stored card that lost its permission opens with `no_permission` in the preview), AC-17 (the catalog follows the kind).

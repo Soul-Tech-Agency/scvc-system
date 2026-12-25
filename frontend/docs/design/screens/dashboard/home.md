@@ -11,7 +11,7 @@ The files of this folder:
 | `home.md` (this one) | the page, "Avisos", the cards, who lands here, the states with no card, loading and partial failure, refresh, reorder, remove, starting over, conflict, busy |
 | `card.md` | one card on the page: its anatomy, formats, units warning, one line per harvest, and every card state |
 | `card-editor.md` | the page that creates and edits a card: title, size, format, preview, saving, conflict |
-| `formula-builder.md` | the "O que mostrar" block: the measure picker, the filters (product, safra, tipo, account, date), fixed numbers, operations, groups, and how it becomes the formula tree |
+| `formula-bar.md` | "Conta": the formula as text, with its list, its messages and the filters of each figure |
 | `suggestions.md` | the ready-made dashboard: how an empty one fills itself |
 | `texts.md` | every pt-BR text of #80 in one table, with the ones that need the user's approval marked |
 | `wiring.md` | the plan to put the parts of the grid, the charts and the formula bar on the page, slice by slice |
@@ -134,6 +134,7 @@ Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do ca
 
 - Title: "Remover o card {título}?" (the member's own title, cut at 40 characters with "…" in the dialog title).
 - Body: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
+- When other cards use it (AC-105): "Ele sai do seu painel. 1 conta usa este card e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita.", or "{n} contas usam este card e vão parar de mostrar o valor: {títulos}." It is the same dialog for a card of a newer version.
 - Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta." A member who may read nothing gets the usual body.
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
 - Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the heading of the state with no card when none is left.
