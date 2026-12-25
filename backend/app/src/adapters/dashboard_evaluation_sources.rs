@@ -6,9 +6,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
     CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow, OpenByDue,
-    OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, Position, Product,
-    ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
-    TradesOfMonth, WeighedMonth,
+    OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, PlantingYield, Position,
+    Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
+    TradesOfMonth, WeighedMonth, WithdrawnMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -346,6 +346,32 @@ impl dashboard::FinanceFigures for Snapshot {
             .collect())
     }
 
+    async fn withdrawn_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, UseCaseError> {
+        let read = source_call!(
+            self,
+            call,
+            finance::find_withdrawn_by_month,
+            product_id,
+            harvest_id,
+            window.from,
+            window.until
+        )?;
+        Ok(read
+            .into_iter()
+            .map(|(month, undone_movement, quantity)| WithdrawnMonth {
+                month,
+                undone_movement,
+                quantity: quantity.into(),
+            })
+            .collect())
+    }
+
     async fn planting_expenses(
         &mut self,
         call: SourceCall,
@@ -493,6 +519,24 @@ impl dashboard::FieldFigures for Snapshot {
         Ok(read.into_iter().map(month_amount).collect())
     }
 
+    async fn planting_yields(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingYield>, UseCaseError> {
+        let read = source_call!(self, call, farming::find_planting_yields, harvest_id)?;
+        Ok(read
+            .into_iter()
+            .map(|planting| PlantingYield {
+                planting_id: planting.planting_id,
+                field_name: planting.field_name,
+                property_name: planting.property_name,
+                planted_area_m2: planting.planted_area_m2,
+                final_grams: planting.final_grams.into(),
+            })
+            .collect())
+    }
+
     async fn planting_costs(
         &mut self,
         call: SourceCall,
@@ -620,6 +664,15 @@ impl dashboard::StockFigures for Snapshot {
             left_out
         )?;
         Ok(stock.into_iter().map(i128::from).collect())
+    }
+
+    async fn reversed_movements(
+        &mut self,
+        call: SourceCall,
+        movement_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, UseCaseError> {
+        let read = source_call!(self, call, inventory::find_reversed_movements, movement_ids)?;
+        Ok(read.into_iter().collect())
     }
 
     async fn losses_by_month(

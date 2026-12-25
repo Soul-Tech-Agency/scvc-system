@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,11 +10,11 @@ use uuid::Uuid;
 use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
-use crate::application::ports::field_figures::PlantingCost;
+use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
-    TitlesTotals, TradesOfMonth,
+    TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
@@ -527,6 +527,33 @@ impl SourceReader {
         planting_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i128>, Failure> {
         read!(self, "planting expenses", planting_expenses(planting_ids))
+    }
+
+    pub async fn planting_yields(
+        &mut self,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingYield>, Failure> {
+        read!(self, "planting yields", planting_yields(harvest_id))
+    }
+
+    pub async fn withdrawn_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, Failure> {
+        read!(
+            self,
+            "withdrawn by month",
+            withdrawn_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn reversed_movements(
+        &mut self,
+        movement_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, Failure> {
+        read!(self, "reversed movements", reversed_movements(movement_ids))
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {

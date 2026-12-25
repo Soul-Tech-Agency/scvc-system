@@ -16,6 +16,16 @@ pub struct PlantingCost {
     pub applications: i128,
 }
 
+/// A plantio of a harvest with a colheita, with its final grams.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlantingYield {
+    pub planting_id: Uuid,
+    pub field_name: String,
+    pub property_name: Option<String>,
+    pub planted_area_m2: i64,
+    pub final_grams: i128,
+}
+
 #[async_trait]
 pub trait FieldFigures: Send {
     /// The final grams harvested in these harvests.
@@ -31,4 +41,10 @@ pub trait FieldFigures: Send {
         call: SourceCall,
         harvest_id: Uuid,
     ) -> Result<Vec<PlantingCost>, UseCaseError>;
+
+    async fn planting_yields(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingYield>, UseCaseError>;
 }

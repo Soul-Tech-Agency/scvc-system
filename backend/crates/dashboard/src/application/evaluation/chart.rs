@@ -70,6 +70,7 @@ pub enum SeriesKey {
     Lost,
     Inputs,
     Harvested,
+    Withdrawn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

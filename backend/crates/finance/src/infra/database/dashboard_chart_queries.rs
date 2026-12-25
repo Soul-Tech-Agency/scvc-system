@@ -297,6 +297,14 @@ pub(super) const TOTALS_OF_PLANTINGS: &str =
      ) expense
      GROUP BY 1";
 
+pub(super) const WITHDRAWN_BY_MONTH: &str = "SELECT date_trunc('month', w.withdrawn_on)::date,
+            CASE WHEN w.status = 'canceled' THEN w.movement_id END,
+            SUM(w.quantity)::bigint
+     FROM finance.withdrawals w
+     WHERE w.company_id = $1 AND w.product_id = $2 AND ($3::uuid IS NULL OR w.harvest_id = $3)
+       AND w.withdrawn_on >= $4 AND w.withdrawn_on < $5 AND w.status <> 'reverted'
+     GROUP BY 1, 2";
+
 pub(super) const TRADES_BY_MONTH: &str = concat!(
     "SELECT date_trunc('month', traded_on)::date, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
@@ -606,6 +614,28 @@ pub async fn find_totals_of_plantings(
         .persistent(false)
         .bind(company_id)
         .bind(planting_ids)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// The grams of a product withdrawn in each month. A withdrawal `Canceled` comes on its own, with
+/// its movement: its charge was canceled or its exit reversed, and only `inventory` tells which.
+/// One `Reverted` was reversed for certain, so it is not here.
+pub async fn find_withdrawn_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<(NaiveDate, Option<Uuid>, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(WITHDRAWN_BY_MONTH)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(harvest_id)
+        .bind(from)
+        .bind(until)
         .fetch_all(conn)
         .await?)
 }

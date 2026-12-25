@@ -338,6 +338,23 @@ pub async fn find_harvests_by_crop(
     Ok(rows.into_iter().map(harvest_summary).collect())
 }
 
+/// Those of these movements that have a reversal.
+pub async fn find_reversed_movements(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    movement_ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT origin_id FROM inventory.movements
+         WHERE company_id = $1 AND origin = 'reversal' AND origin_id = ANY($2)",
+    )
+    .persistent(false)
+    .bind(company_id)
+    .bind(movement_ids)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The ids of a crop's harvests, the removed ones too: what was recorded in them still counts.
 pub async fn find_harvest_ids_of_crop(
     conn: &mut PgConnection,
@@ -1895,6 +1912,35 @@ mod tests {
         found.sort_unstable();
         assert!(found.contains(&seed.current.id()));
         assert_eq!(found, every);
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_movements_with_a_reversal_of_the_company_are_reversed(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let on = "2026-11-05T12:00:00Z";
+        let moved = |kind, undoes| Moved {
+            by: seed.company_id,
+            kind,
+            undoes,
+            on,
+        };
+        let soybean = &seed.soybean;
+        let exit = insert_movement(&pool, moved("exit", None), &[(soybean, None, None, -9)]).await;
+        let kept = insert_movement(&pool, moved("exit", None), &[(soybean, None, None, -9)]).await;
+        let undoing = moved("reversal", Some(exit));
+        insert_movement(&pool, undoing, &[(soybean, None, None, 9)]).await;
+        let mut conn = pool.acquire().await.unwrap();
+
+        let asked = [exit, kept, Uuid::now_v7()];
+        let found = find_reversed_movements(&mut conn, seed.company_id, &asked)
+            .await
+            .unwrap();
+        let elsewhere = find_reversed_movements(&mut conn, Uuid::now_v7(), &asked)
+            .await
+            .unwrap();
+
+        assert_eq!(found, [exit]);
         assert!(elsewhere.is_empty());
     }
 }

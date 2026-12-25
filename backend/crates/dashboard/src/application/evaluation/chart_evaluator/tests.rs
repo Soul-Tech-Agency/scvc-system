@@ -6,10 +6,10 @@ use tokio::time::Instant;
 use super::*;
 use crate::application::evaluation::card_value::Failure;
 use crate::application::ports::evaluation_sources::EvaluationSources;
-use crate::application::ports::field_figures::PlantingCost;
+use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, MonthAmount, OpenByDue,
-    TradesOfMonth,
+    TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::stock_figures::GrainStock;
 use crate::application::ports::weighing_figures::WeighedMonth;
@@ -203,7 +203,7 @@ fn expenses(world: &World, categories: Vec<CategoryMonths>) {
     });
 }
 
-fn all_charts(category_id: Uuid, product_id: Uuid, harvest: Uuid) -> [ReadyChart; 32] {
+fn all_charts(category_id: Uuid, product_id: Uuid, harvest: Uuid) -> [ReadyChart; 34] {
     let grain = GrainMonths {
         product_id,
         harvest: None,
@@ -266,6 +266,8 @@ fn all_charts(category_id: Uuid, product_id: Uuid, harvest: Uuid) -> [ReadyChart
             months: SIX,
         },
         ReadyChart::FieldCostPerHectare { harvest },
+        ReadyChart::WithdrawalsByMonth(grain),
+        ReadyChart::FieldYieldPerHectare { harvest },
     ]
 }
 
@@ -727,7 +729,7 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
     let freight = category("Frete", &[]);
     let charts = all_charts(freight.id, world.soy, world.soy_harvest);
     expenses(&world, vec![freight]);
-    let needed: [&[&str]; 32] = [
+    let needed: [&[&str]; 34] = [
         &["transaction:read"],
         &["account:read", "transaction:read"],
         &["title:read"],
@@ -759,6 +761,8 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         &["movement:read"],
         &["input_purchase:read"],
         &["field_harvest:read"],
+        &["field_cost:read"],
+        &["withdrawal:read"],
         &["field_cost:read"],
     ];
     let mut every: Vec<&str> = needed.concat();
@@ -822,6 +826,8 @@ async fn an_unknown_account_is_unavailable_and_a_source_that_fails_hides_the_cha
             "input_purchases_by_month",
             "harvested_by_month",
             "planting_costs",
+            "withdrawn_by_month",
+            "planting_yields",
         ]);
     });
     for chart in all_charts(Uuid::now_v7(), world.soy, world.soy_harvest) {
@@ -1584,4 +1590,84 @@ async fn a_field_name_that_repeats_among_the_bars_has_its_property() {
             "Talhão 6",
         ]
     );
+}
+
+#[tokio::test]
+async fn a_withdrawal_whose_charge_was_canceled_counts_and_a_reversed_one_does_not() {
+    let world = World::new();
+    let (uncharged, reversed) = (Uuid::now_v7(), Uuid::now_v7());
+    let withdrawn = |month, undone_movement, sacks| WithdrawnMonth {
+        month: day(month),
+        undone_movement,
+        quantity: grams(sacks),
+    };
+    let grain = soy_months(world.soy, Some(world.soy_harvest));
+    world
+        .sources
+        .change(|figures| figures.withdrawn = vec![withdrawn("2026-10-01", None, 100)]);
+
+    let without_undone = of_owner(&world, ReadyChart::WithdrawalsByMonth(grain)).await;
+    let calls = world.sources.calls().len();
+    world.sources.change(|figures| {
+        figures.reversed_movements = HashSet::from([reversed]);
+        figures.withdrawn = vec![
+            withdrawn("2026-10-01", None, 100),
+            withdrawn("2026-10-01", Some(uncharged), 20),
+            withdrawn("2026-10-01", Some(reversed), 7),
+            withdrawn("2026-11-01", Some(reversed), 9),
+        ];
+    });
+    let chart = of_owner(&world, ReadyChart::WithdrawalsByMonth(grain)).await;
+
+    assert_eq!(calls, 3);
+    assert_eq!(world.sources.calls().len(), calls + 4);
+    assert_eq!(
+        points(&without_undone, SeriesKey::Withdrawn)[4..],
+        ["100.00", "0.00"]
+    );
+    assert_eq!(
+        points(&chart, SeriesKey::Withdrawn),
+        ["0.00", "0.00", "0.00", "0.00", "120.00", "0.00"]
+    );
+    assert_eq!(chart.unit, Unit::Sack);
+    assert_eq!(
+        world
+            .sources
+            .read(|figures| figures.movements_asked.clone()),
+        [[uncharged, reversed, reversed]]
+    );
+}
+
+#[tokio::test]
+async fn the_yield_of_each_field_is_in_sacks_per_hectare_and_never_added_up() {
+    let world = World::new();
+    let planting = |name: &str, property: &str, planted_area_m2, final_grams| PlantingYield {
+        planting_id: Uuid::now_v7(),
+        field_name: name.to_string(),
+        property_name: Some(property.to_string()),
+        planted_area_m2,
+        final_grams,
+    };
+    world.sources.change(|figures| {
+        figures.planting_yields = vec![
+            planting("Talhão B", "Paraúna", 30_000, 10_000_000),
+            planting("Talhão A", "Paraúna", 2_420_000, 871_200_000),
+            planting("Talhão B", "Santa Fé", 10_000, 300),
+        ];
+    });
+    let harvest = world.soy_harvest;
+
+    let chart = of_owner(&world, ReadyChart::FieldYieldPerHectare { harvest }).await;
+
+    assert_eq!(world.sources.calls().len(), 2);
+    assert_eq!(chart.unit, Unit::SackPerHectare);
+    assert_eq!(
+        bars(&chart).bars,
+        [
+            ("Talhão A", "60.00"),
+            ("Talhão B · Paraúna", "55.56"),
+            ("Talhão B · Santa Fé", "0.01"),
+        ]
+    );
+    assert_eq!((bars(&chart).rest, bars(&chart).total), (None, ("", false)));
 }

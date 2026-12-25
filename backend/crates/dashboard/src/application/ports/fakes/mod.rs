@@ -9,11 +9,11 @@ use uuid::Uuid;
 
 use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, ProductOption};
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
-use super::field_figures::{FieldFigures, PlantingCost};
+use super::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 use super::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
-    ReceivingCapacity, TitlesTotals, TradesOfMonth,
+    ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
@@ -64,6 +64,10 @@ pub struct Figures {
     pub harvested: Vec<MonthAmount>,
     pub harvests_asked: Vec<Vec<Uuid>>,
     pub planting_costs: Vec<PlantingCost>,
+    pub planting_yields: Vec<PlantingYield>,
+    pub withdrawn: Vec<WithdrawnMonth>,
+    pub reversed_movements: HashSet<Uuid>,
+    pub movements_asked: Vec<Vec<Uuid>>,
     pub planting_expenses: HashMap<Uuid, i128>,
     pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
     pub owners_left_out: Vec<Uuid>,
@@ -356,6 +360,23 @@ impl FinanceFigures for FakeSources {
         .await
     }
 
+    async fn withdrawn_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, harvest_id));
+        });
+        self.answer("withdrawn_by_month", call, |figures| {
+            figures.withdrawn.clone()
+        })
+        .await
+    }
+
     async fn planting_expenses(
         &mut self,
         call: SourceCall,
@@ -488,6 +509,18 @@ impl FieldFigures for FakeSources {
         .await
     }
 
+    async fn planting_yields(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingYield>, UseCaseError> {
+        self.change(|figures| figures.harvests_asked.push(vec![harvest_id]));
+        self.answer("planting_yields", call, |figures| {
+            figures.planting_yields.clone()
+        })
+        .await
+    }
+
     async fn planting_costs(
         &mut self,
         call: SourceCall,
@@ -589,6 +622,18 @@ impl StockFigures for FakeSources {
         });
         self.answer("third_party_stock_by_month", call, |figures| {
             figures.stock_months.clone()
+        })
+        .await
+    }
+
+    async fn reversed_movements(
+        &mut self,
+        call: SourceCall,
+        movement_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, UseCaseError> {
+        self.change(|figures| figures.movements_asked.push(movement_ids.to_vec()));
+        self.answer("reversed_movements", call, |figures| {
+            figures.reversed_movements.clone()
         })
         .await
     }

@@ -61,6 +61,8 @@ pub enum DashboardChartIdData {
     InputPurchasesByMonth,
     HarvestedByMonth,
     FieldCostPerHectare,
+    WithdrawalsByMonth,
+    FieldYieldPerHectare,
 }
 
 #[derive(ToSchema)]
@@ -365,6 +367,7 @@ pub enum DashboardChartSeriesKeyData {
     Lost,
     Inputs,
     Harvested,
+    Withdrawn,
 }
 
 impl From<SeriesKey> for DashboardChartSeriesKeyData {
@@ -389,6 +392,7 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
             SeriesKey::Lost => Self::Lost,
             SeriesKey::Inputs => Self::Inputs,
             SeriesKey::Harvested => Self::Harvested,
+            SeriesKey::Withdrawn => Self::Withdrawn,
         }
     }
 }

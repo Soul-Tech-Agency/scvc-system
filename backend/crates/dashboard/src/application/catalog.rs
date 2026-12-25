@@ -130,7 +130,8 @@ impl ChartId {
             Self::GrainLossesByMonth => &["movement:read"],
             Self::InputPurchasesByMonth => &["input_purchase:read"],
             Self::HarvestedByMonth => &["field_harvest:read"],
-            Self::FieldCostPerHectare => &["field_cost:read"],
+            Self::FieldCostPerHectare | Self::FieldYieldPerHectare => &["field_cost:read"],
+            Self::WithdrawalsByMonth => &["withdrawal:read"],
         }
     }
 

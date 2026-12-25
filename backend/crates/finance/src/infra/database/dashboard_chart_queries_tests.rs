@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Days, Duration, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -10,6 +10,7 @@ use super::dashboard_chart_queries::{
     find_bought_by_producer, find_categories_by_month, find_category_by_month,
     find_input_purchases_by_month, find_open_by_due, find_open_by_partner, find_paid_by_partner,
     find_payable_by_category, find_sold_by_buyer, find_totals_of_plantings, find_trades_by_month,
+    find_withdrawn_by_month,
 };
 use super::dashboard_queries::{
     HarvestTradeTotals, TradedTotals, find_account_balance_total, find_harvest_trade_totals,
@@ -30,6 +31,9 @@ use crate::application::usecases::input_purchase::list::{
 };
 use crate::application::usecases::purchase::list::{ListPurchasesRequest, ListPurchasesUseCase};
 use crate::application::usecases::sale::list::{ListSalesRequest, ListSalesUseCase};
+use crate::application::usecases::withdrawal::list::{
+    ListWithdrawalsRequest, ListWithdrawalsUseCase,
+};
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -1744,4 +1748,85 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
     assert!(!listed.contains_key(&unused));
     assert_eq!(found.into_iter().collect::<BTreeMap<_, _>>(), listed);
     assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_grain_withdrawn_equals_the_list_and_names_each_canceled_one(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let harvest = Uuid::now_v7();
+    let (from, until) = window(6);
+    let product_id = kit.soybean.id;
+    let company = kit.company_id;
+    let (other_company, other_product) = (Uuid::now_v7(), Uuid::now_v7());
+    for (prefix, company_id, product) in [
+        ("own", company, product_id),
+        ("product", company, other_product),
+        ("company", other_company, product_id),
+    ] {
+        run(
+            &pool,
+            &format!(
+                "INSERT INTO finance.withdrawals
+                   (id, company_id, movement_id, producer_id, product_id, quantity, withdrawn_on,
+                    harvest_id, status, created_at)
+                 SELECT uid('{company_id}', '{prefix}', n), '{company_id}',
+                        uid('{company_id}', '{prefix}-movement', n), gen_random_uuid(),
+                        '{product}', n * 1000, '{until}'::date - n * 3,
+                        CASE WHEN n % 2 = 0 THEN '{harvest}'::uuid END,
+                        (ARRAY['pending', 'priced', 'pending', 'canceled', 'reverted'])[1 + n % 5],
+                        now()
+                 FROM generate_series(0, 90) n WHERE n > 0;
+                 INSERT INTO finance.withdrawal_charges (withdrawal_id, fee_per_sack, value)
+                 SELECT id, 100, 100 FROM finance.withdrawals
+                 WHERE company_id = '{company_id}' AND product_id = '{product}'
+                   AND status = 'priced';"
+            ),
+        )
+        .await;
+    }
+    let mut conn = pool.acquire().await.unwrap();
+
+    for harvest_id in [None, Some(harvest)] {
+        let found =
+            find_withdrawn_by_month(&mut conn, company, product_id, harvest_id, from, until)
+                .await
+                .unwrap();
+
+        let mut listed: BTreeMap<(NaiveDate, Option<Uuid>), i64> = BTreeMap::new();
+        for status in ["pending", "priced", "canceled"] {
+            let withdrawals = ListWithdrawalsUseCase::new(repositories(&pool), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    ListWithdrawalsRequest {
+                        page: None,
+                        per_page: Some(100),
+                        producer_id: None,
+                        product_id: Some(product_id),
+                        harvest_id,
+                        status: Some(status.to_string()),
+                        from: Some(from),
+                        to: Some(until - Days::new(1)),
+                        ticket_id: None,
+                        movement_id: None,
+                        partner_contract_id: None,
+                        fee_exemption: None,
+                        shareholder_with_fee: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            assert!(!withdrawals.is_empty());
+            for withdrawal in withdrawals {
+                let month = withdrawal.withdrawn_on().with_day(1).unwrap();
+                let undone = (status == "canceled").then(|| withdrawal.movement_id());
+                *listed.entry((month, undone)).or_default() += withdrawal.quantity();
+            }
+        }
+        let found: BTreeMap<_, _> = found
+            .into_iter()
+            .map(|(month, undone, quantity)| ((month, undone), quantity))
+            .collect();
+        assert_eq!(found, listed);
+    }
 }

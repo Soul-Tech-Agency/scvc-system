@@ -437,6 +437,7 @@ pub enum DashboardUnitData {
     BrlPerKg,
     BrlPerT,
     BrlPerHa,
+    ScPerHa,
     None,
 }
 
@@ -453,6 +454,7 @@ impl From<Unit> for DashboardUnitData {
             Unit::BrlPerKilogram => Self::BrlPerKg,
             Unit::BrlPerTon => Self::BrlPerT,
             Unit::BrlPerHectare => Self::BrlPerHa,
+            Unit::SackPerHectare => Self::ScPerHa,
             Unit::None => Self::None,
         }
     }

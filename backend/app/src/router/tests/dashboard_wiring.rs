@@ -756,6 +756,11 @@ fn grain_charts(product: &str, harvest: &str) -> Vec<ChartCase> {
             json!({ "months": 6 }),
             &["input_purchase:read"],
         ),
+        (
+            "withdrawals_by_month",
+            json!({ "product_id": product, "harvest": harvest, "months": 6 }),
+            &["withdrawal:read"],
+        ),
     ]
 }
 
@@ -1072,6 +1077,7 @@ async fn each_chart_answers_with_its_permissions_and_tells_nothing_without_one(p
         ("sales_by_buyer", "sc"),
         ("scale_movement_by_month", "sc"),
         ("grain_losses_by_month", "sc"),
+        ("withdrawals_by_month", "sc"),
         ("grain_average_prices_by_month", "brl_per_sc"),
         ("board_price_by_month", "brl_per_sc"),
     ];
@@ -1711,45 +1717,56 @@ async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(po
 
     let harvested = desk.chart(&by_month).await;
     let costs = desk.chart(&by_field).await;
+    let by_yield = chart("field_yield_per_hectare", json!({ "harvest": harvest }));
+    let yields = desk.chart(&by_yield).await;
 
     assert_eq!(harvested["unit"], "sc", "{harvested}");
     assert_eq!(points_of(&harvested, "harvested").last(), Some(&"14636.67"));
     assert_eq!(costs["unit"], "brl_per_ha", "{costs}");
-    let reais = |cents: &Value| -> String {
+    assert_eq!(yields["unit"], "sc_per_ha", "{yields}");
+    let decimal = |cents: &Value| -> String {
         let cents = cents.as_i64().unwrap();
         format!("{}.{:02}", cents / 100, cents % 100)
     };
     let text = report.to_string();
-    let mut listed: Vec<(i64, String, String)> = report["data"]["rows"]
+    let rows = report["data"]["rows"]
         .as_array()
-        .unwrap_or_else(|| panic!("{text}"))
-        .iter()
-        .map(|row| {
-            (
-                row["cost_per_hectare"].as_i64().unwrap(),
-                row["field_name"].as_str().unwrap().to_string(),
-                reais(&row["cost_per_hectare"]),
-            )
-        })
-        .collect();
-    listed.sort_by_key(|(cents, ..)| -cents);
-    let drawn: Vec<(String, String)> = costs["chart"]["bars"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|bar| {
-            (
-                bar["name"]["text"].as_str().unwrap().to_string(),
-                bar["value"].as_str().unwrap().to_string(),
-            )
-        })
-        .collect();
-    let listed: Vec<(String, String)> = listed
-        .into_iter()
-        .map(|(_, name, value)| (name, value))
-        .collect();
-    assert_eq!(listed[0].1, "2700.00");
-    assert_eq!(drawn, listed);
+        .unwrap_or_else(|| panic!("{text}"));
+    for (chart, figure, largest, count) in [
+        (&costs, "cost_per_hectare", "2700.00", 3),
+        (&yields, "sacks_per_hectare", "60.00", 2),
+    ] {
+        let mut listed: Vec<(i64, String, String)> = rows
+            .iter()
+            .filter(|row| !row[figure].is_null())
+            .map(|row| {
+                (
+                    row[figure].as_i64().unwrap(),
+                    row["field_name"].as_str().unwrap().to_string(),
+                    decimal(&row[figure]),
+                )
+            })
+            .collect();
+        listed.sort_by_key(|(amount, ..)| -amount);
+        let listed: Vec<(String, String)> = listed
+            .into_iter()
+            .map(|(_, name, value)| (name, value))
+            .collect();
+        let drawn: Vec<(String, String)> = chart["chart"]["bars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|bar| {
+                (
+                    bar["name"]["text"].as_str().unwrap().to_string(),
+                    bar["value"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(listed[0].1, largest);
+        assert_eq!(drawn.len(), count);
+        assert_eq!(drawn, listed);
+    }
     assert_eq!(costs["chart"]["total"], Value::Null);
 
     let user = confirmed_user_ana(&api).await;
@@ -1763,6 +1780,7 @@ async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(po
     for (card, needed, other) in [
         (&of_one_harvest, "field_harvest:read", "field_cost:read"),
         (&by_field, "field_cost:read", "field_harvest:read"),
+        (&by_yield, "field_cost:read", "field_harvest:read"),
     ] {
         let mine = desk.chart(card).await;
         assert_eq!(
@@ -1782,4 +1800,56 @@ async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(po
         assert_hidden(&hidden);
         assert!(!hidden.to_string().contains("Segredo"), "{hidden}");
     }
+}
+
+#[sqlx::test]
+async fn a_withdrawal_with_its_charge_canceled_counts_and_a_reversed_exit_does_not(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    let (company, today) = (&desk.company, brasilia_today());
+    let ids: Vec<Uuid> = (0..5).map(|_| Uuid::now_v7()).collect();
+    for (id, sacks, status, reversed) in [
+        (ids[0], 100, "pending", false),
+        (ids[1], 20, "pending", false),
+        (ids[2], 7, "canceled", true),
+        (ids[3], 5, "reverted", true),
+        (ids[4], 3, "canceled", true),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, occurred_at, created_at)
+               VALUES ('{id}', '{company}', 'exit', 'manual', now(), now());
+             INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+               SELECT gen_random_uuid(), '{company}', 'reversal', 'reversal', '{id}', now(), now()
+               WHERE {reversed};
+             INSERT INTO finance.withdrawals
+               (id, company_id, movement_id, producer_id, product_id, quantity, withdrawn_on,
+                status, created_at)
+               VALUES ('{id}', '{company}', '{id}', gen_random_uuid(), '{soy}', {sacks} * 60000,
+                       '{today}', '{status}', now());"
+        )))
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+    let card = chart(
+        "withdrawals_by_month",
+        json!({ "product_id": soy, "months": 6 }),
+    );
+    let before = desk.chart(&card).await;
+
+    let canceled = desk
+        .ok("POST", &format!("/withdrawals/{}/cancel", ids[1]), None)
+        .await;
+    let after = desk.chart(&card).await;
+
+    assert_eq!(canceled["data"]["status"], "canceled", "{canceled}");
+    assert_eq!(
+        points_of(&before, "withdrawn").last(),
+        Some(&"120.00"),
+        "{before}"
+    );
+    assert_eq!(after["chart"], before["chart"]);
 }

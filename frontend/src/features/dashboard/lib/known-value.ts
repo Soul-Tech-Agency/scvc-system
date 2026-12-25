@@ -20,6 +20,7 @@ const UNITS: Record<FigureUnit, true> = {
   brl_per_kg: true,
   brl_per_t: true,
   brl_per_ha: true,
+  sc_per_ha: true,
   none: true,
 };
 const REASONS: Record<NonNullable<CardValue["reason"]>["code"], true> = {

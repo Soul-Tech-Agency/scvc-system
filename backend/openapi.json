@@ -75736,7 +75736,9 @@
           "grain_losses_by_month",
           "input_purchases_by_month",
           "harvested_by_month",
-          "field_cost_per_hectare"
+          "field_cost_per_hectare",
+          "withdrawals_by_month",
+          "field_yield_per_hectare"
         ]
       },
       "DashboardChartKindData": {
@@ -76032,7 +76034,8 @@
           "weighed_out",
           "lost",
           "inputs",
-          "harvested"
+          "harvested",
+          "withdrawn"
         ]
       },
       "DashboardChartShapeData": {
@@ -76852,6 +76855,7 @@
           "brl_per_kg",
           "brl_per_t",
           "brl_per_ha",
+          "sc_per_ha",
           "none"
         ]
       },

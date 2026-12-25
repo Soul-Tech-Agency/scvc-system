@@ -6,7 +6,7 @@
 )]
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
 use shared_kernel::Actor;
@@ -36,6 +36,8 @@ use crate::enterprise::value_objects::ready_chart::{
 use crate::enterprise::value_objects::unit::Unit;
 
 const CENTS: i128 = 100;
+/// Of a hectare.
+const SQUARE_METERS: i128 = 10_000;
 const MAX_BARS: usize = 8;
 const PERSONNEL: &str = "personnel";
 const NO_PARTNER: &str = "no_partner";
@@ -360,39 +362,51 @@ pub async fn evaluate_chart(
                 .map(|planting| planting.planting_id)
                 .collect();
             let expenses = reader.planting_expenses(&ids).await?;
-            let properties: HashMap<String, String> = plantings
-                .iter()
-                .map(|planting| {
-                    let property = planting.property_name.as_deref();
-                    let property = property.unwrap_or("Sem propriedade").to_string();
-                    (planting.planting_id.to_string(), property)
-                })
-                .collect();
             let costs = plantings
                 .into_iter()
                 .map(|planting| {
                     let expenses = expenses.get(&planting.planting_id).copied();
                     let cost =
                         total([planting.applications, expenses.unwrap_or_default()].into_iter())?;
-                    Ok(Ranked {
+                    Ok(FieldBar {
+                        planting_id: planting.planting_id,
+                        field: planting.field_name,
+                        property: planting.property_name,
                         amount: cents_per_hectare(cost, planting.planted_area_m2.into())
                             .ok_or(CardState::TooLarge)?,
-                        key: planting.planting_id.to_string(),
-                        name: BarName::Text(planting.field_name),
                     })
                 })
                 .collect::<Result<_, CardState>>()?;
-            let mut chart = ranked_chart(
-                costs,
-                MONEY_PER_HECTARE,
-                None,
-                Vec::new(),
-                Totals::DoNotAddUp,
-            )?;
-            if let Drawing::Bars { bars, .. } = &mut chart.drawing {
-                tell_apart(bars, &properties);
-            }
-            Ok(Chart { chosen, ..chart })
+            Ok(Chart {
+                chosen,
+                ..field_chart(costs, MONEY_PER_HECTARE)?
+            })
+        }
+        ReadyChart::WithdrawalsByMonth(grain) => withdrawals(reader, actor, grain).await,
+        ReadyChart::FieldYieldPerHectare { harvest } => {
+            let chosen = Chosen {
+                product: None,
+                harvest: Some(chosen_harvest(reader, actor, harvest, None).await?),
+            };
+            let yields = reader
+                .planting_yields(harvest)
+                .await?
+                .into_iter()
+                .map(|planting| {
+                    let area = planting.planted_area_m2.into();
+                    Ok(FieldBar {
+                        planting_id: planting.planting_id,
+                        field: planting.field_name,
+                        property: planting.property_name,
+                        amount: sack_hundredths_per_hectare(planting.final_grams, area)
+                            .ok_or(CardState::TooLarge)?,
+                    })
+                })
+                .collect::<Result<_, CardState>>()?;
+            Ok(Chart {
+                chosen,
+                ..field_chart(yields, SACKS_PER_HECTARE)?
+            })
         }
     }
 }
@@ -429,12 +443,100 @@ fn tell_apart(bars: &mut [Bar], properties: &HashMap<String, String>) {
     }
 }
 
+struct FieldBar {
+    planting_id: Uuid,
+    field: String,
+    property: Option<String>,
+    amount: i128,
+}
+
+/// The ratios of the fields of a harvest, which don't add up.
+fn field_chart(fields: Vec<FieldBar>, scale: Scale) -> Result<Chart, CardState> {
+    let mut properties = HashMap::new();
+    let mut ranked = Vec::with_capacity(fields.len());
+    for field in fields {
+        let key = field.planting_id.to_string();
+        let property = field.property;
+        properties.insert(
+            key.clone(),
+            property.unwrap_or_else(|| "Sem propriedade".to_string()),
+        );
+        ranked.push(Ranked {
+            key,
+            name: BarName::Text(field.field),
+            amount: field.amount,
+        });
+    }
+    let mut chart = ranked_chart(ranked, scale, None, Vec::new(), Totals::DoNotAddUp)?;
+    if let Drawing::Bars { bars, .. } = &mut chart.drawing {
+        tell_apart(bars, &properties);
+    }
+    Ok(chart)
+}
+
+/// The grain that left, charged or not. A withdrawal undone counts unless its movement was
+/// reversed: then only its charge was canceled.
+async fn withdrawals(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    grain: GrainMonths,
+) -> Result<Chart, CardState> {
+    let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+    let window = MonthWindow::ending(reader.today(), grain.months);
+    let withdrawn = reader
+        .withdrawn_by_month(grain.product_id, grain.harvest, window)
+        .await?;
+    let undone: Vec<Uuid> = withdrawn
+        .iter()
+        .filter_map(|withdrawn| withdrawn.undone_movement)
+        .collect();
+    let reversed = if undone.is_empty() {
+        HashSet::new()
+    } else {
+        reader.reversed_movements(&undone).await?
+    };
+    let mut months: HashMap<NaiveDate, i128> = HashMap::new();
+    for withdrawn in withdrawn {
+        if withdrawn
+            .undone_movement
+            .is_some_and(|movement| reversed.contains(&movement))
+        {
+            continue;
+        }
+        let month = months.entry(withdrawn.month).or_default();
+        *month = month
+            .checked_add(withdrawn.quantity)
+            .ok_or(CardState::TooLarge)?;
+    }
+    let series = vec![(
+        SeriesKey::Withdrawn,
+        by_month(window, months.into_iter(), sacks),
+    )];
+    let columns = past_months(window, reader.today());
+    Ok(Chart {
+        chosen,
+        ..drawn_columns(columns, Vec::new(), Unit::Sack, series)
+    })
+}
+
 /// Rounded half up to the cent once, as the harvest comparison does.
 fn cents_per_hectare(cents: i128, area_m2: i128) -> Option<i128> {
-    cents
-        .checked_mul(20_000)?
-        .checked_add(area_m2)?
-        .checked_div(area_m2.checked_mul(2)?)
+    half_up(cents.checked_mul(SQUARE_METERS)?, area_m2)
+}
+
+/// The same rounding, to the hundredth of a saca.
+fn sack_hundredths_per_hectare(grams: i128, area_m2: i128) -> Option<i128> {
+    half_up(
+        grams.checked_mul(SQUARE_METERS)?.checked_mul(100)?,
+        area_m2.checked_mul(GRAMS_PER_SACK)?,
+    )
+}
+
+fn half_up(dividend: i128, divisor: i128) -> Option<i128> {
+    dividend
+        .checked_mul(2)?
+        .checked_add(divisor)?
+        .checked_div(divisor.checked_mul(2)?)
 }
 
 /// One point per month of the window; a month that was not read is zero.
@@ -948,6 +1050,10 @@ const MONEY: Scale = Scale {
 const MONEY_PER_HECTARE: Scale = Scale {
     unit: Unit::BrlPerHectare,
     divisor: CENTS,
+};
+const SACKS_PER_HECTARE: Scale = Scale {
+    unit: Unit::SackPerHectare,
+    divisor: 100,
 };
 const SACKS: Scale = Scale {
     unit: Unit::Sack,

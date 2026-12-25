@@ -230,7 +230,7 @@ pub use infra::database::dashboard_chart_queries::{
     find_board_prices_by_month, find_bought_by_producer, find_categories_by_month,
     find_category_by_month, find_input_purchases_by_month, find_open_by_due, find_open_by_partner,
     find_paid_by_partner, find_payable_by_category, find_sold_by_buyer, find_totals_of_plantings,
-    find_trades_by_month,
+    find_trades_by_month, find_withdrawn_by_month,
 };
 pub use infra::database::dashboard_queries::{
     AccountName, CategoryName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,

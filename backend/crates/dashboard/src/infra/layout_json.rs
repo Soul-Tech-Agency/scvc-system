@@ -853,7 +853,7 @@ mod tests {
             card
         };
         for card in [
-            chart_json("withdrawals_by_month", json!({})),
+            chart_json("rain_by_month", json!({})),
             chart_json("expected_cash", json!({ "color": "red" })),
             with("", "kind", json!("number")),
             with("", "series", json!([])),

@@ -1,6 +1,6 @@
 # Ready-made charts
 
-ADR 0030 D13, slices S2a, S2b and part of S2d (22 to 27, 29 to 32 and 34): 16 charts of money, 14 of grain and 2 of the fields. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of the fields. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
 
 ## Stored card
 
@@ -49,8 +49,10 @@ ADR 0030 D13, slices S2a, S2b and part of S2d (22 to 27, 29 to 32 and 34): 16 ch
 | `input_purchases_by_month` | `months` | `input_purchase:read` | none |
 | `harvested_by_month` | `crop`, `harvest`, `months` | `field_harvest:read` | none |
 | `field_cost_per_hectare` | `harvest` (required) | `field_cost:read` | none |
+| `withdrawals_by_month` | `product_id`, `harvest`, `months` | `withdrawal:read` | none |
+| `field_yield_per_hectare` | `harvest` (required) | `field_cost:read` | none |
 
-Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties, the stock at the lousa, the purchases by producer and the scale are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
+Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties, the stock at the lousa, the purchases by producer, the scale and the withdrawals are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
 ## Windows
 
@@ -87,6 +89,8 @@ Every chart serves both company kinds, except: the two trades and average prices
 - **Inputs:** the items' cost of the input purchases `Registered`, by `purchased_on`, those of a barter included, as in their list.
 - **Harvested** (only a `Farm`): the peso final of the colheitas not removed, by `harvested_on`, of one crop (required: sacas of two crops are never added). Without a harvest it is every harvest of the crop, the removed ones too, since the list of colheitas still has them. A crop is one of `CROPS`, the list of `inventory`; `chosen` doesn't repeat it.
 - **Cost per hectare** (only a `Farm`): one bar per plantio of the harvest, with the talhão's name (and, when it repeats among the bars drawn, its propriedade: "Talhão 1 · Paraúna", or "Talhão 1 · Sem propriedade"), in `brl_per_ha`: the figure `cost_per_hectare` of the harvest comparison (`crates/farming/docs/costs-and-yield.md`), rounded once to the cent. The 8 largest, the others counted in `left_out`; no `rest` and no `total`, as they don't add up. A plantio without a cost is 0,00. The names need only `field_cost:read`, as in the comparison. The catalog offers it only with `harvest:read`, since a harvest must be chosen.
+- **Yield per hectare** (only a `Farm`): as the cost per hectare, with `sacks_per_hectare` of the comparison, in `sc_per_ha`. A plantio without a colheita has no yield: it is in no bar and not in `left_out` (user, 2026-12-25).
+- **Withdrawals:** the grain that left, by `withdrawn_on`, charged or not (user, 2026-12-25): a withdrawal whose charge was canceled counts, and one whose exit was reversed doesn't. Both are `Canceled` in `finance`, so its movement tells them apart: `inventory` has a reversal of it or not. A `Reverted` one was reversed. This holds for the old withdrawals too, since every one has its movement.
 - A balance of zero has no bar. What has no harvest is the bar `no_harvest`, with that key.
 
 ## Answer

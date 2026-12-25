@@ -36,6 +36,15 @@ pub struct Position {
     pub sold: Traded,
 }
 
+/// The grams withdrawn in a month. Those of one withdrawal undone come with its movement: only the
+/// stock says whether the grain came back or just the charge was canceled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawnMonth {
+    pub month: NaiveDate,
+    pub undone_movement: Option<Uuid>,
+    pub quantity: i128,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonthAmount {
     pub month: NaiveDate,
@@ -276,4 +285,12 @@ pub trait FinanceFigures: Send {
         call: SourceCall,
         planting_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
+
+    async fn withdrawn_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, UseCaseError>;
 }

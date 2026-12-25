@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -74,4 +74,11 @@ pub trait StockFigures: Send {
         harvest_id: Option<Uuid>,
         window: MonthWindow,
     ) -> Result<Vec<MonthAmount>, UseCaseError>;
+
+    /// Those of these movements that were reversed.
+    async fn reversed_movements(
+        &mut self,
+        call: SourceCall,
+        movement_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, UseCaseError>;
 }
