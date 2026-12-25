@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
@@ -45,11 +46,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import { meQueryOptions } from "@/lib/account/queries";
-import { isApiError } from "@/lib/api/api-error";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  isLostAnswer,
+  mayHaveBeenSaved,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { draftKey, readDraft } from "@/lib/drafts";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney, formatTime } from "@/lib/formatters";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
 import { fetchPartner, partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
@@ -63,11 +74,12 @@ import {
   productUnitSymbol,
   type QuantityUnit,
 } from "@/lib/units";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useWithdrawalMarkup } from "../api/finance";
-import { useRegisterMovement } from "../api/movements";
+import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
@@ -238,6 +250,7 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       companies_not_same_owner: "destinationCompany",
       not_found: "none",
       forbidden: "alert",
+      ...REGISTER_KEY_ERRORS,
     },
   };
 }
@@ -447,6 +460,12 @@ function MovementForm() {
   const [initial] = useState(() => defaultsFrom(url, new Date()));
   const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
   const register = useRegisterMovement();
+  const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [repeatAnother, setRepeatAnother] = useState(false);
+  const confirmed = useRef<string | null>(null);
+  const cleared = useRef("");
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadPartners = useCan("partner:read");
@@ -758,27 +777,51 @@ function MovementForm() {
     if (blockers.length > 0) return;
     setMissing(null);
     const body = movementBody(valid);
+    const typed = JSON.stringify(body);
+    let alreadySaved = false;
+    const save = async (sent: typeof body) => {
+      ({ alreadySaved } = await register.mutateAsync({ ...sent, answerLost: answerLost.current }));
+    };
+    const saveConfirmed = () => {
+      confirmed.current = typed;
+      return save({ ...body, confirm_negative_balance: true });
+    };
     try {
-      await register.mutateAsync(body).catch((refusal: unknown) => {
-        if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
-        return negativeBalance.ask(
-          refusal,
-          () => register.mutateAsync({ ...body, confirm_negative_balance: true }),
-          confirmContentFor(refusal, valid),
-        );
-      });
+      if (confirmed.current === typed) await saveConfirmed();
+      else {
+        await save(body).catch((refusal: unknown) => {
+          if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
+          return negativeBalance.ask(refusal, saveConfirmed, confirmContentFor(refusal, valid));
+        });
+      }
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
+      if (!isLostAnswer(error)) confirmed.current = null;
+      if (mayHaveBeenSaved(error)) {
+        setHarvestManual(true);
+        setDestinationHarvestManual(true);
+      }
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
         focusLater(() => missingRef.current?.focus());
       }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
-    notify.success(KIND_TEXT[valid.kind].done);
-    if (!context.another) {
+    answerLost.current = false;
+    confirmed.current = null;
+    setRepeatAnother(false);
+    const { done } = KIND_TEXT[valid.kind];
+    outcome.saved(alreadySaved, done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+    if (companyChanged || (!context.another && !repeatAnother)) {
       router.push(LIST_PATH);
       return;
     }
+    cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : done} Formulário limpo.`;
     form.reset({
       ...defaultsFrom(
         { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
@@ -917,6 +960,16 @@ function MovementForm() {
     />
   ) : null;
 
+  const earlierRecordActions = (
+    <EarlierRecordActions
+      href={LIST_PATH}
+      label="Ver movimentos"
+      onRegisterAsNew={() => {
+        renewKey();
+        answerLost.current = false;
+      }}
+    />
+  );
   const missingAlert = missing ? (
     <MissingAlert message={missing} alertRef={missingRef} onRefresh={() => void refreshLists()} />
   ) : null;
@@ -1277,6 +1330,7 @@ function MovementForm() {
       appliesWhen: (current) => current.kind !== "transfer",
       render: () => (
         <>
+          {earlierRecordActions}
           {missingAlert}
           {blockingNotice}
           {productField}
@@ -1304,6 +1358,7 @@ function MovementForm() {
       appliesWhen: (current) => current.kind === "transfer",
       render: () => (
         <>
+          {earlierRecordActions}
           {missingAlert}
           {blockingNotice}
           {destinationFields}
@@ -1343,9 +1398,10 @@ function MovementForm() {
             : {
                 label: ANOTHER_LABEL,
                 pendingLabel: PENDING_LABEL,
-                announcement: kindText ? `${kindText.done} Formulário limpo.` : "",
+                announcement: () => cleared.current,
               }
         }
+        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={hasPreset}
         submitDisabled={blockers.length > 0}
         submitDescribedBy={blockers.length > 0 ? blockingId : undefined}
@@ -1357,5 +1413,6 @@ function MovementForm() {
 
 export function MovementFormPage() {
   const canCreate = useCan("movement:create");
-  return canCreate ? <MovementForm /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <MovementForm key={companyId} /> : <ForbiddenState />;
 }
