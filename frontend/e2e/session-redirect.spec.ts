@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { aCompany, aSession, pageOf } from "@/test/factories";
+import { sacks } from "@/features/finance/test/factories";
+import { aCompany, aPartner, aSession, pageOf } from "@/test/factories";
 
 import { COMMISSION_TOTALS, baseWithBrokerage, commissionRows, continueTo, walkToDelivery } from "./finance-brokerage-world";
 import { SHORT, errorBody, worldOf } from "./finance-commerce-world";
@@ -26,6 +27,8 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
   let holding = false;
   let land = () => {};
   const landed = new Promise<void>((resolve) => (land = resolve));
+  let leave = () => {};
+  const leaving = new Promise<void>((resolve) => (leave = resolve));
   let sent = 0;
 
   await prepareHeldAddress(page);
@@ -35,6 +38,7 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
     (url) => url.pathname === target,
     async (route) => {
       if (holding) {
+        leave();
         await landed;
         late.push(...calls.slice(sent));
       }
@@ -52,6 +56,10 @@ async function openHeld(page: Page, path: string, target: string, extra: Handler
     world,
     arrivals,
     late,
+    leaving,
+    holdTheNextPage: () => {
+      holding = true;
+    },
     hold: async () => {
       holding = true;
       await holdAddress(page);
@@ -106,6 +114,27 @@ async function checkTheCompanyLater(page: Page): Promise<void> {
   });
 }
 
+const NEW_CONTRACT = "/comercial/contratos/novo?tipo=sale";
+
+const signOut = async (page: Page) => {
+  await page.getByRole("button", { name: "Luan" }).click();
+  await page.getByRole("menuitem", { name: "Sair", exact: true }).click();
+};
+
+async function actIfThere(control: Locator, act: () => Promise<void>): Promise<boolean> {
+  const there = (await control.count()) > 0;
+  if (there) await act();
+  return there;
+}
+
+function draftQuantities(page: Page): Promise<number[]> {
+  return page.evaluate(() =>
+    Object.entries(window.sessionStorage)
+      .filter(([key]) => key.startsWith("rascunho:"))
+      .map(([, draft]) => JSON.parse(draft).values.quantity),
+  );
+}
+
 const emptyPage = () => ({ status: 200, body: { data: [], meta: { page: 3, per_page: 20, total: 80, totals: COMMISSION_TOTALS } } });
 
 test.describe("The page always reaches the sign-in when the session ends", () => {
@@ -118,18 +147,15 @@ test.describe("The page always reaches the sign-in when the session ends", () =>
       { "POST /contracts": lost },
     );
     await goToLastStep(page, world.harvest.name, hold);
-    const answer = page.waitForResponse((response) => response.status() === 401);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
-    await answer;
     await letTheAddressLand();
     await expect(page).toHaveURL(
       /\/entrar\?retorno=%2Fcomercial%2Fcontratos%2Fnovo%3Ftipo%3Dsale%26etapa%3D6&motivo=sessao$/,
     );
     await expect(page.getByText(LOST_TEXT)).toBeVisible();
     expect(arrivals).toHaveLength(1);
-    expect(late).toEqual([]);
-    const drafts = await page.evaluate(() => Object.entries(window.sessionStorage).filter(([key]) => key.startsWith("rascunho:")));
-    expect(JSON.stringify(drafts)).toContain("500");
+    expect(late).toEqual(["POST /contracts"]);
+    expect(await draftQuantities(page)).toEqual([sacks(500)]);
   });
 
   test("from a list whose page is still going to the address", async ({ page }) => {
@@ -168,6 +194,72 @@ test.describe("The page always reaches the sign-in when the session ends", () =>
     expect(arrivals).toHaveLength(1);
     expect(late).toEqual([]);
   });
+
+  test("with the draft holding what was typed just before", async ({ page }) => {
+    test.slow();
+    const { world, hold, letTheAddressLand } = await openHeld(page, NEW_CONTRACT, SIGN_IN, { "POST /contracts": lost });
+    await walkToDelivery(page, world.harvest.name);
+    await hold();
+    const back = page.getByRole("button", { name: "Voltar", exact: true });
+    for (const step of ["Troca por insumos (opcional)", "Pagamento", "Quantidade e preço"]) {
+      await back.click();
+      await expect(page.getByRole("heading", { level: 2, name: step })).toBeVisible();
+    }
+    await page.getByRole("textbox", { name: "Quantidade" }).fill("777");
+    for (const step of ["Pagamento", "Troca por insumos (opcional)", "Entrega", "Corretor e classificação (opcional)"]) {
+      await continueTo(page, step);
+    }
+    await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+    await letTheAddressLand();
+    await expect(page).toHaveURL(/\/entrar\?retorno=/);
+    expect(await draftQuantities(page)).toEqual([sacks(777)]);
+  });
+
+  for (const ending of ["the session is lost", "the member signs out"] as const) {
+    const lostSession = ending === "the session is lost";
+
+    test(`from a list when a search follows and ${ending}`, async ({ page }) => {
+      const { arrivals, leaving, holdTheNextPage, letTheAddressLand } = await openHeld(page, "/parceiros", SIGN_IN, {
+        "GET /partners": (request) =>
+          new URL(request.url()).searchParams.get("page") === "2"
+            ? lost()
+            : { status: 200, body: { ...pageOf([aPartner()]), meta: { page: 1, per_page: 20, total: 80 } } },
+      });
+      const next = page.getByRole("button", { name: "Ir para a próxima página" });
+      const search = page.getByRole("textbox", { name: "Buscar parceiros" });
+      await expect(next).toBeEnabled();
+      await expect(search).toBeVisible();
+      holdTheNextPage();
+      await (lostSession ? next.click() : signOut(page));
+      await leaving;
+      const there = await actIfThere(search, () => search.fill("ana"));
+      await letTheAddressLand();
+      await expect(page).toHaveURL(lostSession ? /\/entrar\?retorno=%2Fparceiros%3Fpagina%3D2&motivo=sessao$/ : /\/entrar$/);
+      expect(arrivals).toHaveLength(1);
+      expect(there).toBe(false);
+    });
+
+    test(`from a form when a step change follows and ${ending}`, async ({ page }) => {
+      test.slow();
+      const { world, arrivals, leaving, holdTheNextPage, letTheAddressLand } = await openHeld(page, NEW_CONTRACT, SIGN_IN, {
+        "POST /contracts": lost,
+      });
+      await walkToDelivery(page, world.harvest.name);
+      if (lostSession) await continueTo(page, "Corretor e classificação (opcional)");
+      const back = page.getByRole("button", { name: "Voltar", exact: true });
+      await expect(back).toBeVisible();
+      holdTheNextPage();
+      await (lostSession ? page.getByRole("button", { name: "Cadastrar contrato" }).click() : signOut(page));
+      await leaving;
+      const there = await actIfThere(back, () => back.click());
+      await letTheAddressLand();
+      await expect(page).toHaveURL(lostSession ? /\/entrar\?retorno=.*etapa%3D6&motivo=sessao$/ : /\/entrar$/);
+      expect(arrivals).toHaveLength(1);
+      expect(there).toBe(false);
+      if (lostSession) expect(await draftQuantities(page)).toEqual([sacks(500)]);
+      else expect(await draftQuantities(page)).toEqual([]);
+    });
+  }
 });
 
 test.describe("The page always follows the company", () => {
@@ -255,11 +347,14 @@ test.describe("The page always follows the company", () => {
 });
 
 test.describe("The page always leaves the form after a save", () => {
-  const RECORD = `/comercial/contratos/${worldOf(SHORT).purchaseFixed.id}`;
+  const saved = worldOf(SHORT).purchaseFixed;
+  const RECORD = `/comercial/contratos/${saved.id}`;
 
   test("when the save is answered while the step is still going to the address", async ({ page }) => {
     test.slow();
-    const { world, arrivals, hold, letTheAddressLand } = await openHeld(page, "/comercial/contratos/novo?tipo=sale", RECORD, {});
+    const { world, arrivals, hold, letTheAddressLand } = await openHeld(page, NEW_CONTRACT, RECORD, {
+      "POST /contracts": () => ({ status: 201, body: { data: saved } }),
+    });
     await goToLastStep(page, world.harvest.name, hold);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
     await letTheAddressLand();
@@ -270,10 +365,10 @@ test.describe("The page always leaves the form after a save", () => {
   test("and a double click while the step is still going to the address sends one save", async ({ page }) => {
     test.slow();
     let saves = 0;
-    const { world, hold, letTheAddressLand } = await openHeld(page, "/comercial/contratos/novo?tipo=sale", RECORD, {
+    const { world, hold, letTheAddressLand } = await openHeld(page, NEW_CONTRACT, RECORD, {
       "POST /contracts": () => {
         saves += 1;
-        return { status: 201, body: { data: worldOf(SHORT).purchaseFixed } };
+        return { status: 201, body: { data: saved } };
       },
     });
     await goToLastStep(page, world.harvest.name, hold);

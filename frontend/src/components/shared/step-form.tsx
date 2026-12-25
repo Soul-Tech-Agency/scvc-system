@@ -50,7 +50,7 @@ import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { addressSettled } from "@/lib/address-settled";
+import { whenAddressSettles } from "@/lib/address-settled";
 import {
   draftKey,
   draftSnapshot,
@@ -67,6 +67,7 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { isSessionGateClosed } from "@/lib/session-gate";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -80,7 +81,6 @@ export const RESTART_DIALOG = {
   confirm: RESTART_LABEL,
 };
 export const DRAFT_SAVE_DELAY_MS = 1_000;
-export const ADDRESS_WAIT_LIMIT_MS = 1_500;
 
 export function draftSavedText(savedAt: string): string {
   return `Guardado em ${formatDateTimeText(savedAt)}.`;
@@ -433,7 +433,8 @@ function StepFormSteps<
   });
 
   const flush = useEffectEvent(() => {
-    if (!key || closed.current || !ready || isSubmitting || !isDirty) return;
+    if (!key || closed.current || !ready || !isDirty) return;
+    if (isSubmitting && !isSessionGateClosed()) return;
     writeNow();
   });
 
@@ -713,7 +714,7 @@ function StepFormSteps<
       .handleSubmit(
         async (submitted) => {
           const companyAtClick = getActiveCompanyId();
-          await addressSettled(ADDRESS_WAIT_LIMIT_MS);
+          await new Promise<void>(whenAddressSettles);
           if (getActiveCompanyId() !== companyAtClick) return;
           try {
             await onSubmit(submitted, { another: withAnother });

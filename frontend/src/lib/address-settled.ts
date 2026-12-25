@@ -1,3 +1,5 @@
+export const ADDRESS_WAIT_LIMIT_MS = 1_500;
+
 type Settle = () => Promise<unknown>;
 
 const settled: Settle = () => Promise.resolve();
@@ -11,16 +13,14 @@ export function watchAddress(pending: Settle): () => void {
   };
 }
 
-export function whenAddressSettles(leave: () => void): void {
-  void settle().then(leave, leave);
-}
-
-export function addressSettled(limitMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    const limit = setTimeout(resolve, limitMs);
-    whenAddressSettles(() => {
-      clearTimeout(limit);
-      resolve();
-    });
-  });
+export function whenAddressSettles(proceed: () => void): void {
+  let done = false;
+  const once = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(limit);
+    proceed();
+  };
+  const limit = setTimeout(once, ADDRESS_WAIT_LIMIT_MS);
+  void settle().then(once, once);
 }

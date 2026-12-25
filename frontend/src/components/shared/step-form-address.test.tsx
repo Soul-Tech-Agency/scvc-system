@@ -2,9 +2,8 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ADDRESS_WAIT_LIMIT_MS } from "@/components/shared/step-form";
 import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
-import { watchAddress } from "@/lib/address-settled";
+import { ADDRESS_WAIT_LIMIT_MS, watchAddress } from "@/lib/address-settled";
 import {
   HARNESS_COMPANY,
   HARNESS_FILLED,

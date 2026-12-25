@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { AppShell } from "@/components/shared/app-shell";
 import { BareShell } from "@/components/shared/bare-shell";
@@ -67,6 +67,7 @@ import {
   PROFILE_PATH,
   SESSIONS_PATH,
 } from "@/lib/routes";
+import { blocksRequestsFrom, subscribeSessionGate } from "@/lib/session-gate";
 
 export const BARE_WHEN_NO_COMPANY = [CREATE_COMPANY_PATH, PROFILE_PATH, SESSIONS_PATH] as const;
 
@@ -221,6 +222,11 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const storedId = useActiveCompanyId();
   const choiceRequested = useCompanyChoiceRequested();
   const showExports = useHasActiveExports();
+  const sessionEnded = useSyncExternalStore(
+    subscribeSessionGate,
+    () => blocksRequestsFrom(pathname),
+    () => false,
+  );
 
   const userId = me.data?.id;
   const list = companies.data;
@@ -256,6 +262,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
     };
   }, [needsPicker, router]);
 
+  if (sessionEnded) return <ShellLoading />;
   if (me.isError) {
     return isUnauthenticated(me.error) ? (
       <ShellLoading />
