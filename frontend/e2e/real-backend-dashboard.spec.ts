@@ -152,6 +152,44 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(await stored(session)).toEqual(filled);
   });
 
+  test("fills the dashboard once when two tabs open it at the same time", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const other = await context.newPage();
+    await enter(other, session.companyId);
+    await Promise.all([open(page, "/painel"), open(other, "/painel")]);
+    for (const tab of [page, other]) {
+      await expect(tab.getByRole("button", { name: "Ações do card Saldo das contas" })).toHaveCount(1);
+    }
+    const saved = await titles(session);
+    expect(saved.length).toBeGreaterThan(0);
+    expect(new Set(saved).size).toBe(saved.length);
+  });
+
+  test("goes back to the ready dashboard, in place of the member's cards", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await store(session, [card("Meu card", BALANCE)]);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toBeVisible();
+    await page.getByRole("button", { name: "Mais ações do painel" }).click();
+    await page.getByRole("menuitem", { name: "Voltar ao dashboard pronto" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Voltar ao dashboard pronto?" });
+    const restored = page.waitForResponse(
+      (response) =>
+        response.url() === `${API_URL}/dashboard/suggestions` && response.request().method() === "POST",
+    );
+    await confirm.getByRole("button", { name: "Voltar ao dashboard pronto" }).click();
+    expect((await restored).request().postDataJSON()).toMatchObject({ replace: true });
+    expect((await restored).ok()).toBe(true);
+    await expect(confirm).toBeHidden();
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ações do card Meu card" })).toHaveCount(0);
+    const saved = await titles(session);
+    expect(saved).not.toContain("Meu card");
+    expect(saved.length).toBeGreaterThan(0);
+  });
+
   test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
