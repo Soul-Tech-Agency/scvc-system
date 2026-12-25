@@ -93,6 +93,10 @@ pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
 /// settlements, live or reversed, belongs to a non-barter offset.
 pub const TITLE_HAS_OFFSET_HISTORY: &str = "finance.title_has_offset_history";
 
+/// The conflict a commit answers when, under the lock of the purchase request a new expense names,
+/// another live expense already names it.
+pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
+
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
 /// it into `RepositoryError::PeriodClosed` before answering.
@@ -348,6 +352,29 @@ impl Changes {
             )
             .into(),
         ))
+    }
+
+    /// The (company, purchase request) pairs the new input purchases and titles name, sorted: the
+    /// unit of work locks each one and refuses the commit (`PURCHASE_REQUEST_HAS_EXPENSE`) when a
+    /// live expense already names it.
+    pub fn named_purchase_requests(&self) -> Vec<(Uuid, Uuid)> {
+        let purchases = self
+            .input_purchases
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(purchase) => {
+                    Some((purchase.company_id(), purchase.purchase_request_id()?))
+                }
+                Stored::Changed(_) => None,
+            });
+        let titles = self.titles.iter().filter_map(|change| match change {
+            Stored::New(title) => Some((title.company_id(), title.purchase_request_id()?)),
+            Stored::Changed(_) => None,
+        });
+        let mut named: Vec<(Uuid, Uuid)> = purchases.chain(titles).collect();
+        named.sort();
+        named.dedup();
+        named
     }
 
     /// The companies whose rows this commit writes or whose periods it touches, sorted.

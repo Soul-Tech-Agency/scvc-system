@@ -16,6 +16,7 @@ use crate::application::usecases::commercial::{
 };
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
+use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
@@ -828,6 +829,11 @@ impl ApplyMovementUseCase {
             }))
             .subject_ids([purchase.supplier_id()]),
         );
+        if !kept {
+            changes
+                .events
+                .extend(input_purchase_changed(actor, &purchase, false));
+        }
         changes.input_purchases.push(Stored::Changed(purchase));
         Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
     }

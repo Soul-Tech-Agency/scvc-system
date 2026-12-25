@@ -33,6 +33,9 @@ pub mod period_lock;
 mod period_lock_tests;
 pub mod producer_withholding;
 pub mod purchase;
+pub mod purchase_request_expense;
+#[cfg(test)]
+mod purchase_request_expense_tests;
 pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
@@ -67,6 +70,7 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
@@ -170,6 +174,7 @@ pub struct Ports {
     pub stock: Arc<dyn StockDirectory>,
     pub members: Arc<dyn MemberDirectory>,
     pub plantings: Arc<dyn PlantingDirectory>,
+    pub purchase_requests: Arc<dyn PurchaseRequestDirectory>,
 }
 
 pub fn rule(code: &'static str, message: &str) -> UseCaseError {
@@ -472,6 +477,7 @@ pub struct Labels {
     origin_statuses: HashMap<Uuid, String>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
+    purchase_requests: HashMap<Uuid, String>,
     offsets: HashMap<Uuid, Offset>,
     intercompany: HashMap<Uuid, PaymentView>,
     members: HashMap<Uuid, String>,
@@ -594,6 +600,10 @@ impl Labels {
         Some(format!("{} · {harvest}", planting.field_name))
     }
 
+    pub fn purchase_request_number(&self, id: Uuid) -> Option<&str> {
+        self.purchase_requests.get(&id).map(String::as_str)
+    }
+
     pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
         self.commissions.get(&delivery_id)
     }
@@ -631,6 +641,7 @@ pub struct LabelIds {
     pub origin_statuses: Vec<TitleOrigin>,
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
+    pub purchase_requests: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
     pub members: Vec<Uuid>,
@@ -729,6 +740,24 @@ pub async fn load_labels(
         for planting in ports.plantings.find(company_id, &planting_ids).await? {
             harvests.push(planting.harvest_id);
             labels.plantings.insert(planting.id, planting);
+        }
+    }
+    let purchase_request_ids = unique(ids.purchase_requests);
+    if !purchase_request_ids.is_empty() {
+        match ports
+            .purchase_requests
+            .find(company_id, &purchase_request_ids)
+            .await
+        {
+            Ok(requests) => {
+                labels.purchase_requests = requests
+                    .into_iter()
+                    .map(|request| (request.id, request.number))
+                    .collect();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the purchase requests' numbers could not be read");
+            }
         }
     }
     let document_ids = unique(ids.documents);

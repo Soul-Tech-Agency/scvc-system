@@ -1,6 +1,7 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
+const MAX_LINES_LENGTH: usize = 2_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -35,6 +36,20 @@ pub const STORE_NAME: TextRules = TextRules {
     missing: "Informe a loja.",
     invalid: "O nome da loja tem caracteres inválidos.",
     too_long: "O nome da loja deve ter no máximo 200 caracteres.",
+};
+
+pub const MODEL: TextRules = TextRules {
+    field: "model",
+    missing: "Informe o produto ou modelo.",
+    invalid: "O produto ou modelo tem caracteres inválidos.",
+    too_long: "O produto ou modelo deve ter no máximo 200 caracteres.",
+};
+
+pub const QUOTE_NOTES: TextRules = TextRules {
+    field: "notes",
+    missing: "Informe a anotação.",
+    invalid: "A anotação tem caracteres inválidos.",
+    too_long: "A anotação deve ter no máximo 2.000 caracteres.",
 };
 
 pub const CHOICE_REASON: TextRules = TextRules {
@@ -73,17 +88,33 @@ impl TextRules {
         }
     }
 
-    pub fn optional(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
+    fn checked(
+        &self,
+        input: Option<&str>,
+        max_length: usize,
+        refused: fn(char) -> bool,
+    ) -> Result<Option<String>, DomainError> {
         let Some(text) = input.map(str::trim).filter(|text| !text.is_empty()) else {
             return Ok(None);
         };
-        if text.chars().any(char::is_control) {
+        if text.chars().any(refused) {
             return Err(self.error(self.invalid));
         }
-        if text.chars().count() > MAX_LENGTH {
+        if text.chars().count() > max_length {
             return Err(self.error(self.too_long));
         }
         Ok(Some(text.to_string()))
+    }
+
+    pub fn optional(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
+        self.checked(input, MAX_LENGTH, char::is_control)
+    }
+
+    pub fn optional_lines(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
+        let text = input.map(|text| text.replace("\r\n", "\n"));
+        self.checked(text.as_deref(), MAX_LINES_LENGTH, |character| {
+            character.is_control() && character != '\n'
+        })
     }
 
     pub fn required(&self, input: Option<&str>) -> Result<String, DomainError> {
@@ -155,6 +186,7 @@ mod tests {
             (&REQUESTED_BY, "requested_by"),
             (&NOTES, "notes"),
             (&STORE_NAME, "store_name"),
+            (&MODEL, "model"),
             (&CHOICE_REASON, "reason"),
             (&BOUGHT_BY, "bought_by"),
             (&APPROVAL_NOTE, "note"),
@@ -178,6 +210,25 @@ mod tests {
                 field
             );
         }
+    }
+
+    #[test]
+    fn a_text_with_lines_takes_line_breaks_and_2000_characters() {
+        assert_eq!(
+            QUOTE_NOTES
+                .optional_lines(Some(" Entrega em 5 dias\r\nGarantia de 1 ano\n"))
+                .unwrap()
+                .as_deref(),
+            Some("Entrega em 5 dias\nGarantia de 1 ano")
+        );
+        assert!(QUOTE_NOTES.optional_lines(Some(&"é".repeat(2_000))).is_ok());
+        for invalid in ["a".repeat(2_001), "com\ttab".to_string()] {
+            assert_eq!(
+                message(QUOTE_NOTES.optional_lines(Some(&invalid)).unwrap_err()).0,
+                "notes"
+            );
+        }
+        assert_eq!(QUOTE_NOTES.optional_lines(Some(" \n ")).unwrap(), None);
     }
 
     #[test]

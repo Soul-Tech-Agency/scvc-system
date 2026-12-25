@@ -18,7 +18,7 @@ use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus
 macro_rules! select_input_purchases {
     () => {
         "SELECT p.id, p.company_id, p.supplier_id, p.invoice_number, p.purchased_on,
-                p.category_id, p.status, p.version, p.created_at
+                p.category_id, p.status, p.purchase_request_id, p.version, p.created_at
          FROM finance.input_purchases p"
     };
 }
@@ -47,6 +47,7 @@ struct InputPurchaseRow {
     purchased_on: NaiveDate,
     category_id: Uuid,
     status: String,
+    purchase_request_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -84,6 +85,7 @@ async fn assemble(
                 category_id: row.category_id,
                 items: items.remove(&row.id).unwrap_or_default(),
                 status: row.status.parse::<InputPurchaseStatus>().map_err(corrupt)?,
+                purchase_request_id: row.purchase_request_id,
                 version: row.version,
                 created_at: row.created_at,
             })

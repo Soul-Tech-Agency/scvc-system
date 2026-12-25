@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use chrono::Utc;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, AssistantReach, UseCaseError};
 use uuid::Uuid;
 
 use super::{ISSUE, MANAGE, READ};
@@ -69,6 +69,7 @@ pub fn assistant() -> Actor {
         company(),
         true,
         permissions(&[MANAGE, ISSUE, READ]),
+        AssistantReach::Member,
         Uuid::now_v7(),
     )
 }
