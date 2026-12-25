@@ -17,6 +17,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/routes-and-permissions.md` | routes, response names, bodies, trimming, common errors, permission notes | a route, response, body, error, or permission |
 | `docs/cards.md` | `Card`, a payment's card (ADR 0053) | cards, `card_id` |
 | `docs/card-bills.md` | Credit cards, bills, `/payables`, paying a bill (ADR 0053) | credit cards, card bills |
+| `docs/paid-by-other.md` | labels of others' cards, bills to pay back (ADR 0053 C4) | `card_labels`, `reimbursement`, who is owed |
 | `docs/accounts-and-transactions.md` | `Account`, `Transaction`, transfers, balances | accounts, manual transactions, transfers |
 | `docs/titles-and-settlements.md` | `Title`, `Installment`, `Settlement` (baixa, estorno) | payables, receivables, their payments |
 | `docs/contracts.md` | `Contract`, `Fixation`, `ContractLink`, coverage, margin | contracts, fixations, links |
