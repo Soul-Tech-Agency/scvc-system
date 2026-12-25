@@ -41,9 +41,7 @@ impl UndoPaidByOtherUseCase {
             .of_title(company_id, title.id())
             .await?
             .into_iter()
-            .filter(|settlement| {
-                settlement.installment_number() == number && !settlement.is_removed()
-            })
+            .filter(|settlement| settlement.installment_number() == number)
             .collect();
         let owed = title
             .installments()
