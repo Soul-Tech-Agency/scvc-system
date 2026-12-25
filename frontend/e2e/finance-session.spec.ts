@@ -143,7 +143,7 @@ test.describe("Financeiro and the session", () => {
     await fillOutflow(page);
     await page.getByRole("button", { name: "Registrar saída" }).click();
 
-    await expect(page.getByText(INTERNAL_TEXT)).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: LOST_ANSWER_TEXT })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Valor" })).toHaveValue("38,00");
     await expect(page.getByRole("textbox", { name: "Descrição" })).toHaveValue("Tarifa bancária");
     await expect(page.getByRole("combobox", { name: "Categoria" })).toContainText("Energia");
@@ -180,7 +180,7 @@ test.describe("Financeiro and the session", () => {
     await dialog.getByRole("textbox", { name: "Valor pago" }).fill("1.000,00");
     await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
 
-    await expect(dialog.getByRole("alert")).toContainText(NETWORK_TEXT);
+    await expect(dialog.getByRole("alert")).toContainText(LOST_ANSWER_TEXT);
     await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.000,00");
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);

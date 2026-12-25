@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
@@ -20,17 +21,18 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
+import { ALREADY_SAVED_MESSAGE, REGISTER_KEY_ERRORS, useRegisterKey } from "@/lib/api/register-key";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { plantingKeys } from "@/lib/records/plantings";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { useAccounts, useTransfer, type Account } from "../api/accounts";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
-import { useRegisterTransaction } from "../api/transactions";
+import { REGISTER_TRANSACTION_PATH, useRegisterTransaction } from "../api/transactions";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
@@ -91,10 +93,11 @@ export const TRANSACTION_FORM_TEXTS = {
   categoryCleared: "Categoria limpa: ela é de outro tipo.",
   negative: "A conta ficará com saldo negativo.",
   cleared: "Formulário limpo.",
+  seeList: "Ver lançamentos",
 };
 
 const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
-  codes: { category_kind_mismatch: "category", not_found: "alert", forbidden: "alert" },
+  codes: { category_kind_mismatch: "category", not_found: "alert", forbidden: "alert", ...REGISTER_KEY_ERRORS },
   fields: {
     account_id: "account",
     to_account_id: "toAccount",
@@ -197,6 +200,8 @@ function TransactionForm() {
   const showsPlanting = useShowsPlanting();
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const register = useRegisterTransaction();
+  const { renew: renewKey } = useRegisterKey(REGISTER_TRANSACTION_PATH);
+  const outcome = useRegisterOutcome();
   const transfer = useTransfer();
   const form = useForm<TransactionFormInput, unknown, TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
@@ -204,6 +209,7 @@ function TransactionForm() {
     defaultValues: initial,
   });
   const another = useRef(false);
+  const lastAnother = useRef(false);
   const focusAfterSave = useRef(false);
   const autofocused = useRef(false);
   const accountTouched = useRef(initial.account !== null);
@@ -278,7 +284,9 @@ function TransactionForm() {
     setStatus("");
     const again = another.current;
     another.current = false;
+    lastAnother.current = again;
     if (blockers.length > 0) return;
+    let alreadySaved = false;
     try {
       if (valid.kind === "transferencia") {
         await transfer.mutateAsync({
@@ -291,7 +299,7 @@ function TransactionForm() {
           },
         });
       } else {
-        await register.mutateAsync({
+        ({ alreadySaved } = await register.mutateAsync({
           account_id: valid.account,
           direction: valid.kind === "entrada" ? "in" : "out",
           amount: valid.amount,
@@ -299,7 +307,7 @@ function TransactionForm() {
           description: valid.description,
           category_id: valid.category,
           ...(valid.planting ? { planting_id: valid.planting } : {}),
-        });
+        }));
       }
     } catch (error) {
       if (
@@ -308,10 +316,12 @@ function TransactionForm() {
       ) {
         void refreshPickers();
       }
+      if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
     const done = KIND_TEXT[valid.kind].done;
-    notify.success(done);
+    outcome.saved(alreadySaved, done);
+    if (outcome.hasLeft()) return;
     if (!again) {
       const period = monthPeriodQuery(valid.date, today);
       router.push(`${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}`);
@@ -328,7 +338,7 @@ function TransactionForm() {
       planting: null,
     });
     focusAfterSave.current = true;
-    setStatus(`${done} ${TRANSACTION_FORM_TEXTS.cleared}`);
+    setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : done} ${TRANSACTION_FORM_TEXTS.cleared}`);
   };
 
   const submitAnother = () => {
@@ -419,6 +429,14 @@ function TransactionForm() {
         {announcement}
       </p>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-4">
+        <EarlierRecordActions
+          href={LIST_PATH}
+          label={TRANSACTION_FORM_TEXTS.seeList}
+          onRegisterAsNew={() => {
+            renewKey();
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         <RadioField
           control={form.control}
@@ -544,5 +562,6 @@ function TransactionForm() {
 
 export function TransactionFormPage() {
   const canCreate = useCan("transaction:create");
-  return canCreate ? <TransactionForm /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <TransactionForm key={companyId} /> : <ForbiddenState />;
 }

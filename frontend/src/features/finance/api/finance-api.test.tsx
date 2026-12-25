@@ -327,14 +327,17 @@ describe("transactions api", () => {
     );
     await expect(removeTransaction("t1")).rejects.toMatchObject({ code: "transaction_from_settlement" });
     await expect(
-      registerTransaction({
-        account_id: "a1",
-        direction: "in",
-        amount: 1,
-        occurred_on: "2026-10-01",
-        description: "x",
-        category_id: "c1",
-      }),
+      registerTransaction(
+        {
+          account_id: "a1",
+          direction: "in",
+          amount: 1,
+          occurred_on: "2026-10-01",
+          description: "x",
+          category_id: "c1",
+        },
+        "01960000-0000-7000-8000-0000000000f1",
+      ),
     ).rejects.toMatchObject({ status: 422, code: "category_kind_mismatch" });
   });
 });

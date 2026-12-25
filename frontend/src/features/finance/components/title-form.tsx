@@ -10,6 +10,7 @@ import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "re
 import { useForm, useWatch } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
@@ -30,15 +31,13 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
-  LOST_ANSWER_CODE,
-  REGISTER_AS_NEW_LABEL,
   REGISTER_KEY_ERRORS,
-  isEarlierRecordError,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
 
@@ -229,7 +228,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
   const lastAnother = useRef(false);
-  const mounted = useRef(false);
+  const outcome = useRegisterOutcome();
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
   const [status, setStatus] = useState("");
@@ -238,19 +237,12 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const rows = useWatch({ control: form.control, name: "installments" });
   const manyFields = !locked && rows.length >= 3;
   const typedTotal = typeof total === "number" ? total : null;
-  const { isSubmitting, errors } = form.formState;
+  const { isSubmitting } = form.formState;
 
   const blockers = [
     ...(!editing && kind === "receivable" && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
     ...(!canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
   ];
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!editing) form.setFocus("description");
@@ -325,14 +317,12 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       });
     } catch (error) {
       handleError(error);
-      if (!mounted.current && isApiError(error) && (error.code === LOST_ANSWER_CODE || isEarlierRecordError(error.code))) {
-        notify.error(error.message);
-      }
+      if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
     const { title, alreadySaved } = created;
-    if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
-    else notify.success(formTexts.done);
+    outcome.saved(alreadySaved, formTexts.done);
+    if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(titleListPath(kind));
@@ -355,17 +345,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : formTexts.done} ${TITLE_FORM_TEXTS.cleared}`);
   };
 
-  const submit = (again: boolean) => {
-    another.current = again;
+  const submitAnother = () => {
+    another.current = true;
     const element = document.getElementById(formId);
     if (element instanceof HTMLFormElement) element.requestSubmit();
-  };
-
-  const submitAnother = () => submit(true);
-
-  const registerAsNew = () => {
-    renewKey();
-    submit(lastAnother.current);
   };
 
   const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
@@ -421,18 +404,14 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             </Alert>
           )
         ) : null}
-        {isEarlierRecordError(errors.root?.api?.type) ? (
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline" className="max-md:h-11">
-              <Link href={titleListPath(kind)} target="_blank" rel="noopener">
-                Ver {kindTexts.listLower} <span className="sr-only">(abre em outra aba)</span>
-              </Link>
-            </Button>
-            <Button type="button" variant="outline" className="max-md:h-11" onClick={registerAsNew}>
-              {REGISTER_AS_NEW_LABEL}
-            </Button>
-          </div>
-        ) : null}
+        <EarlierRecordActions
+          href={titleListPath(kind)}
+          label={`Ver ${kindTexts.listLower}`}
+          onRegisterAsNew={() => {
+            renewKey();
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         {generated && !locked && current ? (
           <Alert variant="info" role="status">

@@ -3,7 +3,7 @@ import { useActiveCompany } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "./api-error";
 
 export const LOST_ANSWER_CODE = "lost_answer";
-const RENEWED_CODE = "lost_answer_of_renewed_key";
+export const RENEWED_CODE = "lost_answer_of_renewed_key";
 export const LOST_ANSWER_MESSAGE =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 export const ALREADY_SAVED_MESSAGE = "Este registro já tinha sido salvo. Nada foi duplicado.";
@@ -91,14 +91,20 @@ function renewKey(name: string): void {
   forgetKey(name);
 }
 
-export function useRegisterKey(path: string, form?: string) {
+export function useRegisterKeys(path: string) {
   const active = useActiveCompany();
-  const companyId = active?.company.id;
+  const activeId = active?.company.id;
   const member = active?.userId ?? active?.membership.member_id ?? "";
-  const name = `${STORAGE_PREFIX}${companyId ?? ""}:${member}:${path}${form ? `:${form}` : ""}`;
-  return {
-    companyId,
-    send: <T>(request: (key: string) => Promise<T>) => sendWithKey(name, request),
-    renew: () => renewKey(name),
+  return (form?: string, companyId = activeId) => {
+    const name = `${STORAGE_PREFIX}${companyId ?? ""}:${member}:${path}${form ? `:${form}` : ""}`;
+    return {
+      companyId,
+      send: <T>(request: (key: string) => Promise<T>) => sendWithKey(name, request),
+      renew: () => renewKey(name),
+    };
   };
+}
+
+export function useRegisterKey(path: string, form?: string) {
+  return useRegisterKeys(path)(form);
 }
