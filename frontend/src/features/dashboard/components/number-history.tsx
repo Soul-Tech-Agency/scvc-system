@@ -32,8 +32,8 @@ export function drawnMonths(chart: ColumnsChart, isSameToday: boolean): ColumnsC
   };
 }
 
-function DatedAhead({ chart }: { chart: ColumnsChart }) {
-  return chart.notes.includes("money_dated_ahead") ? <ChartLine>{HISTORY.datedAhead}</ChartLine> : null;
+function DatedAhead({ chart, className }: { chart: ColumnsChart; className?: string }) {
+  return chart.notes.includes("money_dated_ahead") ? <ChartLine className={className}>{HISTORY.datedAhead}</ChartLine> : null;
 }
 
 function Difference({ difference, month }: { difference: string; month: string }) {
@@ -60,7 +60,7 @@ function ComparisonLines({ value, chart, answer }: Pick<Shown, "value" | "answer
       <ChartLine className="@container">
         {HISTORY.past(month)} {point.value === null ? CARD.tooLarge : <ChartMoney value={point.value} />}
       </ChartLine>
-      <DatedAhead chart={chart} />
+      <DatedAhead chart={chart} className="text-xs" />
       {answer.comparison && answer.value === value.value ? (
         <Difference difference={answer.comparison.difference} month={month} />
       ) : null}
