@@ -12734,6 +12734,16 @@
             }
           },
           {
+            "name": "card_bill_payment_id",
+            "in": "query",
+            "description": "Documents of this payment of a credit card's bill",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "Searches the original file name, case- and accent-insensitive",
@@ -71759,7 +71769,8 @@
           "paid_on",
           "account_id",
           "account_name",
-          "reversed"
+          "reversed",
+          "missing_receipt"
         ],
         "properties": {
           "account_id": {
@@ -71783,6 +71794,10 @@
             "type": "integer",
             "format": "int64",
             "description": "The expense paid with it, 0 without one"
+          },
+          "missing_receipt": {
+            "type": "boolean",
+            "description": "\"Sem comprovante\": a standing payment without a comprovante or recibo"
           },
           "paid_on": {
             "type": "string",
@@ -76010,7 +76025,7 @@
           },
           "links": {
             "type": "string",
-            "description": "JSON `[ { \"target\": \"title\" | \"settlement\", \"id\" } ]`, 1 to 50",
+            "description": "JSON `[ { \"target\": \"title\" | \"settlement\" | \"card_bill_payment\", \"id\" } ]`, 1 to 50",
             "example": "[{\"target\":\"settlement\",\"id\":\"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5\"}]"
           },
           "type": {
@@ -77549,6 +77564,45 @@
           }
         }
       },
+      "DocumentCardBillPaymentData": {
+        "type": "object",
+        "description": "A link to the payment of a credit card's bill",
+        "required": [
+          "id",
+          "card_bill_payment_id",
+          "reversed",
+          "label",
+          "linked_by",
+          "linked_at"
+        ],
+        "properties": {
+          "card_bill_payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The link's id"
+          },
+          "label": {
+            "type": "string",
+            "description": "Names the payment",
+            "example": "Pagamento da fatura Cartão Exemplo, vencimento 05/02/2026"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "linked_by": {
+            "$ref": "#/components/schemas/DocumentMemberData"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "The payment was undone: the receipt stays"
+          }
+        }
+      },
       "DocumentData": {
         "type": "object",
         "required": [
@@ -77564,6 +77618,7 @@
           "fields_source",
           "locked_fields",
           "links",
+          "card_bill_payments",
           "links_count",
           "warnings",
           "fiscal_invoice_id",
@@ -77577,6 +77632,13 @@
             ],
             "format": "date-time",
             "description": "\"Foto tirada em\", sent by the device"
+          },
+          "card_bill_payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCardBillPaymentData"
+            },
+            "description": "The payments of credit cards' bills it is linked to, apart from `links`"
           },
           "current_version": {
             "$ref": "#/components/schemas/DocumentVersionData"

@@ -31,6 +31,12 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`).
 
+## Documents
+
+- A payment takes comprovante, recibo and outro, as a settlement does: `target: card_bill_payment` in `POST /documents` and in linking, with `settlement:create`; read with `settlement:read`. An undone payment keeps its documents and takes no new one (422 `card_bill_payment_reversed`).
+- A document answers these links in `card_bill_payments`, apart from `links`, and `GET /documents` filters by `card_bill_payment_id`. The bill's payments say `missing_receipt`.
+- The document is restricted (Folha) when any purchase the bill ever had is of a payroll title. The assistant never shows it. **Proposed: it waits for the user.**
+
 ## Closing the card's month
 
 - The owner types the printed total; it must equal the bill's total less the credit it received (`compared_source: bill`). A month with no bill gets an empty one first. The card's balance isn't compared.
@@ -73,7 +79,7 @@ The lock order, after the company's month keys and the names' key: the cards by 
 | `finance.card_carries` | the rest taken out of a bill | nothing |
 | `finance.card_bill_payments` | one payment of a bill | `reversed_at`, once |
 
-`finance.card_bill_figures(card_id)` gives each bill's total, paid, taken, credit in and out, and open amount. `document_links` has a third target, `card_bill_payment`; no code may save it before the views read it.
+`finance.card_bill_figures(card_id)` gives each bill's total, paid, taken, credit in and out, and open amount. `document_links` has a third target, `card_bill_payment`.
 
 Only a card of kind `credit` on an account of kind `card` has a `credit_cards` row: its foreign keys carry both kinds, so neither changes afterwards.
 

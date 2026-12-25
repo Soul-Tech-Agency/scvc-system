@@ -394,6 +394,7 @@ struct PaymentRow {
     account_id: Uuid,
     account_name: String,
     reversed: bool,
+    missing_receipt: bool,
 }
 
 impl From<PaymentRow> for BillPaymentView {
@@ -406,6 +407,7 @@ impl From<PaymentRow> for BillPaymentView {
             account_id: row.account_id,
             account_name: row.account_name,
             reversed: row.reversed,
+            missing_receipt: row.missing_receipt,
         }
     }
 }
@@ -762,7 +764,12 @@ impl CreditCardRepository for PgCreditCardRepository {
         let payments = sqlx::query_as::<_, PaymentRow>(
             "SELECT p.id, p.amount, COALESCE(j.amount, 0) AS interest, p.paid_on,
                     a.id AS account_id, a.name AS account_name,
-                    p.reversed_at IS NOT NULL AS reversed
+                    p.reversed_at IS NOT NULL AS reversed,
+                    p.reversed_at IS NULL AND NOT EXISTS (
+                      SELECT 1 FROM finance.document_links l
+                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                      WHERE l.card_bill_payment_id = p.id AND l.unlinked_at IS NULL
+                        AND l.doc_type IN ('comprovante', 'recibo')) AS missing_receipt
              FROM finance.card_bill_payments p
              JOIN finance.transactions t ON t.id = p.bank_transaction_id
              JOIN finance.accounts a ON a.id = t.account_id

@@ -130,6 +130,8 @@ pub struct BillPaymentView {
     pub account_id: Uuid,
     pub account_name: String,
     pub reversed: bool,
+    /// A standing payment without a comprovante or recibo.
+    pub missing_receipt: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -126,7 +126,8 @@ async fn ac_17_a_bill_is_paid_in_parts_with_interest_apart(pool: PgPool) {
         part,
         json!({
             "id": part["id"], "amount": 40_000, "interest": 0, "paid_on": "2026-02-04",
-            "account_id": bank["id"], "account_name": "Banco Exemplo", "reversed": false
+            "account_id": bank["id"], "account_name": "Banco Exemplo", "reversed": false,
+            "missing_receipt": true
         })
     );
     assert_eq!(rest["interest"], 2_000);
@@ -983,3 +984,6 @@ async fn a_payroll_title_paid_by_card_is_known_with_its_entry(pool: PgPool) {
     assert!(found.contains(&entries[0]));
     assert!(found.contains(&id(&bought).parse().unwrap()));
 }
+
+#[path = "card_payment_document_tests.rs"]
+mod documents;

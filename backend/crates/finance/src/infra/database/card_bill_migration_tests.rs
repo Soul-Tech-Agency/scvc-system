@@ -3,6 +3,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use super::testing::{migrate, reapply_after, revert_after};
 
 const CARDS: &str = "20261224100000";
+const CREDIT_CARD_CHECKS: &str = "20261226100100";
 const UP: &str =
     include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.up.sql");
 const DOWN: &str =
@@ -347,6 +348,7 @@ async fn the_way_back_refuses_while_there_is_a_card_a_payment_a_link_or_a_close(
             "{refused}"
         );
     }
+    revert_after(&pool, CREDIT_CARD_CHECKS).await;
     run(&pool, DOWN).await.unwrap();
 }
 

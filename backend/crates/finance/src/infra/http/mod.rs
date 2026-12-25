@@ -694,6 +694,7 @@ pub fn documents_router(
         document::DocumentMemberData,
         document::DocumentVersionData,
         document::DocumentLinkData,
+        document::DocumentCardBillPaymentData,
         document::DivergenceSettlementData,
         document::DivergenceData,
         document::DuplicateWarningData,

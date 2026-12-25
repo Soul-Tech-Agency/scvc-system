@@ -216,6 +216,7 @@ impl PayCardBillUseCase {
                 account_id: account.id(),
                 account_name: account.name().to_string(),
                 reversed: false,
+                missing_receipt: true,
             },
         })
     }

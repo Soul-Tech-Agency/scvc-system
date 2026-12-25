@@ -80,6 +80,8 @@ pub struct CardBillPaymentData {
     #[schema(example = "Banco Exemplo")]
     account_name: String,
     reversed: bool,
+    /// "Sem comprovante": a standing payment without a comprovante or recibo
+    missing_receipt: bool,
 }
 
 impl From<BillPaymentView> for CardBillPaymentData {
@@ -92,6 +94,7 @@ impl From<BillPaymentView> for CardBillPaymentData {
             account_id: payment.account_id,
             account_name: payment.account_name,
             reversed: payment.reversed,
+            missing_receipt: payment.missing_receipt,
         }
     }
 }

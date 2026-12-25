@@ -7716,6 +7716,8 @@ export interface components {
              * @description The expense paid with it, 0 without one
              */
             interest: number;
+            /** @description "Sem comprovante": a standing payment without a comprovante or recibo */
+            missing_receipt: boolean;
             /** Format: date */
             paid_on: string;
             reversed: boolean;
@@ -9101,7 +9103,7 @@ export interface components {
             file_name?: string | null;
             link_existing?: boolean | null;
             /**
-             * @description JSON `[ { "target": "title" | "settlement", "id" } ]`, 1 to 50
+             * @description JSON `[ { "target": "title" | "settlement" | "card_bill_payment", "id" } ]`, 1 to 50
              * @example [{"target":"settlement","id":"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5"}]
              */
             links: string;
@@ -9592,12 +9594,34 @@ export interface components {
             pages: string[];
             too_long: boolean;
         };
+        /** @description A link to the payment of a credit card's bill */
+        DocumentCardBillPaymentData: {
+            /** Format: uuid */
+            card_bill_payment_id: string;
+            /**
+             * Format: uuid
+             * @description The link's id
+             */
+            id: string;
+            /**
+             * @description Names the payment
+             * @example Pagamento da fatura Cartão Exemplo, vencimento 05/02/2026
+             */
+            label: string;
+            /** Format: date-time */
+            linked_at: string;
+            linked_by: components["schemas"]["DocumentMemberData"];
+            /** @description The payment was undone: the receipt stays */
+            reversed: boolean;
+        };
         DocumentData: {
             /**
              * Format: date-time
              * @description "Foto tirada em", sent by the device
              */
             captured_at: string | null;
+            /** @description The payments of credit cards' bills it is linked to, apart from `links` */
+            card_bill_payments: components["schemas"]["DocumentCardBillPaymentData"][];
             current_version: components["schemas"]["DocumentVersionData"];
             description: string | null;
             /** @description The type's fields, `null` for a type without fields */
@@ -29515,6 +29539,8 @@ export interface operations {
                 /** @description Documents of this account, its own and its settlements' */
                 title_id?: string;
                 settlement_id?: string;
+                /** @description Documents of this payment of a credit card's bill */
+                card_bill_payment_id?: string;
                 /** @description Searches the original file name, case- and accent-insensitive */
                 q?: string;
                 /** @description `true`: only documents with a possible duplicate */
