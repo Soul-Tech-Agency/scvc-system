@@ -148,13 +148,17 @@ impl Money {
         id_of(&first.1)
     }
 
-    /// Makes the first request fail after its claim, then sends it again.
+    /// Makes the first request fail after its claim, then sends it again. A transfer fails on its
+    /// incoming side, the second one.
     async fn after_a_rollback(&self, uri: &str, actor: &Actor, body: Value) {
         let key = Uuid::now_v7();
         let before = (self.transactions().await, self.http.keys().await);
-        sqlx::query(
-            "ALTER TABLE finance.transactions ADD CONSTRAINT refused CHECK (false) NOT VALID",
-        )
+        sqlx::query(if uri.ends_with("/transfer") {
+            "ALTER TABLE finance.transactions
+             ADD CONSTRAINT refused CHECK (direction <> 'in') NOT VALID"
+        } else {
+            "ALTER TABLE finance.transactions ADD CONSTRAINT refused CHECK (false) NOT VALID"
+        })
         .execute(&self.http.pool)
         .await
         .unwrap();
@@ -709,6 +713,42 @@ async fn a_replay_of_a_corrected_transfer_shows_the_correction_only_to_who_reads
         current["data"]["outgoing"]["counterpart_account_name"],
         "Cofre"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_transfer_replay_leaves_out_the_name_of_an_account_purged_since(pool: PgPool) {
+    let money = Money::new(&pool).await;
+    let third =
+        owner_posts(&money.http, &money.owner, "/accounts", account("Cofre")).await["id"].clone();
+    let (uri, key) = (money.transfer_uri(), Uuid::now_v7());
+    let (_, saved) = money
+        .post(&uri, &money.clerk(CREATE), key, money.transfer())
+        .await;
+    money
+        .owner_calls(
+            Method::PATCH,
+            "/transactions",
+            &saved["data"]["outgoing"]["id"],
+            json!({ "version": 0, "to_account_id": third }),
+        )
+        .await;
+    owner_posts(
+        &money.http,
+        &money.owner,
+        &format!("/accounts/{}/purge", money.bank.as_str().unwrap()),
+        Value::Null,
+    )
+    .await;
+
+    let (status, again) = money
+        .post(&uri, &money.clerk(CREATE), key, money.transfer())
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(id_of(&again), id_of(&saved));
+    assert_eq!(again["data"]["incoming"]["account_id"], money.bank);
+    assert_eq!(again["data"]["incoming"]["account_name"], Value::Null);
+    assert_eq!(again["data"]["outgoing"]["account_name"], "Caixa");
 }
 
 #[sqlx::test(migrations = false)]

@@ -194,14 +194,14 @@ impl TransactionData {
 
     pub fn transfer_side(
         transaction: &Transaction,
-        account_name: &str,
+        account_name: Option<&str>,
         counterpart_account_id: Uuid,
-        counterpart_account_name: &str,
+        counterpart_account_name: Option<&str>,
     ) -> Self {
         Self {
-            account_name: Some(account_name.to_string()),
+            account_name: account_name.map(str::to_string),
             counterpart_account_id: Some(counterpart_account_id),
-            counterpart_account_name: Some(counterpart_account_name.to_string()),
+            counterpart_account_name: counterpart_account_name.map(str::to_string),
             ..Self::base(transaction)
         }
     }
