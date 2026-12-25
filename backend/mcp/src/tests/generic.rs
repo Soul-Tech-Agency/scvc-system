@@ -13,6 +13,7 @@ const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
 const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
+const STEP: &str = "0190a8a8-7b1c-7c3e-8f00-000000000033";
 const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
 const REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
 const OTHER_REQUEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
@@ -76,6 +77,12 @@ async fn full() -> (super::Server, Shared) {
                         "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
                     } }))
                     .into_response()
+                }),
+            )
+            .route(
+                "/tasks/{id}/steps",
+                get(|| async {
+                    Json(json!({ "data": [{ "id": STEP, "text": "Medir", "position": 1 }] }))
                 }),
             )
             .route(
@@ -1446,6 +1453,27 @@ async fn a_new_request_without_a_task_shows_no_task_line() {
     for task in [None, Some(Value::Null)] {
         assert_eq!(new_request_lines(task).await, json!([]));
     }
+}
+
+#[tokio::test]
+async fn a_step_of_a_task_is_previewed_from_the_list_of_its_steps() {
+    let (server, _) = full().await;
+    let path = json!({ "id": TASK, "step_id": STEP });
+    let items = json!([
+        { "operation_id": "tasks_task_step_register", "path_params": { "id": TASK }, "body": { "text": "Cotar" } },
+        { "operation_id": "tasks_task_step_update", "path_params": path, "body": { "done": true } },
+    ]);
+    let (error, answer) = preview(&server, FULL, items).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["after"]["text"], "Cotar");
+    assert_eq!(answer["items"][1]["after"]["done"], true);
+
+    let removal = |step: &str| json!([{ "operation_id": "tasks_task_step_remove", "path_params": { "id": TASK, "step_id": step } }]);
+    let (error, answer) = preview(&server, FULL, removal(STEP)).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["text"], "Medir");
+    let (error, _) = preview(&server, FULL, removal(TASK)).await;
+    assert!(error);
 }
 
 #[tokio::test]

@@ -22,24 +22,32 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyDataCounts, RepositoryError> {
-        let (areas, sectors, tasks, observations, attachments): (i64, i64, i64, i64, i64) =
-            sqlx::query_as(
-                "SELECT
+        let (areas, sectors, tasks, observations, attachments, steps): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT
                (SELECT count(*) FROM tasks.areas WHERE company_id = $1),
                (SELECT count(*) FROM tasks.sectors WHERE company_id = $1),
                (SELECT count(*) FROM tasks.tasks WHERE company_id = $1),
                (SELECT count(*) FROM tasks.observations WHERE company_id = $1),
-               (SELECT count(*) FROM tasks.attachments WHERE company_id = $1)",
-            )
-            .bind(company_id)
-            .fetch_one(&self.pool)
-            .await?;
+               (SELECT count(*) FROM tasks.attachments WHERE company_id = $1),
+               (SELECT count(*) FROM tasks.task_steps WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyDataCounts {
             areas,
             sectors,
             tasks,
             observations,
             attachments,
+            steps,
         })
     }
 
@@ -56,6 +64,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         for statement in [
             "DELETE FROM tasks.attachments WHERE company_id = $1",
             "DELETE FROM tasks.observations WHERE company_id = $1",
+            "DELETE FROM tasks.task_steps WHERE company_id = $1",
             "DELETE FROM tasks.tasks WHERE company_id = $1",
             "DELETE FROM tasks.task_sequences WHERE company_id = $1",
             "DELETE FROM tasks.sectors WHERE company_id = $1",

@@ -768,6 +768,10 @@ mod tests {
                 "tasks_observation_get",
                 "tasks_task_change_status",
                 "tasks_task_get",
+                "tasks_task_step_list",
+                "tasks_task_step_register",
+                "tasks_task_step_remove",
+                "tasks_task_step_update",
             ])
         );
         let catalog = catalog();
@@ -782,6 +786,10 @@ mod tests {
             "tasks_observation_get",
             "tasks_task_change_status",
             "tasks_task_get",
+            "tasks_task_step_list",
+            "tasks_task_step_register",
+            "tasks_task_step_remove",
+            "tasks_task_step_update",
         ] {
             assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
         }

@@ -15,6 +15,7 @@ use crate::infra::database::testing::{actions, migrate};
 
 mod attachments;
 mod e4_qa;
+mod steps;
 
 #[derive(Clone, Copy)]
 enum As {

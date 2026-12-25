@@ -13,6 +13,7 @@ use crate::infra::database::area_repository::PgAreaRepository;
 use crate::infra::database::attachment_repository::PgAttachmentRepository;
 use crate::infra::database::sector_repository::PgSectorRepository;
 use crate::infra::database::task_repository::PgTaskRepository;
+use crate::infra::database::task_step_repository::PgTaskStepRepository;
 
 fn lookups(
     pool: &PgPool,
@@ -24,6 +25,7 @@ fn lookups(
         sectors: Arc::new(PgSectorRepository::new(pool.clone())),
         tasks: Arc::new(PgTaskRepository::new(pool.clone())),
         attachments: Arc::new(PgAttachmentRepository::new(pool.clone())),
+        steps: Arc::new(PgTaskStepRepository::new(pool.clone())),
         members,
         employees,
     }

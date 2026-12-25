@@ -10,6 +10,7 @@ use super::observation_repository::PgObservationRepository;
 use super::queries::{find_task_responsibles, find_task_summaries};
 use super::sector_repository::PgSectorRepository;
 use super::task_repository::PgTaskRepository;
+use super::task_step_repository::PgTaskStepRepository;
 use super::testing::{actions, migrate};
 use super::unit_of_work::PgUnitOfWork;
 use crate::application::queries::task::{TaskResponsible, TaskSummary};
@@ -19,6 +20,7 @@ use crate::application::repositories::traits::observation_repository::{
 };
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, Stored, TaskToNumber, UnitOfWork,
 };
@@ -27,6 +29,7 @@ use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
+use crate::enterprise::entities::task_step::{MAX_STEPS, TaskStep};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
@@ -1004,6 +1007,7 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
             "tarefas/setores.csv",
             "tarefas/responsaveis.csv",
             "tarefas/tarefas.csv",
+            "tarefas/passos.csv",
             "tarefas/observacoes.csv",
             "tarefas/fotos_e_videos.csv",
         ]
@@ -1278,6 +1282,7 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
                         pool.clone(),
                     ),
                 ),
+                steps: Arc::new(PgTaskStepRepository::new(pool.clone())),
                 members: members.clone(),
                 employees: Arc::new(FakeEmployeeDirectory::default()),
             },
@@ -1740,6 +1745,175 @@ async fn a_tasks_responsibles_are_found_by_task_id_through_an_index(pool: PgPool
         plan.contains("task_responsibles_task_user_key"),
         "no index on task_id:\n{plan}"
     );
+}
+
+impl Db {
+    async fn step(&self, task: &Task, text: &str) -> TaskStep {
+        let step = TaskStep::new(self.company_id, task.id(), text, Uuid::now_v7()).unwrap();
+        let added = PgTaskStepRepository::new(self.pool.clone())
+            .add(&step, audit(step.id()))
+            .await
+            .unwrap();
+        assert!(added);
+        step
+    }
+
+    async fn step_texts(&self, task: &Task) -> Vec<String> {
+        PgTaskStepRepository::new(self.pool.clone())
+            .of_task(self.company_id, task.id())
+            .await
+            .unwrap()
+            .iter()
+            .map(|step| step.text().to_string())
+            .collect()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn steps_keep_their_order_and_a_stale_one_conflicts_without_changing_anything(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let steps = PgTaskStepRepository::new(pool.clone());
+    let first = db.step(&task, "Um").await;
+    db.step(&task, "Dois").await;
+    let mut last = db.step(&task, "Três").await;
+    let joao = Uuid::now_v7();
+    last.mark(true, joao);
+
+    steps
+        .update(&last, Some(1), audit(last.id()))
+        .await
+        .unwrap();
+    let stale_update = steps.update(&last, Some(3), audit(last.id())).await;
+    let stale_removal = steps.remove(&last, audit(last.id())).await;
+
+    assert!(matches!(stale_update, Err(RepositoryError::Conflict(_))));
+    assert!(matches!(stale_removal, Err(RepositoryError::Conflict(_))));
+    assert_eq!(db.step_texts(&task).await, ["Três", "Um", "Dois"]);
+    let stored = steps.of_task(db.company_id, task.id()).await.unwrap();
+    assert_eq!(stored[0].done().unwrap().by, joao);
+    assert_eq!(stored[0].version(), 1);
+    steps.remove(&first, audit(first.id())).await.unwrap();
+    assert_eq!(db.step_texts(&task).await, ["Três", "Dois"]);
+    db.step(&task, "Quatro").await;
+    assert_eq!(db.step_texts(&task).await, ["Três", "Dois", "Quatro"]);
+    assert!(
+        steps
+            .of_task(db.other().company_id, task.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_simultaneous_steps_never_pass_the_limit(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    for _ in 1..MAX_STEPS {
+        db.step(&task, "Passo").await;
+    }
+    let steps = PgTaskStepRepository::new(pool.clone());
+    let new = || TaskStep::new(db.company_id, task.id(), "Último", Uuid::now_v7()).unwrap();
+    let (one, two) = (new(), new());
+
+    let (first, second) = tokio::join!(
+        steps.add(&one, audit(one.id())),
+        steps.add(&two, audit(two.id()))
+    );
+
+    assert_ne!(first.unwrap(), second.unwrap());
+    assert_eq!(db.step_texts(&task).await.len(), MAX_STEPS);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_steps_of_a_task_are_read_through_an_index(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    sqlx::query(
+        "INSERT INTO tasks.tasks
+           (id, company_id, number, title, area_id, requester_id, priority, status, origin,
+            created_at)
+         SELECT gen_random_uuid(), company_id, number + n, title, area_id, requester_id, priority,
+                status, origin, created_at
+         FROM tasks.tasks, generate_series(1, 2000) AS n WHERE id = $1",
+    )
+    .bind(task.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO tasks.task_steps
+           (id, company_id, task_id, text, position, created_by, created_at)
+         SELECT gen_random_uuid(), company_id, id, 'Passo ' || n, n, requester_id, created_at
+         FROM tasks.tasks, generate_series(1, 10) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("ANALYZE tasks.task_steps")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN (ANALYZE, BUFFERS)
+         SELECT id, company_id, task_id, text, done_by, done_at, created_by, created_at, version
+         FROM tasks.task_steps
+         WHERE company_id = $1 AND task_id = $2
+         ORDER BY position, id",
+    )
+    .bind(db.company_id)
+    .bind(task.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let plan = plan.join("\n");
+    println!("{plan}");
+    assert!(plan.contains("task_steps_task_position_idx"), "{plan}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_writes_the_steps_of_the_company_only(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let elsewhere = db.other();
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    db.step(&task, "=Medir").await;
+    db.step(&task, "Cotar").await;
+    let foreign_area = elsewhere.area("Alheia").await;
+    let foreign = elsewhere
+        .task(
+            &foreign_area,
+            "Alheia",
+            &[Uuid::now_v7()],
+            None,
+            Priority::Low,
+        )
+        .await;
+    elsewhere.step(&foreign, "Passo alheio").await;
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+
+    let steps = text_of(&entries, "tarefas/passos.csv");
+    assert!(
+        steps.contains(&format!(";{};1;1;'=Medir;;;", task.id())),
+        "{steps}"
+    );
+    assert!(steps.contains(";1;2;Cotar;;;"), "{steps}");
+    assert!(!steps.contains("Passo alheio"));
 }
 
 /// ADR 0021 Erratum 2 (E4): a sector's caretakers round-trip as member and employee references,

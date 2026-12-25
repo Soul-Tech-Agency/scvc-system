@@ -17,6 +17,7 @@ const AREAS: &str = "tarefas/areas.csv";
 const SECTORS: &str = "tarefas/setores.csv";
 const RESPONSIBLES: &str = "tarefas/responsaveis.csv";
 const TASKS: &str = "tarefas/tarefas.csv";
+const STEPS: &str = "tarefas/passos.csv";
 const OBSERVATIONS: &str = "tarefas/observacoes.csv";
 const TABLES_PAGE: u32 = 1;
 
@@ -64,6 +65,7 @@ async fn tables(
         sectors(&mut tx, company_id).await?,
         responsibles(&mut tx, company_id).await?,
         tasks(&mut tx, company_id).await?,
+        steps(&mut tx, company_id).await?,
         observations(&mut tx, company_id).await?,
     ];
     let rows = attachments::rows(&mut tx, company_id).await?;
@@ -416,4 +418,58 @@ async fn observations(
         ]);
     }
     csv.finish(OBSERVATIONS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct StepRow {
+    id: Uuid,
+    task_id: Uuid,
+    number: i64,
+    place: i64,
+    text: String,
+    done_by: Option<Uuid>,
+    done_at: Option<DateTime<Utc>>,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+}
+
+async fn steps(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<StepRow> = sqlx::query_as(
+        "SELECT s.id, s.task_id, t.number,
+                row_number() OVER (PARTITION BY s.task_id ORDER BY s.position, s.id) AS place,
+                s.text, s.done_by, s.done_at, s.created_by, s.created_at
+         FROM tasks.task_steps s
+         JOIN tasks.tasks t ON t.id = s.task_id
+         WHERE s.company_id = $1
+         ORDER BY t.number, place",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da tarefa",
+        "Número da tarefa",
+        "Posição",
+        "Passo",
+        "Id de quem fez",
+        "Feito em",
+        "Id de quem criou",
+        "Criado em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.task_id),
+            CsvField::integer(row.number),
+            CsvField::integer(row.place),
+            CsvField::text(row.text),
+            row.done_by.map(CsvField::uuid).unwrap_or_default(),
+            row.done_at.map(CsvField::date_time).unwrap_or_default(),
+            CsvField::uuid(row.created_by),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(STEPS).map_err(corrupt)
 }

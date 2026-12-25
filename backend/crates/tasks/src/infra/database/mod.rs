@@ -6,6 +6,7 @@ pub mod observation_repository;
 pub mod queries;
 pub mod sector_repository;
 pub mod task_repository;
+pub mod task_step_repository;
 #[cfg(test)]
 mod tests;
 pub mod unit_of_work;

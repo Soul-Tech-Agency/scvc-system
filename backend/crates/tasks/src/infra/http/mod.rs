@@ -4,6 +4,7 @@ mod daily_report;
 mod observation;
 mod sector;
 mod task;
+mod task_step;
 #[cfg(test)]
 mod tests;
 
@@ -14,7 +15,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use chrono::NaiveDate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -58,6 +59,10 @@ use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
 use crate::application::usecases::task::register::RegisterTaskUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
+use crate::application::usecases::task_step::list::ListTaskStepsUseCase;
+use crate::application::usecases::task_step::register::RegisterTaskStepUseCase;
+use crate::application::usecases::task_step::remove::RemoveTaskStepUseCase;
+use crate::application::usecases::task_step::update::UpdateTaskStepUseCase;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -295,6 +300,10 @@ struct UseCases {
     get_task: GetTaskUseCase,
     update_task: UpdateTaskUseCase,
     change_task_status: ChangeTaskStatusUseCase,
+    list_task_steps: ListTaskStepsUseCase,
+    register_task_step: RegisterTaskStepUseCase,
+    update_task_step: UpdateTaskStepUseCase,
+    remove_task_step: RemoveTaskStepUseCase,
     register_observation: RegisterObservationUseCase,
     list_observations: ListObservationsUseCase,
     get_observation: GetObservationUseCase,
@@ -338,6 +347,10 @@ pub fn router(
         get_task: GetTaskUseCase::new(lookups.clone()),
         update_task: UpdateTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         change_task_status: ChangeTaskStatusUseCase::new(lookups.clone(), unit_of_work.clone()),
+        list_task_steps: ListTaskStepsUseCase::new(lookups.clone()),
+        register_task_step: RegisterTaskStepUseCase::new(lookups.clone()),
+        update_task_step: UpdateTaskStepUseCase::new(lookups.clone()),
+        remove_task_step: RemoveTaskStepUseCase::new(lookups.clone()),
         register_observation: RegisterObservationUseCase::new(
             lookups.clone(),
             unit_of_work.clone(),
@@ -383,6 +396,14 @@ pub fn router(
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
         .route(
+            "/tasks/{id}/steps",
+            get(task_step::list).post(task_step::register),
+        )
+        .route(
+            "/tasks/{id}/steps/{step_id}",
+            patch(task_step::update).delete(task_step::remove),
+        )
+        .route(
             "/observations",
             post(observation::register).get(observation::list),
         )
@@ -427,6 +448,10 @@ pub fn router(
         task::get,
         task::update,
         task::change_status,
+        task_step::list,
+        task_step::register,
+        task_step::update,
+        task_step::remove,
         observation::register,
         observation::list,
         observation::get,
@@ -474,6 +499,10 @@ pub fn router(
         task::AreaFiguresData,
         task::TaskSummaryData,
         task::TaskSummaryBody,
+        task_step::RegisterTaskStepBody,
+        task_step::UpdateTaskStepBody,
+        task_step::TaskStepData,
+        task_step::TaskStepListBody,
         observation::ActionBody,
         observation::RegisterObservationBody,
         observation::UpdateObservationBody,

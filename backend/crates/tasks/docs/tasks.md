@@ -94,9 +94,22 @@ The first three are always as of now, whatever the month. A task with several re
 ## The responsible's own tasks
 
 - A responsible sees his tasks (`get`, and `list_mine`) and changes their status as in Status changes, without `task:read` or `task:update`; he also adds observations to them (see `docs/observations.md`).
+- He also adds and ticks the steps of his tasks (see Steps).
 - Everything else needs the permissions: `task:read` sees every task; `task:update` changes the title, description, notes, area, sector, requester, responsibles, priority, and deadline, cancels, and reopens.
 - On his task's purchase requests a responsible also sees the prices, adds and corrects quotes, and marks one, without the purchase permissions: `procurement` grants it (see The task's responsible in `crates/procurement/docs/requests-and-quotes.md`). So naming someone a responsible opens the prices of that task to him.
 - A member without `task:read` who asks for a task he isn't responsible for gets 403 `forbidden`, also for an id that doesn't exist, so the answer reveals nothing.
+
+## Steps
+
+A task has an ordered list of steps (`TaskStep`, ADR 0054 D6): what is left to do, each one done or not. They have their own routes, take part in nothing else of the task, and don't change its `version`.
+
+- A step has a `text` (required, "Informe o passo.", up to 200 characters, one line), its place, and, when done, who did it and when. A task has at most 50 (`task_step_limit`), counted under a lock on the task's row.
+- **Read:** whoever can open the task. Only a logged-in person: an integration key gets 403.
+- **Add and tick** (`done`): a responsible, or `task:update`. Ticking a step already done keeps who did it first; unticking forgets him.
+- **Rename, reorder, and remove** (`text`, `position`, `DELETE`): `task:update`, or the requester while he can open the task. A `PATCH` is checked by each field it sends. A step is removed for good; the audit keeps its text.
+- A new step goes last. `position` counts from 1 (`invalid` below it); past the end is the last place.
+- Steps don't depend on the task's status, and never keep it from being concluded: the screen warns how many are left.
+- Through the assistant, a right that comes from being the responsible or the requester also needs `task:update` in the connection's scope.
 
 ## Usecases
 
@@ -109,19 +122,21 @@ The first three are always as of now, whatever the month. A task with several re
 | update | owner or `task:update` | every field but `number`, `status`, `concluded_on`, `cancel_reason`, and `origin` |
 | change_status | see Status changes | |
 | summary | owner or `task:read` | see The month's summary |
+| step: list, register, update, remove | see Steps | each one answers every step of the task, in order |
 | remove / purge | — | not exposed: a task is canceled, never deleted |
 
 ## Routes
 
-`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
+`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`, `GET` and `POST /tasks/{id}/steps` (201), `PATCH` and `DELETE /tasks/{id}/steps/{step_id}`. Every step route answers the task's whole list, `[{ id, text, position, done, done_by (as a responsible) | null, done_at, created_at }]`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
 
 ## Errors
 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `task_concluded` | 422 | Uma tarefa concluída não pode ser cancelada. Reabra a tarefa antes. | `change_status` from Concluída to Cancelada |
+| `task_step_limit` | 422 | A tarefa pode ter no máximo 50 passos. | the 51st step |
 
-A task changed at the same time (its `version`) answers the kernel's 409 `conflict`.
+A task or a step changed at the same time (its `version`) answers the kernel's 409 `conflict`.
 
 ## Tables
 
@@ -129,6 +144,7 @@ A task changed at the same time (its `version`) answers the kernel's 409 `confli
 |---|---|
 | `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
 | `tasks.task_responsibles` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; unique `(task_id, user_id)` (not partial: it serves every lookup by `task_id`), partial unique `(task_id, partner_id)`, index on `user_id`, partial index on `partner_id` (migration `20261108200000`; its down refuses while an employee row exists: fix forward) |
+| `tasks.task_steps` | the steps of a task; index `(task_id, position)` and on `company_id`; `done_by` and `done_at` set together (`CHECK`) |
 | `tasks.task_sequences` | `company_id` (primary key) and its last number |
 
 ## Employees as responsibles (ADR 0021, slice 1)
