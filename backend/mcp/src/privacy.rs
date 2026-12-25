@@ -14,7 +14,7 @@ const PADDING: &str = "000";
 /// A one-word name is an ordinary word too, so a text keeps it.
 const MASKED_WORDS: usize = 2;
 /// The fields that name the partner of their sibling `*_id`.
-const PARTNER_NAMES: [&str; 13] = [
+pub(crate) const PARTNER_NAMES: [&str; 13] = [
     "partner_name",
     "owner_name",
     "producer_name",

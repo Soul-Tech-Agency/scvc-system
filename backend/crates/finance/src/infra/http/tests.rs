@@ -8201,6 +8201,10 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     let owes = &detail["data"]["shareholder_owes"];
     assert_eq!(owes["paid_bills"]["total"], 30_000);
     assert_eq!(
+        owes["paid_bills"]["items"][0]["payee_id"],
+        json!(api.supplier)
+    );
+    assert_eq!(
         owes["paid_bills"]["items"][0]["payee_name"],
         "Posto Estrada"
     );

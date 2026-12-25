@@ -97,6 +97,8 @@ pub struct NotChargedPreviewTitleData {
     origin: String,
     description: String,
     #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true)]
     partner_name: Option<String>,
     issued_on: NaiveDate,
     amount: i64,
@@ -157,6 +159,10 @@ impl From<NotChargedPreview> for NotChargedPreviewData {
                 kind: preview.title.kind().as_str().to_string(),
                 origin: preview.title.origin().kind().as_str().to_string(),
                 description: preview.title.description().to_string(),
+                partner_id: preview
+                    .title
+                    .partner_id()
+                    .filter(|_| preview.partner_name.is_some()),
                 partner_name: preview.partner_name,
                 issued_on: preview.issued_on,
                 amount: preview.title.amount(),

@@ -786,3 +786,24 @@ async fn a_change_whose_record_is_not_found_is_refused_without_a_confirmation() 
     assert!(!is_error, "{text}");
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);
 }
+
+#[test]
+fn every_partner_name_in_the_spec_has_its_id_beside_it() {
+    let openapi: Value = serde_json::from_str(crate::catalog::OPENAPI).unwrap();
+    let missing: Vec<&String> = openapi["components"]["schemas"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, schema)| {
+            let Some(fields) = schema["properties"].as_object() else {
+                return false;
+            };
+            crate::privacy::PARTNER_NAMES.iter().any(|name| {
+                let id = format!("{}id", name.strip_suffix("name").unwrap());
+                fields.contains_key(*name) && !fields.contains_key(&id)
+            })
+        })
+        .map(|(schema, _)| schema)
+        .collect();
+    assert_eq!(missing, ["LinkableContractData"]);
+}

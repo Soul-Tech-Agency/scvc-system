@@ -37,7 +37,7 @@ function settlement(id: string, installment: number, overrides: Partial<AttachTa
     documents_count: 0,
     limit: 10,
     partner_ids: [],
-    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja RK", partner_name: "RK" },
+    label: { net: 5000000, settled_on: "2026-10-03", installment_number: installment, title_id: "t1", title_kind: "receivable", title_description: "Venda soja RK", partner_id: "p1", partner_name: "RK" },
     ...overrides,
   };
 }
@@ -466,7 +466,7 @@ describe("AssistantAttachPage: contract (AC-14)", () => {
       documents_count: 3,
       limit: 10,
       partner_ids: [],
-      label: { kind: "sale", number: "004/2026", status: "open", partner_name: "Agro Comércio" },
+      label: { kind: "sale", number: "004/2026", status: "open", partner_id: "p2", partner_name: "Agro Comércio" },
     };
     serve(() => HttpResponse.json(body([contract], { target: "contract", types: [] })));
     const seen: (string | null)[] = [];

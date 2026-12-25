@@ -135,6 +135,8 @@ impl PayableLineData {
 pub struct PaidBillLineData {
     mark_id: Uuid,
     title_id: Uuid,
+    #[schema(required = true)]
+    payee_id: Option<Uuid>,
     /// `null` = Sem favorecido
     #[schema(required = true, example = "Copel")]
     payee_name: Option<String>,
@@ -154,6 +156,7 @@ impl PaidBillLineData {
         Self {
             mark_id: bill.line.mark_id,
             title_id: bill.line.title_id,
+            payee_id: bill.line.payee_id.filter(|_| bill.payee_name.is_some()),
             payee_name: bill.payee_name.clone(),
             description: bill.line.description.clone(),
             last_settled_on: bill.line.last_settled_on,
