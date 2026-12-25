@@ -199,16 +199,20 @@ export function mergeDraftValues<T>(base: T, saved: unknown): T {
 export function sameEntryAs(
   defaults: unknown,
   sent: unknown,
-  sensitive: readonly string[],
-): (values: unknown) => boolean {
-  const compared = (values: unknown) =>
-    hashKey([mergeDraftValues(defaults, draftSnapshot(values, sensitive).values)]);
-  const kept = compared(sent);
+  { sensitive, filledByForm }: { sensitive: readonly string[]; filledByForm: readonly string[] },
+): (values: unknown, changedByHand?: ReadonlySet<string>) => boolean {
+  const kept = draftSnapshot(sent, sensitive).values;
   const omitted = sensitive.map((path) => valueAt(sent, path));
-  return (values) =>
-    compared(values) === kept &&
-    sensitive.every((path, index) => {
-      const value = valueAt(values, path);
-      return !hasValue(value) || value === omitted[index];
-    });
+  return (values, changedByHand) => {
+    const ignored = filledByForm.filter((path) => !changedByHand?.has(path));
+    const compared = (entry: unknown) =>
+      hashKey([mergeDraftValues(defaults, draftSnapshot(entry, [...sensitive, ...ignored]).values)]);
+    return (
+      compared(values) === compared(kept) &&
+      sensitive.every((path, index) => {
+        const value = valueAt(values, path);
+        return !hasValue(value) || value === omitted[index];
+      })
+    );
+  };
 }

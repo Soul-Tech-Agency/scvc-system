@@ -92,6 +92,7 @@ type OpenForm = {
   page: () => void;
   key: () => string | null;
   typed: () => unknown;
+  changedByHand: ReadonlySet<string>;
   empty: () => void;
 };
 
@@ -178,6 +179,7 @@ export type StepFormProps<
   another?: StepFormAnother;
   restartOnSave?: StepFormRestart;
   hasPreset?: boolean;
+  filledByForm?: readonly Path<TFieldValues>[];
   submitDisabled?: boolean;
   submitDescribedBy?: string;
   errorSummary?: boolean;
@@ -359,6 +361,7 @@ function StepFormSteps<
   another,
   restartOnSave,
   hasPreset = false,
+  filledByForm = [],
   submitDisabled,
   submitDescribedBy,
   className,
@@ -375,6 +378,7 @@ function StepFormSteps<
   const written = useRef(false);
   const lastChange = useRef(0);
   const restoring = useRef(false);
+  const [changedByHand] = useState(() => new Set<string>());
   const coarse = useMediaQuery("(pointer: coarse)");
   const me = useQuery({ ...meQueryOptions(), enabled: false });
   const companyId = useActiveCompany()?.company.id ?? null;
@@ -474,6 +478,7 @@ function StepFormSteps<
     if (draft) {
       const restored = mergeDraftValues(form.formState.defaultValues ?? {}, draft.values);
       restoring.current = true;
+      changedByHand.clear();
       lastChange.current = Date.parse(draft.savedAt);
       form.reset(restored as TFieldValues, { keepDefaultValues: true });
     }
@@ -547,12 +552,13 @@ function StepFormSteps<
         formState: { values: true },
         callback: ({ name, type }) => {
           if (!name || type !== "change") return;
+          changedByHand.add(name);
           const field = name as Path<TFieldValues>;
           const state = form.getFieldState(field);
           if (state.error && !state.isTouched) void form.trigger(field);
         },
       }),
-    [form],
+    [form, changedByHand],
   );
 
   useEffect(() => {
@@ -594,13 +600,14 @@ function StepFormSteps<
       page: renewPage,
       key: () => openKey(),
       typed: () => typed(),
+      changedByHand,
       empty: () => empty(),
     };
     openForms.add(open);
     return () => {
       openForms.delete(open);
     };
-  }, [renewPage]);
+  }, [renewPage, changedByHand]);
 
   useEffect(
     () => () => {
@@ -750,14 +757,17 @@ function StepFormSteps<
     goTo(target, list);
   };
 
-  const emptyAfterLeaving = (isWhatWasSent: (values: unknown) => boolean) => {
+  const emptyAfterLeaving = (isWhatWasSent: ReturnType<typeof sameEntryAs>) => {
     closed.current = true;
     const reopened = [...openForms].find(
       (open) => open.page === renewPage || (key !== null && open.key() === key),
     );
-    const held = reopened?.typed() ?? (key ? readDraft(key, draftVersion)?.values : null);
-    if (held && !isWhatWasSent(held)) return;
+    const reopenedKey = reopened?.key() ?? key;
+    const typedHere = reopenedKey === key ? reopened?.typed() : null;
+    const held = typedHere ?? (key ? readDraft(key, draftVersion)?.values : null);
+    if (held && !isWhatWasSent(held, reopened?.changedByHand)) return;
     if (key) removeDraft(key);
+    if (reopenedKey !== key) return;
     reopened?.empty();
     renewPage();
   };
@@ -768,7 +778,7 @@ function StepFormSteps<
     busy.current = true;
     setSaving(withAnother ? "another" : "main");
     const result: SaveResult<TFieldValues> = { outcome: "failed", target: "none" };
-    let isWhatWasSent: (values: unknown) => boolean = () => true;
+    let isWhatWasSent: ReturnType<typeof sameEntryAs> = () => true;
     await form
       .handleSubmit(
         async (submitted) => {
@@ -782,7 +792,7 @@ function StepFormSteps<
           isWhatWasSent = sameEntryAs(
             form.formState.defaultValues ?? {},
             form.getValues(),
-            allSensitive.map((field) => field.name),
+            { sensitive: allSensitive.map((field) => field.name), filledByForm },
           );
           try {
             await onSubmit(submitted, { another: withAnother });

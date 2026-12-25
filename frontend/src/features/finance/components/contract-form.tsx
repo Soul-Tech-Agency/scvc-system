@@ -1226,6 +1226,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         formId={CONTRACT_FORM_ID}
         draftVersion={CONTRACT_DRAFT_VERSION}
         hasPreset={hasPreset}
+        filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
         submitLabel={CONTRACT_FORM_TEXTS.submit}
         pendingLabel={CONTRACT_FORM_TEXTS.submitting}
         apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}

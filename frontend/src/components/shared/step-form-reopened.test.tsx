@@ -30,11 +30,12 @@ vi.mock("next/navigation", () => ({
 
 type Request = (key: string, values: HarnessValues) => Promise<void>;
 
-function KeyedForm({ request }: { request: Request }) {
+function KeyedForm({ request, notes }: { request: Request; notes?: string }) {
   const registerKey = useRegisterKey("/partners");
   return (
     <StepFormHarness
       defaults={HARNESS_FILLED}
+      filledNotes={notes}
       onSave={(values) => registerKey.send((key) => request(key, values))}
     />
   );
@@ -42,7 +43,8 @@ function KeyedForm({ request }: { request: Request }) {
 
 const submit = () => userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
 
-async function sendLeaveAndReopen(company = HARNESS_COMPANY) {
+async function sendLeaveAndReopen(company = HARNESS_COMPANY, notes?: string) {
+  let filled = notes;
   const answers: (() => void)[] = [];
   const request = vi.fn<Request>(() => new Promise((resolve) => answers.push(resolve)));
   const view = renderStepForm(
@@ -50,7 +52,7 @@ async function sendLeaveAndReopen(company = HARNESS_COMPANY) {
     {
       page: () => (
         <FreshPage>
-          <KeyedForm request={request} />
+          <KeyedForm request={request} notes={filled} />
         </FreshPage>
       ),
     },
@@ -67,7 +69,11 @@ async function sendLeaveAndReopen(company = HARNESS_COMPANY) {
   } else {
     expect(await screen.findByText("Pedro")).toBeVisible();
   }
-  return { request, answer: (position: number) => act(async () => answers[position]?.()) };
+  const fill = (next: string) => {
+    filled = next;
+    view.browserTo("");
+  };
+  return { request, fill, answer: (position: number) => act(async () => answers[position]?.()) };
 }
 
 describe("a form opened again before the answer of its first save", () => {
@@ -102,6 +108,30 @@ describe("a form opened again before the answer of its first save", () => {
     await answer(1);
   });
 
+  it("is emptied when only the form itself rewrote one of its fields", async () => {
+    const { answer, fill } = await sendLeaveAndReopen(HARNESS_COMPANY, "004");
+    fill("005");
+    expect(await screen.findByText("005")).toBeVisible();
+
+    await answer(0);
+
+    await waitFor(() => expect(screen.queryByText("Pedro Silva")).not.toBeInTheDocument());
+    expect(window.sessionStorage.getItem(harnessKey())).toBeNull();
+  });
+
+  it("keeps a field that the form fills once the member changed it by hand", async () => {
+    const { answer } = await sendLeaveAndReopen(HARNESS_COMPANY, "004");
+    await userEvent.click(screen.getByRole("button", { name: /^Editar etapa Observações/ }));
+    const notes = await screen.findByRole("textbox", { name: /Observações/ });
+    await userEvent.clear(notes);
+    await userEvent.type(notes, "Outra");
+
+    await answer(0);
+
+    expect(notes).toBeVisible();
+    expect(notes).toHaveValue("Outra");
+  });
+
   it("keeps what was typed in it in another company", async () => {
     const { answer } = await sendLeaveAndReopen(HARNESS_OTHER_COMPANY);
     await dirtyAtReview();
@@ -110,5 +140,6 @@ describe("a form opened again before the answer of its first save", () => {
     await answer(0);
 
     expect(screen.getByText("Pedro Silva")).toBeVisible();
+    expect(window.sessionStorage.getItem(harnessKey())).toBeNull();
   });
 });

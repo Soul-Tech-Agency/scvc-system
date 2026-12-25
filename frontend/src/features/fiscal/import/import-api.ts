@@ -1,4 +1,4 @@
-import { getActiveCompanyId } from "@/lib/active-company";
+import { getActiveCompanyId, timesSessionWasLeft } from "@/lib/active-company";
 import {
   ApiError,
   INTERNAL_ERROR_MESSAGE,
@@ -146,7 +146,9 @@ export function uploadFile(
     }
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
+    const timesLeft = timesSessionWasLeft();
     const finish = () => signal?.removeEventListener("abort", abort);
+    const signedOut = () => timesLeft !== timesSessionWasLeft();
     request.open("POST", `${API_BASE_URL}${IMPORTS}/${id}/files`);
     request.withCredentials = true;
     request.setRequestHeader("Accept", "application/json");
@@ -160,6 +162,7 @@ export function uploadFile(
     };
     request.onload = () => {
       finish();
+      if (signedOut()) return;
       const text = typeof request.responseText === "string" ? request.responseText : "";
       if (request.status >= 200 && request.status < 300) {
         try {
@@ -178,6 +181,7 @@ export function uploadFile(
     };
     request.onerror = () => {
       finish();
+      if (signedOut()) return;
       reject(networkError(UPLOAD_TEXTS.cut));
     };
     request.ontimeout = request.onerror;

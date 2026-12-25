@@ -554,6 +554,7 @@ function EmployeeCreate() {
         mode="steps"
         formId="funcionario"
         draftVersion={2}
+        filledByForm={["salary_category_id"]}
         submitLabel={TITLE}
         pendingLabel="Cadastrando…"
         apiErrors={API_ERRORS}
