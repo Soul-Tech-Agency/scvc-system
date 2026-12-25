@@ -2,6 +2,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use shared_kernel::events::{
     BalanceChange, EmployeeSalaryLaunchRequested, Event, EventEnvelope, MovementRegistered,
+    PurchaseRejected,
 };
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, Caller};
@@ -714,6 +715,163 @@ async fn the_key_of_a_payment_canceled_since_is_refused(pool: PgPool) {
         Method::POST,
         &format!("{}/cancel", uri_of(case.uri, &saved)),
         json!({}),
+    )
+    .await;
+
+    let refused = case.refused(&http, &clerk, key, &case.body).await;
+
+    assert_eq!(refused, "idempotency_record_removed");
+}
+
+async fn purchase(http: &Http) -> Case {
+    let kit = &http.kit;
+    kit.stock.set(
+        kit.company_id,
+        kit.soybean.id,
+        Some(kit.producer),
+        Some(kit.harvest.id),
+        1_000 * SACK,
+    );
+    let owner = kit.owner();
+    owner_posts(
+        http,
+        &owner,
+        "/board-prices",
+        json!({ "product_id": kit.soybean.id, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let tax = owner_posts(
+        http,
+        &owner,
+        "/withholding-taxes",
+        json!({ "name": "Funrural", "rate": "1.63", "payee_id": kit.government, "due_day": 20, "withheld_by_default": true, "active": true }),
+    )
+    .await["id"]
+        .clone();
+    let body = |sacks: i64| {
+        json!({
+            "producer_id": kit.producer, "product_id": kit.soybean.id,
+            "harvest_id": kit.harvest.id, "quantity": sacks * SACK,
+            "purchased_on": "2026-03-10", "spot_price": {}, "withholding_tax_ids": [tax]
+        })
+    };
+    Case {
+        uri: "/purchases",
+        permission: "purchase:create",
+        table: "finance.purchases",
+        body: body(100),
+        other: body(110),
+    }
+}
+
+const PURCHASE_READER: &[&str] = &["purchase:create", "purchase:read"];
+
+retries!(purchase);
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_purchase_moves_the_grain_and_withholds_once(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = purchase(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    sqlx::query(
+        "UPDATE finance.purchases
+         SET stock_movement_id = gen_random_uuid(), competence = '2026-04-01',
+             competence_source = 'document', version = version + 2",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let hidden = case.repeated(&http, &clerk, key).await;
+    let shown = case
+        .repeated(&http, &reader(&clerk, PURCHASE_READER), key)
+        .await;
+
+    assert_eq!(saved["data"]["gross_value"], 1_200_000);
+    assert_eq!(saved["data"]["withheld_value"], 19_560);
+    assert_eq!(saved["data"]["title_amount"], 1_180_440);
+    let mut expected = saved["data"].clone();
+    for (field, value) in expected.as_object_mut().unwrap() {
+        if field.starts_with("title_") {
+            *value = Value::Null;
+        }
+    }
+    assert_eq!(hidden["data"], expected);
+    assert!(shown["data"]["stock_movement_id"].is_string());
+    assert_eq!(shown["data"]["competence"], "2026-04-01");
+    assert_eq!(shown["data"]["title_id"], saved["data"]["title_id"]);
+    assert_eq!(
+        http.count("SELECT count(*) FROM outbox.events WHERE event_type = 'PurchaseRegistered'")
+            .await,
+        1
+    );
+    assert_eq!(
+        http.count(
+            "SELECT sum(amount)::bigint FROM finance.titles WHERE origin = 'monthly_withholding'"
+        )
+        .await,
+        19_560
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replay_repeats_no_negative_balance_and_needs_no_other_confirmation(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let mut case = purchase(&http).await;
+    case.body["quantity"] = json!(1_200 * SACK);
+    case.body["confirm_negative_balance"] = json!(true);
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+
+    let again = case.repeated(&http, &clerk, key).await;
+
+    assert_eq!(saved["negative_balances"].as_array().unwrap().len(), 1);
+    assert_eq!(again["negative_balances"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_whose_price_or_taxes_changed_since_is_shown_only_to_who_reads(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let taxed = purchase(&http).await;
+    let mut unpriced = Case {
+        body: taxed.body.clone(),
+        other: taxed.other.clone(),
+        ..taxed
+    };
+    unpriced.body.as_object_mut().unwrap().remove("spot_price");
+    for (case, change) in [
+        (&taxed, json!({ "withholding_tax_ids": [] })),
+        (&unpriced, json!({ "spot_price": {} })),
+    ] {
+        let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+        let saved = case.saved(&http, &clerk, Some(key)).await;
+        owner_calls(&http, Method::PATCH, &uri_of(case.uri, &saved), change).await;
+
+        let refused = case.refused(&http, &clerk, key, &case.body).await;
+        let shown = case
+            .repeated(&http, &reader(&clerk, PURCHASE_READER), key)
+            .await;
+
+        assert_eq!(refused, "idempotency_key_reused");
+        assert_eq!(shown["data"]["id"], saved["data"]["id"]);
+        assert_ne!(shown["data"]["net_value"], saved["data"]["net_value"]);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_purchase_undone_since_is_refused(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = purchase(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    let saved = case.saved(&http, &clerk, Some(key)).await;
+    deliver(
+        &http,
+        &PurchaseRejected {
+            purchase_id: saved["data"]["id"].as_str().unwrap().parse().unwrap(),
+            company_id: http.kit.company_id,
+            code: "invalid".to_string(),
+        },
     )
     .await;
 

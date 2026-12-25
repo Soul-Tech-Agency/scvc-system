@@ -56179,6 +56179,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -56190,6 +56192,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredPurchaseBody"];
+                };
+            };
             /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration */
             201: {
                 headers: {
@@ -56199,7 +56210,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPurchaseBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -56244,7 +56255,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -3274,6 +3274,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            retry: None,
             confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
@@ -3740,6 +3741,7 @@ mod withholdings {
             .handle(
                 &pg.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     withholding_tax_ids: Some(vec![funrural.id(), senar.id()]),
                     ..purchase_request(&pg, "2026-03-10", true)
                 },
