@@ -55,7 +55,7 @@ function serveFiles(initial: QuoteFile[]) {
 }
 
 async function openFiles(files: QuoteFile[], { status = "quoting", membership = BUYER }: { status?: "quoting" | "canceled"; membership?: typeof BUYER } = {}) {
-  serveRequest(aRequest({ status, quotes: THREE_QUOTES, quotes_count: 3, lowest_total: 41000 }));
+  serveRequest(aRequest({ status, quotes: THREE_QUOTES, lowest_total: 41000 }));
   const state = serveFiles(files);
   const uploads = serveUploads();
   renderPage(<PurchaseRequestPage id="request-12" />, { membership });
