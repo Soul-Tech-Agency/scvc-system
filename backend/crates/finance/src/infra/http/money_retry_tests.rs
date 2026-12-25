@@ -7,8 +7,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::sharing_router;
-use super::title_retry_tests::{Http, owner_posts, read, user};
+use super::title_retry_tests::{Http, owner_posts, permissions, read, user};
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
+use crate::application::usecases::company::purge::{
+    PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::fixtures::{inbox, system};
+use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::repositories;
 
 const CREATE: &[&str] = &["settlement:create", "transaction:create"];
 const READ: &[&str] = &[
@@ -23,6 +29,7 @@ struct Money {
     owner: Actor,
     clerk: Uuid,
     account: Value,
+    bank: Value,
     title: Value,
 }
 
@@ -31,12 +38,14 @@ impl Money {
         let http = Http::new(pool).await;
         let owner = http.kit.owner();
         let account = owner_posts(&http, &owner, "/accounts", account("Caixa")).await["id"].clone();
+        let bank = owner_posts(&http, &owner, "/accounts", account("Sicredi")).await["id"].clone();
         let title = owner_posts(&http, &owner, "/titles", http.body()).await["id"].clone();
         Self {
             http,
             owner,
             clerk: Uuid::now_v7(),
             account,
+            bank,
             title,
         }
     }
@@ -66,6 +75,27 @@ impl Money {
             "description": "Conta de luz",
             "category_id": self.http.kit.expense().id()
         })
+    }
+
+    fn transfer(&self) -> Value {
+        json!({
+            "to_account_id": self.bank,
+            "amount": 50_000,
+            "occurred_on": "2026-04-10",
+            "description": "Depósito do caixa"
+        })
+    }
+
+    fn transfer_uri(&self) -> String {
+        transfer_from(&self.account)
+    }
+
+    fn requests(&self) -> [(String, Value); 3] {
+        [
+            ("/settlements".to_string(), self.settlement()),
+            ("/transactions".to_string(), self.transaction()),
+            (self.transfer_uri(), self.transfer()),
+        ]
     }
 
     async fn post(&self, uri: &str, actor: &Actor, key: Uuid, body: Value) -> (StatusCode, Value) {
@@ -114,9 +144,62 @@ impl Money {
         let mut statuses = [first.0, second.0];
         statuses.sort();
         assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
-        assert!(first.1["data"]["id"].is_string());
-        assert_eq!(first.1["data"]["id"], second.1["data"]["id"]);
-        first.1["data"]["id"].clone()
+        assert_eq!(id_of(&first.1), id_of(&second.1));
+        id_of(&first.1)
+    }
+
+    /// Makes the first request fail after its claim, then sends it again.
+    async fn after_a_rollback(&self, uri: &str, actor: &Actor, body: Value) {
+        let key = Uuid::now_v7();
+        let before = (self.transactions().await, self.http.keys().await);
+        sqlx::query(
+            "ALTER TABLE finance.transactions ADD CONSTRAINT refused CHECK (false) NOT VALID",
+        )
+        .execute(&self.http.pool)
+        .await
+        .unwrap();
+        let (failed, answer) = self.post(uri, actor, key, body.clone()).await;
+        assert!(!failed.is_success(), "{uri} {answer}");
+        assert_eq!(
+            (self.transactions().await, self.http.keys().await),
+            before,
+            "{uri}"
+        );
+        sqlx::query("ALTER TABLE finance.transactions DROP CONSTRAINT refused")
+            .execute(&self.http.pool)
+            .await
+            .unwrap();
+
+        let (status, answer) = self.post(uri, actor, key, body).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{uri} {answer}");
+        assert_eq!(self.http.keys().await, before.1 + 1);
+    }
+
+    /// Sends two bodies with one key, both waiting at the claim: one is saved.
+    async fn two_bodies_at_once(&self, uri: &str, actor: &Actor, body: Value) {
+        let (key, keys) = (Uuid::now_v7(), self.http.keys().await);
+        let mut other = body.clone();
+        other["amount"] = json!(1);
+        let held = self.http.hold_claims().await;
+
+        let (first, second, ()) = tokio::join!(
+            self.post(uri, actor, key, body),
+            self.post(uri, actor, key, other),
+            async {
+                self.http.until_waiting(2).await;
+                held.rollback().await.unwrap();
+            }
+        );
+
+        let (saved, refused) = if first.0 == StatusCode::CREATED {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        assert_eq!(saved.0, StatusCode::CREATED, "{uri} {}", saved.1);
+        assert_eq!(code(&refused), "idempotency_key_reused", "{uri}");
+        assert_eq!(self.http.keys().await, keys + 1);
     }
 
     async fn settlements(&self) -> i64 {
@@ -140,6 +223,17 @@ impl Money {
 
 fn account(name: &str) -> Value {
     json!({ "name": name, "kind": "cash", "opening_balance": 1_000_000, "opening_on": "2026-01-01" })
+}
+
+fn transfer_from(account: &Value) -> String {
+    format!("/accounts/{}/transfer", account.as_str().unwrap())
+}
+
+fn id_of(answer: &Value) -> Value {
+    let data = &answer["data"];
+    let id = data.get("transfer_id").unwrap_or(&data["id"]);
+    assert!(id.is_string(), "{answer}");
+    id.clone()
 }
 
 fn code(answer: &(StatusCode, Value)) -> &str {
@@ -238,9 +332,11 @@ async fn without_the_header_equal_requests_are_two_records(pool: PgPool) {
     part["amount"] = json!(10_000);
     part.as_object_mut().unwrap().remove("version");
 
+    let transfer_uri = money.transfer_uri();
     for (uri, body) in [
         ("/settlements", part),
         ("/transactions", money.transaction()),
+        (transfer_uri.as_str(), money.transfer()),
     ] {
         for _ in 0..2 {
             let response = money
@@ -253,7 +349,7 @@ async fn without_the_header_equal_requests_are_two_records(pool: PgPool) {
 
     assert_eq!(
         (money.settlements().await, money.transactions().await),
-        (2, 4)
+        (2, 8)
     );
     assert_eq!(money.http.keys().await, 0);
 }
@@ -441,10 +537,8 @@ async fn a_replay_of_a_corrected_transaction_shows_the_correction_only_to_who_re
 #[sqlx::test(migrations = false)]
 async fn a_saved_key_is_refused_with_another_body_and_without_the_permission(pool: PgPool) {
     let money = Money::new(&pool).await;
-    for (uri, body) in [
-        ("/settlements", money.settlement()),
-        ("/transactions", money.transaction()),
-    ] {
+    for (uri, body) in money.requests() {
+        let uri = uri.as_str();
         let key = Uuid::now_v7();
         money
             .post(uri, &money.clerk(CREATE), key, body.clone())
@@ -468,7 +562,7 @@ async fn a_saved_key_is_refused_with_another_body_and_without_the_permission(poo
     }
     assert_eq!(
         (money.settlements().await, money.transactions().await),
-        (1, 2)
+        (1, 4)
     );
 }
 
@@ -486,6 +580,200 @@ async fn a_key_of_one_register_is_refused_in_another(pool: PgPool) {
 
     assert_eq!(code(&reused), "idempotency_key_reused");
     assert_eq!(money.transactions().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_equal_transfers_at_once_write_both_sides_once(pool: PgPool) {
+    let money = Money::new(&pool).await;
+    let events = money.http.events().await;
+
+    money
+        .pair(
+            &money.transfer_uri(),
+            &money.clerk(CREATE),
+            money.transfer(),
+        )
+        .await;
+
+    assert_eq!(money.transactions().await, 2);
+    assert_eq!(money.http.events().await, events + 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_transfer_is_refused_from_another_account(pool: PgPool) {
+    let money = Money::new(&pool).await;
+    let third =
+        owner_posts(&money.http, &money.owner, "/accounts", account("Cofre")).await["id"].clone();
+    let (clerk, key) = (money.clerk(CREATE), Uuid::now_v7());
+    money
+        .post(&money.transfer_uri(), &clerk, key, money.transfer())
+        .await;
+
+    let reused = money
+        .post(&transfer_from(&third), &clerk, key, money.transfer())
+        .await;
+
+    assert_eq!(code(&reused), "idempotency_key_reused");
+    assert_eq!(money.transactions().await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_key_of_a_transfer_removed_since_by_either_side_is_refused(pool: PgPool) {
+    let money = Money::new(&pool).await;
+    let clerk = money.clerk(CREATE);
+
+    for side in ["outgoing", "incoming"] {
+        let key = Uuid::now_v7();
+        let (_, saved) = money
+            .post(&money.transfer_uri(), &clerk, key, money.transfer())
+            .await;
+        money
+            .owner_calls(
+                Method::DELETE,
+                "/transactions",
+                &saved["data"][side]["id"],
+                Value::Null,
+            )
+            .await;
+
+        let again = money
+            .post(&money.transfer_uri(), &clerk, key, money.transfer())
+            .await;
+
+        assert_eq!(code(&again), "idempotency_record_removed");
+    }
+    assert_eq!(money.transactions().await, 4);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_transfer_key_answers_after_the_month_closed_on_either_side(pool: PgPool) {
+    for source_closed in [true, false] {
+        let money = Money::new(&pool).await;
+        let (clerk, key) = (money.clerk(CREATE), Uuid::now_v7());
+        let uri = money.transfer_uri();
+        let (_, saved) = money.post(&uri, &clerk, key, money.transfer()).await;
+        let closed = if source_closed {
+            &money.account
+        } else {
+            &money.bank
+        };
+        money.close_april(money.http.kit.company_id, closed).await;
+
+        let (status, again) = money.post(&uri, &clerk, key, money.transfer()).await;
+        let (_, refused) = money
+            .post(&uri, &clerk, Uuid::now_v7(), money.transfer())
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{again}");
+        assert_eq!(id_of(&again), id_of(&saved));
+        assert_eq!(refused["error"]["code"], "period_closed");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replay_of_a_corrected_transfer_shows_the_correction_only_to_who_reads(pool: PgPool) {
+    let money = Money::new(&pool).await;
+    let third =
+        owner_posts(&money.http, &money.owner, "/accounts", account("Cofre")).await["id"].clone();
+    let (uri, key) = (money.transfer_uri(), Uuid::now_v7());
+    let (_, saved) = money
+        .post(&uri, &money.clerk(CREATE), key, money.transfer())
+        .await;
+    money
+        .owner_calls(
+            Method::PATCH,
+            "/transactions",
+            &saved["data"]["outgoing"]["id"],
+            json!({ "version": 0, "amount": 40_000, "to_account_id": third }),
+        )
+        .await;
+
+    let (status, registered) = money
+        .post(&uri, &money.clerk(CREATE), key, money.transfer())
+        .await;
+    let (_, current) = money
+        .post(&uri, &money.clerk(READ), key, money.transfer())
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{registered}");
+    for side in ["outgoing", "incoming"] {
+        assert_eq!(
+            shown(&json!({ "data": registered["data"][side] })),
+            shown(&json!({ "data": saved["data"][side] }))
+        );
+        assert_eq!(current["data"][side]["amount"], 40_000);
+    }
+    assert_eq!(current["data"]["incoming"]["account_id"], third);
+    assert_eq!(current["data"]["incoming"]["account_name"], "Cofre");
+    assert_eq!(
+        current["data"]["outgoing"]["counterpart_account_name"],
+        "Cofre"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_that_rolled_back_leaves_its_key_free(pool: PgPool) {
+    let money = Money::new(&pool).await;
+
+    for (uri, body) in money.requests() {
+        money
+            .after_a_rollback(&uri, &money.clerk(CREATE), body)
+            .await;
+    }
+
+    assert_eq!(
+        (money.settlements().await, money.transactions().await),
+        (1, 4)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_with_another_body_is_refused_while_the_first_is_in_flight(pool: PgPool) {
+    let money = Money::new(&pool).await;
+
+    for (uri, body) in money.requests() {
+        money
+            .two_bodies_at_once(&uri, &money.clerk(CREATE), body)
+            .await;
+    }
+
+    assert_eq!(
+        (money.settlements().await, money.transactions().await),
+        (1, 4)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_key_of_another_user_company_or_integration_key_saves_its_own_record(
+    pool: PgPool,
+) {
+    let (money, other) = (Money::new(&pool).await, Money::new(&pool).await);
+    let caller = Uuid::now_v7();
+    let company = money.http.kit.company_id;
+
+    for route in 0..3 {
+        let key = Uuid::now_v7();
+        for (money, actor) in [
+            (&money, user(caller, company, CREATE)),
+            (&money, user(Uuid::now_v7(), company, CREATE)),
+            (
+                &money,
+                Actor::integration(None, caller, company, permissions(CREATE)),
+            ),
+            (&other, user(caller, other.http.kit.company_id, CREATE)),
+        ] {
+            let (uri, mut body) = money.requests()[route].clone();
+            body["amount"] = json!(5_000);
+            body.as_object_mut().unwrap().remove("version");
+            let (status, answer) = money.post(&uri, &actor, key, body).await;
+            assert_eq!(status, StatusCode::CREATED, "{uri} {answer}");
+        }
+    }
+
+    assert_eq!(
+        (money.settlements().await, money.transactions().await),
+        (4, 16)
+    );
 }
 
 /// `created_at` comes back from the database with less precision.
@@ -661,4 +949,84 @@ async fn an_intercompany_key_is_refused_once_reversed_with_another_body_or_witho
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
     assert_eq!(code(&reversed), "idempotency_record_removed");
     assert_eq!(shared.rows().await, (1, 1, 1, 3));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_intercompany_request_that_rolled_back_leaves_its_key_free(pool: PgPool) {
+    let shared = Shared::new(&pool).await;
+
+    shared
+        .money
+        .after_a_rollback(PAY, &shared.money.clerk(PAYER), shared.body())
+        .await;
+
+    assert_eq!(shared.rows().await, (1, 1, 1, 3));
+    assert_eq!(shared.audits().await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_intercompany_key_with_another_body_is_refused_while_the_first_is_in_flight(
+    pool: PgPool,
+) {
+    let shared = Shared::new(&pool).await;
+
+    shared
+        .money
+        .two_bodies_at_once(PAY, &shared.money.clerk(PAYER), shared.body())
+        .await;
+
+    assert_eq!(shared.rows().await, (1, 1, 1, 3));
+    assert_eq!(shared.audits().await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_intercompany_key_of_another_user_or_company_saves_its_own_payment(pool: PgPool) {
+    let (shared, other) = (Shared::new(&pool).await, Shared::new(&pool).await);
+    let (caller, key) = (Uuid::now_v7(), Uuid::now_v7());
+    let company = shared.money.http.kit.company_id;
+
+    for (shared, actor) in [
+        (&shared, user(caller, company, PAYER)),
+        (&shared, user(Uuid::now_v7(), company, PAYER)),
+        (&other, user(caller, other.money.http.kit.company_id, PAYER)),
+    ] {
+        let mut body = shared.body();
+        body["amount"] = json!(5_000);
+        body.as_object_mut().unwrap().remove("version");
+        let (status, answer) = shared.money.post(PAY, &actor, key, body).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+
+    assert_eq!(shared.rows().await.0, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replay_tells_that_the_other_company_was_purged_only_to_who_reads(pool: PgPool) {
+    let shared = Shared::new(&pool).await;
+    let (clerk, key) = (shared.money.clerk(PAYER), Uuid::now_v7());
+    let (_, saved) = shared.money.post(PAY, &clerk, key, shared.body()).await;
+    PurgeCompanyFinanceUseCase::new(
+        Arc::new(PgCompanyDataRepository::new(pool.clone())),
+        repositories(&pool).unit_of_work,
+        shared.money.http.kit.storage.clone(),
+    )
+    .handle(
+        &system(shared.farm),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
+
+    let (status, hidden) = shared.money.post(PAY, &clerk, key, shared.body()).await;
+    let reader =
+        shared
+            .money
+            .clerk(&["settlement:create", "settlement:read", "shared_account:use"]);
+    let (_, told) = shared.money.post(PAY, &reader, key, shared.body()).await;
+
+    assert_eq!(status, StatusCode::OK, "{hidden}");
+    assert_eq!(hidden, saved);
+    assert_eq!(told["data"]["other_company_purged"], true);
 }

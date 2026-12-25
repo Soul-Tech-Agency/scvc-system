@@ -145,6 +145,7 @@ impl Locked {
             .handle(
                 &self.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: self.cash.id(),
                     to_account_id: to.id(),
                     amount: 1_000,

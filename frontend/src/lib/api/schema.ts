@@ -20787,6 +20787,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per transfer, sent again with every retry of the same request. For 7 days, the same key and body answer the transfer the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The account the money leaves */
@@ -20800,6 +20802,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key`, account and body again: the transfer the first request saved, as it is now with `transaction:read`, and as it was registered without it; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferResultBody"];
+                };
+            };
             /** @description The two transactions of the transfer, with the same `transfer_id` as their `origin_id` */
             201: {
                 headers: {
@@ -20809,7 +20820,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransferResultBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -20854,7 +20865,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`) */
+            /** @description The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another account or body (`idempotency_key_reused`), or the transfer was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
