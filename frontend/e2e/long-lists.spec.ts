@@ -72,9 +72,9 @@ const topOf = (option: Locator) => option.evaluate((element) => element.getBound
 
 const isSeen = (option: Locator) =>
   option.evaluate((element) => {
-    const { left, width, top, height } = element.getBoundingClientRect();
-    const seen = document.elementFromPoint(left + width / 2, top + height / 2);
-    return seen !== null && (element.contains(seen) || seen.contains(element));
+    const { left, width, bottom } = element.getBoundingClientRect();
+    const seen = document.elementFromPoint(left + width / 2, bottom - 1);
+    return (element.closest("[role=option], [role=menuitem]") ?? element).contains(seen);
   });
 
 for (const { name: place, search } of PLACES) {
