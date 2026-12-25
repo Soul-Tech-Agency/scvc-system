@@ -587,6 +587,60 @@ describe("a purchase that leaves the balance negative", () => {
     expect(world.sent[3].body).not.toHaveProperty("confirm_negative_balance");
   });
 
+  async function loseConfirmed() {
+    purchase.serve();
+    const world = serveRegister(purchase.path, purchase.data);
+    world.needsConfirmation = true;
+    world.answers = false;
+    const view = open(purchase.page);
+    await purchase.fill();
+    await press(purchase.submit);
+    await confirm();
+    await waitFor(() => expect(formAlert()).toHaveTextContent(LOST));
+    world.answers = true;
+    return { world, view };
+  }
+
+  it("doesn't take the confirmation for a purchase that was changed", async () => {
+    const { world } = await loseConfirmed();
+    await purchase.edit();
+    await press(purchase.submit);
+    await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
+    expect(world.sent[2].body).not.toHaveProperty("confirm_negative_balance");
+    expect(world.sent[2].key).toBe(world.sent[1].key);
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("finds the saved purchase in a form opened again, and asks before another", async () => {
+    const { world, view } = await loseConfirmed();
+    view.unmount();
+    open(purchase.page);
+    await purchase.fill();
+    await press(purchase.submit);
+    await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(world.sent[2].key).toBe(world.sent[1].key);
+    expect(world.saved.size).toBe(1);
+
+    await press("Registrar como novo");
+    await confirm();
+    await finished(purchase);
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("asks again in a form opened again when the confirmed purchase was not saved", async () => {
+    const { world, view } = await loseConfirmed();
+    world.saved.clear();
+    view.unmount();
+    open(purchase.page);
+    await purchase.fill();
+    await press(purchase.submit);
+    await confirm();
+    await finished(purchase);
+    expect(world.sent[3].key).toBe(world.sent[1].key);
+    expect(world.saved.size).toBe(1);
+  });
+
   it("asks again when Registrar como novo sends it", async () => {
     purchase.serve();
     const world = serveRegister(purchase.path, purchase.data);
