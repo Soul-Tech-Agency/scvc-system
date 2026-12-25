@@ -180,7 +180,6 @@ export function aTransaction(overrides: Partial<VersionedTransaction> = {}): Ver
     created_at: "2026-10-09T12:00:00Z",
     deleted_at: null,
     version: 0,
-    card: null,
     ...overrides,
   };
 }
@@ -298,7 +297,6 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     not_charged: false,
     offset_id: null,
     offset_purpose: null,
-    card: null,
     ...overrides,
   };
 }
