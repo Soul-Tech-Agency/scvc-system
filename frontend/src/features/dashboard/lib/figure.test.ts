@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { CardFormat, FigureUnit, PlainFormula } from "../api/types";
-import { aCatalog, aCard, aValue, BALANCE, IDS } from "../test/dashboard-factories";
+import type { CardFormat, FigureUnit, Formula } from "../api/types";
+import { aCatalog, aCard, aValue, BALANCE, cardId, IDS } from "../test/dashboard-factories";
 import { formatFigure, mixedUnitsText, productUnitOf } from "./figure";
 import { filterWords, needsCatalog } from "./filter-words";
-import { formulaToRows } from "./rows";
 import { suggestedTitle } from "./title";
 
 const catalog = aCatalog();
 const plain = (text: string) => text.replaceAll("\u00a0", " ");
-const stock = (params: object): PlainFormula => ({ metric: "inventory.stock", params }) as PlainFormula;
+const stock = (params: object): Formula => ({ metric: "inventory.stock", params }) as Formula;
 
 describe("formatFigure", () => {
   it.each<[string, FigureUnit | null, CardFormat, string]>([
@@ -56,6 +55,11 @@ describe("the units", () => {
     expect(productUnitOf({ formula: BALANCE }, catalog)).toBeNull();
   });
 
+  it("finds the unit of a product through the cards used", () => {
+    const cards = [aCard(1, { formula: stock({ product_id: IDS.diesel }) }), aCard(2, { formula: { card: cardId(1) } })];
+    expect(productUnitOf({ formula: { card: cardId(2) } }, catalog, cards)).toBe("L");
+  });
+
   it("lists the units that were mixed", () => {
     const card = aCard(1, { formula: { op: "add", args: [BALANCE, stock({ product_id: IDS.diesel })] } });
     const value = aValue({ warnings: [{ code: "mixed_units", units: ["brl", "sc", "product_unit"] }] });
@@ -65,11 +69,11 @@ describe("the units", () => {
 });
 
 describe("the filters in words", () => {
-  const words = (formula: PlainFormula, change = {}) => filterWords({ formula }, aValue(change), catalog);
+  const words = (formula: Formula, change = {}) => filterWords({ formula }, aValue(change), catalog);
   const soyRef = { id: IDS.soyHarvest, name: "Soja 2026/27", crop: "soja" };
   const cornRef = { id: IDS.cornHarvest, name: "Milho 2026/27", crop: "milho" };
 
-  it.each<[string, PlainFormula, string[]]>([
+  it.each<[string, Formula, string[]]>([
     ["all accounts", BALANCE, ["Todas as contas"]],
     [
       "one account",
@@ -108,7 +112,7 @@ describe("the filters in words", () => {
   });
 
   it("reads a formula and every harvest it used", () => {
-    const formula: PlainFormula = { op: "add", args: [BALANCE, stock({ product_id: IDS.soy })] };
+    const formula: Formula = { op: "add", args: [BALANCE, stock({ product_id: IDS.soy })] };
     expect(words(formula, { harvests: [soyRef, cornRef] })).toEqual({
       readout: "Saldo das contas + Estoque",
       lines: ["Safras usadas: Soja 2026/27 · Milho 2026/27"],
@@ -125,7 +129,7 @@ describe("the filters in words", () => {
 
 describe("suggestedTitle", () => {
   it("follows the measure, the product and a fixed harvest", () => {
-    const title = (formula: PlainFormula) => suggestedTitle(formulaToRows(formula), catalog);
+    const title = (formula: Formula) => suggestedTitle(formula, catalog);
     expect(title(BALANCE)).toBe("Saldo das contas");
     expect(title(stock({ product_id: IDS.soy, harvest: "current" }))).toBe("Estoque · Soja");
     expect(title(stock({ product_id: IDS.soy, harvest: IDS.soyPast }))).toBe("Estoque · Soja · Soja 2025/26");
@@ -136,7 +140,7 @@ describe("suggestedTitle", () => {
     const long = aCatalog({
       products: [{ id: IDS.soy, name: "ç".repeat(80), grain: true, crop: "soja", unit_label: "sc" }],
     });
-    const title = suggestedTitle(formulaToRows(stock({ product_id: IDS.soy })), long);
+    const title = suggestedTitle(stock({ product_id: IDS.soy }), long);
     expect([...title]).toHaveLength(60);
     expect(title.endsWith("…")).toBe(true);
   });

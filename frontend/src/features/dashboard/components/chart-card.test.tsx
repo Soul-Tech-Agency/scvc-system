@@ -218,7 +218,7 @@ describe("the states of a chart", () => {
 
   it("doesn't draw an answer this version doesn't know", () => {
     show("money_in_and_out", { value: aChartValue(SAMPLE_CHARTS.expected_cash) });
-    expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
+    expect(screen.getByText(/^Esta versão do sistema não mostra este card/)).toBeInTheDocument();
   });
 });
 
@@ -293,7 +293,7 @@ describe("Barras", () => {
   it("shows no amount when the pay comes with the notice that it is hidden", () => {
     showBars("expenses_by_category", { notes: ["payroll_hidden"] });
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
-    expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
+    expect(screen.getByText(/^Esta versão do sistema não mostra este card/)).toBeInTheDocument();
   });
 });
 
@@ -343,7 +343,7 @@ describe("the empty chart in bars", () => {
 it("doesn't wait for a chart this version doesn't know", () => {
   const card = aChartCard("money_in_and_out", { ready: { chart: "stock_by_product" as never, options: {} } });
   render(<ChartCard card={card} place={SMALL} />);
-  expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
+  expect(screen.getByText(/^Esta versão do sistema não mostra este card/)).toBeInTheDocument();
 });
 
 describe("bars at the edges", () => {

@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
 import { resetNavigation } from "@/test/navigation";
@@ -23,6 +23,11 @@ async function organize(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Mais ações do painel" }));
   await user.click(await screen.findByRole("menuitem", { name: "Organizar cards" }));
 }
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 
 beforeEach(() => {
   resetNavigation();
@@ -108,7 +113,7 @@ describe("another tab changes the active company", () => {
     switchToB();
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveValue(""));
-    await user.click(screen.getByRole("combobox", { name: "Número" }));
+    await user.click(screen.getByRole("button", { name: "Número" }));
     await user.click(await screen.findByRole("option", { name: "Saldo das contas R$" }));
     await user.click(button("Salvar card"));
     await waitFor(() =>

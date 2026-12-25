@@ -28,6 +28,17 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 | **G9** bars | `TopBars`, `BarsWhole` | the three charts in the gallery, with the period | `gallery.tsx`, `chart-options.tsx` | G8 | yes, or with G8 | 1 |
 | **G10** past months | both models, `isKnownHistory`, `hasPastValues` | the request through the queue of G8, asked again once when today's number differs; "Modelo" in the element's menu | `api/dashboard.ts`, `dashboard-grid.tsx`, `edit-grid.tsx`, `lib/number-model.ts` | G8; its server (`reads`, `comparison`, the series `value`) | yes, with or after its server | 1.5 |
 
+## What the server of G10 answers
+
+To settle in the display when that server is merged (G10):
+
+- `division_by_zero` is a reason of a point. `POINT_REASONS` in `lib/known-chart.ts` lacks it, so today the whole history would show as unknown.
+- `unit` may be `none`, with 4 decimals (a balance divided by a balance, or plus a fixed number), not only `brl`.
+- `empty` stays false when no month has an account but one opens later (`money_dated_ahead`).
+- `comparison` comes in the answers of the charts too, always null.
+- `reads` has only `now` and `month_end`. The save does not check `model` (ADR D14.1): the screen is the limit.
+- The point of the current month is the balance at the end of the month, and `value` counts everything dated ahead. They may differ without a posting between the two reads, and the note says so: with the note, don't ask again in a loop, and judge whether leaving the month out still makes sense.
+
 ## Order
 
 - **D-4 (a), formulas first:** G3b, G4, G5, G6, the rest of G7, G8, G9, G10. About 15 hours.

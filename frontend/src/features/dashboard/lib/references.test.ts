@@ -7,7 +7,7 @@ import { parseFormula } from "./formula-text/parse";
 import { formulaPlainText, printFormula } from "./formula-text/print";
 import { suggestionsFor } from "./formula-text/suggestions";
 import { readFormula } from "./readout";
-import { cardsUsing, unsavedFor, usableCards, type Board } from "./references";
+import { cardsUsing, unsavedFor, usableCards, usesRemovedCard, type Board } from "./references";
 
 const READABLE = { accounts: true, products: true, harvests: true };
 const catalog = aCatalog();
@@ -60,6 +60,14 @@ describe("a formula that uses another card", () => {
     expect(errorOf("=[Card: Caixa (posição 1)]", board(same)).message).toBe(repeated);
     expect(figureInfo({ card: cardId(4) }, catalog, READABLE, same).text).toBe("Card: Caixa (posição 1) (posição 4)");
     expect(errorOf("=[Card: Folga", board(same)).message).toMatch(/^Não conheço/);
+  });
+
+  it("knows when a card used, directly or through another, is gone", () => {
+    const half = card(2, "Metade", sum(use(1), one));
+    expect(usesRemovedCard(use(2), [card(1, "Caixa"), half])).toBe(false);
+    expect(usesRemovedCard(use(2), [half])).toBe(true);
+    expect(usesRemovedCard(use(2), [])).toBe(true);
+    expect(usesRemovedCard(BALANCE, [])).toBe(false);
   });
 
   it("follows a new title and says when the card was removed", () => {
