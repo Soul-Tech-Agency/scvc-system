@@ -175,7 +175,11 @@ impl CardRepository for PgCardRepository {
         id: Uuid,
     ) -> Result<Option<CardLabel>, RepositoryError> {
         let row: Option<LabelRow> = sqlx::query_as(
-            "SELECT id, id, name, kind FROM finance.cards WHERE company_id = $1 AND id = $2",
+            "SELECT c.id, c.id, COALESCE(own.name, c.name), c.kind
+             FROM finance.cards c
+             LEFT JOIN finance.credit_cards k ON k.card_id = c.id
+             LEFT JOIN finance.accounts own ON own.id = k.account_id
+             WHERE c.company_id = $1 AND c.id = $2",
         )
         .bind(company_id)
         .bind(id)

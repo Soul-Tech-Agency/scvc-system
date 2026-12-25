@@ -131,6 +131,10 @@ async fn the_same_purchase_sent_again_enters_the_bills_once(pool: PgPool) {
     for field in ["id", "amount", "card", "bills"] {
         assert_eq!(again["data"][field], first["data"][field], "{field}");
     }
+    let clerk: &[&str] = &["settlement:create"];
+    let (status, again) = api.keyed(Some(clerk), "/settlements", key, &body).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["card"], first["data"]["card"]);
     assert_eq!(api.count("card_entries").await, 1);
 }
 
