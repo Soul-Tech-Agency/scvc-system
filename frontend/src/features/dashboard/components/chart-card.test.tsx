@@ -17,6 +17,7 @@ import {
   SAMPLE_BARS,
   SAMPLE_CHARTS,
 } from "../test/chart-factories";
+import { IDS } from "../test/dashboard-factories";
 import { ChartCard, type ChartCardProps } from "./chart-card";
 import { ChartFigure } from "./chart-lines";
 
@@ -400,6 +401,20 @@ describe("the charts of grain", () => {
     expect(screen.getByText("Sem lousa, fora do gráfico: Milho e Sorgo.")).toBeInTheDocument();
     expect(screen.queryByText("Nenhum grão em estoque.")).not.toBeInTheDocument();
   });
+
+  it.each(["harvested_by_month", "field_cost_per_hectare", "field_yield_per_hectare"] as const)(
+    "says that the harvest of %s was deleted",
+    (id) => {
+      const card = aChartCard(id);
+      const ready = { ...card.ready, options: { ...card.ready.options, harvest: IDS.gone } };
+      const value = aChartValue(null, { state: "unavailable", unit: null, reason: { code: "not_found" } as never });
+      render(<ChartCard card={{ ...card, ready }} place={MEDIUM} value={value} />);
+      const region = screen.getByRole("region", { name: "Meu gráfico" });
+      expect(region).toHaveTextContent("Este registro não existe mais. Edite o card.");
+      expect(within(region).queryByRole("list")).not.toBeInTheDocument();
+      expect(within(region).queryByRole("table")).not.toBeInTheDocument();
+    },
+  );
 
   it("says that its product or harvest is gone, or that the company has no such chart", () => {
     const gone = (code: "not_found" | "not_served") =>

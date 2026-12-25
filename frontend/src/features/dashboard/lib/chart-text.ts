@@ -156,7 +156,10 @@ export function chartSubtitle(card: ChartCard, names: ChartNames, chosen?: Chart
 
 export function chartSentence(card: ChartCard, chart: ChartData): string {
   const { title, ready } = card;
-  if (chart.shape === "bars") return CHART.byName(title, periodText(card, chart) ?? CHART.today);
+  if (chart.shape === "bars") {
+    const harvest = chart.chosen.harvest && WORDS.fixedHarvest(nameText(chart.chosen.harvest));
+    return CHART.byName(title, periodText(card, chart) ?? harvest ?? CHART.today);
+  }
   if (ready.chart === "overdue_by_delay") return CHART.byDelay(title);
   if (!ready.options.months) return CHART.byDue(title);
   const months = chart.columns.flatMap((column) => (column.month ? [spokenMonth(column.month)] : []));

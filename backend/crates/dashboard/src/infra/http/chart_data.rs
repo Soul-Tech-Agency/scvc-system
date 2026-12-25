@@ -728,6 +728,7 @@ pub enum DashboardChartOptionNameData {
     CategoryId,
     ProductId,
     Harvest,
+    Crop,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

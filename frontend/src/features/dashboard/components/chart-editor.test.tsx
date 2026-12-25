@@ -176,6 +176,27 @@ describe("a new chart", () => {
     expect(fake.callsTo("save")).toHaveLength(0);
   });
 
+  it.each(["harvested_by_month", "field_cost_per_hectare", "field_yield_per_hectare"] as const)(
+    "asks for another harvest in a stored card of %s whose harvest was deleted",
+    async (id) => {
+      const card = aChartCard(id);
+      const fake = withCharts([
+        { ...card, ready: { ...card.ready, options: { ...card.ready.options, harvest: IDS.gone } } },
+      ]);
+      const { user } = open(card.id);
+      const harvest = await screen.findByRole("combobox", { name: "Safra" });
+      expect(harvest).toHaveAccessibleDescription("Esta safra não existe mais. Escolha outra.");
+      await user.type(title(), "!");
+      await user.click(button("Salvar card"));
+      await waitFor(() => expect(harvest).toHaveFocus());
+      expect(fake.callsTo("save")).toHaveLength(0);
+      await choose(user, "Safra", /^Soja 2025\/26/);
+      await user.click(button("Salvar card"));
+      await waitFor(() => expect(savedCards(fake)).toHaveLength(1));
+      expect((savedCards(fake)?.[0] as ChartCard).ready.options.harvest).toBe(IDS.soyPast);
+    },
+  );
+
   it("saves the crop chosen in the page of the card", async () => {
     const fake = withCharts();
     const { user } = open();

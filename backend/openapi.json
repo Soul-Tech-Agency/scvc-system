@@ -76897,7 +76897,8 @@
           "account_id",
           "category_id",
           "product_id",
-          "harvest"
+          "harvest",
+          "crop"
         ]
       },
       "DashboardChartOptionsData": {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page, type Request } from "@playwright/test";
 
 import type { ChartAnswer, ChartId, ReadyChart } from "@/features/dashboard/api/chart-types";
 import type { Catalog, Dashboard, DashboardValues, Formula } from "@/features/dashboard/api/types";
@@ -85,19 +85,35 @@ async function ownerWithAccount(page: Page, kind: Kind = "grain_merchant"): Prom
   return session;
 }
 
-async function withGrain(session: Session, kind: Kind) {
-  const product = (name: string, subcategory: string) =>
-    created(session, "/products", { name, category: "grain", subcategory, unit: "kilogram" });
-  const productId = await product("Soja QA", "soybean");
-  const cornId = await product("Milho QA", "corn");
-  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const year = today.slice(0, 4);
+const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+
+const grainProduct = (session: Session, name: string, subcategory: string) =>
+  created(session, "/products", { name, category: "grain", subcategory, unit: "kilogram" });
+
+async function withSoy(session: Session) {
+  const productId = await grainProduct(session, "Soja QA", "soybean");
+  const year = today().slice(0, 4);
   const harvestId = await created(session, "/harvests", {
     name: "Safra QA",
     crop: "soybean",
     starts_on: `${year}-01-01`,
     ends_on: `${year}-12-31`,
   });
+  return { productId, harvestId, crop: "soybean" };
+}
+
+const withProducer = (session: Session) =>
+  created(session, "/partners", {
+    name: "Produtor QA",
+    phone: `+55${randomMobile()}`,
+    document: randomCpf(),
+    types: ["producer"],
+  });
+
+async function withGrain(session: Session, kind: Kind) {
+  const soy = await withSoy(session);
+  const { productId, harvestId } = soy;
+  const cornId = await grainProduct(session, "Milho QA", "corn");
   const move = (kind: "entry" | "loss", product_id: string, sacks: number, harvest_id: string | null) =>
     created(session, "/movements", {
       kind,
@@ -107,23 +123,18 @@ async function withGrain(session: Session, kind: Kind) {
   await move("entry", productId, 1_000, harvestId);
   await move("entry", cornId, 50, null);
   await move("loss", productId, 10, harvestId);
-  if (kind === "farm") return { productId, harvestId };
+  if (kind === "farm") return soy;
   await created(session, "/board-prices", { product_id: productId, price_per_sack: 12_000 });
-  const producer = await created(session, "/partners", {
-    name: "Produtor QA",
-    phone: `+55${randomMobile()}`,
-    document: randomCpf(),
-    types: ["producer"],
-  });
+  const producer = await withProducer(session);
   await created(session, "/purchases", {
     producer_id: producer,
     product_id: productId,
     harvest_id: harvestId,
     quantity: 100 * 60_000,
-    purchased_on: today,
+    purchased_on: today(),
     confirm_negative_balance: true,
   });
-  return { productId, harvestId };
+  return soy;
 }
 
 async function stored(session: Session): Promise<Dashboard> {
@@ -148,6 +159,25 @@ async function open(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await waitForHydration(page);
 }
+
+async function addCharts(page: Page, names: readonly string[]): Promise<void> {
+  await open(page, "/painel");
+  await page.getByRole("button", { name: "Editar", exact: true }).click();
+  await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+  for (const name of names) await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
+  await open(page, "/painel");
+}
+
+async function drawnChart(page: Page, title: string): Promise<Locator> {
+  const region = page.getByRole("region", { name: title, exact: true });
+  await region.scrollIntoViewIfNeeded();
+  await expect(region.getByText("Carregando gráfico…")).toHaveCount(0, { timeout: 20_000 });
+  return region;
+}
+
+const thisMonth = (region: Locator) => region.getByRole("row").filter({ hasText: "(em andamento)" });
 
 async function titles(session: Session): Promise<string[]> {
   return (await stored(session)).cards.map((one) => one.title ?? "");
@@ -520,7 +550,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
       const catalog = (await call<Catalog>(session, "get", "/dashboard/catalog")).body.data;
       const ids = catalog.charts.map(({ id }) => id);
       expect(ids.filter((id) => !isKnownChart(id))).toEqual([]);
-      expect(ids).toHaveLength(kind === "farm" ? 22 : 29);
+      expect(ids).toHaveLength(kind === "farm" ? 25 : 30);
       expect(catalog.categories).toContainEqual({ id: categoryId, name: "Frete QA", kind: "expense" });
       const all = ids.map((chart) =>
         chartCard(`Teste ${chart}`, choiceToReady({ ...NEW_CHOICE, chart, categoryId, ...grain }) as ReadyChart),
@@ -560,6 +590,105 @@ test.describe("#80 the custom dashboard against the real API", () => {
       }
     });
   }
+
+  test("draws the withdrawals of the list, without the exit reversed", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await ownerWithAccount(page);
+    const { productId, harvestId } = await withSoy(session);
+    const owner_id = await withProducer(session);
+    const move = (kind: "entry" | "exit", sacks: number) =>
+      created(session, "/movements", {
+        kind,
+        reason: "Teste QA",
+        lines: [{ product_id: productId, harvest_id: harvestId, owner_id, quantity: sacks * 60_000 }],
+      });
+    await move("entry", 500);
+    await move("exit", 40);
+    const uncharged = await move("exit", 25);
+    const reversed = await move("exit", 10);
+    type Listed = { id: string; movement_id: string; status: string };
+    const list = async () => (await call<Listed[]>(session, "get", "/withdrawals?per_page=100")).body.data;
+    await expect.poll(async () => (await list()).length, { timeout: 20_000 }).toBe(3);
+    const idOf = async (movement: string) => (await list()).find(({ movement_id }) => movement_id === movement)!.id;
+    expect((await call(session, "post", `/withdrawals/${await idOf(uncharged)}/cancel`)).status).toBe(200);
+    expect((await call(session, "post", `/movements/${reversed}/reverse`)).status).toBe(200);
+    const reversedId = await idOf(reversed);
+    await expect
+      .poll(async () => (await list()).find(({ id }) => id === reversedId)?.status, { timeout: 20_000 })
+      .not.toBe("pending");
+
+    await addCharts(page, ["Retiradas por mês"]);
+    const drawn = thisMonth(await drawnChart(page, "Retiradas por mês · Soja QA"));
+    await expect(drawn).toContainText("65,00 sc");
+
+    await open(page, "/comercial/retiradas");
+    const rows = page.getByRole("row").filter({ has: page.locator('a[href^="/comercial/retiradas/"]') });
+    await expect(rows).toHaveCount(3);
+    const kept = rows.filter({ hasNot: page.locator(`a[href="/comercial/retiradas/${reversedId}"]`) });
+    await expect(kept).toHaveCount(2);
+    const sacks = (await kept.allInnerTexts()).map((text) => /([\d.]+),(\d{2})\s+sc/.exec(text)!);
+    const hundredths = sacks.map(([, whole, cents]) => Number(`${whole.replaceAll(".", "")}${cents}`));
+    expect(hundredths.reduce((sum, one) => sum + one, 0)).toBe(6_500);
+  });
+
+  test("draws the fields with the figures of the harvest comparison", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await ownerWithAccount(page, "farm");
+    const { harvestId } = await withSoy(session);
+    const category_id = await created(session, "/categories", { kind: "expense", name: "Frete QA" });
+    const plant = async (name: string, hectares: number, cents: number, loads: readonly number[]) => {
+      const area_m2 = hectares * 10_000;
+      const field_id = await created(session, "/fields", { name, area_m2 });
+      const planting_id = await created(session, "/plantings", { field_id, harvest_id: harvestId, planted_area_m2: area_m2 });
+      await created(session, "/titles", {
+        kind: "payable",
+        description: "Custo QA",
+        category_id,
+        planting_id,
+        installments: [{ due_on: today(), amount: cents }],
+      });
+      for (const kilos of loads) {
+        const grams = kilos * 1_000;
+        await created(session, "/harvest-records", { planting_id, harvested_on: today(), net_grams: grams, final_grams: grams });
+      }
+    };
+    await plant("Talhão A", 10, 270_000, [20_000, 16_000]);
+    await plant("Talhão B", 3, 100_000, [10_000]);
+    await plant("Talhão C", 5, 50_000, []);
+
+    await open(page, `/lavoura/comparacao?safra=${harvestId}&unidade=ha`);
+    const cellsOf = async (name: string) => {
+      const row = page.getByRole("row").filter({ hasText: name });
+      await expect(row).toHaveCount(1);
+      return (await row.locator("th, td").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
+    };
+    const [COST, HARVESTED, YIELD] = [3, 4, 5];
+    const fields = {
+      "Talhão A": await cellsOf("Talhão A"),
+      "Talhão B": await cellsOf("Talhão B"),
+      "Talhão C": await cellsOf("Talhão C"),
+    };
+    expect(fields["Talhão A"][COST]).toBe("R$ 270,00");
+    expect(fields["Talhão A"][YIELD]).toBe("60,00 sc/ha");
+    const footer = page.locator("tfoot").getByRole("row");
+    const harvested = (await footer.locator("th, td").nth(HARVESTED).innerText()).replace(/\s+/g, " ").trim();
+    expect(harvested).toBe("766,67 sc");
+
+    await addCharts(page, ["Colheita por mês", "Custo por hectare por talhão", "Produtividade por talhão"]);
+    await expect(thisMonth(await drawnChart(page, "Colheita por mês · Soja"))).toContainText(harvested);
+    const cost = (await drawnChart(page, "Custo por hectare por talhão · Safra QA")).getByRole("listitem");
+    const yields = (await drawnChart(page, "Produtividade por talhão · Safra QA")).getByRole("listitem");
+    await expect(cost).toHaveCount(3);
+    for (const [name, cells] of Object.entries(fields)) {
+      await expect(cost.filter({ hasText: name })).toContainText(`${cells[COST]}/ha`);
+    }
+    await expect(yields).toHaveCount(2);
+    for (const name of ["Talhão A", "Talhão B"] as const) {
+      await expect(yields.filter({ hasText: name })).toContainText(fields[name][YIELD]);
+    }
+  });
 
   test("says that the product of a chart is gone, and keeps the card", async ({ page }) => {
     const session = await ownerWithAccount(page);
