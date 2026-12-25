@@ -14,9 +14,9 @@ This file is the module's index: the rules every task here needs are below, and 
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/requests-and-quotes.md` | `PurchaseRequest`, its task and what the task's responsible may do, `Quote`, `PurchaseUnit`, the request's number, registering and changing requests and quotes, the list and its filters, the name suggestions, their routes, errors, and tables | registering, changing, listing, or showing requests or quotes |
+| `docs/requests-and-quotes.md` | `PurchaseRequest`, its task and what the task's responsible may do, `Quote` and its files, `PurchaseUnit`, the request's number, registering and changing requests and quotes, the list and its filters, the name suggestions, their routes, errors, and tables | registering, changing, listing, or showing requests or quotes |
 | `docs/choosing-and-buying.md` | the lifecycle (statuses), `Settings` (approval required), the mark ("Escolhida"), choosing the store (with or without quotes), approval and its notices, buying, undoing, canceling, the request's expense, their routes, errors, and tables | any status change, the mark, the approval or its notices, the settings, or the expense shown on a request |
-| `docs/integration.md` | concurrency, ports, public queries (`find_purchase_requests`, `export_company`), events published and consumed, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
+| `docs/integration.md` | concurrency, ports, public queries (`find_purchase_requests`, `export_company_page`), events published and consumed, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
 
 ## Glossary
 
@@ -37,6 +37,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Total da loja | `Quote::total()` |
 | Menor preço | `lowest` |
 | Frete / produto ou modelo / quantidade nesta loja / anotação / link | `Quote.freight` / `model` / `quantity` / `notes` / `link` |
+| Arquivo da cotação | `QuoteFile` |
 | Escolhida (antes da compra) | `Mark`: a quote marked, which commits nothing |
 | Loja escolhida / motivo da escolha | `Choice` / `Choice.reason` |
 | Compra sem cotação (loja e valor digitados) | a `Choice` without `quote_id` |
@@ -84,7 +85,7 @@ purchase_approval:create
 ```
 
 - `purchase_request:delete` is the cancel.
-- `quote:update` covers fixing a quote, marking and unmarking one, choosing the store, undoing the choice, buying (with or without a quote), and undoing the purchase.
+- `quote:update` covers fixing a quote, marking and unmarking one, choosing the store, undoing the choice, buying (with or without a quote), undoing the purchase, and sending and removing a quote's files.
 - `purchase_approval:create` covers approving and rejecting; only a logged user decides (an integration key answers 403 `forbidden`).
 - `Settings`: `get` for any member of the company (no permission checked; a 403 comes only from `app`'s middleware), `update` for the owner only.
 - **The responsible of a request's task** reads and quotes it without these permissions, prices included, and does nothing else: see The task's responsible in `docs/requests-and-quotes.md`.
@@ -96,10 +97,10 @@ purchase_approval:create
 
 ## Routes
 
-The standard routes of `/purchase-requests` without `DELETE`, the quotes nested under a request (`/purchase-requests/{id}/quotes`), the actions `POST /purchase-requests/{id}/mark`, `/unmark`, `/choose`, `/undo-choice`, `/approve`, `/reject`, `/buy`, `/undo-buy`, and `/cancel`, the suggestions `GET /purchase-requests/store-names` and `/person-names`, and `GET` and `PATCH /procurement/settings`.
+The standard routes of `/purchase-requests` without `DELETE`, the quotes nested under a request (`/purchase-requests/{id}/quotes`) and their files under them (`.../quotes/{quote_id}/files`), the actions `POST /purchase-requests/{id}/mark`, `/unmark`, `/choose`, `/undo-choice`, `/approve`, `/reject`, `/buy`, `/undo-buy`, and `/cancel`, the suggestions `GET /purchase-requests/store-names` and `/person-names`, and `GET` and `PATCH /procurement/settings`.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears `product_id` and `notes`, and a quote's `link`, `model`, `quantity`, and `notes`. An update that changes nothing writes nothing.
-- Every write on a request takes an optional `version`, the request's version the client read (required to choose or buy on a request with a task); a different one answers 409 `conflict`. Every write on a request or quote answers the whole request.
+- Every write on a request takes an optional `version`, the request's version the client read (required to choose or buy on a request with a task); a different one answers 409 `conflict`. Every write on a request or quote answers the whole request, except on a quote's files, which answers the file and takes no `version`.
 - Responses embed `product_name` (`ProductCatalog`), `task` (`TaskDirectory`), `marked_by_name`, `chosen_by_name`, the approver's `decided_by_name` (`MemberDirectory`), and the expense's `payment` (`ExpensePaymentDirectory`), `null` when the other module no longer finds them.
 
 ## Errors
@@ -116,4 +117,7 @@ Who asked, who bought, and the stores stay typed text, not linked by id (user, 2
 
 ## Pending (do not implement until defined)
 
-Nothing for now.
+Two rules of a quote's files wait for the user; the stricter side is built (see A quote's files in `docs/requests-and-quotes.md`):
+
+- Whether who has `quote:create` and not `quote:update` may send a file to a quote. Today: no.
+- Whether the files of a canceled request may still be added or removed. Today: no.

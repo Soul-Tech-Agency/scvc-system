@@ -38,7 +38,6 @@ import {
   observationHref,
   personName,
 } from "../lib/labels";
-import { TASK_FILES_LIMIT } from "../lib/task-file";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import {
@@ -50,9 +49,10 @@ import {
   type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
-import { FILES_TEXTS, TaskFiles, type AddTaskFiles } from "./task-files";
+import { TASK_FILES_LIMIT, TaskFiles } from "./task-files";
 import { TaskSteps } from "./task-steps";
 import { TIMELINE_TEXTS, TaskTimeline } from "./task-timeline";
+import { FILES_TEXTS, type AddFiles } from "@/components/shared/record-files";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGE_TEXTS = {
@@ -181,7 +181,7 @@ function TaskView({
   const [status, setStatus] = useState("");
   const [purchases, setPurchases] = useState(NO_PURCHASES);
   const commentField = useRef<HTMLTextAreaElement>(null);
-  const addFiles = useRef<AddTaskFiles>(null);
+  const addFiles = useRef<AddFiles>(null);
   const camera = useRef<HTMLInputElement>(null);
   const filesFull = (useTaskFiles(task.id).data?.length ?? 0) >= TASK_FILES_LIMIT;
 

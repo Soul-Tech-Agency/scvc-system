@@ -83,6 +83,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
 | Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio |
 | Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |
+| Este arquivo já estava na cotação. · O envio para. Para continuar, abra esta cotação de novo e escolha o mesmo arquivo. | Cotação | As mesmas situações, nos arquivos de uma cotação |
 | Remover o arquivo “{nome}”? · Esta ação não pode ser desfeita. · Remover · Arquivo removido. | Tarefa | Confirmação e aviso |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
 | Editar comentário · Detalhes · Mostrar mais · Fotos e vídeos ({n}) | Tarefa | the dialog's title, the block's title, the button for older items, the files of an observation |

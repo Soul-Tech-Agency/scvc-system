@@ -1,7 +1,10 @@
 "use client";
 
+import { useRef } from "react";
+
 import { ExternalLink, LinkedText } from "@/components/shared/external-link";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import type { AskBeforeClosing } from "@/components/shared/record-files";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/lib/formatters";
@@ -9,6 +12,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 
 import type { PurchaseRequest, Quote } from "../api/purchase-requests";
 import { perUnit, quantityText, requestSummary } from "../lib/labels";
+import { QuoteFiles } from "./quote-files";
 
 export type QuoteAction = { label: string; variant?: "default" | "outline" | "destructive"; onSelect: () => void };
 
@@ -17,6 +21,7 @@ export function QuoteSheet({
   quote,
   badges,
   actions,
+  canEditFiles,
   open,
   onOpenChange,
   onCloseAutoFocus,
@@ -25,14 +30,17 @@ export function QuoteSheet({
   quote: Quote | null;
   badges: React.ReactNode;
   actions: readonly QuoteAction[];
+  canEditFiles: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const per = perUnit(request.unit);
+  const files = useRef<AskBeforeClosing>(null);
+  const leave = (go: () => void) => (files.current ? files.current(go) : go());
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)))}>
       <SheetContent side={isDesktop ? "right" : "bottom"} onCloseAutoFocus={onCloseAutoFocus}>
         <SheetHeader className="pr-12">
           <SheetTitle>{quote?.store_name}</SheetTitle>
@@ -40,7 +48,7 @@ export function QuoteSheet({
           <span className="flex flex-wrap gap-2">{badges}</span>
         </SheetHeader>
         {quote ? (
-          <div className="px-4">
+          <div className="flex flex-col gap-6 px-4">
             <LabeledValueList>
               <LabeledValue label="Produto ou modelo" value={quote.model} />
               <LabeledValue label="Preço por unidade" value={`${formatMoney(quote.product_unit_price)} ${per}`} />
@@ -56,12 +64,19 @@ export function QuoteSheet({
               <LabeledValue label="Link" value={quote.link ? <ExternalLink address={quote.link} /> : null} />
               <LabeledValue label="Anotação" value={quote.notes ? <LinkedText text={quote.notes} /> : null} />
             </LabeledValueList>
+            <QuoteFiles
+              key={quote.id}
+              requestId={request.id}
+              quoteId={quote.id}
+              canWork={canEditFiles && request.status !== "canceled"}
+              closeRef={files}
+            />
           </div>
         ) : null}
         {actions.length > 0 ? (
           <SheetFooter>
             {actions.map((action) => (
-              <Button key={action.label} type="button" variant={action.variant ?? "outline"} className="h-11" onClick={action.onSelect}>
+              <Button key={action.label} type="button" variant={action.variant ?? "outline"} className="h-11" onClick={() => leave(action.onSelect)}>
                 {action.label}
               </Button>
             ))}
