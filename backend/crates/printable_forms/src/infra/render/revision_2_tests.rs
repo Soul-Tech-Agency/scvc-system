@@ -391,6 +391,83 @@ async fn the_place_and_date_stay_with_the_signatures_in_every_style() {
     }
 }
 
+fn ending(count: usize, last: BodyBlock, date: bool, preset: &StylePreset) -> DocumentDefinition {
+    let mut definition = dated(
+        count,
+        DocumentDesign {
+            style: preset.style(),
+            ..DocumentDesign::CLASSICO
+        },
+    );
+    let place_and_date = definition.body.pop();
+    definition.body.push(title("CLÁUSULA FINAL"));
+    definition.body.push(last);
+    definition.body.extend(place_and_date.filter(|_| date));
+    definition
+}
+
+fn last_texts() -> [(BodyBlock, bool); 3] {
+    let paragraph = |repeated: usize| BodyBlock::Paragraph {
+        align: Align::Justify,
+        content: vec![text(&format!(
+            "PRIMEIRA {}ULTIMA.",
+            "palavra do texto da cláusula final ".repeat(repeated)
+        ))],
+    };
+    let items = ["PRIMEIRA obrigação;", "segunda obrigação;", "ULTIMA."];
+    let list = BodyBlock::List {
+        style: ListStyle::Numbered,
+        align: Align::Left,
+        items: items.map(|item| vec![text(item)]).to_vec(),
+    };
+    [(paragraph(4), true), (paragraph(30), false), (list, false)]
+}
+
+#[test]
+fn the_page_of_the_signatures_holds_the_end_of_the_text() {
+    for preset in StylePreset::ALL {
+        for (last, whole) in last_texts() {
+            let mut split = false;
+            let mut alone = false;
+            for count in 12..36 {
+                let definition = ending(count, last.clone(), count % 2 == 0, preset);
+                let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+                let page = |word: &str| pages.iter().position(|page| page.contains(word)).unwrap();
+                let place = format!("{preset:?} {count} {last:?}");
+                assert_eq!(page("ULTIMA"), page("VENDEDOR"), "{place}");
+                let first = page("PRIMEIRA");
+                assert!(!whole || first == page("ULTIMA"), "{place}");
+                split |= first < page("VENDEDOR");
+                alone |= page("CLÁUSULA FINAL") == 1;
+            }
+            assert!(alone, "{preset:?} {last:?}");
+            assert!(whole || split, "{preset:?} {last:?}");
+        }
+    }
+}
+
+#[test]
+fn the_room_kept_for_the_signatures_leaves_no_gap_after_the_text() {
+    for preset in StylePreset::ALL {
+        for (last, _) in last_texts() {
+            let pages = spans(&ending(1, last, true, preset));
+            let top = |word: &str| {
+                let span = pages[0].iter().find(|span| span.text.contains(word));
+                span.unwrap_or_else(|| panic!("{word}")).top
+            };
+            let (end, date, signature) = (top("ULTIMA"), top("Rio Verde"), top("VENDEDOR"));
+            assert!(
+                (10.0..45.0).contains(&(date - end)),
+                "{preset:?} {end} {date}"
+            );
+            assert!(
+                (40.0..90.0).contains(&(signature - date)),
+                "{preset:?} {date} {signature}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_box_ends_before_the_place_and_date() {
     let design = DocumentDesign {
@@ -832,8 +909,38 @@ async fn the_worst_cases_of_tables_and_long_words_render_under_the_compile_cap()
             )
         })
     };
+    let narrow = |rows: usize, words: usize| {
+        let letter = |index: usize| char::from(b'a' + (index % 26) as u8);
+        let mut index = 0;
+        let mut cell = || {
+            let text_of_cell: String = (0..words)
+                .flat_map(|_| {
+                    index += 1;
+                    [letter(index), letter(index / 26), letter(index / 676), ' ']
+                })
+                .collect();
+            vec![text(&text_of_cell)]
+        };
+        let mut tables = Vec::new();
+        for _ in 0..2 {
+            let rows = (0..rows)
+                .map(|_| {
+                    let mut row: Vec<_> = (0..5).map(|_| cell()).collect();
+                    row.push(vec![text("a")]);
+                    row
+                })
+                .collect();
+            tables.push(BodyBlock::Table(TableBlock {
+                header_row: false,
+                ..table(TableLook::Grid, &[1, 1, 1, 1, 1, 30], rows)
+            }));
+        }
+        tables
+    };
     let mut failed = Vec::new();
     for (name, body) in [
+        ("many narrow cells of distinct short words", narrow(33, 26)),
+        ("long narrow cells of distinct short words", narrow(10, 125)),
         (
             "400 cells",
             vec![grid(33, 6, "palavra comum em uma célula"); 2],
@@ -879,6 +986,7 @@ async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
         many_boxes.push(title(&format!("{index}")));
         many_boxes.push(paragraph("a"));
     }
+    let one_word = vec![title("CLÁUSULA"), paragraph(&"W".repeat(58_000))];
     let mut one_long_box = vec![title("CLÁUSULA")];
     one_long_box.extend((0..700).map(|_| paragraph("a")));
     let mut failed = Vec::new();
@@ -886,8 +994,11 @@ async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
         ("one box", one_box),
         ("many boxes", many_boxes),
         ("one box of many paragraphs", one_long_box),
+        ("one long word before the signatures", one_word),
     ] {
-        let tree = tree(&with_section(body, SectionLook::Boxed));
+        let mut definition = with_section(body, SectionLook::Boxed);
+        definition.signatures = dated(0, DocumentDesign::CLASSICO).signatures;
+        let tree = tree(&definition);
         let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
         let permit = renderer
             .permit(Uuid::now_v7(), RenderWait::Preview)

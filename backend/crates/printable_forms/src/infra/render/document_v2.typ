@@ -26,6 +26,8 @@
 #let footer-gap = 4mm
 #let below-footer = 10mm
 #let box-inset = 8pt
+#let signatures-gap = 24pt
+#let lines-kept-whole = 5
 #let narrowest-column = 11mm
 #let widest-glyph = 2.1
 #let most-spaced-bytes = 500
@@ -160,14 +162,20 @@
 
 #let marker(index) = if markers { context [#metadata((block: index, page: here().page())) <block>] }
 
-#let paragraph(data, width) = {
+#let reserve(space) = if space > 0pt {
+  text(top-edge: "baseline", "\u{2060}")
+  box(width: 0pt, height: space, baseline: space)
+}
+
+#let paragraph(data, width, whole: false, reserved: 0pt) = {
   set par(justify: data.align == "justify")
   block(
+    breakable: not whole,
     sticky: data.at("closing", default: false),
     above: gap(6pt),
     below: gap(6pt),
     width: 100%,
-    align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)],
+    align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)#reserve(reserved)],
   )
 }
 
@@ -187,16 +195,18 @@
   )
 }
 
-#let list-block(data, width) = {
+#let list-block(data, width, reserved: 0pt) = {
   set par(justify: data.align == "justify")
   let numbered = data.style == "numbered"
   let label = if numbered { [#data.items.len().] } else { [•] }
-  let items = data.items.map(item => align(alignment(data.align), {
+  let last = data.items.len() - 1
+  let items = data.items.enumerate().map(((index, item)) => align(alignment(data.align), {
     if item.any(run => parts-of(run).len() > 0) {
       context runs(item, width: width - 6mm - measure(label).width)
     } else {
       runs(item)
     }
+    if index == last { reserve(reserved) }
   }))
   block(above: gap(6pt), below: gap(6pt), width: 100%)[
     #marker(data.index)
@@ -290,8 +300,50 @@
   )
 })
 
+#let signature-slot(line-data, width) = block(width: 100%)[
+  #v(28pt)
+  #line(length: 100%, stroke: 0.5pt + ink)
+  #align(center, text(size: 8.5pt, runs(line-data.label, bold: true, width: width)))
+  #align(center, text(size: 7pt, runs(line-data.caption, width: width)))
+]
+
+#let signature-block(lines) = {
+  let width = (text-width - 20pt * (lines.len() - 1)) / lines.len()
+  block(breakable: false, above: signatures-gap, width: 100%)[
+    #marker("signatures")
+    #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(line-data => signature-slot(line-data, width)))
+    #marker("signatures_end")
+  ]
+}
+
+#let last-text(data, width, height) = context {
+  let closing = tree.blocks.filter(item => item.at("closing", default: false))
+  let ending = block(width: 100%, {
+    for item in closing { paragraph(item, text-width) }
+    signature-block(tree.signatures)
+  })
+  let boxed = width < text-width
+  let before = if closing.len() == 0 { signatures-gap } else { gap(6pt) }
+  let space = measure(width: text-width, ending).height + if boxed {
+    calc.max(before, gap(12pt)) + box-inset
+  } else {
+    before
+  }
+  let reserved = if space > height / 2 { 0pt } else { space }
+  if data.type == "list" {
+    list-block(data, width, reserved: reserved)
+  } else {
+    let kept = measure(range(lines-kept-whole).map(line => [x]).join(linebreak())).height
+    let whole = measure(width: width, paragraph(data, width)).height <= kept + 0.1pt
+    paragraph(data, width, whole: whole, reserved: reserved)
+  }
+  v(-reserved)
+}
+
 #let body-block(data, width, height) = if data.type == "heading" {
   heading-block(data, width)
+} else if data.at("last_text", default: false) {
+  last-text(data, width, height)
 } else if data.type == "list" {
   list-block(data, width)
 } else if data.type == "table" {
@@ -308,13 +360,6 @@
   stroke: 0.75pt + accent,
   data.blocks.map(item => body-block(item, text-width - box-inset * 2, height - box-inset * 2)).join(),
 )
-
-#let signature-slot(line-data, width) = block(width: 100%)[
-  #v(28pt)
-  #line(length: 100%, stroke: 0.5pt + ink)
-  #align(center, text(size: 8.5pt, runs(line-data.label, bold: true, width: width)))
-  #align(center, text(size: 7pt, runs(line-data.caption, width: width)))
-]
 
 #let page-footer(page-number) = {
   set text(size: 7.5pt, fill: caption-color)
@@ -353,15 +398,7 @@
       body-block(data, text-width, height)
     }
   }
-  if tree.signatures != none {
-    let lines = tree.signatures
-    let width = (text-width - 20pt * (lines.len() - 1)) / lines.len()
-    block(breakable: false, above: 24pt, width: 100%)[
-      #marker("signatures")
-      #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(line-data => signature-slot(line-data, width)))
-      #marker("signatures_end")
-    ]
-  }
+  if tree.signatures != none { signature-block(tree.signatures) }
 }
 
 #let page-number = context [Página #counter(page).display() de #counter(page).final().first()]

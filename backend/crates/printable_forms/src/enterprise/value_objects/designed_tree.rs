@@ -202,11 +202,23 @@ impl DesignedTree {
                     align: Align::Right,
                     ..
                 }) => start = index,
-                DesignedBlock::Text(RenderBlock::Paragraph { runs, .. }) if is_blank(runs) => {}
+                DesignedBlock::Text(RenderBlock::Paragraph { runs, .. }) if is_blank(runs) => {
+                    start = index;
+                }
                 _ => break,
             }
         }
         start
+    }
+
+    pub fn last_text(&self) -> Option<usize> {
+        self.signatures.as_ref()?;
+        let index = self.closing_start().checked_sub(1)?;
+        matches!(
+            self.blocks[index],
+            DesignedBlock::Text(RenderBlock::Paragraph { .. } | RenderBlock::List { .. })
+        )
+        .then_some(index)
     }
 
     pub fn signatures(&self) -> Option<&[RenderSignature]> {
@@ -312,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn the_right_aligned_paragraphs_before_the_signatures_are_the_closing() {
+    fn the_right_aligned_and_empty_paragraphs_before_the_signatures_are_the_closing() {
         let aligned = |align: Align, characters: usize| {
             DesignedBlock::Text(RenderBlock::Paragraph {
                 align,
@@ -328,15 +340,25 @@ mod tests {
             }])
         };
         let start = |blocks: &[DesignedBlock], signatures| {
-            DesignedTree::bound(&DocumentDesign::CLASSICO, blocks.to_vec(), signatures)
-                .tree()
-                .closing_start()
+            let bounded =
+                DesignedTree::bound(&DocumentDesign::CLASSICO, blocks.to_vec(), signatures);
+            (bounded.tree().closing_start(), bounded.tree().last_text())
         };
         let dated = [&left, &empty, &right, &empty, &right, &empty].map(Clone::clone);
-        assert_eq!(start(&dated, lines()), 2);
-        assert_eq!(start(&dated, None), dated.len());
-        for body in [[&right, &left], [&left, &empty]] {
-            assert_eq!(start(&body.map(Clone::clone), lines()), 2);
+        assert_eq!(start(&dated, lines()), (1, Some(0)));
+        assert_eq!(start(&dated, None), (dated.len(), None));
+        let title = DesignedBlock::Text(RenderBlock::Heading {
+            level: HeadingLevel::Title,
+            align: Align::Left,
+            runs: vec![text(3)],
+        });
+        for (body, expected) in [
+            ([&right, &left], (2, Some(1))),
+            ([&left, &empty], (1, Some(0))),
+            ([&right, &empty], (0, None)),
+            ([&title, &right], (1, None)),
+        ] {
+            assert_eq!(start(&body.map(Clone::clone), lines()), expected);
         }
     }
 

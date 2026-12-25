@@ -231,6 +231,9 @@ fn blocks_json(tree: &DesignedTree) -> Vec<Value> {
         if index >= closing {
             node["closing"] = json!(true);
         }
+        if tree.last_text() == Some(index) {
+            node["last_text"] = json!(true);
+        }
         if title || index == closing || *block == DesignedBlock::Text(RenderBlock::PageBreak) {
             nodes.extend(close(&mut section));
         }
