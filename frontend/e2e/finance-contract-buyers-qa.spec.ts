@@ -214,6 +214,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await open(page, PAGE, fixedSale());
     await page.getByRole("button", { name: "Mudar os compradores" }).click();
     const dialog = page.getByRole("dialog", { name: "Compradores do contrato" });
+    await expect(dialog.getByRole("combobox", { name: "Adicionar comprador" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);

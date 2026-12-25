@@ -90,7 +90,9 @@ All are `Dialog`s (`sm:max-w-lg`, at most 4 fields), with the same reason field.
 | Hora | text, `inputMode="numeric"`, mask `00:00`, `autocomplete="off"`, `max-w-32` | `HH:mm` | yes | empty; autofocus | "Informe a hora." · "Hora inválida. Use hh:mm." · from the API: `invalid` on `punched_at` ("O horário não pode ser no futuro nem fora do período de trabalho do funcionário.") | `punched_at` (the date and time in Brasília, to the minute, sent with the offset; built with `@date-fns/tz`) |
 | Motivo | `Textarea`, 2 rows, counter "0/200" | none | yes | empty | "Informe o motivo do ajuste." (empty, or under 3 characters, as the API says) · "Use no máximo 200 caracteres." | `reason` |
 
-Call: `POST /employees/{id}/time-punches` `{ punched_at, reason }` (`staff_time_punch_add`) → 201. Toast: "Marcação incluída."
+Call: `POST /employees/{id}/time-punches` `{ punched_at, reason }` (`staff_time_punch_add`) → 201, or 200 when it was already saved. Toast: "Marcação incluída."
+
+It sends the `Idempotency-Key` as [title-form](../finance/title-form.md) says, with one key per company, member and employee, and the `X-Company-Id` of the company on the screen: after a lost answer the same key goes again, also when the fields were edited, the dialog was opened again or the page was reloaded.
 
 ### Alterar marcação
 
@@ -116,7 +118,10 @@ Call: `POST /time-punches/{id}/disregard` `{ reason }` (`staff_time_punch_disreg
 | 409 `conflict` (someone changed the punch) | `Alert` destructive with the API's message and "Atualizar", which reads the punch again |
 | 403 `forbidden` | `Alert` destructive with the API's message |
 | 404 `not_found` | `Alert` destructive; the sheet is read again |
-| Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| "Incluir marcação" with no answer (network, timeout, 5xx) | `Alert` destructive, with the focus: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays, and the sheet is read again. Sent again and already saved: the dialog closes with the toast "Este registro já tinha sido salvo. Nada foi duplicado." |
+| "Incluir marcação" already saved by an earlier try (in a dialog opened again, or with other data), or disregarded since | `Alert` destructive, with the focus: the message, and the button "Registrar outro", which sends it as a new one |
+| "Incluir marcação" answered after the dialog was left | a toast with the result |
+| Network failure in the other two dialogs | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 
 States of the sheet: loading (3 skeleton blocks), error (`Alert` destructive with "Tentar de novo"), no permission (the sheet is not opened without `time_punch:read`).
 
