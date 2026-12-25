@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 
+import { forgetRegisterKeys } from "@/lib/api/register-key";
 import { clearAllDrafts, clearCompanyDrafts } from "@/lib/drafts";
 
 export const ACTIVE_COMPANY_KEY = "active_company_id";
@@ -75,6 +76,7 @@ function forgetTab(): void {
   tabUser = null;
   write("sessionStorage", ACTIVE_COMPANY_KEY, null);
   clearAllDrafts();
+  forgetRegisterKeys();
 }
 
 export function endSharedSession(): void {

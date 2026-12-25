@@ -2,8 +2,9 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clearActiveCompanyId, setActiveCompanyId } from "@/lib/active-company";
+import { clearActiveCompanyId, endSharedSession, setActiveCompanyId } from "@/lib/active-company";
 import { ADDRESS_WAIT_LIMIT_MS, watchAddress } from "@/lib/address-settled";
+import { notify } from "@/lib/notify";
 import {
   HARNESS_COMPANY,
   HARNESS_FILLED,
@@ -12,6 +13,8 @@ import {
   relaxTimeouts,
   renderStepForm,
 } from "@/test/step-form-harness";
+
+import { COMPANY_CHANGED_MESSAGE } from "./step-form";
 
 relaxTimeouts();
 
@@ -29,6 +32,7 @@ const submit = () => screen.getByRole("button", { name: "Cadastrar parceiro" });
 describe("a save while the step is still going to the address", () => {
   afterEach(() => {
     stopWatching();
+    vi.restoreAllMocks();
     clearActiveCompanyId();
   });
 
@@ -61,8 +65,13 @@ describe("a save while the step is still going to the address", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("does not save in another company when the company changes meanwhile", async () => {
+  it.each([
+    ["does not save in another company, and says so, when the company changes", () => setActiveCompanyId(HARNESS_OTHER_COMPANY.id), [[COMPANY_CHANGED_MESSAGE]]],
+    ["neither saves nor speaks of the company when the member signs out", endSharedSession, []],
+    ["neither saves nor speaks of a change when the company is removed", clearActiveCompanyId, []],
+  ])("%s meanwhile", async (_name, change, notices) => {
     const onSave = vi.fn();
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     setActiveCompanyId(HARNESS_COMPANY.id);
     renderStepForm({ onSave, defaults: HARNESS_FILLED });
     await dirtyAtReview();
@@ -70,10 +79,11 @@ describe("a save while the step is still going to the address", () => {
 
     await userEvent.click(submit());
     await screen.findByRole("button", { name: "Cadastrando…" });
-    act(() => setActiveCompanyId(HARNESS_OTHER_COMPANY.id));
+    act(change);
     await act(async () => land());
 
     expect(await screen.findByRole("button", { name: "Cadastrar parceiro" })).toBeEnabled();
     expect(onSave).not.toHaveBeenCalled();
+    expect(error.mock.calls).toEqual(notices);
   });
 });

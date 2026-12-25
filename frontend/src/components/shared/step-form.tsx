@@ -67,11 +67,13 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { isSessionGateClosed } from "@/lib/session-gate";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_STEP_LINE = "Estes dados são opcionais. Continue se não tiver agora.";
+export const COMPANY_CHANGED_MESSAGE = "Você mudou de companhia. O cadastro não foi salvo.";
 export const DRAFT_RESTORED_TITLE = "Recuperamos o que você digitou.";
 export const RESTART_LABEL = "Começar de novo";
 export const RESTART_DIALOG = {
@@ -715,7 +717,11 @@ function StepFormSteps<
         async (submitted) => {
           const companyAtClick = getActiveCompanyId();
           await new Promise<void>(whenAddressSettles);
-          if (getActiveCompanyId() !== companyAtClick) return;
+          const company = getActiveCompanyId();
+          if (company !== companyAtClick) {
+            if (company) notify.error(COMPANY_CHANGED_MESSAGE);
+            return;
+          }
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";

@@ -6,7 +6,7 @@ import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { aCompany } from "@/test/factories";
 
 import { ApiError, networkError } from "./api-error";
-import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, REGISTER_KEY_ERRORS, useRegisterKey } from "./register-key";
+import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, REGISTER_KEY_ERRORS, forgetRegisterKeys, useRegisterKey } from "./register-key";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -199,6 +199,30 @@ describe("useRegisterKey", () => {
       expect(REGISTER_KEY_ERRORS).toHaveProperty([String((await older.end("lost")).code)], "none");
       expect(await sendAndGet(keyFor())).not.toBe(older.key);
     });
+  });
+
+  it("leaves no key of any company or form when the session is left, also when an answer is lost later", async () => {
+    await sendAndGet(keyFor({ company: "c2", form: "payable" }), networkError());
+    window.sessionStorage.setItem("other", "kept");
+    const sending = start();
+
+    forgetRegisterKeys();
+
+    expect(REGISTER_KEY_ERRORS).toHaveProperty([String((await sending.end("lost")).code)], "none");
+    expect(Object.keys(window.sessionStorage)).toEqual(["other"]);
+    window.sessionStorage.removeItem("other");
+    expect(await sendAndGet(keyFor())).not.toBe(sending.key);
+  });
+
+  it("forgets the key kept in memory when the session is left", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const lost = await sendAndGet(keyFor(), networkError());
+
+    forgetRegisterKeys();
+
+    expect(await sendAndGet(keyFor())).not.toBe(lost);
   });
 
   it("keeps the key in memory when the storage is full", async () => {

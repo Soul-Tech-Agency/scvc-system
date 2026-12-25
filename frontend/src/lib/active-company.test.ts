@@ -17,6 +17,7 @@ import {
 } from "./active-company";
 import { DRAFT_PREFIX, draftKey } from "./drafts";
 
+const PENDING_KEY = "chave_envio:company-1:u1:/titles:payable";
 const draftsInTab = () => Object.keys(window.sessionStorage).filter((key) => key.startsWith(DRAFT_PREFIX));
 
 async function reloaded({ listening = false } = {}) {
@@ -227,6 +228,7 @@ describe("the session shared by the tabs", () => {
     setActiveCompanyId("company-1");
     window.sessionStorage.setItem(draftKey("u1", "company-1", "parceiro"), "{}");
     window.sessionStorage.setItem(draftKey("u1", "company-2", "parceiro"), "{}");
+    window.sessionStorage.setItem(PENDING_KEY, "k1");
     const left = vi.fn();
     return { left, unsubscribe: subscribeSessionLeft(left) };
   }
@@ -239,6 +241,7 @@ describe("the session shared by the tabs", () => {
 
     expect(getActiveCompanyId()).toBeNull();
     expect(draftsInTab()).toEqual([]);
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull();
     expect(left).toHaveBeenCalledTimes(1);
   });
 
@@ -262,6 +265,7 @@ describe("the session shared by the tabs", () => {
 
     expect(getActiveCompanyId()).toBe("company-9");
     expect(draftsInTab()).toEqual([]);
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull();
     expect(left).toHaveBeenCalledTimes(1);
   });
 
@@ -298,6 +302,7 @@ describe("the session shared by the tabs", () => {
 
     expect(getActiveCompanyId()).toBe("company-1");
     expect(draftsInTab()).toHaveLength(2);
+    expect(window.sessionStorage.getItem(PENDING_KEY)).toBe("k1");
     expect(left).not.toHaveBeenCalled();
   });
 

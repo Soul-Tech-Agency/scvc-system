@@ -58,7 +58,7 @@ frontend/
 - React Hook Form with `zodResolver`, one Zod schema per form in `features/<module>/schemas/`, mirroring the backend's validations. The backend is the authority.
 - API errors: a 422 `invalid` goes to its field with `setError(field, { message })`; any other error shows the API's `message` (already in pt-BR) in a toast.
 - The submit button is disabled while the request runs; a form never submits twice.
-- Step forms (design system 6.20) keep a draft of what was typed in `sessionStorage`, never in `localStorage`: one per user, company, and form, not encrypted, expiring 8 hours after the last change, cleared on save, on discard, on "Sair", and when the company changes, and never holding a field marked `sensitive` (documents, PIX keys, the bank's branch and account number, access keys of notas fiscais, files, secrets, codes). It is the only personal data the frontend writes to the browser.
+- Step forms (design system 6.20) keep a draft of what was typed in `sessionStorage`, never in `localStorage`: one per user, company, and form, not encrypted, expiring 8 hours after the last change, cleared on save, on discard, on "Sair", and when the company changes, and never holding a field marked `sensitive` (documents, PIX keys, the bank's branch and account number, access keys of notas fiscais, files, secrets, codes). It is the only personal data the frontend writes to the browser. The pending key of a register (`chave_envio:`, `title-form.md`) is cleared with the drafts, except when the company changes.
 
 ## Formats
 

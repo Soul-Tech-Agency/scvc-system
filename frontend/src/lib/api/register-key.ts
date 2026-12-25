@@ -66,6 +66,18 @@ function forgetKey(name: string): void {
   }
 }
 
+export function forgetRegisterKeys(): void {
+  for (const use of keysInUse.values()) use.renewed = true;
+  keysInMemory.clear();
+  try {
+    for (const name of Object.keys(window.sessionStorage)) {
+      if (name.startsWith(STORAGE_PREFIX)) window.sessionStorage.removeItem(name);
+    }
+  } catch {
+    return;
+  }
+}
+
 export function isLostAnswer(error: unknown): boolean {
   return !isApiError(error) || error.status === 0 || error.status === 408 || error.status >= 500;
 }

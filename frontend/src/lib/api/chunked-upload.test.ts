@@ -112,11 +112,14 @@ describe("uploadInParts", () => {
   it("sends part 1 alone and then at most two parts at a time", async () => {
     const seen: number[] = [];
     let duringFirst = 0;
+    const second = gate();
     const third = gate();
     api.onPart = async ({ n }) => {
       seen.push(n);
+      if (n === 2) second.open();
       if (n === 3) third.open();
       if (n === 2) await third.wait;
+      if (n === 3) await second.wait;
       await new Promise((resolve) => setTimeout(resolve, 20));
       if (n === 1) duringFirst = seen.length;
     };

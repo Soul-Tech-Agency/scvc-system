@@ -8,7 +8,7 @@ import { SHORT, errorBody, worldOf } from "./finance-commerce-world";
 import { holdAddress, prepareHeldAddress, releaseAddress } from "./support/held-address";
 import { waitForHydration } from "./support/hydration";
 import { farm, mockApi, owner, storeActiveCompany, type Handler, type Handlers } from "./support/mock-api";
-import { sessionEndsOnUnauthorized } from "./support/session-ends";
+import { checkTheCompanyLater, sessionEndsOnUnauthorized } from "./support/session-ends";
 
 const SIGN_IN = "/entrar";
 const PICKER = "/companhias";
@@ -104,14 +104,6 @@ async function goToLastStep(page: Page, harvest: string, hold: () => Promise<voi
   await expect(page.getByRole("heading", { level: 2, name: "Troca por insumos (opcional)" })).toBeVisible();
   await continueTo(page, "Entrega");
   await continueTo(page, "Corretor e classificação (opcional)");
-}
-
-async function checkTheCompanyLater(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const later = Date.now() + 60_000;
-    Date.now = () => later;
-    window.dispatchEvent(new Event("visibilitychange"));
-  });
 }
 
 const NEW_CONTRACT = "/comercial/contratos/novo?tipo=sale";
@@ -271,6 +263,26 @@ test.describe("The page always follows the company", () => {
     await letTheAddressLand();
     await expect(page).not.toHaveURL(new RegExp(LIST));
     await expect(page.locator("header").getByRole("button", { name: new RegExp(farm.name) })).toBeVisible();
+  });
+
+  test("and the save asked for just before is not sent to the other company, with a notice", async ({ page }) => {
+    test.slow();
+    let saves = 0;
+    const { world, hold, letTheAddressLand } = await openHeld(page, NEW_CONTRACT, "/", {
+      "POST /contracts": () => {
+        saves += 1;
+        return { status: 201, body: { data: worldOf(SHORT).purchaseFixed } };
+      },
+    });
+    await goToLastStep(page, world.harvest.name, hold);
+    await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+    await page.locator("header").getByRole("button", { name: new RegExp(owner.name) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${farm.name}`) }).click();
+    await letTheAddressLand();
+    await expect(page.getByText("Você mudou de companhia. O cadastro não foi salvo.")).toBeVisible();
+    await expect(page.locator("header").getByRole("button", { name: new RegExp(farm.name) })).toBeVisible();
+    expect(saves).toBe(0);
+    expect(await draftQuantities(page)).toEqual([]);
   });
 
   test("when the member changes to a company with fewer pages in the same list", async ({ page }) => {
