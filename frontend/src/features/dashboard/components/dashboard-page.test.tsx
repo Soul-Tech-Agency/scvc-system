@@ -229,7 +229,7 @@ describe("removing and starting over", () => {
     expect(dialog).toHaveAccessibleDescription(/1 conta usa este card e vai parar de mostrar o valor: Metade\./);
     fake.values = { [cardId(2)]: { state: "unavailable", value: null, unit: null, reason: { code: "card_removed" } } };
     await user.click(within(dialog).getByRole("button", { name: "Remover" }));
-    expect(await within(card("Metade")).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(await within(await findCard("Metade")).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
     expect(fake.dashboard.cards.map(({ id }) => id)).toEqual([cardId(2), cardId(3)]);
     expect(fake.callsTo("values")).toHaveLength(2);
   });

@@ -232,7 +232,7 @@ describe("a formula with functions and other cards", () => {
     await user.type(title(), " novo");
     await user.click(button("Salvar card"));
     await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
-    expect(await within(preview()).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("region", { name: "Prévia do card" })).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
     expect(within(formula()).getByRole("img", { name: "Card: não encontrado" })).toBeInTheDocument();
     await user.click(button("Salvar card"));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
