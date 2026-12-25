@@ -102,6 +102,20 @@ paths:
         "422": { $ref: '#/components/responses/Invalid' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/templates/convert-definition:
+    post:
+      operationId: printable_forms_template_convert_definition
+      description: >-
+        M. Converts a document definition to `format: 2` with the preset classico, keeping text, variables and free fields (A3.2). Stores
+        nothing. Level-1 rules run on what it receives and on what it answers. purchase_contract on a Farm company: 404.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/DocumentDefinition' } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: object, required: [definition], properties: { definition: { $ref: '#/components/schemas/DocumentDefinition' } } } } } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/TooLarge' }
+        "422": { $ref: '#/components/responses/Invalid' }
   /printable-forms/templates/{id}/issue-preview:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

@@ -372,6 +372,12 @@ async fn the_permission_matrix_of_every_route(pool: PgPool) {
                 Method::POST,
                 "/printable-forms/templates/document-preview".into(),
                 Some(json!({ "definition": empty })),
+                manage.clone(),
+            ),
+            (
+                Method::POST,
+                "/printable-forms/templates/convert-definition".into(),
+                Some(json!({ "definition": empty })),
                 manage,
             ),
         ]
@@ -1115,6 +1121,37 @@ async fn the_builder_preview_of_a_small_document_has_its_page_count_and_the_warn
         .await;
     assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid.code(), "invalid");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_conversion_answers_the_designed_definition_and_stores_nothing(pool: PgPool) {
+    let api = api(pool.clone()).await;
+    let convert = |definition: Value| {
+        api.call(
+            As::Manager,
+            Method::POST,
+            "/printable-forms/templates/convert-definition",
+            Some(json!({ "definition": definition })),
+        )
+    };
+    let definition = document_definition_json(&ac_71(DataSource::SaleContract));
+    let converted = convert(definition.clone()).await;
+    assert_eq!(converted.status, StatusCode::OK, "{:?}", converted.body);
+    let answer = &converted.data()["definition"];
+    assert_eq!(answer["format"], 2);
+    assert_eq!(answer["style"]["preset"], "classico");
+    assert_eq!(answer["body"], definition["body"]);
+
+    let refused = convert(text_document(vec![paragraph("a\u{200B}")])).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.code(), "invalid");
+    assert!(refused.body["error"]["details"][0]["path"].is_string());
+
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM printable_forms.templates")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
 }
 
 #[sqlx::test(migrations = false)]

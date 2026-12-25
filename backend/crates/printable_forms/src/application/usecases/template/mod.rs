@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod catalog;
+pub mod convert_definition;
 pub mod copy;
 pub mod create;
 pub mod delete;

@@ -20,6 +20,7 @@ use crate::application::usecases::template::save_draft::not_a_document;
 use crate::enterprise::services::document_validation::{TOO_MANY_PAGES_ON_PUBLISH, narrow_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
+use crate::enterprise::value_objects::render_tree::CutReason;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 pub struct PublishTemplateRequest {
@@ -96,6 +97,7 @@ impl PublishTemplateUseCase {
         let mut details = publish_problems(&definition, &published);
         let revision = LayoutRevision::of(&definition);
         match build_document_tree(&definition, RenderValues::Bracketed).into_whole() {
+            Err(CutReason::NotDrawnYet) if !details.is_empty() => {}
             Err(_) => add_too_long(&mut details),
             Ok(tree) => {
                 let pages = self
@@ -154,9 +156,9 @@ mod tests {
     use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
     use crate::application::usecases::template::testing::*;
     use crate::enterprise::services::document_validation::{
-        EMPTY_BODY, FREE_FIELD_REMOVED, FREE_FIELD_TYPE_CHANGED,
+        COMPANY_LOGO_UNAVAILABLE, EMPTY_BODY, FREE_FIELD_REMOVED, FREE_FIELD_TYPE_CHANGED,
     };
-    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t};
+    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t, with_company_logo};
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition, FreeFieldType,
     };
@@ -252,6 +254,31 @@ mod tests {
             )]
         );
         assert!(repository.state(id).unwrap().published.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_company_logo_is_refused_by_its_own_message() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let id = seed(
+            &repository,
+            company(),
+            "Ficha",
+            vec![draft(1, with_company_logo())],
+            false,
+        );
+        let (usecase, _) = usecase(&repository, FakeDocumentPages::default(), CompanyKind::Farm);
+        let details = refusal(
+            usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await,
+        );
+        assert_eq!(
+            details,
+            [(
+                "header.logo".to_string(),
+                COMPANY_LOGO_UNAVAILABLE.to_string()
+            )]
+        );
     }
 
     #[tokio::test]

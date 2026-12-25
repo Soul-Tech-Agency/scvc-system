@@ -7,13 +7,15 @@ use uuid::Uuid;
 
 use super::PrintableFormsState;
 use super::dto::{
-    CatalogBody, CatalogData, CopyTemplateBody, CreateTemplateBody, DocumentBuilderPreviewBody,
+    CatalogBody, CatalogData, ConvertDefinitionBody, ConvertedDefinitionBody,
+    ConvertedDefinitionData, CopyTemplateBody, CreateTemplateBody, DocumentBuilderPreviewBody,
     DocumentBuilderPreviewData, DocumentPreviewBody, LimitsBody, LimitsData, ListTemplatesQuery,
     PublishBody, RenameTemplateBody, SaveDraftBody, TemplateBody, TemplateData, TemplateListBody,
     TemplateSummaryData, VersionData, VersionResponseBody,
 };
 use crate::application::usecases::template::archive::ArchiveTemplateRequest;
 use crate::application::usecases::template::catalog::GetDocumentCatalogRequest;
+use crate::application::usecases::template::convert_definition::ConvertDefinitionRequest;
 use crate::application::usecases::template::copy::CopyTemplateRequest;
 use crate::application::usecases::template::create::CreateTemplateRequest;
 use crate::application::usecases::template::delete::DeleteTemplateRequest;
@@ -578,5 +580,44 @@ pub async fn document_preview(
         .await?;
     Ok(Json(DocumentBuilderPreviewBody {
         data: DocumentBuilderPreviewData::new(response.data),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/printable-forms/templates/convert-definition",
+    operation_id = "printable_forms_template_convert_definition",
+    tag = "printable_forms",
+    security(("session" = [])),
+    request_body = ConvertDefinitionBody,
+    responses(
+        (status = 200, description = "The definition in `format: 2`; nothing is stored", body = ConvertedDefinitionBody),
+        (status = 400, description = "A malformed body (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing manage, an assistant or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "purchase_contract on a farm (`not_found`)", body = ErrorBody),
+        (status = 413, description = "Over 512 KB (`payload_too_large`)", body = ErrorBody),
+        (status = 422, description = "What can't be converted: a shape, limit or character refusal (`invalid`, with `details`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn convert_definition(
+    State(usecases): PrintableFormsState,
+    actor: Actor,
+    ApiJson(body): ApiJson<ConvertDefinitionBody>,
+) -> Result<Json<ConvertedDefinitionBody>, UseCaseError> {
+    let response = usecases
+        .convert_definition
+        .handle(
+            &actor,
+            ConvertDefinitionRequest {
+                definition: body.definition,
+            },
+        )
+        .await?;
+    Ok(Json(ConvertedDefinitionBody {
+        data: ConvertedDefinitionData {
+            definition: response.definition,
+        },
     }))
 }

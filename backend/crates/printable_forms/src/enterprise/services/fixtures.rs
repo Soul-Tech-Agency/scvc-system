@@ -364,3 +364,17 @@ pub fn designed() -> DocumentDefinition {
         ..DocumentDefinition::empty()
     }
 }
+
+pub fn with_company_logo() -> DocumentDefinition {
+    DocumentDefinition {
+        design: Some(DocumentDesign {
+            header: Some(DocumentHeader {
+                logo: HeaderLogo::Company,
+                title: "Ficha de compra".to_string(),
+                subtitle: None,
+            }),
+            ..DocumentDesign::CLASSICO
+        }),
+        ..ac_72()
+    }
+}

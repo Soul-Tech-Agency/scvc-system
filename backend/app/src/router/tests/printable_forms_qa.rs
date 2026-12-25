@@ -536,7 +536,7 @@ fn writable_body(method: &str, path: &str) -> Value {
             "request_id": id, "template_id": id, "template_version": 1,
             "record_id": id, "free_values": {}
         })
-    } else if path.ends_with("/document-preview") {
+    } else if path.ends_with("/document-preview") || path.ends_with("/convert-definition") {
         json!({ "definition": ac_71() })
     } else if path.ends_with("/draft") && method == "PUT" {
         json!({ "definition": ac_71(), "row_version": 1 })
@@ -555,7 +555,7 @@ fn writable_body(method: &str, path: &str) -> Value {
 async fn the_assistant_is_refused_on_every_printable_forms_route_in_every_scope(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let operations = spec_operations();
-    assert_eq!(operations.len(), 22);
+    assert_eq!(operations.len(), 23);
 
     let mut mismatches = Vec::new();
     for (method, path) in &operations {

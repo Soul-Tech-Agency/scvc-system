@@ -36,7 +36,7 @@
 - **Header:** title and subtitle above the text of the first page, in the page's flow.
 - **Footer:** the lines come from `render_tree_builder.rs`: name; CPF/CNPJ and inscrição estadual; address; typed text. An item missing in the register is left out, with no blank line. The program measures the block and raises the bottom margin from 25 mm as needed. The items are frozen with the variables of the text (`DocumentDefinition::printed_variables`), so `missing_labels` lists them.
 - **Page starts:** both previews answer in `page_starts`, for each page they draw, the path of the first block that begins on it (`body.<i>` or `signatures`), or none, in both layouts.
-- **Not drawn yet:** images and the header's logo. In the budget a cell weighs 60 plus its text, an image 500 and the header 200. A tree with an image or a logo is never whole (`CutReason::NotDrawnYet`).
+- **Not drawn yet:** images and the header's logo. In the budget a cell weighs 60 plus its text, an image 500 and the header 200. A tree with an image or a logo is never whole (`CutReason::NotDrawnYet`). The company's logo is an incomplete item until it can be drawn: "O logotipo da empresa ainda não está disponível. Tire o logotipo do cabeçalho.", in the preview and at publish.
 - Reference files: `tests/golden/documents/revision_2/`, the definition and the tree of each ready-made style, from invented data.
 
 ## Usecases and routes
@@ -53,6 +53,7 @@
 | archive, reactivate, copy | `POST .../{id}/archive`, `/reactivate`, `/copy` | M |
 | version | `GET .../{id}/versions/{n}` | M, I or R |
 | builder preview | `POST /printable-forms/templates/document-preview` | M |
+| conversion to the designed format | `POST /printable-forms/templates/convert-definition` (stores nothing) | M |
 
 Rename, archive and reactivate write a single field on the row locked in their transaction; reactivate checks the name under that lock. Audit actions: `printable_forms.template.create`, `.rename`, `.archive`, `.reactivate`, `.copy`, `.delete`, `.publish`, `.draft.start`, `.draft.discard`; draft saves and previews are not audited.
 

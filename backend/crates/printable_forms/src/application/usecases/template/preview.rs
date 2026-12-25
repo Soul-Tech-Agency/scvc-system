@@ -14,6 +14,7 @@ use crate::application::ports::font_coverage::FontCoverage;
 use crate::enterprise::services::document_validation::{narrow_columns, tight_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
+use crate::enterprise::value_objects::render_tree::CutReason;
 
 pub struct PreviewDocumentRequest {
     pub definition: Value,
@@ -73,7 +74,9 @@ impl PreviewDocumentUseCase {
         )?;
         let limits = LayoutRevision::of(&definition).limits();
         let bounded = build_document_tree(&definition, RenderValues::Bracketed);
-        let cut = bounded.cut_reason().is_some();
+        let cut = bounded
+            .cut_reason()
+            .is_some_and(|reason| reason != CutReason::NotDrawnYet);
         let pages = self
             .document_pages
             .preview(actor.company_id(), bounded.tree())
@@ -108,8 +111,10 @@ mod tests {
     use crate::application::ports::fakes::document_pages::FakeDocumentPages;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::application::usecases::template::testing::*;
-    use crate::enterprise::services::document_validation::FREE_FIELD_REMOVED;
-    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t};
+    use crate::enterprise::services::document_validation::{
+        COMPANY_LOGO_UNAVAILABLE, FREE_FIELD_REMOVED,
+    };
+    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t, with_company_logo};
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition,
     };
@@ -197,6 +202,21 @@ mod tests {
         assert_eq!(found(&preview.details), [narrow]);
         assert_eq!(found(&preview.warnings), [tight]);
         assert_eq!(preview.page_starts, [None]);
+    }
+
+    #[tokio::test]
+    async fn the_company_logo_is_a_detail_and_not_a_long_document() {
+        let (usecase, _) = usecase(FakeDocumentPages::with_pages(2), CompanyKind::Farm);
+        let preview = data(
+            usecase
+                .handle(&manager(), request(&with_company_logo()))
+                .await,
+        );
+        assert_eq!((preview.page_count, preview.too_long), (Some(2), false));
+        assert_eq!(
+            preview.details,
+            [PathMessage::new("header.logo", COMPANY_LOGO_UNAVAILABLE)]
+        );
     }
 
     #[tokio::test]

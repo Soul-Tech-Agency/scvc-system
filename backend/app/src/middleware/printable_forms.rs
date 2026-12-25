@@ -19,6 +19,7 @@ pub const DEFINITION_BODY_LIMIT: usize = 512 * 1024;
 pub const ISSUE_BODY_LIMIT: usize = 256 * 1024;
 
 pub const DOCUMENT_PREVIEW_PATH: &str = "/printable-forms/templates/document-preview";
+const CONVERT_PATH: &str = "/printable-forms/templates/convert-definition";
 const DRAFT_PATH: &str = "/printable-forms/templates/{id}/draft";
 const PUBLISH_PATH: &str = "/printable-forms/templates/{id}/publish";
 const ISSUE_PREVIEW_PATH: &str = "/printable-forms/templates/{id}/issue-preview";
@@ -47,7 +48,8 @@ fn body_limit(method: &Method, path: &str) -> Option<usize> {
     match (method, path) {
         (&Method::PUT, DRAFT_PATH)
         | (&Method::POST, PUBLISH_PATH)
-        | (&Method::POST, DOCUMENT_PREVIEW_PATH) => Some(DEFINITION_BODY_LIMIT),
+        | (&Method::POST, DOCUMENT_PREVIEW_PATH)
+        | (&Method::POST, CONVERT_PATH) => Some(DEFINITION_BODY_LIMIT),
         (&Method::POST, ISSUE_PREVIEW_PATH) | (&Method::POST, ISSUE_PATH) => Some(ISSUE_BODY_LIMIT),
         _ => None,
     }
@@ -224,6 +226,10 @@ mod tests {
                     }),
                 )
                 .route(
+                    CONVERT_PATH,
+                    post(|body: axum::body::Bytes| async move { body.len().to_string() }),
+                )
+                .route(
                     ISSUE_PREVIEW_PATH,
                     post(|body: axum::body::Bytes| async move { body.len().to_string() }),
                 )
@@ -283,6 +289,11 @@ mod tests {
             (
                 Method::POST,
                 DOCUMENT_PREVIEW_PATH.to_string(),
+                DEFINITION_BODY_LIMIT,
+            ),
+            (
+                Method::POST,
+                CONVERT_PATH.to_string(),
                 DEFINITION_BODY_LIMIT,
             ),
             (

@@ -32,6 +32,7 @@ use crate::application::usecases::issue::pdf::GetIssuedPdfUseCase;
 use crate::application::usecases::issue::preview::PreviewIssueUseCase;
 use crate::application::usecases::template::archive::ArchiveTemplateUseCase;
 use crate::application::usecases::template::catalog::GetDocumentCatalogUseCase;
+use crate::application::usecases::template::convert_definition::ConvertDefinitionUseCase;
 use crate::application::usecases::template::copy::CopyTemplateUseCase;
 use crate::application::usecases::template::create::CreateTemplateUseCase;
 use crate::application::usecases::template::delete::DeleteTemplateUseCase;
@@ -69,6 +70,7 @@ struct UseCases {
     copy: CopyTemplateUseCase,
     version: GetTemplateVersionUseCase,
     preview: PreviewDocumentUseCase,
+    convert_definition: ConvertDefinitionUseCase,
     issue_preview: PreviewIssueUseCase,
     contracts: PickContractUseCase,
     issue: IssueDocumentUseCase,
@@ -137,7 +139,12 @@ pub fn router(
         reactivate: ReactivateTemplateUseCase::new(templates.clone()),
         copy: CopyTemplateUseCase::new(templates.clone()),
         version: GetTemplateVersionUseCase::new(templates.clone()),
-        preview: PreviewDocumentUseCase::new(company_directory, fonts, pages.clone()),
+        preview: PreviewDocumentUseCase::new(
+            company_directory.clone(),
+            fonts.clone(),
+            pages.clone(),
+        ),
+        convert_definition: ConvertDefinitionUseCase::new(company_directory, fonts),
         issue_preview: PreviewIssueUseCase::new(sources.clone(), pages, clock.clone()),
         contracts: PickContractUseCase::new(templates, ports.contract_picker),
         issue: IssueDocumentUseCase::new(
@@ -163,6 +170,10 @@ pub fn router(
         .route(
             "/printable-forms/templates/document-preview",
             post(templates::document_preview),
+        )
+        .route(
+            "/printable-forms/templates/convert-definition",
+            post(templates::convert_definition),
         )
         .route(
             "/printable-forms/templates/{id}",
@@ -232,6 +243,7 @@ pub fn router(
         templates::copy,
         templates::version,
         templates::document_preview,
+        templates::convert_definition,
         issued::issue_preview,
         issued::contracts,
         issued::issue,
@@ -250,6 +262,9 @@ pub fn router(
         dto::SaveDraftBody,
         dto::PublishBody,
         dto::DocumentPreviewBody,
+        dto::ConvertDefinitionBody,
+        dto::ConvertedDefinitionData,
+        dto::ConvertedDefinitionBody,
         dto::VersionData,
         dto::DraftData,
         dto::TemplateSummaryData,

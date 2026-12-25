@@ -4424,6 +4424,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/printable-forms/templates/convert-definition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["printable_forms_template_convert_definition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/printable-forms/templates/document-preview": {
         parameters: {
             query?: never;
@@ -8754,6 +8770,15 @@ export interface components {
         ContractsTotalsBody: {
             company_kind: components["schemas"]["CompanyKind"];
             groups: components["schemas"]["TotalsGroupData"][];
+        };
+        ConvertDefinitionBody: {
+            definition: Record<string, never>;
+        };
+        ConvertedDefinitionBody: {
+            data: components["schemas"]["ConvertedDefinitionData"];
+        };
+        ConvertedDefinitionData: {
+            definition: Record<string, never>;
         };
         CopyTemplateBody: {
             name?: string | null;
@@ -52451,6 +52476,97 @@ export interface operations {
                 };
             };
             /** @description A bad name, or kind form until slice 3 (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    printable_forms_template_convert_definition: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConvertDefinitionBody"];
+            };
+        };
+        responses: {
+            /** @description The definition in `format: 2`; nothing is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConvertedDefinitionBody"];
+                };
+            };
+            /** @description A malformed body (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing manage, an assistant or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description purchase_contract on a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over 512 KB (`payload_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description What can't be converted: a shape, limit or character refusal (`invalid`, with `details`) */
             422: {
                 headers: {
                     [name: string]: unknown;

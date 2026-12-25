@@ -36,6 +36,8 @@ pub const ACCENT_TOO_LIGHT: &str =
 pub const IMAGE_NOT_FOUND: &str = "Imagem não encontrada. Envie a imagem de novo.";
 pub const HEADER_TITLE_EMPTY: &str = "Escreva o título do cabeçalho.";
 pub const HEADER_LOGO_EMPTY: &str = "Escolha o logotipo do cabeçalho.";
+pub const COMPANY_LOGO_UNAVAILABLE: &str =
+    "O logotipo da empresa ainda não está disponível. Tire o logotipo do cabeçalho.";
 const REMOVED_FIELD: &str = "este campo";
 const MIN_ACCENT_CONTRAST: f64 = 4.5;
 
@@ -441,8 +443,14 @@ pub fn incomplete_items(definition: &DocumentDefinition) -> Vec<PathMessage> {
         .as_ref()
         .and_then(|design| design.header.as_ref());
     if let Some(header) = header {
-        if header.logo == HeaderLogo::Template(None) {
-            details.push(PathMessage::new("header.logo.logo_id", HEADER_LOGO_EMPTY));
+        match header.logo {
+            HeaderLogo::Template(None) => {
+                details.push(PathMessage::new("header.logo.logo_id", HEADER_LOGO_EMPTY));
+            }
+            HeaderLogo::Company => {
+                details.push(PathMessage::new("header.logo", COMPANY_LOGO_UNAVAILABLE));
+            }
+            HeaderLogo::Template(Some(_)) | HeaderLogo::None => {}
         }
         if header.title.trim().is_empty() {
             details.push(PathMessage::new("header.title", HEADER_TITLE_EMPTY));

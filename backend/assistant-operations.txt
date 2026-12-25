@@ -483,6 +483,7 @@ printable_forms_issued_form_pdf            closed     -        -
 printable_forms_limits                     closed     -        -
 printable_forms_template_archive           closed     -        -
 printable_forms_template_contract_list     closed     -        -
+printable_forms_template_convert_definition closed    -        -
 printable_forms_template_copy              closed     -        -
 printable_forms_template_create            closed     -        -
 printable_forms_template_delete            closed     physical -

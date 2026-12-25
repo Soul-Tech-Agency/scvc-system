@@ -681,5 +681,5 @@ fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistan
             );
         }
     }
-    assert_eq!(count, 22);
+    assert_eq!(count, 23);
 }

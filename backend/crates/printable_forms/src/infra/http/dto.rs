@@ -153,6 +153,24 @@ pub struct DocumentPreviewBody {
     pub definition: Value,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConvertDefinitionBody {
+    #[schema(value_type = Object)]
+    pub definition: Value,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConvertedDefinitionData {
+    #[schema(value_type = Object)]
+    pub definition: Value,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConvertedDefinitionBody {
+    pub data: ConvertedDefinitionData,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VersionData {
     number: i32,
