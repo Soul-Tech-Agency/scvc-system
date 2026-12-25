@@ -500,7 +500,7 @@ function TicketsSection({ contract, onCount }: { contract: ServiceContract; onCo
 
   const suggestButton =
     canUpdate && open ? (
-      <Button asChild variant="outline" className="max-sm:h-11">
+      <Button asChild variant="outline">
         <Link href={suggestionsPath(contract.id)}>{SERVICE_PAGE_TEXTS.suggest}</Link>
       </Button>
     ) : null;
@@ -638,12 +638,12 @@ function StatementsSection({
   const billButton =
     canCreate && open ? (
       hasLinks ? (
-        <Button asChild variant="outline" className="max-sm:h-11">
+        <Button asChild variant="outline">
           <Link href={newStatementPath(contract.id)}>{SERVICE_PAGE_TEXTS.bill}</Link>
         </Button>
       ) : (
         <span className="flex flex-col items-start gap-1">
-          <Button type="button" variant="outline" disabled aria-describedby="medicao-sem-tickets" className="max-sm:h-11">
+          <Button type="button" variant="outline" disabled aria-describedby="medicao-sem-tickets">
             {SERVICE_PAGE_TEXTS.bill}
           </Button>
           <span id="medicao-sem-tickets" className="text-sm text-muted-foreground">
@@ -801,11 +801,11 @@ function ContractView({ contract }: { contract: ServiceContract }) {
 
   const primary =
     open && hasLinks && canBill ? (
-      <Button asChild className="max-sm:h-11 max-sm:w-full">
+      <Button asChild className="max-sm:w-full">
         <Link href={newStatementPath(contract.id)}>{SERVICE_PAGE_TEXTS.bill}</Link>
       </Button>
     ) : open && !hasLinks && canUpdate ? (
-      <Button asChild className="max-sm:h-11 max-sm:w-full">
+      <Button asChild className="max-sm:w-full">
         <Link href={suggestionsPath(contract.id)}>{SERVICE_PAGE_TEXTS.suggest}</Link>
       </Button>
     ) : null;
@@ -858,14 +858,14 @@ function ContractView({ contract }: { contract: ServiceContract }) {
         actions={
           <>
             {canUpdate && open ? (
-              <Button asChild variant="outline" className="max-sm:h-11">
+              <Button asChild variant="outline">
                 <Link href={serviceContractEditPath(contract.id)}>{SERVICE_PAGE_TEXTS.edit}</Link>
               </Button>
             ) : null}
             {menuItems.length > 0 || canDelete ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button ref={menuTrigger} type="button" variant="outline" className="max-sm:h-11">
+                  <Button ref={menuTrigger} type="button" variant="outline">
                     {SERVICE_PAGE_TEXTS.more}
                     <MoreHorizontal aria-hidden="true" />
                   </Button>
