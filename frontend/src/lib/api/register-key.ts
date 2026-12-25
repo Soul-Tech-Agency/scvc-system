@@ -4,27 +4,35 @@ import { ApiError, isApiError } from "./api-error";
 
 export const LOST_ANSWER_CODE = "lost_answer";
 export const ALREADY_SAVED_CODE = "already_saved";
+export const OLD_ATTEMPT_CODE = "earlier_attempt_old";
 export const RENEWED_CODE = "lost_answer_of_renewed_key";
 export const LOST_ANSWER_MESSAGE =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 export const ALREADY_SAVED_MESSAGE = "Este registro já tinha sido salvo. Nada foi duplicado.";
+export const OLD_ATTEMPT_MESSAGE =
+  "A tentativa anterior pode ter sido salva. Confira na lista antes de registrar outro.";
 export const REGISTER_AS_NEW_LABEL = "Registrar como novo";
 
 export const REGISTER_KEY_ERRORS = {
   [LOST_ANSWER_CODE]: "alert",
   [RENEWED_CODE]: "none",
   [ALREADY_SAVED_CODE]: "alert",
+  [OLD_ATTEMPT_CODE]: "alert",
   idempotency_key_reused: "alert",
   idempotency_record_removed: "alert",
 } as const;
 
 const STORAGE_PREFIX = "chave_envio:";
+export const KEY_LIFE_MS = 6 * 24 * 60 * 60 * 1000;
 const keysInMemory = new Map<string, string>();
 const keysInUse = new Map<string, { sending: number; unresolved: number; renewed: boolean }>();
 
 export function isEarlierRecordError(code: unknown): boolean {
   return (
-    code === ALREADY_SAVED_CODE || code === "idempotency_key_reused" || code === "idempotency_record_removed"
+    code === ALREADY_SAVED_CODE ||
+    code === OLD_ATTEMPT_CODE ||
+    code === "idempotency_key_reused" ||
+    code === "idempotency_record_removed"
   );
 }
 
@@ -41,7 +49,9 @@ export function refuseUnexpectedRepeat<T extends { alreadySaved: boolean }>(save
   throw new ApiError({ status: 422, code: ALREADY_SAVED_CODE, message: ALREADY_SAVED_MESSAGE });
 }
 
-function keptKey(name: string): string | null {
+type KeptKey = { key: string; keptAt: number };
+
+function keptText(name: string): string | null {
   try {
     return window.sessionStorage.getItem(name) ?? keysInMemory.get(name) ?? null;
   } catch {
@@ -49,11 +59,23 @@ function keptKey(name: string): string | null {
   }
 }
 
+function keptKey(name: string): KeptKey | null {
+  const text = keptText(name);
+  if (!text) return null;
+  const [key = "", keptAt] = text.split("@");
+  return { key, keptAt: Number(keptAt) };
+}
+
+function isOld({ keptAt }: KeptKey): boolean {
+  return !(Math.abs(Date.now() - keptAt) <= KEY_LIFE_MS);
+}
+
 function keepKey(name: string, key: string): void {
+  const text = `${key}@${Date.now()}`;
   try {
-    window.sessionStorage.setItem(name, key);
+    window.sessionStorage.setItem(name, text);
   } catch {
-    keysInMemory.set(name, key);
+    keysInMemory.set(name, text);
   }
 }
 
@@ -72,7 +94,10 @@ export function isLostAnswer(error: unknown): boolean {
 
 async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>): Promise<T> {
   const pending = keptKey(name);
-  const key = pending ?? crypto.randomUUID();
+  if (pending && isOld(pending)) {
+    throw new ApiError({ status: 422, code: OLD_ATTEMPT_CODE, message: OLD_ATTEMPT_MESSAGE });
+  }
+  const key = pending?.key ?? crypto.randomUUID();
   if (!pending) keepKey(name, key);
   const use = keysInUse.get(key) ?? { sending: 0, unresolved: 0, renewed: false };
   keysInUse.set(key, use);
@@ -80,7 +105,7 @@ async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>
   const unresolvedBefore = use.unresolved;
   const settle = () => {
     const alone = use.sending === 0 && use.unresolved === unresolvedBefore;
-    if (alone && keptKey(name) === key) forgetKey(name);
+    if (alone && keptKey(name)?.key === key) forgetKey(name);
   };
   try {
     const result = await request(key).finally(() => {
@@ -105,7 +130,7 @@ async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>
 }
 
 function renewKey(name: string): void {
-  const use = keysInUse.get(keptKey(name) ?? "");
+  const use = keysInUse.get(keptKey(name)?.key ?? "");
   if (use) use.renewed = true;
   forgetKey(name);
 }

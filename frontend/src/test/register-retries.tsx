@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import { setActiveCompanyId } from "@/lib/active-company";
+import { KEY_LIFE_MS, OLD_ATTEMPT_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 
 import { aCompany, errorBody } from "./factories";
@@ -220,6 +221,24 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
       expect(world.sent[2].key).not.toBe(world.sent[0].key);
       expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it("asks instead of sending a pending key older than 6 days", async () => {
+      const world = start();
+      open(form.page);
+      await form.fill();
+      await lose(world, form.submit);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + KEY_LIFE_MS + 60_000 });
+      onTestFinished(() => void vi.useRealTimers());
+      await press(form.submit);
+      await waitFor(() => expect(formAlert()).toHaveTextContent(OLD_ATTEMPT_MESSAGE));
+      await waitFor(() => expect(formAlert()).toHaveFocus());
+      expect(world.sent).toHaveLength(1);
+      expect(screen.getByRole("link", { name: form.link.name })).toHaveAttribute("href", form.link.href);
+
+      await press("Registrar como novo");
+      await waitFor(() => expect(world.sent).toHaveLength(2));
+      expect(world.sent[1].key).not.toBe(world.sent[0].key);
     });
 
     it("tells when the earlier record was removed", async () => {

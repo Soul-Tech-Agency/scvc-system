@@ -6,7 +6,14 @@ import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { aCompany } from "@/test/factories";
 
 import { ApiError, networkError } from "./api-error";
-import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, REGISTER_KEY_ERRORS, useRegisterKey } from "./register-key";
+import {
+  KEY_LIFE_MS,
+  LOST_ANSWER_CODE,
+  LOST_ANSWER_MESSAGE,
+  OLD_ATTEMPT_CODE,
+  REGISTER_KEY_ERRORS,
+  useRegisterKey,
+} from "./register-key";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -70,6 +77,68 @@ describe("useRegisterKey", () => {
     keyFor().renew();
   });
 
+  describe("a pending key that may be older than the server's", () => {
+    const NAME = "chave_envio:c1:u1:/titles";
+
+    afterEach(() => vi.useRealTimers());
+
+    async function loseAndWait(milliseconds: number) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime("2026-12-01T12:00:00Z");
+      const lost = await sendAndGet(keyFor(), networkError());
+      vi.setSystemTime(Date.now() + milliseconds);
+      return lost;
+    }
+
+    async function isRefusedWithoutSending() {
+      const request = vi.fn(async () => undefined);
+      await expect(keyFor().send(request)).rejects.toMatchObject({ code: OLD_ATTEMPT_CODE });
+      expect(request).not.toHaveBeenCalled();
+    }
+
+    it("still goes again at 6 days", async () => {
+      const lost = await loseAndWait(KEY_LIFE_MS);
+      expect(await sendAndGet(keyFor())).toBe(lost);
+    });
+
+    it("isn't sent past 6 days, however often it is tried, until it is renewed", async () => {
+      const lost = await loseAndWait(KEY_LIFE_MS + 1);
+      await isRefusedWithoutSending();
+      await isRefusedWithoutSending();
+      keyFor().renew();
+      const renewed = await sendAndGet(keyFor());
+      expect(renewed).toMatch(UUID);
+      expect(renewed).not.toBe(lost);
+    });
+
+    it("counts from the first time the key was sent", async () => {
+      const lost = await loseAndWait(KEY_LIFE_MS - 1);
+      expect(await sendAndGet(keyFor(), networkError())).toBe(lost);
+      vi.setSystemTime(Date.now() + 2);
+      await isRefusedWithoutSending();
+    });
+
+    it("goes again when the clock was set back a little, and not when it was set back by days", async () => {
+      const lost = await loseAndWait(-60_000);
+      expect(await sendAndGet(keyFor(), networkError())).toBe(lost);
+      vi.setSystemTime(Date.now() - KEY_LIFE_MS);
+      await isRefusedWithoutSending();
+    });
+
+    it("isn't sent when it was stored without a time", async () => {
+      window.sessionStorage.setItem(NAME, "01960000-0000-4000-8000-000000000001");
+      await isRefusedWithoutSending();
+    });
+
+    it("isn't sent past 6 days when the storage is refused", async () => {
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+      await loseAndWait(KEY_LIFE_MS + 1);
+      await isRefusedWithoutSending();
+    });
+  });
+
   it("stores the key under the company, the member and the path before sending", async () => {
     let stored: string | null = null;
     let used = "";
@@ -79,7 +148,7 @@ describe("useRegisterKey", () => {
     });
 
     expect(used).toMatch(UUID);
-    expect(stored).toBe(used);
+    expect(stored).toMatch(new RegExp(`^${used}@\\d+$`));
     expect(window.sessionStorage).toHaveLength(0);
   });
 
