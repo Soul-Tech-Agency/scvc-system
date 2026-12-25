@@ -1,9 +1,15 @@
+use std::sync::Arc;
+
+use serde_json::Value;
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::quote_action;
+use crate::application::usecases::quote_file::{delete_objects, file_state};
 use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote_file::QuoteFile;
 
 pub struct RemoveQuoteRequest {
     pub request_id: Uuid,
@@ -19,13 +25,19 @@ pub struct RemoveQuoteResponse {
 pub struct RemoveQuoteUseCase {
     repositories: Repositories,
     ports: Ports,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl RemoveQuoteUseCase {
-    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+    pub fn new(
+        repositories: Repositories,
+        ports: Ports,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
         Self {
             repositories,
             ports,
+            file_storage,
         }
     }
 
@@ -49,17 +61,30 @@ impl RemoveQuoteUseCase {
             .ok_or(UseCaseError::NotFound("quote"))?;
         let before = purchase_request.clone();
         purchase_request.remove_quote(request.quote_id)?;
-        let action = quote_action(
-            actor,
-            "remove",
-            request.quote_id,
-            &before,
-            &purchase_request,
-        );
-        self.repositories
+        let audit = |files: &[QuoteFile]| {
+            let mut action = quote_action(
+                actor,
+                "remove",
+                request.quote_id,
+                &before,
+                &purchase_request,
+            );
+            if let (false, Some(state)) = (files.is_empty(), action.before.as_mut()) {
+                state["files"] = Value::Array(files.iter().map(file_state).collect());
+                action
+                    .personal_fields
+                    .extend((0..files.len()).map(|index| format!("/files/{index}/original_name")));
+            }
+            action
+        };
+        let files = self
+            .repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save_without_quote(&purchase_request, request.quote_id, &audit)
             .await?;
+        for file in &files {
+            delete_objects(&*self.file_storage, file).await;
+        }
         purchase_request.saved();
 
         let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
@@ -74,6 +99,7 @@ impl RemoveQuoteUseCase {
 mod tests {
     use chrono::Utc;
     use shared_kernel::DomainError;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     use super::*;
     use crate::application::usecases::fixtures::Kit;
@@ -81,7 +107,11 @@ mod tests {
     use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
     fn usecase(kit: &Kit) -> RemoveQuoteUseCase {
-        RemoveQuoteUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        RemoveQuoteUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            Arc::new(InMemoryFileStorage::default()),
+        )
     }
 
     fn remove(request_id: Uuid, quote_id: Uuid) -> RemoveQuoteRequest {

@@ -336,6 +336,15 @@ fn api_routes(
         )),
     );
 
+    prechecks.insert(
+        UploadPurpose::ProcurementQuoteFile,
+        Arc::new(procurement::quote_file_precheck(
+            pool.clone(),
+            memberships.clone(),
+            Arc::new(TasksTaskDirectory::new(pool.clone())),
+        )),
+    );
+
     let routes = Router::new()
         .route("/permissions", get(permissions))
         .with_state(Arc::new(permissions_body(
@@ -509,6 +518,8 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(TasksTaskDirectory::new(pool.clone())),
                 Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+                staged.clone(),
             ),
             procurement::COMPANY_KINDS,
         ))

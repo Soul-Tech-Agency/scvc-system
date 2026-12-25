@@ -85,6 +85,7 @@ async fn api(pool: PgPool) -> Api {
         UploadPurpose::FinancePartnerContractAttachment,
         UploadPurpose::FinanceServiceContractAttachment,
         UploadPurpose::TasksTaskFile,
+        UploadPurpose::ProcurementQuoteFile,
     ]
     .into_iter()
     .map(|purpose| (purpose, precheck.clone() as Arc<dyn UploadPrecheck>))

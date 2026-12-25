@@ -381,6 +381,7 @@ mod tests {
             "/payroll/imports".to_string(),
             format!("/payroll/runs/{id}/documents"),
             format!("/tasks/{id}/files"),
+            format!("/purchase-requests/{id}/quotes/{id}/files"),
         ] {
             assert!((uploads.applies)(&Method::POST, &path), "{path}");
             assert!(!(media.applies)(&Method::POST, &path), "{path}");

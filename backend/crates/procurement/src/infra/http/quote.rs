@@ -196,7 +196,7 @@ pub async fn update(
         VersionQuery,
     ),
     responses(
-        (status = 200, description = "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it", body = PurchaseRequestBody),
+        (status = 200, description = "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted with its files, and its audit record keeps it and what its files were", body = PurchaseRequestBody),
         (status = 400, description = "Malformed id or query (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `quote:delete` (`forbidden`)", body = ErrorBody),
@@ -212,17 +212,20 @@ pub async fn remove(
     ApiPath(path): ApiPath<QuotePath>,
     ApiQuery(query): ApiQuery<VersionQuery>,
 ) -> Result<Json<PurchaseRequestBody>, UseCaseError> {
-    let response =
-        RemoveQuoteUseCase::new(procurement.repositories.clone(), procurement.ports.clone())
-            .handle(
-                &actor,
-                RemoveQuoteRequest {
-                    request_id: path.id,
-                    quote_id: path.quote_id,
-                    version: query.version,
-                },
-            )
-            .await?;
+    let response = RemoveQuoteUseCase::new(
+        procurement.repositories.clone(),
+        procurement.ports.clone(),
+        procurement.file_storage.clone(),
+    )
+    .handle(
+        &actor,
+        RemoveQuoteRequest {
+            request_id: path.id,
+            quote_id: path.quote_id,
+            version: query.version,
+        },
+    )
+    .await?;
     Ok(Json(PurchaseRequestBody::new(
         &response.data,
         &response.labels,

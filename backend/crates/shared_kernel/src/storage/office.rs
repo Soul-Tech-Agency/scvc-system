@@ -4,14 +4,15 @@
 use std::collections::HashSet;
 use std::io::{Cursor, Read};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
+use futures_util::StreamExt;
 use roxmltree::Document as Xml;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use zip::ZipArchive;
 
-use super::MediaType;
 use super::zip_directory::{declared_directory, read_u16, read_u32};
-use crate::error::{RepositoryError, UseCaseError};
+use super::{MediaType, StagedFile, UploadPurpose};
+use crate::error::{DomainError, RepositoryError, UseCaseError};
 use crate::nfe::depth;
 
 pub const MAX_ENTRIES: u64 = 2_000;
@@ -34,6 +35,40 @@ const WORD: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
 const EXCEL: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const ACTIVE_CONTENT: [&str; 4] = ["macroenabled", "vbaproject", "macrosheet", "activex"];
+
+/// A staged file whole in memory, with its type: a ZIP is told apart as Word or Excel, and anything
+/// else in it is refused with the purpose's text.
+pub async fn read_record_file(
+    purpose: UploadPurpose,
+    staged: &mut StagedFile,
+) -> Result<(MediaType, Bytes), UseCaseError> {
+    if staged.media_type != MediaType::Zip {
+        return Ok((staged.media_type, read(purpose, staged).await?));
+    }
+    let turn = office_turn().await?;
+    let bytes = read(purpose, staged).await?;
+    let media = office_type(&turn, bytes.clone()).await?;
+    Ok((media.ok_or_else(|| refused(purpose))?, bytes))
+}
+
+fn refused(purpose: UploadPurpose) -> DomainError {
+    DomainError::Invalid {
+        field: "file",
+        message: purpose.refused_message().to_string(),
+    }
+}
+
+async fn read(purpose: UploadPurpose, staged: &mut StagedFile) -> Result<Bytes, UseCaseError> {
+    let limit = purpose.max_bytes();
+    let mut bytes = BytesMut::new();
+    while let Some(chunk) = staged.body.next().await {
+        bytes.extend_from_slice(&chunk?);
+        if bytes.len() as u64 > limit {
+            return Err(refused(purpose).into());
+        }
+    }
+    Ok(bytes.freeze())
+}
 
 static FILES: Semaphore = Semaphore::const_new(FILES_AT_ONCE);
 

@@ -1,3 +1,5 @@
+mod quote_files;
+
 use std::collections::BTreeSet;
 
 use axum::body::{Body, to_bytes};
@@ -5,6 +7,7 @@ use axum::http::{Method, Request, StatusCode};
 use chrono::Datelike;
 use serde_json::{Value, json};
 use shared_kernel::events::{CompanyPurged, EventEnvelope, PurchaseRequestExpenseChanged};
+use shared_kernel::storage::{InMemoryFileStorage, InMemoryStagedUploads};
 use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -31,6 +34,8 @@ struct Api {
     members: Arc<FakeMemberDirectory>,
     tasks: Arc<FakeTaskDirectory>,
     expense_payments: Arc<FakeExpensePaymentDirectory>,
+    storage: Arc<InMemoryFileStorage>,
+    uploads: Arc<InMemoryStagedUploads>,
 }
 
 fn year() -> i32 {
@@ -57,6 +62,8 @@ async fn api(pool: &PgPool) -> Api {
     companies.named(company_id, "Fazenda Boa Vista");
     let tasks = Arc::new(FakeTaskDirectory::default());
     let expense_payments = Arc::new(FakeExpensePaymentDirectory::default());
+    let storage = Arc::new(InMemoryFileStorage::default());
+    let uploads = Arc::new(InMemoryStagedUploads::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -66,6 +73,8 @@ async fn api(pool: &PgPool) -> Api {
             companies,
             tasks.clone(),
             expense_payments.clone(),
+            storage.clone(),
+            uploads.clone(),
         ),
         company_id,
         owner_id,
@@ -74,6 +83,8 @@ async fn api(pool: &PgPool) -> Api {
         members,
         tasks,
         expense_payments,
+        storage,
+        uploads,
     }
 }
 
@@ -186,7 +197,7 @@ impl Api {
     }
 
     async fn deliver(&self, event_type: &str, envelope: &EventEnvelope) {
-        for subscriber in subscribers(self.pool.clone()) {
+        for subscriber in subscribers(self.pool.clone(), self.storage.clone()) {
             if subscriber.event_type() == event_type {
                 subscriber.handle(envelope).await.unwrap();
             }
@@ -1379,6 +1390,7 @@ async fn the_company_purge_deletes_everything_of_the_company(pool: PgPool) {
     for table in [
         "purchase_requests",
         "quotes",
+        "quote_files",
         "request_marks",
         "request_choices",
         "request_buys",
@@ -1425,7 +1437,7 @@ async fn every_route_is_in_the_open_api_document(pool: PgPool) {
         })
         .collect();
 
-    assert_eq!(operations.len(), 20);
+    assert_eq!(operations.len(), 25);
     assert!(
         operations
             .iter()
@@ -1783,7 +1795,9 @@ async fn every_operation_documents_the_responses_it_can_give(pool: PgPool) {
                 assert!(statuses.contains(&status), "{name} lacks {status}");
             }
             assert!(
-                statuses.contains(&"200") || statuses.contains(&"201"),
+                ["200", "201", "204"]
+                    .iter()
+                    .any(|status| statuses.contains(status)),
                 "{name} lacks its success"
             );
             if path.contains("{id}") {

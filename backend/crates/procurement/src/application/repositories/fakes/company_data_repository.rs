@@ -23,6 +23,7 @@ impl CompanyDataRepository for FakeProcurement {
                 .iter()
                 .map(|request| request.quotes().len() as i64)
                 .sum(),
+            quote_files: 0,
             request_marks: requests
                 .iter()
                 .filter(|request| request.mark().is_some())
