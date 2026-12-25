@@ -249,7 +249,9 @@ for (const { name, form, button, confirmation } of CONFIRMED) {
     await form.fill(page);
     await submitOf(page, form).click();
     await page.getByRole("button", { name: button }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expectFocusedAlert(page, LOST);
+    await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
 
     await submitOf(page, form).click();
     await expect(page.getByText(ALREADY_SAVED)).toBeVisible();

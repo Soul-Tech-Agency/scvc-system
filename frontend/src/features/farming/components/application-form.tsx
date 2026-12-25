@@ -813,6 +813,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
   const [status, setStatus] = useState("");
   const productNames = useRef(new Map<string, string>());
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
+  const canReadApplications = useCan("field_application:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadProducts = useCan("product:read");
@@ -1160,7 +1161,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
       render: () => (
         <>
           <EarlierRecordActions
-            href={FARMING_PATHS.applications}
+            href={canReadApplications ? FARMING_PATHS.applications : undefined}
             label="Ver aplicações"
             onRegisterAsNew={() => {
               renewKey();

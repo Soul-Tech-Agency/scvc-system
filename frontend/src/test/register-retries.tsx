@@ -15,7 +15,7 @@ import { aCompany, errorBody } from "./factories";
 import { http } from "./msw/http";
 import { server } from "./msw/server";
 import { router } from "./navigation";
-import { renderInCompany } from "./render";
+import { renderInCompany, restrictedTo } from "./render";
 
 export const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
@@ -103,6 +103,7 @@ export type RegisterCase = {
   submit: string;
   done: string;
   link: { name: string; href: string };
+  withoutList?: readonly string[];
   detail: string | null;
   repeated?: string;
   cached?: readonly unknown[];
@@ -250,6 +251,17 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await press(form.submit);
       await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
       expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+    });
+
+    it.runIf(form.withoutList)("offers no list to who can't open it", async () => {
+      const world = start();
+      open(form.page, restrictedTo(...(form.withoutList ?? [])));
+      await form.fill();
+      world.resent = true;
+      await press(form.submit);
+      await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
+      expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: form.link.name })).not.toBeInTheDocument();
     });
 
     it("tells the outcome in a toast when the form was left", async () => {

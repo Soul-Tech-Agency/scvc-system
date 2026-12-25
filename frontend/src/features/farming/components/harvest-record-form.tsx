@@ -306,6 +306,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
   const [status, setStatus] = useState("");
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   const [destinationName, setDestinationName] = useState<string | null>(null);
+  const canReadRecords = useCan("field_harvest:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadPartners = useCan("partner:read");
@@ -475,7 +476,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
       render: () => (
         <>
           <EarlierRecordActions
-            href={FARMING_PATHS.harvestRecords}
+            href={canReadRecords ? FARMING_PATHS.harvestRecords : undefined}
             label="Ver colheitas"
             onRegisterAsNew={() => {
               renewKey();

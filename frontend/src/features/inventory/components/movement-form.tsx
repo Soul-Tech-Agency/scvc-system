@@ -466,6 +466,7 @@ function MovementForm() {
   const [repeatAnother, setRepeatAnother] = useState(false);
   const confirmed = useRef<string | null>(null);
   const cleared = useRef("");
+  const canReadMovements = useCan("movement:read");
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadPartners = useCan("partner:read");
@@ -962,7 +963,7 @@ function MovementForm() {
 
   const earlierRecordActions = (
     <EarlierRecordActions
-      href={LIST_PATH}
+      href={canReadMovements ? LIST_PATH : undefined}
       label="Ver movimentos"
       onRegisterAsNew={() => {
         renewKey();

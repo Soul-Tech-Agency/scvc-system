@@ -42,6 +42,7 @@ const movement: RegisterCase = {
   submit: "Registrar saída",
   done: "Saída registrada.",
   link: { name: "Ver movimentos (abre em outra aba)", href: "/estoque/movimentos" },
+  withoutList: ["movement:create", "stock_balance:read", "product:read", "harvest:read", "partner:read"],
   detail: "/estoque/movimentos",
   list: "/estoque/movimentos",
   another: "Registrar e adicionar outro",

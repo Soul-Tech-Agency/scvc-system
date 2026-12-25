@@ -91,7 +91,7 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
       variant="default"
       onConfirm={handleConfirm}
       onCloseAutoFocus={(event) => {
-        if (failed.current) event.preventDefault();
+        if (failed.current && document.activeElement !== document.body) event.preventDefault();
         failed.current = false;
       }}
     />
