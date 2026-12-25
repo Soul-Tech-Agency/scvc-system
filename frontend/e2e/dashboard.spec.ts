@@ -102,12 +102,19 @@ const CHART_CARDS = [
   aChartCard("account_balance_by_month", { id: cardId(4), title: "Fora da tela" }),
 ];
 
-function chartHandlers(asked: string[]): Handlers {
+const LAST_CHARTS = [
+  aChartCard("withdrawals_by_month", { id: cardId(1), title: "Retiradas por mês · Soja", grid: { x: 0, y: 0, w: 8, h: 6 } }),
+  aChartCard("harvested_by_month", { id: cardId(2), title: "Colheita por mês · Soja", grid: { x: 0, y: 6, w: 8, h: 6 } }),
+  aChartCard("field_cost_per_hectare", { id: cardId(3), title: "Custo por hectare", grid: { x: 0, y: 12, w: 6, h: 5 } }),
+  aChartCard("field_yield_per_hectare", { id: cardId(4), title: "Produtividade", grid: { x: 6, y: 12, w: 6, h: 5 } }),
+];
+
+function chartHandlers(asked: string[], cards: readonly LayoutCard[] = CHART_CARDS): Handlers {
   return {
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: catalogWithCharts() } }),
     "POST /dashboard/charts/preview": (request) => {
       const body = request.postDataJSON() as { card_id?: string; card?: LayoutCard };
-      const card = body.card ?? CHART_CARDS.find(({ id }) => id === body.card_id);
+      const card = body.card ?? cards.find(({ id }) => id === body.card_id);
       asked.push(card?.id ?? "");
       const id = card?.kind === "chart" ? card.ready.chart : "money_in_and_out";
       return {
@@ -136,6 +143,31 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByText("Atualizado às 14:30", { exact: true })).toBeVisible();
     await expectClean(page);
   });
+
+  for (const width of [390, 1440]) {
+    test(`draws the withdrawals, the harvest and the fields at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, "/painel", LAST_CHARTS, owner, chartHandlers([], LAST_CHARTS));
+      const region = async (title: string) => {
+        const card = page.getByRole("region", { name: title, exact: true });
+        await card.scrollIntoViewIfNeeded();
+        await expect(card.getByText("Carregando gráfico…")).toHaveCount(0);
+        return card;
+      };
+      const thisMonth = (card: Awaited<ReturnType<typeof region>>) => card.getByRole("row").filter({ hasText: "(em andamento)" });
+      const bar = (card: Awaited<ReturnType<typeof region>>, name: string) => card.getByRole("listitem").filter({ hasText: name });
+
+      await expect(thisMonth(await region("Retiradas por mês · Soja"))).toContainText("120,50 sc");
+      const harvested = await region("Colheita por mês · Soja");
+      await expect(thisMonth(harvested)).toContainText("310,00 sc");
+      await expect(harvested.getByText("Soja · Todas as safras · Últimos 6 meses", { exact: true })).toBeVisible();
+      const cost = await region("Custo por hectare");
+      await expect(bar(cost, "Sede · Fazenda Exemplo")).toContainText("R$ 2.700,00/ha");
+      await expect(cost.getByText("Mais 2 talhões fora do gráfico.")).toBeVisible();
+      await expect(bar(await region("Produtividade"), "Talhão 3")).toContainText("68,42 sc/ha");
+      await expectClean(page);
+    });
+  }
 
   test("builds a chart with the keyboard", async ({ page }) => {
     await open(page, "/painel/novo", CHART_CARDS, owner, chartHandlers([]));
