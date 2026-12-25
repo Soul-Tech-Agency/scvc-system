@@ -22,7 +22,7 @@ function isCut(section: HTMLElement): boolean {
   if (!body) return false;
   const action = body.querySelector<HTMLElement>("[data-card-action]")?.offsetHeight ?? 0;
   const items = [...body.querySelectorAll<HTMLElement>("[data-card-item]")];
-  const needed = items.reduce((total, item) => total + item.offsetHeight, 0);
+  const needed = items.reduce((total, item) => total + Number(item.dataset.cardHeight ?? item.offsetHeight), 0);
   const clamped = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")];
   return (
     needed > body.clientHeight - action ||

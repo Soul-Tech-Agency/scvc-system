@@ -44,20 +44,15 @@ function LoadingBody({ card }: { card: Card }) {
   );
 }
 
-function StateBody({ card, value, catalog }: { card: Card; value: CardValue; catalog?: Catalog }) {
-  const { main, help } = stateText(card, value, catalog);
-  if (value.state === "division_by_zero") {
-    return (
-      <>
-        <p data-card-item="" className="text-3xl font-semibold">
-          <span aria-hidden="true">—</span>
-          <span className="sr-only">{CARD.noValue}</span>
-        </p>
-        <p data-card-item="">{main}</p>
-      </>
-    );
-  }
-  const Icon = STATE_ICONS[value.state] ?? TriangleAlert;
+export function StateLines({
+  icon: Icon,
+  main,
+  help = null,
+}: {
+  icon: LucideIcon;
+  main: string;
+  help?: string | null;
+}) {
   return (
     <>
       <div data-card-item="" className="flex items-start gap-2">
@@ -75,6 +70,22 @@ function StateBody({ card, value, catalog }: { card: Card; value: CardValue; cat
   );
 }
 
+function StateBody({ card, value, catalog }: { card: Card; value: CardValue; catalog?: Catalog }) {
+  const { main, help } = stateText(card, value, catalog);
+  if (value.state === "division_by_zero") {
+    return (
+      <>
+        <p data-card-item="" className="text-3xl font-semibold">
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">{CARD.noValue}</span>
+        </p>
+        <p data-card-item="">{main}</p>
+      </>
+    );
+  }
+  return <StateLines icon={STATE_ICONS[value.state] ?? TriangleAlert} main={main} help={help} />;
+}
+
 function Words({ card, value, catalog }: { card: Card; value: CardValue | undefined; catalog?: Catalog }) {
   const { readout, lines } = filterWords(card, value, catalog);
   return [readout, ...lines].filter(Boolean).map((line) => (
@@ -82,6 +93,41 @@ function Words({ card, value, catalog }: { card: Card; value: CardValue | undefi
       {line}
     </p>
   ));
+}
+
+export function stateAction(
+  state: CardValue["state"],
+  {
+    card,
+    canEdit,
+    onRetry,
+    retrying,
+  }: { card: Pick<Card, "id" | "title">; canEdit: boolean; onRetry?: () => void; retrying: boolean },
+) {
+  if (state === "unavailable" && canEdit) {
+    return (
+      <Button asChild variant="outline" size="sm" className="max-md:h-11">
+        <Link href={editCardPath(card.id)}>{CARD.edit}</Link>
+      </Button>
+    );
+  }
+  if (state === "failed" && onRetry) {
+    return (
+      <PendingButton
+        type="button"
+        variant="outline"
+        size="sm"
+        className="max-md:h-11"
+        pending={retrying}
+        pendingLabel={CARD.retrying}
+        aria-label={retrying ? undefined : CARD.retryName(card.title)}
+        onClick={onRetry}
+      >
+        {RETRY}
+      </PendingButton>
+    );
+  }
+  return null;
 }
 
 export type DashboardCardProps = {
@@ -124,33 +170,6 @@ export function DashboardCard({
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
 
-  const actionFor = (state: CardValue["state"]) => {
-    if (state === "unavailable" && canEdit) {
-      return (
-        <Button asChild variant="outline" size="sm" className="max-md:h-11">
-          <Link href={editCardPath(card.id)}>{CARD.edit}</Link>
-        </Button>
-      );
-    }
-    if (state === "failed" && onRetry) {
-      return (
-        <PendingButton
-          type="button"
-          variant="outline"
-          size="sm"
-          className="max-md:h-11"
-          pending={retrying}
-          pendingLabel={CARD.retrying}
-          aria-label={retrying ? undefined : CARD.retryName(card.title)}
-          onClick={onRetry}
-        >
-          {RETRY}
-        </PendingButton>
-      );
-    }
-    return null;
-  };
-
   return (
     <CardFrame
       id={card.id}
@@ -159,7 +178,7 @@ export function DashboardCard({
       busy={retrying}
       dimmed={dimmed}
       place={place}
-      action={shown && !isUnsupported ? actionFor(shown.state) : null}
+      action={shown && !isUnsupported ? stateAction(shown.state, { card, canEdit, onRetry, retrying }) : null}
     >
       {shown === null ? (
         <LoadingBody card={card} />

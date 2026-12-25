@@ -33,21 +33,21 @@ const REASONS: Record<NonNullable<CardValue["reason"]>["code"], true> = {
 const WARNINGS: Record<CardValue["warnings"][number]["code"], true> = { mixed_units: true };
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
-type Fields = Record<string, unknown>;
+export type Fields = Record<string, unknown>;
 
 export function isObject(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isOneOf(names: object, value: unknown): boolean {
+export function isOneOf(names: object, value: unknown): boolean {
   return typeof value === "string" && Object.hasOwn(names, value);
 }
 
-function isListOf(value: unknown, isKnown: (item: unknown) => boolean): value is unknown[] {
+export function isListOf(value: unknown, isKnown: (item: unknown) => boolean): value is unknown[] {
   return Array.isArray(value) && value.every(isKnown);
 }
 
-function isDecimal(value: unknown): boolean {
+export function isDecimal(value: unknown): boolean {
   return typeof value === "string" && DECIMAL.test(value);
 }
 
@@ -69,18 +69,21 @@ function isReason(reason: unknown): boolean {
   return isObject(reason) && isOneOf(REASONS, reason.code);
 }
 
-export function isKnownValue(answer: CardValue): boolean {
-  const { state, value, unit, lines, harvests, warnings, reason }: Fields = answer;
-  const hasLines = isListOf(lines, isLine);
-  const hasValue = isDecimal(value) && isUnit(unit);
+export function isKnownEnvelope({ state, value, unit, lines, harvests, warnings, reason }: Fields): boolean {
   return (
     isOneOf(STATES, state) &&
     isListOf(harvests, isHarvest) &&
     isListOf(warnings, isWarning) &&
-    (lines === null || hasLines) &&
+    (lines === null || isListOf(lines, isLine)) &&
     (value === null || isDecimal(value)) &&
     (unit === null || isUnit(unit)) &&
-    (reason === null || isReason(reason)) &&
-    (state !== "ok" || hasValue || (hasLines && lines.length > 0))
+    (reason === null || isReason(reason))
   );
+}
+
+export function isKnownValue(answer: CardValue): boolean {
+  const { state, value, unit, lines }: Fields = answer;
+  const hasValue = value !== null && unit !== null;
+  const hasLines = Array.isArray(lines) && lines.length > 0;
+  return isKnownEnvelope(answer) && (state !== "ok" || hasValue || hasLines);
 }

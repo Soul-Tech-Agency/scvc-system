@@ -37,6 +37,7 @@ export function CardFrame({
   dimmed = false,
   place,
   action,
+  details,
   children,
 }: {
   id: string;
@@ -46,11 +47,13 @@ export function CardFrame({
   dimmed?: boolean;
   place?: Place;
   action?: ReactNode;
+  details?: { content: ReactNode; always: boolean };
   children: ReactNode;
 }) {
   const titleId = cardTitleId(id);
   const [open, setOpen] = useState(false);
   const { ref, overflows } = useOverflow(place !== undefined);
+  const offersAll = overflows || details?.always === true;
   return (
     <section
       ref={ref}
@@ -85,7 +88,7 @@ export function CardFrame({
             data-card-content=""
             className={cn(
               "flex flex-col *:w-full *:shrink-0",
-              place && "lg:min-h-0 lg:flex-wrap lg:overflow-clip",
+              place && "lg:min-h-0 lg:flex-wrap lg:overflow-clip lg:has-[[data-card-height]]:grow",
             )}
           >
             {children}
@@ -97,7 +100,7 @@ export function CardFrame({
                   {action}
                 </div>
               ) : null}
-              {overflows || open ? (
+              {offersAll || open ? (
                 <DialogTrigger asChild>
                   <Button
                     type="button"
@@ -113,8 +116,9 @@ export function CardFrame({
             </div>
             <DialogContent
               aria-describedby={undefined}
+              className={cn(details && "sm:max-w-2xl")}
               onCloseAutoFocus={(event) => {
-                if (overflows) return;
+                if (offersAll) return;
                 event.preventDefault();
                 document.getElementById(titleId)?.focus();
               }}
@@ -122,7 +126,7 @@ export function CardFrame({
               <DialogHeader>
                 <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
               </DialogHeader>
-              <div className="flex flex-col text-sm">{children}</div>
+              <div className="flex flex-col text-sm">{details?.content ?? children}</div>
               {action ? <div>{action}</div> : null}
             </DialogContent>
           </Dialog>

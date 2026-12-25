@@ -1,3 +1,4 @@
+import type { CategoryKind, ChartId, ChartNote, SeriesKey } from "../api/chart-types";
 import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from "./limits";
 
 export const RETRY = "Tentar de novo";
@@ -112,6 +113,7 @@ export const CARD = {
   unavailable: "Este dado não está disponível agora.",
   unavailableHelp: "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card.",
   notFound: "Produto ou safra não encontrado.",
+  recordGone: "Este registro não existe mais. Edite o card.",
   noBoardPrice: (product: string | null) =>
     product ? `Falta a lousa de ${product}.` : "Falta a lousa de um produto.",
   noPricedPurchase: "Nenhuma compra com preço nesta safra.",
@@ -144,6 +146,69 @@ export const WORDS = {
   t: "Em toneladas",
   capacityTotal: "Total em reais",
   capacityOf: (product: string) => `Capacidade de ${product}, em sacas`,
+};
+
+const NO_MONEY_MOVED = "Nenhuma entrada ou saída neste período.";
+const NOTHING = "Nada neste período.";
+
+export const EMPTY_CHARTS: Record<ChartId, string> = {
+  money_in_and_out: NO_MONEY_MOVED,
+  account_balance_by_month: "Nenhuma conta cadastrada.",
+  open_by_due_month: "Nada em aberto para receber ou pagar.",
+  money_left_by_month: NO_MONEY_MOVED,
+  expected_cash: NOTHING,
+  overdue_by_delay: "Nenhuma conta vencida.",
+  expenses_by_month: "Nenhuma despesa paga neste período.",
+  category_by_month: NOTHING,
+};
+
+export const SERIES: Record<SeriesKey, string> = {
+  money_in: "Entradas",
+  money_out: "Saídas",
+  balance: "Saldo no fim do mês",
+  to_receive: "A receber",
+  to_pay: "A pagar",
+  left: "Sobra",
+  expected: "Caixa previsto",
+  expenses: "Despesas pagas",
+  category: "Valor",
+};
+
+export const CHART = {
+  loading: "Carregando gráfico…",
+  months: (count: number) => `Últimos ${count} meses`,
+  month: "Mês",
+  due: "Vencimento",
+  delay: "Atraso",
+  inProgress: "(em andamento)",
+  overdue: "Vencidos",
+  later: "Depois",
+  delays: { "30": "Até 30 dias", "60": "31 a 60 dias", "90": "61 a 90 dias", over_90: "Mais de 90 dias" },
+  noAccount: "Sem conta neste mês",
+  received: "Recebido",
+  paid: "Pago",
+  byMonth: (title: string, from: string, to: string) =>
+    `${title}, de ${from} a ${to}. Os valores estão na tabela abaixo.`,
+  byDue: (title: string) => `${title}, por mês de vencimento. Os valores estão na tabela abaixo.`,
+  byDelay: (title: string) => `${title}, por dias de atraso. Os valores estão na tabela abaixo.`,
+};
+
+export const OFFSETS: Record<CategoryKind, string> = {
+  expense: "Inclui contas quitadas sem sair dinheiro, como na troca por grão.",
+  income: "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.",
+};
+
+export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included">, string> = {
+  transfers_left_out: "Transferências entre as suas contas não entram.",
+  one_account: "Com uma conta só, as transferências contam como entrada ou saída.",
+  not_profit: "É o que entrou menos o que saiu das contas. Não é o lucro.",
+  expected_cash:
+    "Saldo de hoje mais o que há para receber, menos o que há para pagar. O que está vencido entra neste mês.",
+  payroll_hidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
+  payroll_left_out: "Contas de pessoal não entram neste gráfico.",
+  grain_and_withheld_left_out: "Compra de grão e impostos retidos não entram neste gráfico.",
+  money_dated_ahead:
+    "Há lançamento ou abertura de conta com data depois deste mês. Isso não entra neste gráfico.",
 };
 
 export const EDITOR = {

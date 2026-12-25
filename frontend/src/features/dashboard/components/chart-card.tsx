@@ -1,0 +1,269 @@
+"use client";
+
+import { Ban, Lock, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+
+import type { ChartCard as Card, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
+import { chartModel, columnCount, currentColumn, type ChartModel } from "../lib/chart-model";
+import { chartSentence, chartSubtitle, columnName, missingText, noteTexts, seriesName } from "../lib/chart-text";
+import { formatFigure } from "../lib/figure";
+import type { Place } from "../lib/grid/geometry";
+import { isKnownChartValue } from "../lib/known-chart";
+import { BUSY, CARD, CHART, CHART_NOTES, EMPTY_CHARTS } from "../lib/texts";
+import { useWidth } from "../lib/use-overflow";
+import { CardFrame } from "./card-frame";
+import { FigureLine, FigureNumber } from "./card-value";
+import { ChartPlot, Swatch } from "./chart-plot";
+import { ChartTable } from "./chart-table";
+import { stateAction, StateLines } from "./dashboard-card";
+import { UnsupportedBody } from "./unsupported-card";
+
+const SIDE_BY_SIDE = 560;
+const PLOT_HEIGHT = 128;
+const SMALL_PLOT_HEIGHT = 48;
+
+type Drawn = { card: Card; chart: ColumnsChart; names: ChartNames };
+
+function Line({ children }: { children: ReactNode }) {
+  return (
+    <p data-card-item="" className="text-sm wrap-anywhere text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+function Notes({ card, chart, names }: Drawn) {
+  return noteTexts(chart, card, names).map((note) => <Line key={note}>{note}</Line>);
+}
+
+function Subtitle({ card, names }: Pick<Drawn, "card" | "names">) {
+  const subtitle = chartSubtitle(card, names);
+  return subtitle ? <Line>{subtitle}</Line> : null;
+}
+
+function HiddenTable(drawn: Drawn) {
+  return (
+    <div className="sr-only">
+      <p>{chartSentence(drawn.card, drawn.chart)}</p>
+      <ChartTable {...drawn} />
+    </div>
+  );
+}
+
+function SmallChart(drawn: Drawn) {
+  const { card, chart, names } = drawn;
+  const current = currentColumn(chart.columns);
+  const column = chart.columns[current];
+  const isAlone = chart.series.length === 1;
+  const figures = chart.series.map(({ key, points }, index) => {
+    const point = points[current];
+    const name = seriesName(key, names);
+    if (point.value === null) {
+      return (
+        <li key={key} data-card-item="" className="w-full shrink-0 text-sm">
+          {isAlone ? null : `${name}: `}— <span className="text-muted-foreground">{missingText(point)}</span>
+        </li>
+      );
+    }
+    const figure = formatFigure(point.value, "brl", "auto");
+    if (isAlone) {
+      return (
+        <li key={key} className="w-full shrink-0">
+          <FigureNumber figure={figure} />
+        </li>
+      );
+    }
+    const label = (
+      <span className="inline-flex items-center gap-1.5">
+        <Swatch index={index} />
+        {name}
+      </span>
+    );
+    return <FigureLine key={key} name={label} figure={figure} />;
+  });
+  return (
+    <>
+      <Line>
+        {isAlone ? `${seriesName(chart.series[0].key, names)} · ` : null}
+        {columnName(column)}
+        {column.in_progress ? ` ${CHART.inProgress}` : null}
+      </Line>
+      <ul className="contents">{figures}</ul>
+      {chart.notes.includes("payroll_hidden") ? <Line>{CHART_NOTES.payroll_hidden}</Line> : null}
+      <div
+        data-card-item=""
+        data-card-height={SMALL_PLOT_HEIGHT}
+        className="relative flex flex-col pt-2 lg:grow lg:basis-12"
+      >
+        <ChartPlot chart={chart} current={current} bare className="h-16 lg:h-auto lg:min-h-0 lg:grow" />
+        <HiddenTable card={card} chart={chart} names={names} />
+      </div>
+    </>
+  );
+}
+
+function Legend({ chart, names }: Pick<Drawn, "chart" | "names">) {
+  if (chart.series.length < 2) return null;
+  return (
+    <div data-card-item="" aria-hidden="true" className="flex flex-wrap gap-x-4 pt-1 text-sm">
+      {chart.series.map(({ key }, index) => (
+        <span key={key} className="flex items-center gap-1.5">
+          <Swatch index={index} />
+          {seriesName(key, names)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function MediumChart(drawn: Drawn) {
+  return (
+    <>
+      <Subtitle {...drawn} />
+      <Legend {...drawn} />
+      <div
+        data-card-item=""
+        data-card-height={PLOT_HEIGHT}
+        className="relative flex flex-col py-2 lg:grow lg:basis-32"
+      >
+        <ChartPlot chart={drawn.chart} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
+        <HiddenTable {...drawn} />
+      </div>
+      <Notes {...drawn} />
+    </>
+  );
+}
+
+function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
+  const { ref, width } = useWidth<HTMLDivElement>();
+  const table = <ChartTable {...drawn} dense={fills} />;
+  return (
+    <>
+      <div ref={ref} />
+      <Subtitle {...drawn} />
+      {width !== null && width >= SIDE_BY_SIDE ? (
+        <div data-card-item="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
+          <div className="flex min-w-0 grow flex-col">
+            <ChartPlot chart={drawn.chart} className="min-h-28 grow" />
+          </div>
+          <div className="shrink-0">{table}</div>
+        </div>
+      ) : (
+        <>
+          <div
+            data-card-item=""
+            data-card-height={fills ? PLOT_HEIGHT : undefined}
+            className={cn("flex flex-col py-2", fills && "lg:grow lg:basis-32")}
+          >
+            <ChartPlot chart={drawn.chart} className={cn("h-37", fills && "lg:h-auto lg:min-h-0 lg:grow")} />
+          </div>
+          <div data-card-item="">{table}</div>
+        </>
+      )}
+      <Notes {...drawn} />
+    </>
+  );
+}
+
+function LoadingChart({ model }: { model: ChartModel }) {
+  return (
+    <div data-card-item="" data-card-height={SMALL_PLOT_HEIGHT} className="flex flex-col gap-2 lg:grow lg:basis-12">
+      <p className="text-sm text-muted-foreground">{CHART.loading}</p>
+      <Skeleton
+        className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", model === "chart_small" ? "h-24" : "h-52")}
+      />
+    </div>
+  );
+}
+
+export type ChartCardProps = {
+  card: Card;
+  place?: Place;
+  value?: ChartValue;
+  problem?: "failed" | "busy" | null;
+  names?: ChartNames;
+  dimmed?: boolean;
+  menu?: ReactNode;
+  onRetry?: () => void;
+  retrying?: boolean;
+  canEdit?: boolean;
+};
+
+export function ChartCard({
+  card,
+  place,
+  value,
+  problem = null,
+  names = {},
+  dimmed = false,
+  menu,
+  onRetry,
+  retrying = false,
+  canEdit = false,
+}: ChartCardProps) {
+  const isKnown = value === undefined || isKnownChartValue(card, value);
+  const model = place && isKnown ? chartModel(place, columnCount(card.ready), card.model) : "chart_table";
+  const state = problem ? "failed" : value?.state;
+  const chart = !problem && isKnown && state === "ok" ? value?.chart : null;
+  const drawn = chart && !chart.empty ? { card, chart, names } : null;
+
+  const body = () => {
+    if (problem) return <StateLines icon={TriangleAlert} main={problem === "busy" ? BUSY : CARD.failed} />;
+    if (!value) return <LoadingChart model={model} />;
+    if (!isKnown) return <UnsupportedBody />;
+    if (drawn && model === "chart_small") return <SmallChart {...drawn} />;
+    if (drawn && model === "chart") return <MediumChart {...drawn} />;
+    if (drawn) {
+      return (
+        <>
+          <p className="sr-only">{chartSentence(card, drawn.chart)}</p>
+          <WholeChart {...drawn} fills={place !== undefined} />
+        </>
+      );
+    }
+    if (chart) {
+      return (
+        <>
+          <p data-card-item="">{EMPTY_CHARTS[card.ready.chart]}</p>
+          <Subtitle card={card} names={names} />
+          <Notes card={card} chart={chart} names={names} />
+        </>
+      );
+    }
+    if (state === "no_permission") {
+      return <StateLines icon={Lock} main={CARD.noPermission} help={CARD.noPermissionHelp} />;
+    }
+    if (state === "unavailable") return <StateLines icon={Ban} main={CARD.recordGone} />;
+    return <StateLines icon={TriangleAlert} main={CARD.failed} />;
+  };
+
+  return (
+    <CardFrame
+      id={card.id}
+      title={card.title}
+      menu={menu}
+      busy={retrying || (!value && !problem)}
+      dimmed={dimmed}
+      place={place}
+      action={state && isKnown ? stateAction(state, { card, canEdit, onRetry, retrying }) : null}
+      details={
+        drawn
+          ? {
+              always: place !== undefined && model !== "chart_table",
+              content: (
+                <>
+                  <p className="sr-only">{chartSentence(card, drawn.chart)}</p>
+                  <WholeChart {...drawn} />
+                </>
+              ),
+            }
+          : undefined
+      }
+    >
+      {body()}
+    </CardFrame>
+  );
+}

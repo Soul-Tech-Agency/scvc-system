@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { TooLargeValue } from "@/components/shared/too-large-value";
 import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -32,7 +34,7 @@ function widthOf({ text, isTooLarge }: Figure, fontSize: number): number {
   return isTooLarge ? 0 : text.length * CHARACTER_WIDTH * fontSize;
 }
 
-function FigureNumber({ figure }: { figure: Figure }) {
+export function FigureNumber({ figure }: { figure: Figure }) {
   const { ref, width } = useWidth<HTMLParagraphElement>();
   const needs = widthOf(figure, SMALLEST_TEXT);
   const narrow = width !== null && width < needs;
@@ -51,7 +53,7 @@ function FigureNumber({ figure }: { figure: Figure }) {
   );
 }
 
-function FigureLine({ name, figure }: { name: string; figure: Figure }) {
+export function FigureLine({ name, figure }: { name: ReactNode; figure: Figure }) {
   const { ref, width } = useWidth<HTMLLIElement>();
   const needs = widthOf(figure, LINE_TEXT);
   return (

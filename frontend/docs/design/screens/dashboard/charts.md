@@ -1,0 +1,38 @@
+# Money charts by month
+
+**Not a route.** The body of a chart card on the grid (`card.md` has the frame, the states and "Ver tudo"). **Backlog:** #80 G8. Rules: `docs/product/features/custom-dashboard-grid.md` ("Models by size", AC-97, AC-98), `docs/product/features/custom-dashboard.md` (AC-30 to AC-48) and `docs/adr/0030-custom-dashboard.md` (D13).
+
+The component takes the answer of `POST /dashboard/charts/preview` and the cells of the card. It is not on the page yet. Bars ("Maiores", "Barras") are G9.
+
+## Models
+
+| Model | From | Shows, in this order |
+|---|---|---|
+| Resumido (`chart_small`) | 4 × 3 | the month, the value of each series, "Sem os gastos com pessoal…" when the answer has it, small columns |
+| Gráfico (`chart`) | 6 × 4; more than 8 columns need 8 of width | account and months, names of the series, columns with the scale and the months, notes |
+| Gráfico e tabela (`chart_table`) | 8 × 6 | account and months, columns, table, notes; from 560 px inside the card the table goes beside the columns |
+
+- The richest model that fits, or the member's choice while it fits. A name this version does not know is automatic. Below 1024 px the card keeps the model of its cells and grows.
+- The month of "Resumido" is the one in progress; in a chart of what falls due, the first month; in "Contas vencidas por atraso", the first column ("Até 30 dias").
+- "Resumido" and "Gráfico" always offer "Ver tudo": columns, table and notes. "Gráfico e tabela" offers it only when something does not fit.
+
+## Drawing
+
+- Plain HTML and CSS, `aria-hidden`, no animation. The first series is solid (`--chart-1`), the second hatched with a border (`--chart-2`): color is never the only difference.
+- The scale ends at a round number and always has zero. Negative values go down from the zero line and are written with the minus sign.
+- **Zero** is a thin line on the zero line and "R$ 0,00" in the table. **A missing month** is "—" in the drawing, and "—" with its reason in the table.
+- The month in progress has a muted background, a bold name and "(em andamento)" in the table.
+- Every number written comes from the answer. Only the heights and the ends of the scale are calculated on the screen.
+
+## Accessibility
+
+The table of values is always there for a screen reader, after one sentence about the chart. "Ver tudo" is reached by keyboard and returns the focus. At 360 px a wide value breaks after "R$", never inside the number.
+
+## Texts that wait for approval
+
+| Where | Text |
+|---|---|
+| Resumido, one series | {série} · {mês}, as in "Sobra · dez/26 (em andamento)" |
+| Category whose kind cannot be read | Valor |
+| Nothing in "Caixa previsto por mês" or in a category | Nada neste período. |
+| Account or category gone | Este registro não existe mais. Edite o card. |
