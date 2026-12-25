@@ -13,6 +13,11 @@ export const CARD_TEXTS = {
   numberHelp: "Nunca digite o número inteiro, o código de segurança nem a validade.",
   accountHelp: "Trocar a conta vale só para os próximos pagamentos.",
   payWith: "Pagar com",
+  installments: "Parcelas no cartão",
+  purchase: "Compra com",
+  overLimit: "Esta compra passa do limite do cartão.",
+  purchaseBills: "Faturas da compra",
+  purchaseRefused: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.",
   accountsGroup: "Contas",
   chooseAccountOrCard: "Escolha a conta ou o cartão",
   noBankAccount: "Nenhuma conta do tipo Banco encontrada.",
@@ -64,6 +69,35 @@ export function debitedFrom(account: string): string {
 
 export function withCard(name: string): string {
   return `Com ${name}`;
+}
+
+export function withCardInstallments(name: string, installments: number): string {
+  return installments > 1 ? `${withCard(name)}, em ${installments} parcelas` : withCard(name);
+}
+
+export function paidOnCardText(card: string, settlement: { amount: number; installments: number }, total: number): string {
+  const text = withCardInstallments(card, settlement.installments);
+  return settlement.amount < total ? `${formatMoney(settlement.amount)} ${text.replace("Com", "com")}` : text;
+}
+
+export function owedOnCard(owed: number): string {
+  return `Crédito · total devido ${formatMoney(owed)}`;
+}
+
+export function entersBillText(dueOn: string): string {
+  return `Entra na fatura que vence em ${formatCalendarDate(dueOn)}.`;
+}
+
+export function purchaseBillText(installment: number, count: number, dueOn: string, amount: number): string {
+  return `${installment} de ${count} · fatura que vence em ${formatCalendarDate(dueOn)} · ${formatMoney(amount)}`;
+}
+
+export function reopensBillText(amount: number): string {
+  return `Esta fatura já foi paga. A compra vai deixar ${formatMoney(amount)} em aberto nela.`;
+}
+
+export function reversePurchaseText(name: string, installment: number): string {
+  return `A compra sai das faturas de ${name} e continua nelas como estornada, fora do total. A parcela ${installment} volta a ficar em aberto. A baixa continua no registro de alterações.`;
 }
 
 export function cardNumberText(card: { brand: string; last_digits: string }): string {

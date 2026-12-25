@@ -14,6 +14,7 @@ import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
@@ -54,7 +55,7 @@ import {
   type Settlement,
 } from "../api/settlements";
 import { titleQueryOptions, type Installment, type Title } from "../api/titles";
-import { CARD_TEXTS } from "../lib/card-texts";
+import { CARD_TEXTS, reversePurchaseText } from "../lib/card-texts";
 import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
@@ -66,6 +67,7 @@ import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
+  cardInstallmentsOf,
   settlementFormSchema,
   settlementNet,
   type SettlementFormInput,
@@ -101,6 +103,7 @@ import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
+import { CardPurchasePreview } from "./card-purchase-preview";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
 export const SETTLEMENT_TEXTS = {
@@ -145,6 +148,8 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     network: "alert",
     account_not_offered: "account",
     card_account_changed: "account",
+    card_has_bills: "account",
+    card_before_start: "date",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
     [PERIOD_CLOSED]: "alert",
@@ -157,6 +162,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     discount: "discount",
     account_id: "account",
     card_id: "account",
+    installments: "cardInstallments",
     installment_number: "installment",
   },
 };
@@ -248,7 +254,8 @@ function SettlementForm({
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
   const cards = useCards({ enabled: canReadAccounts, companyId: upload.companyId });
-  const cardRows = cards.data?.data ?? [];
+  const everyCard = cards.data?.data;
+  const cardRows = (everyCard ?? []).filter((card) => kind === "payable" || card.credit === null);
   const withCards = cardRows.length > 0;
   const open = openInstallments(title);
   const first = open.find((installment) => installment.number === startOn) ?? open[0] ?? null;
@@ -257,8 +264,13 @@ function SettlementForm({
     return (number: number) => byNumber.get(number) ?? null;
   }, [title.installments]);
   const schema = useMemo(
-    () => settlementFormSchema({ owedOf, direction: texts.direction, withCards }),
-    [owedOf, texts.direction, withCards],
+    () => settlementFormSchema({
+        owedOf,
+        direction: texts.direction,
+        withCards,
+        isCreditCard: (choice) => everyCard?.some((card) => card.id === choice && card.credit !== null) ?? false,
+      }),
+    [owedOf, texts.direction, withCards, everyCard],
   );
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
@@ -271,6 +283,7 @@ function SettlementForm({
       date: today,
       interest: 0,
       discount: 0,
+      cardInstallments: "1",
     },
   });
   const values = useWatch({ control: form.control });
@@ -285,8 +298,9 @@ function SettlementForm({
   };
   const [conflict, setConflict] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
-  const list = accounts.data?.data ?? [];
-  const accountCount = accounts.data ? accounts.data.meta.total : null;
+  const listed = accounts.data?.data ?? [];
+  const list = listed.filter((each) => !each.has_bills);
+  const accountCount = accounts.data ? accounts.data.meta.total - (listed.length - list.length) : null;
   const onlyAccount = accountCount === 1 && !cards.isPending && cardRows.length === 0 ? (list[0]?.id ?? null) : null;
   const chosen = open.find((installment) => String(installment.number) === values.installment) ?? null;
   const amount = typeof values.amount === "number" ? values.amount : null;
@@ -301,6 +315,8 @@ function SettlementForm({
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
       : undefined;
   const cardChoice = cardRows.find((card) => card.id === values.account) ?? null;
+  const credit = cardChoice?.credit ?? null;
+  const cardInstallments = cardInstallmentsOf(values.cardInstallments);
   const account = list.find((each) => each.id === values.account) ?? null;
   const offeredSettled = !mayUseOffered || (!offeredRows.isPending && !offeredRows.isFetching);
   const staleAccount =
@@ -434,8 +450,9 @@ function SettlementForm({
         answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
-        account_id: cardChoice?.bank_account_id ?? valid.account,
+        account_id: credit?.account_id ?? cardChoice?.bank_account_id ?? valid.account,
         ...(cardChoice ? { card_id: cardChoice.id } : {}),
+        ...(credit ? { installments: valid.cardInstallments } : {}),
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
@@ -569,6 +586,7 @@ function SettlementForm({
                 ref={field.ref}
                 offered={allowOffered}
                 cards
+                creditCards={kind === "payable"}
                 companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {
@@ -579,6 +597,23 @@ function SettlementForm({
               />
             )}
           />
+          {credit ? (
+            <FormField
+              control={form.control}
+              name="cardInstallments"
+              label={CARD_TEXTS.installments}
+              render={({ field, controlProps }) => (
+                <Input
+                  {...controlProps}
+                  {...field}
+                  value={field.value ?? ""}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className="tabular-nums sm:max-w-32"
+                />
+              )}
+            />
+          ) : null}
           {offeredChoice ? (
             <div className="flex flex-col gap-2">
               <Alert variant="info" role="note">
@@ -682,9 +717,19 @@ function SettlementForm({
             </CollapsibleContent>
           </Collapsible>
           {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
+          {credit && cardChoice && cardInstallments !== null && values.date && net > 0 ? (
+            <CardPurchasePreview
+              cardId={cardChoice.id}
+              available={credit.available}
+              amount={net}
+              settledOn={values.date}
+              installments={cardInstallments}
+              companyId={upload.companyId}
+            />
+          ) : null}
           <NetLine
-            label={texts.net}
-            accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (cardChoice?.bank_account_name ?? account?.name ?? null)}
+            label={credit ? CARD_TEXTS.purchase : texts.net}
+            accountName={credit ? (cardChoice?.name ?? null) : offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (cardChoice?.bank_account_name ?? account?.name ?? null)}
             net={net}
           />
           <DialogFooter>
@@ -820,11 +865,13 @@ export function reverseOffsetDescription(settlement: Pick<Settlement, "amount">)
 }
 
 export function reverseSettlementDescription(
-  settlement: Pick<Settlement, "account_name" | "installment_number">,
+  settlement: Pick<Settlement, "account_name" | "installment_number" | "card">,
   undone: boolean,
 ): string {
   const account = settlement.account_name ? `da conta ${settlement.account_name}` : "de uma conta removida";
-  const sentence = `A baixa é desfeita e o lançamento dela sai ${account}. A parcela ${settlement.installment_number} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+  const sentence = settlement.card?.kind === "credit"
+    ? reversePurchaseText(settlement.card.name, settlement.installment_number)
+    : `A baixa é desfeita e o lançamento dela sai ${account}. A parcela ${settlement.installment_number} volta a ficar em aberto. A baixa continua no registro de alterações.`;
   return undone ? `${sentence} ${SETTLEMENT_TEXTS.afterReverseOfUndone}` : sentence;
 }
 
@@ -881,7 +928,7 @@ export function ReverseSettlementDialog({
       }
       confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict"]}
+      codes={["conflict", "card_bill_has_payment", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
           <Button

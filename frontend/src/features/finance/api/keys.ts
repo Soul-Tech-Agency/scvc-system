@@ -59,11 +59,15 @@ export const removedAccountKeys = {
     [FINANCE_SCOPE, "accounts", "removed", companyId ?? null, params] as const,
 };
 export const cardKeys = resourceKeys<CardListParams>("cards");
+export type CardPurchaseParams = { amount: number; settled_on: string; installments: number };
+
 export const cardBillKeys = {
   all: [FINANCE_SCOPE, "card-bills"] as const,
   ofCard: (cardId: string, params: CardBillListParams) =>
     [FINANCE_SCOPE, "card-bills", "list", cardId, params] as const,
   detail: (id: string) => [FINANCE_SCOPE, "card-bills", "detail", id] as const,
+  ofPurchase: (cardId: string, params: CardPurchaseParams) =>
+    [FINANCE_SCOPE, "card-bills", "purchase", cardId, params] as const,
 };
 export const transactionKeys = resourceKeys<TransactionListParams>("transactions");
 export const categoryKeys = resourceKeys<CategoryListParams>("categories");

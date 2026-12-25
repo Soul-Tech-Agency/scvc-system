@@ -5,7 +5,7 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
-import { cardBillKeys, financeKeys, inCompany, type CardBillListParams } from "./keys";
+import { cardBillKeys, financeKeys, inCompany, type CardBillListParams, type CardPurchaseParams } from "./keys";
 
 export type CardBill = components["schemas"]["CardBillData"];
 export type CardBillDetail = components["schemas"]["CardBillDetailData"];
@@ -107,5 +107,20 @@ export function useUndoCardBillPayment(companyId?: string) {
     mutationFn: (id: string) => undoCardBillPayment(id, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
+  });
+}
+
+export function useCardPurchaseBills(cardId: string, params: CardPurchaseParams, companyId?: string) {
+  return useQuery({
+    queryKey: inCompany(cardBillKeys.ofPurchase(cardId, params), companyId),
+    queryFn: async ({ signal }) =>
+      dataOf(
+        await api.GET("/cards/{id}/purchase-bills", {
+          params: { path: { id: cardId }, query: params },
+          signal,
+          headers: companyHeaders(companyId),
+        }),
+      ).data,
+    retry: false,
   });
 }
