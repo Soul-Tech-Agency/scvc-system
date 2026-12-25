@@ -146,6 +146,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
   const views = useRef(new Set<FigureView>());
   const first = useRef(initial);
   const props = useRef(current);
+  const copied = useRef<{ text: string; pieces: FormulaPiece[] } | null>(null);
 
   useEffect(() => {
     const { infoOf } = props.current;
@@ -195,15 +196,28 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
       handleKeyDown: (_, event) => props.current.onKey(event.key) || event.key === "Enter",
       handlePaste: (_, event) => {
         const text = cleanText(event.clipboardData?.getData("text/plain") ?? "");
-        const { from } = editor.state.selection;
+        const { from, to } = editor.state.selection;
         const hasStart = editor.state.doc.textBetween(0, from, "", "x").trim() === "=";
-        const pasted = hasStart ? text.replace(/^\s*=\s*/, "") : text;
-        if (pasted) editor.dispatch(editor.state.tr.insertText(pasted).setMeta("paste", true).scrollIntoView());
+        const [head, ...rest] = copied.current?.text === text ? copied.current.pieces : [text];
+        const pasted = [hasStart && typeof head === "string" ? head.replace(/^\s*=\s*/, "") : head, ...rest]
+          .filter((piece) => piece !== "")
+          .map(pieceNode);
+        if (pasted.length === 0) return true;
+        const { tr } = editor.state;
+        tr.replaceWith(from, to, pasted);
+        const end = from + pasted.reduce((size, node) => size + node.nodeSize, 0);
+        tr.setSelection(TextSelection.create(tr.doc, end));
+        editor.dispatch(tr.setMeta("paste", true).scrollIntoView());
         return true;
       },
       handleDrop: () => true,
       clipboardSerializer: plainTextSerializer(nameOf),
-      clipboardTextSerializer: (slice) => formulaPlainText(toPieces(slice.content), nameOf),
+      clipboardTextSerializer: (slice) => {
+        const pieces = toPieces(slice.content);
+        const text = formulaPlainText(pieces, nameOf);
+        copied.current = { text: cleanText(text), pieces };
+        return text;
+      },
       dispatchTransaction: (transaction) => {
         const before = editor.state;
         editor.updateState(before.apply(transaction));

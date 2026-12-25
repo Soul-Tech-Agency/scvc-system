@@ -53,7 +53,13 @@ describe("a formula that uses another card", () => {
       start: 3,
       end: 16,
     });
-    expect(parse(`=[${text(1)}]`, board(cards)).ok).toBe(false);
+    const repeated = "Há mais de um card com este título. Escolha o card na lista.";
+    expect(errorOf(`=[${text(1)}]`, board(cards)).message).toBe(repeated);
+
+    const same = [...cards, card(4, "Caixa (posição 1)")];
+    expect(errorOf("=[Card: Caixa (posição 1)]", board(same)).message).toBe(repeated);
+    expect(figureInfo({ card: cardId(4) }, catalog, READABLE, same).text).toBe("Card: Caixa (posição 1) (posição 4)");
+    expect(errorOf("=[Card: Folga", board(same)).message).toMatch(/^Não conheço/);
   });
 
   it("follows a new title and says when the card was removed", () => {
@@ -132,6 +138,18 @@ describe("the cards of the list", () => {
       ["Card: Caixa (posição 2)", expect.stringMatching(/^R\$\s10,00$/), use(1)],
       ["Card: Caixa (posição 3)", undefined, use(2)],
     ]);
+  });
+
+  it("leaves out a card that is over the limits by itself", () => {
+    const over = [card(1, "Limite", many(12)), card(2, "Números", many(13)), card(3, "Fundo", deep(24)), card(4, "Níveis", deep(25))];
+    expect(usableCards(board(over), catalog).map(({ title }) => title)).toEqual(["Limite", "Fundo"]);
+  });
+
+  it("shows no value for a saved card that uses an unsaved one", () => {
+    const chain = [card(1, "Mudado"), card(2, "Usa", use(1)), card(3, "Outro")];
+    const values = [1, 2, 3].map((position) => aValue({ id: cardId(position), value: "10.00" }));
+    const options = suggestionsFor({ kind: "metric" }, "card", catalog, true, board(chain, { values, unsaved: [cardId(1)] }));
+    expect(options.map(({ detail }) => detail)).toEqual([undefined, undefined, expect.stringContaining("10,00")]);
   });
 
   it("finds who uses a card, and the unsaved cards that a formula needs", () => {
