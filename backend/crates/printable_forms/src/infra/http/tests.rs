@@ -642,7 +642,8 @@ async fn a_template_with_a_draft_this_release_cannot_read_opens_but_is_never_edi
     let edited = api
         .call(As::Manager, Method::POST, &format!("{uri}/draft"), None)
         .await;
-    assert_eq!(edited.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(edited.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(edited.body["error"]["code"], "template_newer_format");
 }
 
 #[sqlx::test(migrations = false)]

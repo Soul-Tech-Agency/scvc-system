@@ -261,7 +261,6 @@ async fn a_converted_document_keeps_the_page_of_every_block() {
         "heading_moved_to_next_page",
         "list_across_pages",
         "paragraph_across_pages",
-        "signatures_moved_to_next_page",
         "ten_pages",
     ] {
         let definition = first_layout_definition(case);
@@ -270,6 +269,19 @@ async fn a_converted_document_keeps_the_page_of_every_block() {
         assert_eq!(first.page_count, designed.page_count, "{case}");
         assert_eq!(first.metadata, designed.metadata, "{case}");
     }
+}
+
+#[tokio::test]
+async fn a_converted_document_takes_its_last_text_to_the_page_of_the_signatures() {
+    let definition = first_layout_definition("signatures_moved_to_next_page");
+    let last = definition.body.len() - 1;
+    let first = rendered(&tree(&definition)).await;
+    let designed = rendered(&tree(&definition.into_designed())).await;
+    assert_eq!((first.page_count, designed.page_count), (2, 2));
+    assert_eq!(page_of(&first, json!(last)), 1);
+    assert_eq!(page_of(&designed, json!(last)), 2);
+    assert_eq!(page_of(&designed, json!(last - 1)), 1);
+    assert_eq!(page_of(&designed, json!("signatures")), 2);
 }
 
 #[test]
@@ -385,7 +397,7 @@ async fn the_place_and_date_stay_with_the_signatures_in_every_style() {
                 page_of(&rendered, json!("signatures")),
                 "{preset:?} {count}"
             );
-            moved |= date == 2 && page_of(&rendered, json!(count)) == 1;
+            moved |= date == 2 && page_of(&rendered, json!(count - 1)) == 1;
         }
         assert!(moved, "{preset:?}");
     }
@@ -429,7 +441,7 @@ fn the_page_of_the_signatures_holds_the_end_of_the_text() {
         for (last, whole) in last_texts() {
             let mut split = false;
             let mut alone = false;
-            for count in 12..36 {
+            for count in 12..52 {
                 let definition = ending(count, last.clone(), count % 2 == 0, preset);
                 let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
                 let page = |word: &str| pages.iter().position(|page| page.contains(word)).unwrap();
