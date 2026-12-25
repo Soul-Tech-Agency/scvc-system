@@ -28,6 +28,7 @@ const task = aTask({ id: "task-1", number: 12, title: "Cotação das câmeras", 
 const notMine = { ...task, caller_is_responsible: false };
 
 type Answer = () => Response | Promise<Response>;
+type Row = { status: string };
 const page = (rows: unknown[]) => HttpResponse.json({ data: rows, meta: { page: 1, per_page: 100, total: rows.length } });
 const withOpen: Answer = () => page([{ ...cameras(), quotes: undefined, quotes_count: null }, { ...cameras({ id: "r2", number: "019/2026", status: "bought" }), quotes_count: 3 }]);
 const failing: Answer = () => HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
@@ -44,9 +45,13 @@ function serve(answer: Answer, shown = task) {
       response(200).json(wire({ data: [shown], meta: pageMeta(new URL(request.url).searchParams, 1) })),
     ),
     http.get("/tasks/summary", ({ response }) => response(200).json(wire({ data: aSummary() }))),
-    mswHttp.get(`${API_URL}/purchase-requests`, ({ request }) => {
-      asked.push(new URL(request.url).search);
-      return answer();
+    mswHttp.get(`${API_URL}/purchase-requests`, async ({ request }) => {
+      const search = new URL(request.url).searchParams;
+      asked.push(search.toString());
+      const answered = await answer();
+      if (!answered.ok) return answered;
+      const { data } = (await answered.json()) as { data: Row[] };
+      return page(data.filter((row) => search.get("status")?.split(",").includes(row.status)));
     }),
   );
   return asked;
@@ -90,7 +95,7 @@ describe("ending a task with purchases (AC-13)", () => {
     expect(await dialog.findByText(OPEN_TEXT)).toBeInTheDocument();
     expect(dialog.queryByText(/019\/2026/)).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
-    expect(asked[0]).toBe("?task_id=task-1&per_page=100");
+    expect(asked).toContain(new URLSearchParams({ task_id: "task-1", per_page: "100", status: "waiting,quoting,awaiting_approval,approved,rejected" }).toString());
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
   });
 

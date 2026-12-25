@@ -613,7 +613,8 @@ export function RemoveQuoteDialog({
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       cancelLabel={BACK_LABEL}
-      codes={["conflict", "purchase_request_choice_made", "purchase_request_bought", "purchase_request_canceled"]}
+      codes={["purchase_request_choice_made", "purchase_request_bought", "purchase_request_canceled"]}
+      blockingCodes={{ conflict: null }}
       onError={(error) => {
         if (isApiError(error) && (error.status === 404 || error.code === "conflict")) onRefresh();
       }}

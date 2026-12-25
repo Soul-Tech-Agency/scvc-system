@@ -116,7 +116,7 @@ describe("PayableCreateView", () => {
   });
 
   it.each([
-    ["another amount", () => HttpResponse.json({ data: bought({ version: 9, choice: aChoice({ quote_id: "cam-a", store_name: "Loja A", amount: 999900 }) }) }), null],
+    ["the same purchase in another version", () => HttpResponse.json({ data: bought({ version: 9 }) }), null],
     ["the expense recorded by someone else", () => HttpResponse.json({ data: bought({ version: 9, pending_expense: false }) }), "Este pedido já tem despesa lançada"],
     ["the purchase undone", () => HttpResponse.json({ data: cameras({ version: 9 }) }), "O pedido ainda não foi comprado"],
     ["no permission any more", () => HttpResponse.json(errorJson("forbidden", "Você não tem permissão para esta ação."), { status: 403 }), null],
@@ -150,6 +150,79 @@ describe("PayableCreateView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ purchase_request_id: "request-20", description: "Câmeras do pátio" });
+  });
+
+  const again = (overrides: Partial<PurchaseRequest> = {}) =>
+    bought({
+      version: 9,
+      choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 999900 }),
+      bought: { bought_on: "2026-10-20", bought_by: "Ana" },
+      ...overrides,
+    });
+  const CHANGED = "O pedido mudou enquanto você preenchia";
+  const submit = () => screen.getByRole("button", { name: "Registrar conta a pagar" });
+
+  async function openChanged(next: PurchaseRequest) {
+    serveRequest(bought());
+    const bodies = setup();
+    const { queryClient } = open();
+    const read = async (request: PurchaseRequest) => {
+      serveRequest(request);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-20") });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    };
+    await fill();
+    await read(next);
+    return { bodies, read };
+  }
+
+  it.each([
+    ["amount", again({ choice: aChoice({ quote_id: "cam-a", store_name: "Loja A", amount: 999900 }), bought: bought().bought }), /Comprado: Loja A, R\$ 9\.999,00, em 14\/10\/2026\.$/],
+    ["store", again({ choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 208000 }), bought: bought().bought }), /Comprado: Loja B, R\$ 2\.080,00, em 14\/10\/2026\.$/],
+    ["date", again({ choice: bought().choice }), /Comprado: Loja A, R\$ 2\.080,00, em 20\/10\/2026\.$/],
+  ])("warns and holds the registration when the purchase was redone with another %s", async (_name, next, now) => {
+    const { bodies } = await openChanged(next);
+    const alert = within((await screen.findByText(CHANGED)).closest("[role=alert]") as HTMLElement);
+    expect(alert.getByText(now)).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "{Enter}");
+    expect(bodies).toEqual([]);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("takes the new amount, store and date into the fields", async () => {
+    const { bodies } = await openChanged(again());
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("9.999,00");
+    expect(screen.getByText(/a loja foi «Loja B»/)).toBeInTheDocument();
+    await userEvent.click(submit());
+    expect(await screen.findByText("Escolha o parceiro.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await fill();
+    await userEvent.click(submit());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      purchase_request_id: "request-20",
+      partner_id: PARTNER_ID,
+      installments: [{ due_on: "2026-10-20", amount: 999900 }],
+    });
+  });
+
+  it("registers the old values only after the choice to keep them, and asks again at another change", async () => {
+    const { bodies, read } = await openChanged(again());
+    await userEvent.click(await screen.findByRole("button", { name: "Manter o que digitei" }));
+    expect(screen.getByText("Você manteve o que está no formulário.")).toBeInTheDocument();
+    expect(submit()).toBeEnabled();
+    await read(again({ version: 11, bought: { bought_on: "2026-10-21", bought_by: "Ana" } }));
+    expect(submit()).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Manter o que digitei" }));
+    await userEvent.click(submit());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ partner_id: PARTNER_ID, installments: [{ due_on: "2026-10-14", amount: 208000 }] });
   });
 
   it("keeps the form and the link when the permission to read the request is taken away", async () => {

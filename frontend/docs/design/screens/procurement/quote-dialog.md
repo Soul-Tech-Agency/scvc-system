@@ -85,7 +85,7 @@ Every call answers the whole request.
 | Submitting | "Salvando…" with `Spinner`; the fields disabled; "Voltar" disabled |
 | 422 `invalid` | the API's message under the field in `field` (`store_name`, `product_unit_price`, `service_unit_price`) |
 | 422 `purchase_request_choice_made`, `purchase_request_bought`, `purchase_request_canceled` (the request changed while the dialog was open) | `Alert` destructive inside the dialog with the API's message and the button "Atualizar", which reads the request again and closes the dialog |
-| 409 `conflict` | the same `Alert` with "Atualizar", which reads the request again and keeps the dialog open with what was typed; the fields not touched take the new values, and an `Alert` (info) "O pedido mudou. O que você digitou continua aqui." lists what changed. The dialog always sends the version of the request it shows |
+| 409 `conflict` | the same `Alert` with "Atualizar", which reads the request again and keeps the dialog open with what was typed; the fields not touched take the new values, and an `Alert` (info) "O pedido mudou. O que você digitou continua aqui." lists what changed. The dialog always sends the version of the request it shows. In "Remover a cotação…" the message leaves only "Fechar", and the page shows the request read again |
 | 404 `not_found` (the request or the quote is gone) | toast with the API's message; the dialog closes and the page reads the request again (not found: the state of 6.7) |
 | 403 `forbidden` | toast with the API's message; the member's permissions are refreshed (section 8) |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |

@@ -73,11 +73,16 @@ export function expenseDescription(request: PurchaseRequest): string {
   return start + (item.length > room ? `${item.slice(0, room - 1).join("")}…` : item.join(""));
 }
 
-export function noticeText(request: PurchaseRequest): string {
+export function purchaseText(request: PurchaseRequest): string {
   const what = `${quantityText(request)} de ${request.item}.`;
   const date = formatCalendarDate(request.bought?.bought_on);
   const choice = request.choice;
-  if (!choice) return `${what} Comprado em ${date}.`;
-  const bought = `${what} Comprado: ${choice.store_name}, ${formatMoney(choice.amount)}, em ${date}`;
-  return choice.quote_id === null ? `${bought} · sem cotação.` : `${bought}. Já preenchido com a cotação escolhida.`;
+  if (!choice) return `${what} Comprado em ${date}`;
+  return `${what} Comprado: ${choice.store_name}, ${formatMoney(choice.amount)}, em ${date}`;
+}
+
+export function noticeText(request: PurchaseRequest): string {
+  const bought = purchaseText(request);
+  if (!request.choice) return `${bought}.`;
+  return request.choice.quote_id === null ? `${bought} · sem cotação.` : `${bought}. Já preenchido com a cotação escolhida.`;
 }

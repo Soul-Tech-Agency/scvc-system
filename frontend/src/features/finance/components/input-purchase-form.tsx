@@ -67,6 +67,7 @@ import {
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
+import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField } from "./installments-field";
 import { RadioField } from "@/components/shared/radio-field";
 
@@ -144,20 +145,24 @@ const STOCK_UNIT_WORDS: Partial<Record<QuantityUnit, string>> = { L: "litros", k
 type Preset = ExpensePreset & { productUnit: QuantityUnit | null };
 
 function presetDefaults(preset: Preset, today: string): InputPurchaseFormInput {
-  const sameUnit = preset.productUnit !== null && STOCK_UNITS[preset.unit] === preset.productUnit;
-  const quantity = sameUnit && preset.productUnit ? parseQuantity(preset.quantity.replace(".", ","), preset.productUnit) : null;
   return {
     ...defaultsOf(today, { date: preset.boughtOn || today, category: null }),
     items: [
       {
         product: preset.productUnit === null ? null : preset.productId,
         unit: preset.productUnit,
-        quantity: quantity?.status === "ok" ? quantity.value : null,
+        quantity: stockQuantity(preset, preset.productUnit),
         cost: preset.amount,
       },
     ],
     installments: [{ due_on: preset.boughtOn || today, amount: preset.amount }],
   };
+}
+
+function stockQuantity(preset: ExpensePreset, unit: QuantityUnit | null): number | null {
+  if (!unit || STOCK_UNITS[preset.unit] !== unit) return null;
+  const quantity = parseQuantity(preset.quantity.replace(".", ","), unit);
+  return quantity.status === "ok" ? quantity.value : null;
 }
 
 function requestQuantityNote(preset: Preset | null, unit: QuantityUnit | null): string | undefined {
@@ -608,6 +613,22 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     if (element instanceof HTMLFormElement) element.requestSubmit();
   };
 
+  const takeChange = (next: ExpensePreset) => {
+    if (!preset) return;
+    const typed = { shouldDirty: true };
+    if (next.storeName !== preset.storeName) form.setValue("supplier", null, typed);
+    if (next.productId !== preset.productId) {
+      form.setValue("items.0.product", null, typed);
+      form.setValue("items.0.unit", null, typed);
+      form.setValue("items.0.quantity", null, typed);
+    } else if (next.quantityText !== preset.quantityText) {
+      form.setValue("items.0.quantity", stockQuantity(next, form.getValues("items.0.unit")), typed);
+    }
+    form.setValue("items.0.cost", next.amount, typed);
+    form.setValue("date", next.boughtOn || today, typed);
+    form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
+  };
+
   const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target instanceof Element && event.target.closest('button[type="submit"]')) {
       another.current = false;
@@ -648,6 +669,13 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         errorSummary
         className="gap-4"
       >
+        {preset?.change ? (
+          <ExpenseChangeAlert
+            change={preset.change}
+            onTake={takeChange}
+            onDecided={() => form.setFocus("items.0.cost")}
+          />
+        ) : null}
         {refusal && preset ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
@@ -757,7 +785,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           submitLabel={INPUT_PURCHASE_FORM_TEXTS.submit}
           pendingLabel="Registrando…"
           onCancel={() => router.push(preset ? preset.requestHref : OPERATION_PATHS.inputPurchases)}
-          submitDisabled={blockers.length > 0}
+          submitDisabled={blockers.length > 0 || preset?.change?.kept === false}
           secondaryAction={
             preset ? undefined : (
               <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
@@ -783,7 +811,8 @@ function PresetForm({ preset, productId }: { preset: ExpensePreset; productId: s
 export function InputPurchaseFormPage({ preset = null }: { preset?: ExpensePreset | null }) {
   const canCreate = useCan("input_purchase:create");
   const canReadProducts = useCan("product:read");
+  const [productId] = useState(preset?.productId);
   if (!canCreate) return <ForbiddenState />;
-  if (preset?.productId && canReadProducts) return <PresetForm preset={preset} productId={preset.productId} />;
+  if (preset && productId && canReadProducts) return <PresetForm preset={preset} productId={productId} />;
   return <InputPurchaseForm preset={preset ? { ...preset, productUnit: null } : null} productGone={false} />;
 }

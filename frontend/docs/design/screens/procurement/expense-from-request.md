@@ -71,6 +71,7 @@ On opening, the form reads the request (`GET /purchase-requests/{id}`) and decid
 | Comprado with an expense recorded | an `Alert` (info): title "Este pedido já tem despesa lançada", text "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo." and the button "Ver o pedido" |
 | 404 `not_found` | the not-found state of 6.7, button "Voltar para pedidos de compra" |
 | The request changed while the form is open | the form keeps what was typed, the values and the notice of the first read, and the link to the request, also when the read answers 403; "Este pedido já tem despesa lançada" or "O pedido ainda não foi comprado" shows above the form, with the same text and button |
+| The purchase undone and redone while the form is open: another product, item, quantity, amount, store, or date | an `Alert` (warning) above the form, title "O pedido mudou enquanto você preenchia", text "Agora ele diz: {quantidade} de {item}. Comprado: {loja}, {valor}, em {data}." and "Para registrar, escolha entre os valores novos e o que está no formulário."; the submit button is disabled until the clerk chooses. "Usar os valores novos" fills the amount and the date, empties the supplier when the store changed and the product when it changed, and keeps a description he typed. "Manter o que digitei" keeps the form, and the `Alert` says "Você manteve o que está no formulário."; another change asks again. Both leave the focus in the amount |
 | 403 `forbidden` (no `purchase_request:read`) | the preset is dropped: the form opens as it does without a request, with an `Alert` (info) "Você não tem permissão para ver o pedido, então o formulário abriu vazio." and `purchase_request_id` is not sent |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 
@@ -143,8 +144,9 @@ As each form. The notice and the kind `Alert` are full-width `Alert`s above the 
 ## Accessibility
 
 - The notice is `role="status"`; the supplier hint is tied to the picker by `aria-describedby`; the picker's search starts with the store's name and the screen reader reads the search field's content.
+- The `Alert` of a purchase redone is `role="alert"`.
 - The blocking `Alert` is the first thing after the heading; its button is the only action. The kind `Alert` is `role="status"` and its example is plain text.
-- After the save the request's page announces "Despesa lançada. Estamos atualizando o pedido."
+- After the save the request's page announces "Estamos atualizando o pedido."; it says the expense was recorded only when the request shows it
 
 ## Acceptance criteria covered
 

@@ -4,6 +4,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { useWaitWindow } from "@/lib/wait-window";
 
+import type { RequestStatus } from "../lib/labels";
 import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
 
 export type PurchaseRequest = components["schemas"]["PurchaseRequestData"];
@@ -62,8 +63,11 @@ export function usePurchaseRequests(params: PurchaseRequestListParams, { enabled
 
 const TASK_REQUESTS_MAX = 100;
 
-export function useTaskRequests(taskId: string, enabled: boolean) {
-  const query = usePurchaseRequests({ task_id: taskId, per_page: TASK_REQUESTS_MAX }, { enabled });
+export function useTaskRequests(taskId: string, enabled: boolean, statuses: readonly RequestStatus[] = []) {
+  const query = usePurchaseRequests(
+    { task_id: taskId, per_page: TASK_REQUESTS_MAX, ...(statuses.length > 0 ? { status: statuses.join(",") } : {}) },
+    { enabled },
+  );
   return { ...query, requests: query.data?.data.map(withQuotes) };
 }
 

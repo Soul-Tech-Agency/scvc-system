@@ -128,6 +128,24 @@ test("launches the expense of a bought request", { tag: "@visual" }, async ({ pa
   expect(body).toMatchObject({ category_id: EXPENSE_ID, partner_id: PARTNER_ID, purchase_request_id: "request-20" });
 });
 
+test("holds the expense when the purchase was redone at another value", { tag: "@visual" }, async ({ page }) => {
+  let request = bought();
+  await open(page, "/financeiro/contas-a-pagar/nova?pedido=request-20", () => request);
+  await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.080,00");
+  request = bought({ choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 240000 }), version: 9 });
+  await page.clock.setFixedTime(new Date("2026-10-14T11:00:00-03:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+
+  await expect(page.getByText("O pedido mudou enquanto você preenchia")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Registrar conta a pagar" })).toBeDisabled();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Usar os valores novos" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Valor total" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.400,00");
+  await expect(page.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
+});
+
 test("reads the request again when someone changed it meanwhile", { tag: "@visual" }, async ({ page }) => {
   let request = cameras();
   await open(page, REQUEST, () => request, {

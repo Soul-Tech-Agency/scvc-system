@@ -110,6 +110,36 @@ describe("InputPurchaseCreateView", () => {
     expect(bodies[0]).toMatchObject({ purchase_request_id: "request-12", installments: [{ amount: 39900 }] });
   });
 
+  it.each([
+    ["quantity", { quantity: "3" }, "3", "Diesel S10"],
+    ["product", { product_id: null, product_name: null, item: "Óleo" }, null, "Escolha"],
+  ])("warns when the purchase was redone with another %s, and takes the new values", async (_name, next, quantity, product) => {
+    const { bodies, queryClient } = setup({ quantity: "2.5", unit: "liter" });
+    expect(await screen.findByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("2,5");
+    serveRequest(
+      bought({
+        version: 9,
+        unit: "liter",
+        quantity: "2.5",
+        choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 52000 }),
+        bought: { bought_on: "2026-10-20", bought_by: "Ana" },
+        ...next,
+      }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeDisabled();
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("520,00");
+    expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("20/10/2026");
+    expect(screen.getByRole("combobox", { name: "Produto do item 1" })).toHaveTextContent(product);
+    if (quantity) expect(screen.getByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue(quantity);
+    expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeEnabled();
+    expect(bodies).toEqual([]);
+  });
+
   it("asks for another product when the request's is gone", async () => {
     setup({ quantity: "2", unit: "gallon" });
     server.use(mswHttp.get(`${API_URL}/products/${DIESEL_ID}`, () => HttpResponse.json(errorJson("not_found", "Registro não encontrado."), { status: 404 })));

@@ -70,6 +70,7 @@ import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../s
 import { TITLE_TEXTS } from "../shared-accounts/texts";
 import { CategorySelect } from "./category-select";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
 
@@ -354,6 +355,17 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     }
   };
 
+  const change = preset?.change ?? null;
+
+  const takeChange = (next: ExpensePreset) => {
+    if (!preset) return;
+    const typed = { shouldDirty: true };
+    if (form.getValues("description") === preset.description) form.setValue("description", next.description, typed);
+    if (next.storeName !== preset.storeName) form.setValue("partner", null, typed);
+    form.setValue("total", next.amount, typed);
+    form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
+  };
+
   const cancelPath = preset ? preset.requestHref : current ? titleHref(current.id, kind) : titleListPath(kind);
   const expectedTotal = fixedTotal ?? typedTotal;
 
@@ -381,6 +393,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         errorSummary={manyFields}
         className="gap-4"
       >
+        {change ? (
+          <ExpenseChangeAlert change={change} onTake={takeChange} onDecided={() => form.setFocus("total")} />
+        ) : null}
         {blocking ? (
           blocking.conflict ? (
             <RefreshAlert
@@ -558,7 +573,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           submitLabel={editing ? "Salvar" : formTexts.submit}
           pendingLabel={editing ? "Salvando…" : "Registrando…"}
           onCancel={() => router.push(cancelPath)}
-          submitDisabled={blockers.length > 0}
+          submitDisabled={blockers.length > 0 || change?.kept === false}
           secondaryAction={
             editing || preset ? undefined : (
               <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>

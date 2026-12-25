@@ -7,15 +7,15 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 
 import { useTaskRequests } from "../api/purchase-requests";
-import { isRequestOpen } from "../lib/labels";
+import { OPEN_STATUSES } from "../lib/labels";
 
 export const UNKNOWN_TEXT = "Não foi possível saber se esta tarefa tem pedido de compra aberto.";
 export const CHECKING_TEXT = "Verificando se esta tarefa tem pedido de compra aberto…";
 
 export function TaskPurchaseNotice({ taskId, responsible }: { taskId: string; responsible: boolean }) {
   const canRead = useCan("purchase_request:read") || responsible;
-  const list = useTaskRequests(taskId, canRead);
-  const open = list.requests?.filter((request) => isRequestOpen(request.status)) ?? [];
+  const list = useTaskRequests(taskId, canRead, OPEN_STATUSES);
+  const open = list.requests ?? [];
   if (!canRead || (list.requests && open.length === 0)) return null;
   const checking = list.isFetching && !list.requests;
   const unknown = !list.requests && !checking;

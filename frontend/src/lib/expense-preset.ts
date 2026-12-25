@@ -12,6 +12,15 @@ export type ExpensePreset = {
   quantity: string;
   unit: string;
   quantityText: string;
+  change?: ExpenseChange | null;
+};
+
+export type ExpenseChange = {
+  text: string;
+  preset: ExpensePreset;
+  kept: boolean;
+  take: () => void;
+  keep: () => void;
 };
 
 export const SEE_REQUEST = "Ver o pedido";

@@ -154,4 +154,32 @@ describe("a dialog open while someone else changes the request", () => {
       { model: "Modelo 7", version: 9 },
     ]);
   });
+
+  it("ends a removal refused by a conflict, and the next one sends the new version", async () => {
+    renderPage(REQUEST, { membership: BUYER });
+    const versions: (string | null)[] = [];
+    server.use(
+      mswHttp.delete(`${API_URL}/purchase-requests/request-20/quotes/cam-a`, ({ request }) => {
+        versions.push(new URL(request.url).searchParams.get("version"));
+        return versions.length === 1
+          ? HttpResponse.json(CONFLICT.body, { status: 409 })
+          : HttpResponse.json({ data: dearer({ version: 10 }) });
+      }),
+    );
+    const remove = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Ações da cotação Loja A" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Remover cotação" }));
+      return within(await screen.findByRole("alertdialog", { name: "Remover a cotação da Loja A?" }));
+    };
+    const dialog = await remove();
+    current = dearer();
+    await userEvent.click(dialog.getByRole("button", { name: "Remover" }));
+    expect(await dialog.findByText("Este registro foi alterado por outra pessoa.")).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(text(document.body)).toContain("R$ 4.080,00"));
+    await userEvent.click((await remove()).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(versions).toEqual(["3", "9"]));
+  });
 });

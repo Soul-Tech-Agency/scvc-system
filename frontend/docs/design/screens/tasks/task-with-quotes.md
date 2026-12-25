@@ -69,6 +69,8 @@ Approved by the user with the design. What is not here already exists in the sys
 | Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |
 | Falta 1 passo. / Faltam {n} passos. | Concluir | Aviso, não impede |
 | O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
+| Verificando se esta tarefa tem pedido de compra aberto… | Concluir e Cancelar | Enquanto lê os pedidos abertos |
+| Não foi possível saber se esta tarefa tem pedido de compra aberto. · Tentar de novo | Concluir e Cancelar | A leitura falhou; não impede. Quem não pode ver os pedidos não vê aviso |
 | Arquivos · Adicionar arquivo · Tirar foto · Escolher arquivo | Tarefa | Bloco e botões |
 | Nenhum arquivo ainda. Envie PDF, foto, Word ou Excel. | Tarefa | Sem arquivos |
 | PDF, foto, Word ou Excel. Fotos até 10 MB, os outros até 20 MB. | Adicionar arquivo | Limites |

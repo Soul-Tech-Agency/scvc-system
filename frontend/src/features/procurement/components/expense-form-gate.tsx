@@ -16,7 +16,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { SEE_REQUEST, type ExpensePreset } from "@/lib/expense-preset";
 
 import { usePurchaseRequest, type PurchaseRequest } from "../api/purchase-requests";
-import { expenseDescription, launchHref, noticeText, otherKind, suggestedKind, type ExpenseKind } from "../lib/expense";
+import { expenseDescription, launchHref, noticeText, otherKind, purchaseText, suggestedKind, type ExpenseKind } from "../lib/expense";
 import { quantityText } from "../lib/labels";
 import { REQUESTS_PATH, requestHref } from "../lib/paths";
 import { useExpenseRights } from "./request-expense";
@@ -66,6 +66,10 @@ function awaitsExpense(request: PurchaseRequest): boolean {
   return request.status === "bought" && request.pending_expense;
 }
 
+function purchaseKey(request: PurchaseRequest): string {
+  return `${request.product_id ?? ""} ${purchaseText(request)}`;
+}
+
 function presetOf(request: PurchaseRequest, live: PurchaseRequest, kind: ExpenseKind): ExpensePreset {
   return {
     requestId: request.id,
@@ -107,9 +111,25 @@ function WithRequest({ id, kind, title, children }: { id: string; kind: ExpenseK
   const forbidden = isApiError(request.error) && request.error.status === 403;
   const refreshing = request.isFetching && !request.isFetchedAfterMount;
   const [opened, setOpened] = useState<PurchaseRequest | "without" | null>(null);
+  const [kept, setKept] = useState<string | null>(null);
   if (opened === null && forbidden) setOpened("without");
   else if (opened === null && !refreshing && request.data && awaitsExpense(request.data)) setOpened(request.data);
-  if (opened !== null && opened !== "without") return children(presetOf(opened, request.data ?? opened, kind));
+  if (opened !== null && opened !== "without") {
+    const live = request.data ?? opened;
+    const changed = awaitsExpense(live) && purchaseKey(live) !== purchaseKey(opened);
+    return children({
+      ...presetOf(opened, live, kind),
+      change: changed
+        ? {
+            text: purchaseText(live),
+            preset: presetOf(live, live, kind),
+            kept: kept === purchaseKey(live),
+            take: () => setOpened(live),
+            keep: () => setKept(purchaseKey(live)),
+          }
+        : null,
+    });
+  }
   if (opened === "without" || forbidden) return <WithoutRequest>{children(null)}</WithoutRequest>;
   if (isApiError(request.error) && request.error.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
