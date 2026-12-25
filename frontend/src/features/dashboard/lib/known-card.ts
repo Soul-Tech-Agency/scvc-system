@@ -15,7 +15,7 @@ const PARAMS: Record<MetricParam, true> = {
 
 type Fields = Record<string, unknown>;
 
-function hasOnly(value: Fields, names: readonly string[]): boolean {
+export function hasOnly(value: Fields, names: readonly string[]): boolean {
   return Object.keys(value).every((name) => names.includes(name));
 }
 

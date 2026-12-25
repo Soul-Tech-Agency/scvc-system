@@ -10,7 +10,7 @@ type ColumnsDefinition = {
   columns: number | null;
   takesAccount?: boolean;
 };
-type BarsDefinition = { shape: "bars"; hasPeriod: boolean; names: "categories" | "accounts" | "people" };
+type BarsDefinition = { shape: "bars"; hasPeriod: boolean; names: "categories" | "accounts" };
 
 export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefinition> = {
   money_in_and_out: { shape: "columns", axis: "month", series: ["money_in", "money_out"], columns: null, takesAccount: true },
@@ -24,10 +24,6 @@ export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefiniti
   expenses_by_category: { shape: "bars", hasPeriod: true, names: "categories" },
   income_by_category: { shape: "bars", hasPeriod: true, names: "categories" },
   balance_by_account: { shape: "bars", hasPeriod: false, names: "accounts" },
-  paid_by_supplier: { shape: "bars", hasPeriod: true, names: "people" },
-  receivable_by_client: { shape: "bars", hasPeriod: false, names: "people" },
-  payable_by_supplier: { shape: "bars", hasPeriod: false, names: "people" },
-  payable_by_category: { shape: "bars", hasPeriod: false, names: "categories" },
 };
 
 type Size = Pick<Place, "w" | "h">;

@@ -18,7 +18,7 @@ type DrawnBars = Drawn<BarsChart>;
 type Row = { key: string; name: string; value: string; isRest: boolean };
 
 function rowsOf(card: ChartCard, { bars, rest }: BarsChart): Row[] {
-  const rows = bars.map(({ key, name, value }) => ({ key, name: barName(name, card), value, isRest: false }));
+  const rows = bars.map(({ key, name, value }) => ({ key, name: barName(name), value, isRest: false }));
   if (rest) rows.push({ key: "rest", name: restName(rest.count, card), value: rest.value, isRest: true });
   return rows;
 }
@@ -183,9 +183,6 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
         })}
       </ul>
       <Total total={chart.total} />
-      {chart.bars.some(({ name }) => "code" in name && name.code === "hidden") ? (
-        <ChartLine>{CHART.hiddenHelp}</ChartLine>
-      ) : null}
       <ChartNotes card={card} chart={chart} names={names} />
     </>
   );

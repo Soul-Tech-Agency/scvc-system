@@ -60,7 +60,10 @@ Not on the page yet. Only for a card whose every figure is the accounts' balance
 | Número e gráfico (`number_chart`) | from 6 × 4 | "Últimos 6 meses" and the columns; "Ver tudo" always, with the table |
 
 - The arrow beside the difference is gray: up or down is in the words, with no color and no judgement. There is no percentage.
-- With another number of today in that answer (`value`), the difference is left out: it would not match the number on the card.
+- **Another number of today** in that answer (`value`) than the one on the card: the difference is left out, and the chart leaves out the month in progress ("Últimos 5 meses"). Both would contradict the number. When wired, the page then asks for the history again, once.
+- The note about money dated ahead comes before the difference, so it is not the line that hides behind "Ver tudo".
+- The figures are followed through functions and through the cards used. One that is not the balance, or a card used that is gone, means no past months.
+- A wide amount shrinks to its line, down to 0.75rem.
 
 | Past months | Text |
 |---|---|

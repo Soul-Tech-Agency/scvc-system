@@ -38,9 +38,10 @@ function SmallChart(drawn: DrawnColumns) {
   const current = currentColumn(chart.columns);
   const column = chart.columns[current];
   const isAlone = chart.series.length === 1;
-  const figures = chart.series.map(({ key, points }, index) => {
-    const point = points[current];
-    const name = seriesName(key, names);
+  const figures = chart.series.map((series, index) => {
+    const { key } = series;
+    const point = series.points[current];
+    const name = seriesName(series, names);
     if (point.value === null) {
       return (
         <li key={key} data-card-item="" className="w-full shrink-0 text-sm">
@@ -73,7 +74,7 @@ function SmallChart(drawn: DrawnColumns) {
         </p>
       ) : null}
       <ChartLine>
-        {isAlone ? `${seriesName(chart.series[0].key, names)} · ` : null}
+        {isAlone ? `${seriesName(chart.series[0], names)} · ` : null}
         {columnName(column)}
         {column.in_progress ? ` ${CHART.inProgress}` : null}
       </ChartLine>
@@ -96,10 +97,10 @@ function Legend({ chart, names }: Pick<DrawnColumns, "chart" | "names">) {
   if (chart.series.length < 2) return null;
   return (
     <div data-card-item="" aria-hidden="true" className="flex flex-wrap gap-x-4 pt-1 text-sm">
-      {chart.series.map(({ key }, index) => (
-        <span key={key} className="flex items-center gap-1.5">
+      {chart.series.map((series, index) => (
+        <span key={series.key} className="flex items-center gap-1.5">
           <Swatch index={index} />
-          {seriesName(key, names)}
+          {seriesName(series, names)}
         </span>
       ))}
     </div>

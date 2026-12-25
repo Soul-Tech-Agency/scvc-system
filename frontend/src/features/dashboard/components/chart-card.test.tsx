@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
@@ -16,6 +17,7 @@ import {
   SAMPLE_CHARTS,
 } from "../test/chart-factories";
 import { ChartCard, type ChartCardProps } from "./chart-card";
+import { ChartMoney } from "./chart-lines";
 
 const place = (w: number, h: number): Place => ({ x: 0, y: 0, w, h });
 const SMALL = place(4, 3);
@@ -267,21 +269,15 @@ describe("Barras", () => {
   });
 
   it("draws a single bar whole", () => {
-    showBars("payable_by_supplier");
+    showBars("income_by_category");
     const [bar] = slots("chart-bar") as NodeListOf<HTMLElement>;
-    expect(items()).toEqual(["Posto ModeloR$ 64.380,00"]);
+    expect(items()).toEqual(["Venda de grãosR$ 210.480,75"]);
     expect(bar.style.width).toBe("100%");
   });
 
-  it("keeps equal names apart and explains a hidden name", () => {
-    showBars("receivable_by_client");
-    expect(items()).toEqual([
-      "Cliente ExemploR$ 96.210,00",
-      "Cliente ExemploR$ 42.000,00",
-      "Sem cliente informadoR$ 8.000,00",
-      "Nome ocultoR$ 500,00",
-    ]);
-    expect(screen.getByText(/^Você não tem permissão para ver este nome\./)).toBeInTheDocument();
+  it("keeps equal names apart", () => {
+    showBars("balance_by_account", { bars: barsChart([["Conta Exemplo", "20.00"], ["Conta Exemplo", "10.00"]]).bars });
+    expect(items()).toEqual(["Conta ExemploR$ 20,00", "Conta ExemploR$ 10,00"]);
   });
 
   it.each([BARS, SMALL])("names the total without people's pay and says why above the bars", (size) => {
@@ -320,14 +316,14 @@ describe("Maiores", () => {
   });
 
   it("doesn't say that there is more when there isn't", () => {
-    showBars("paid_by_supplier", {}, { place: SMALL });
+    showBars("income_by_category", {}, { place: SMALL });
     expect(screen.queryByText(/^Mais /)).not.toBeInTheDocument();
   });
 
   it("opens every bar in Ver tudo, with a long name whole", async () => {
     const user = userEvent.setup();
     const name = "Cooperativa Agroindustrial Exemplo dos Produtores de Grãos do Norte";
-    showBars("paid_by_supplier", { bars: barsChart([[name, "1.00"]]).bars }, { place: SMALL });
+    showBars("income_by_category", { bars: barsChart([[name, "1.00"]]).bars }, { place: SMALL });
     await user.click(screen.getByRole("button", { name: SEE_ALL }));
     const dialog = screen.getByRole("dialog", { name: "Meu gráfico" });
     expect(within(dialog).getByText(name)).not.toHaveAttribute("data-card-clamp");
@@ -363,7 +359,13 @@ describe("bars at the edges", () => {
 
   it("cuts the name before the value goes to another line", () => {
     const chart = barsChart([["Manutenção de máquinas", "212571150.00"]], { total: { kind: "all", value: "212571150.00" } });
-    render(<ChartCard card={aChartCard("payable_by_category")} place={SMALL} value={aChartValue(chart)} />);
+    render(<ChartCard card={aChartCard("balance_by_account")} place={SMALL} value={aChartValue(chart)} />);
     expect(screen.getByText("Manutenção de máquinas")).toHaveClass("lg:basis-6", "lg:line-clamp-1");
   });
+});
+
+it("shrinks a wide amount to its line, never under 12 px at the usual text size", () => {
+  expect(renderToStaticMarkup(<ChartMoney value="100000000.00" />)).toContain(
+    "font-size:max(0.75rem, min(1em, calc(100cqi / 8.68)))",
+  );
 });

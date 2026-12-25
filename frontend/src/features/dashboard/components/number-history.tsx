@@ -23,6 +23,15 @@ function chartOf({ id, title, width }: Card): ChartCard {
   return { id, kind: "chart", title, width, ready };
 }
 
+export function drawnMonths(chart: ColumnsChart, isSameToday: boolean): ColumnsChart {
+  if (isSameToday) return chart;
+  return {
+    ...chart,
+    columns: chart.columns.slice(0, -1),
+    series: chart.series.map((series) => ({ ...series, points: series.points.slice(0, -1) })),
+  };
+}
+
 function DatedAhead({ chart }: { chart: ColumnsChart }) {
   return chart.notes.includes("money_dated_ahead") ? <ChartLine>{HISTORY.datedAhead}</ChartLine> : null;
 }
@@ -32,14 +41,12 @@ function Difference({ difference, month }: { difference: string; month: string }
   if (size === 0) return <p data-card-item="" className="text-sm">{HISTORY.same(month)}</p>;
   const Arrow = size > 0 ? ArrowUp : ArrowDown;
   return (
-    <p data-card-item="" className="flex items-start gap-1.5 text-sm">
-      <Arrow aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <span className="@container min-w-0 flex-1">
-        <span className="font-medium tabular-nums">
-          <ChartMoney value={difference.replace("-", "")} />
-        </span>{" "}
-        {size > 0 ? HISTORY.more(month) : HISTORY.less(month)}
-      </span>
+    <p data-card-item="" className="@container text-sm">
+      <Arrow aria-hidden="true" className="mr-1.5 inline size-4 align-text-bottom text-muted-foreground" />
+      <span className="font-medium tabular-nums">
+        <ChartMoney value={difference.replace("-", "")} />
+      </span>{" "}
+      {size > 0 ? HISTORY.more(month) : HISTORY.less(month)}
     </p>
   );
 }
@@ -53,10 +60,10 @@ function ComparisonLines({ value, chart, answer }: Pick<Shown, "value" | "answer
       <ChartLine className="@container">
         {HISTORY.past(month)} {point.value === null ? CARD.tooLarge : <ChartMoney value={point.value} />}
       </ChartLine>
+      <DatedAhead chart={chart} />
       {answer.comparison && answer.value === value.value ? (
         <Difference difference={answer.comparison.difference} month={month} />
       ) : null}
-      <DatedAhead chart={chart} />
     </>
   );
 }
@@ -84,12 +91,12 @@ export function HistoryLines({
     );
   }
   if (!failed && answer?.state === "ok" && answer.chart) {
-    const { chart } = answer;
-    if (!isChart) return <ComparisonLines value={value} chart={chart} answer={answer} />;
+    if (!isChart) return <ComparisonLines value={value} chart={answer.chart} answer={answer} />;
+    const chart = drawnMonths(answer.chart, answer.value === value.value);
     if (chart.empty) return <ChartLine>{EMPTY_CHARTS.account_balance_by_month}</ChartLine>;
     return (
       <>
-        <ChartLine>{CHART.months(HISTORY_MONTHS)}</ChartLine>
+        <ChartLine>{CHART.months(chart.columns.length)}</ChartLine>
         <PlotWithTable card={chartOf(card)} chart={chart} names={{}} />
         <DatedAhead chart={chart} />
       </>
@@ -113,7 +120,7 @@ export function WholeHistory({ card, chart }: { card: Card; chart: ColumnsChart 
   return (
     <>
       <p className="sr-only">{chartSentence(drawn.card, chart)}</p>
-      <ChartLine className="pt-3">{CHART.months(HISTORY_MONTHS)}</ChartLine>
+      <ChartLine className="pt-3">{CHART.months(chart.columns.length)}</ChartLine>
       <div className="flex flex-col py-2">
         <ChartPlot chart={chart} className="h-37" />
       </div>

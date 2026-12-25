@@ -14,6 +14,7 @@ The files of this folder:
 | `formula-builder.md` | the "O que mostrar" block: the measure picker, the filters (product, safra, tipo, account, date), fixed numbers, operations, groups, and how it becomes the formula tree |
 | `suggestions.md` | the ready-made dashboard: how an empty one fills itself |
 | `texts.md` | every pt-BR text of #80 in one table, with the ones that need the user's approval marked |
+| `wiring.md` | the plan to put the parts of the grid, the charts and the formula bar on the page, slice by slice |
 
 ## Purpose
 

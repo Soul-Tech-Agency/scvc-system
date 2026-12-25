@@ -10,7 +10,7 @@ import type {
   ChartNames,
   ChartNote,
   ChartPoint,
-  SeriesKey,
+  ChartSeries,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "./chart-model";
 import { CARD, CHART, CHART_NOTES, OFFSETS, SERIES, WORDS } from "./texts";
@@ -44,7 +44,8 @@ export function headerOf({ ready }: ChartCard): string {
   return ready.chart === "open_by_due_month" ? CHART.due : CHART.month;
 }
 
-export function seriesName(key: SeriesKey, names: ChartNames): string {
+export function seriesName({ key, label }: Pick<ChartSeries, "key" | "label">, names: ChartNames): string {
+  if (key === null) return label ?? "";
   if (key !== "category" || !names.categoryKind) return SERIES[key];
   return names.categoryKind === "income" ? CHART.received : CHART.paid;
 }
@@ -73,10 +74,8 @@ export function periodText({ ready }: ChartCard, { period }: BarsChart): string 
   return CHART.period[chosen](chosen === "this_year" ? month.slice(0, 4) : spokenMonth(month));
 }
 
-export function barName(name: BarName, { ready }: ChartCard): string {
-  if ("text" in name) return name.text;
-  if (name.code !== "no_partner") return CHART.names[name.code];
-  return ready.chart === "receivable_by_client" ? CHART.names.no_client : CHART.names.no_supplier;
+export function barName(name: BarName): string {
+  return "text" in name ? name.text : CHART.names[name.code];
 }
 
 export function restName(count: number, { ready }: ChartCard): string {

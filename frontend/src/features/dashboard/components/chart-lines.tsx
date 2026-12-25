@@ -7,7 +7,7 @@ import type { ChartCard, ChartData, ChartNames } from "../api/chart-types";
 import { noteTexts } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import { CARD, CHART_NOTES } from "../lib/texts";
-import { CHARACTER_WIDTH } from "./card-value";
+import { CHARACTER_WIDTH, SMALLEST_TEXT } from "./card-value";
 
 export type Drawn<Chart extends ChartData> = { card: ChartCard; chart: Chart; names: ChartNames };
 
@@ -36,7 +36,7 @@ export function ChartMoney({ value }: { value: string }) {
   return (
     <span
       className={cn("wrap-normal", figure.negative && "text-destructive")}
-      style={{ fontSize: `min(1em, calc(100cqi / ${(digits.length * CHARACTER_WIDTH).toFixed(2)}))` }}
+      style={{ fontSize: `max(${SMALLEST_TEXT}rem, min(1em, calc(100cqi / ${(digits.length * CHARACTER_WIDTH).toFixed(2)})))` }}
     >
       {figure.text.replace("\u00a0", " ")}
     </span>

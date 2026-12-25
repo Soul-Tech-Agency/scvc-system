@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,8 +7,9 @@ import { seriousAxeViolations } from "@/test/axe";
 import type { NumberHistory } from "../api/chart-types";
 import type { Card, CardValue } from "../api/types";
 import type { Place } from "../lib/grid/geometry";
+import { EMPTY_CHARTS } from "../lib/texts";
 import { aHistory, catalogWithPast } from "../test/chart-factories";
-import { aCard, aCatalog, aValue, RECEIVABLE } from "../test/dashboard-factories";
+import { aCard, aCatalog, aValue, BALANCE, RECEIVABLE } from "../test/dashboard-factories";
 import { DashboardCard, type DashboardCardProps } from "./dashboard-card";
 
 const place = (w: number, h: number): Place => ({ x: 0, y: 0, w, h });
@@ -65,6 +66,13 @@ describe("Número e comparação", () => {
     expect(text(region)).not.toContain("Sem valor");
   });
 
+  it("says that money is dated ahead before the difference", () => {
+    const region = show(aHistory(NOW, "60000.00", { difference: "10000.00", notes: ["money_dated_ahead"] }));
+    const note = within(region).getByText(/^O valor de hoje inclui/);
+    const difference = within(region).getByText(/a mais que no fim/);
+    expect(note.compareDocumentPosition(difference)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("does not compare with another number of today", () => {
     const region = show(aHistory("69000.00", "60000.00", { difference: "9000.00" }));
     expect(text(region)).toContain("R$ 70.000,00");
@@ -110,6 +118,8 @@ describe("the past months and the number of today", () => {
   });
 
   it("says nothing of the past when the number of today has no value", () => {
+    expect(show(aHistory(NOW, "60000.00"))).toHaveTextContent("novembro");
+    cleanup();
     const region = show(aHistory(NOW, "60000.00"), { value: { state: "failed", value: null, unit: null } });
     expect(region).not.toHaveTextContent("novembro");
     expect(region).not.toHaveTextContent("meses passados");
@@ -122,7 +132,10 @@ describe("the past months and the number of today", () => {
     ["the card is small", { place: place(4, 2) }],
     ["nothing asks for it", { history: undefined }],
   ])("shows the card of today when %s", (_, change) => {
-    const region = show(aHistory(NOW, "60000.00", { difference: "10000.00" }), change);
+    const answer = aHistory(NOW, "60000.00", { difference: "10000.00" });
+    expect(show(answer)).toHaveTextContent("a mais que no fim de novembro");
+    cleanup();
+    const region = show(answer, change);
     expect(text(region)).toContain("R$ 70.000,00");
     expect(region).not.toHaveTextContent("novembro");
     expect(within(region).queryByRole("table")).not.toBeInTheDocument();
@@ -158,6 +171,23 @@ describe("Número e gráfico", () => {
     const region = show({ ...answer, chart: answer.chart && { ...answer.chart, empty: true } }, { place: CHART });
     expect(within(region).queryByRole("table")).not.toBeInTheDocument();
     expect(text(region)).toContain("R$ 70.000,00");
+    expect(region).toHaveTextContent(EMPTY_CHARTS.account_balance_by_month);
+  });
+
+  it("leaves the month in progress out when the number of today is another", () => {
+    const region = show(aHistory("69000.00", "60000.00", { difference: "9000.00" }), { place: CHART });
+    expect(region).toHaveTextContent("Últimos 5 meses");
+    expect(within(region).getAllByRole("rowheader").at(-1)).toHaveTextContent("nov/26");
+    expect(text(region)).not.toContain("R$ 69.000,00");
+  });
+
+  it("follows the cards used in the formula", () => {
+    const used = aCard(2, { title: "Outro" });
+    const card = { formula: { op: "add", args: [BALANCE, { card: used.id }] } } satisfies Partial<Card>;
+    const answer = aHistory(NOW, "60000.00", { difference: "10000.00" });
+    expect(show(answer, { card, cards: [used] })).toHaveTextContent("a mais que no fim de novembro");
+    cleanup();
+    expect(show(answer, { card, cards: [{ ...used, formula: RECEIVABLE }] })).not.toHaveTextContent("novembro");
   });
 });
 

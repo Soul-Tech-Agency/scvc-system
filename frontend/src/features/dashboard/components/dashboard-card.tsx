@@ -21,7 +21,7 @@ import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
-import { HistoryLines, WholeHistory } from "./number-history";
+import { drawnMonths, HistoryLines, WholeHistory } from "./number-history";
 import { UnsupportedBody } from "./unsupported-card";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
@@ -189,12 +189,15 @@ export function DashboardCard({
       });
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
-  const model = place && history ? numberModel(place, hasPastValues(card, catalog), card.model) : null;
+  const model = place && history ? numberModel(place, hasPastValues(card, catalog, cards), card.model) : null;
   const hasHistory = !isUnsupported && showsHistory(model, shown);
   const answer = history?.answer;
   const isHistoryFailed =
     history?.failed === true || (answer !== undefined && (!isKnownHistory(answer) || !ANSWERED.includes(answer.state)));
-  const chart = hasHistory && model === "number_chart" && !isHistoryFailed ? answer?.chart : null;
+  const chart =
+    hasHistory && model === "number_chart" && !isHistoryFailed && answer?.chart
+      ? drawnMonths(answer.chart, answer.value === shown?.value)
+      : null;
   const action = () => {
     if (!shown || isUnsupported) return null;
     if (hasHistory && isHistoryFailed) {

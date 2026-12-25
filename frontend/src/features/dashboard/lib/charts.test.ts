@@ -5,7 +5,7 @@ import { aChartCard, aChartValue, columnsChart, months, SAMPLE_BARS, SAMPLE_CHAR
 import { chartModel, currentColumn } from "./chart-model";
 import { scaleOf, shortMoney } from "./chart-scale";
 import { barName, chartSentence, chartSubtitle, columnName, noteTexts, restName, seriesName } from "./chart-text";
-import { isKnownChartValue } from "./known-chart";
+import { isKnownChartCard, isKnownChartValue } from "./known-chart";
 
 const SPACE = "\u00a0";
 const CHART_IDS = Object.keys(SAMPLE_CHARTS) as ColumnsChartId[];
@@ -114,7 +114,7 @@ describe("the answer of a chart in bars", () => {
     const { bars } = SAMPLE_BARS.expenses_by_category;
     expect(read("expenses_by_category", { notes: ["payroll_hidden"] })).toBe(false);
     expect(read("expenses_by_category", { total: { kind: "without_personnel", value: "1.00" } })).toBe(false);
-    expect(read("payable_by_supplier", { bars })).toBe(false);
+    expect(read("income_by_category", { bars })).toBe(false);
     expect(read("expenses_by_category", { bars: bars.slice(1), notes: ["payroll_hidden"] })).toBe(true);
   });
 });
@@ -156,8 +156,12 @@ describe("the texts of a chart", () => {
   it("names the columns and the series", () => {
     expect(months("2026-12", 2).map(columnName)).toEqual(["dez/26", "jan/27"]);
     expect(columnName({ kind: "late", days: "over_90" })).toBe("Mais de 90 dias");
-    expect(seriesName("category", { categoryKind: "income" })).toBe("Recebido");
-    expect(seriesName("category", {})).toBe("Valor");
+    expect(seriesName({ key: "category", label: null }, { categoryKind: "income" })).toBe("Recebido");
+    expect(seriesName({ key: "category", label: null }, {})).toBe("Valor");
+  });
+
+  it("takes the member's own name of a series without a key", () => {
+    expect(seriesName({ key: null, label: "Caixa" }, {})).toBe("Caixa");
   });
 
   it("keeps in an empty chart only the notes on what was left out", () => {
@@ -174,13 +178,9 @@ describe("the texts of a chart", () => {
 
   it("names the bars, the rest and the period", () => {
     const expenses = aChartCard("expenses_by_category", { title: "Despesas" });
-    expect(barName({ code: "personnel" }, expenses)).toBe("Pessoal");
-    expect(barName({ code: "hidden" }, expenses)).toBe("Nome oculto");
-    expect(barName({ code: "no_partner" }, aChartCard("receivable_by_client"))).toBe("Sem cliente informado");
-    expect(barName({ code: "no_partner" }, aChartCard("paid_by_supplier"))).toBe("Sem fornecedor informado");
+    expect(barName({ code: "personnel" })).toBe("Pessoal");
     expect(restName(1, expenses)).toBe("Outros (1 categoria)");
     expect(restName(3, aChartCard("balance_by_account"))).toBe("Outras (3 contas)");
-    expect(restName(3, aChartCard("paid_by_supplier"))).toBe("Outros (3 nomes)");
     expect(chartSentence(expenses, SAMPLE_BARS.expenses_by_category)).toBe(
       "Despesas, Este mês: dezembro de 2026. Os valores estão na lista abaixo.",
     );
@@ -190,5 +190,31 @@ describe("the texts of a chart", () => {
     expect(noteTexts(SAMPLE_BARS.income_by_category, aChartCard("income_by_category"), {})).toEqual([
       "Inclui contas quitadas sem entrar dinheiro, como na troca por grão.",
     ]);
+  });
+});
+
+describe("a stored chart card", () => {
+  const read = (change: object) => isKnownChartCard({ ...aChartCard("money_in_and_out"), ...change } as never);
+
+  it.each([...CHART_IDS, ...BAR_IDS])("is known: %s", (id) => {
+    expect(isKnownChartCard(aChartCard(id))).toBe(true);
+  });
+
+  it.each([1, 2, 3])("is known with its place, model and order on the phone, at width %i", (width) => {
+    expect(read({ width, grid: { x: 0, y: 0, w: 6, h: 4 }, model: "from_a_newer_version", phone: 3 })).toBe(true);
+  });
+
+  it.each([
+    ["another width", { width: 4 }],
+    ["another field", { note: "x" }],
+    ["another kind", { kind: "number" }],
+    ["a chart of a later version", { ready: { chart: "paid_by_supplier", options: { period: "this_month" } } }],
+    ["no months", { ready: { chart: "money_in_and_out", options: {} } }],
+    ["other months", { ready: { chart: "money_in_and_out", options: { months: 24 } } }],
+    ["an option that the chart does not take", { ready: { chart: "expected_cash", options: { account_id: "a" } } }],
+    ["another period", { ready: { chart: "expenses_by_category", options: { period: "last_year" } } }],
+    ["no category", { ready: { chart: "category_by_month", options: { months: 6 } } }],
+  ])("is not known with %s", (_, change) => {
+    expect(read(change)).toBe(false);
   });
 });

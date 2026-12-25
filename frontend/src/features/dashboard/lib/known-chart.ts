@@ -1,15 +1,52 @@
 import { isYearMonth } from "@/lib/month";
 
-import type { BarNameCode, ChartCard, ChartColumn, ChartNote, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
+import type { BarNameCode, ChartCard, ChartColumn, ChartId, ChartNote, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
+import type { LayoutCard } from "../api/types";
 import { CHART_DEFINITIONS, columnCount, isKnownChart } from "./chart-model";
+import { hasOnly } from "./known-card";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
 import { HISTORY_MONTHS, LAST_MONTH } from "./number-model";
 import { CHART, CHART_NOTES } from "./texts";
 
 const NOTES = { ...CHART_NOTES, offsets_included: "" } satisfies Record<ChartNote, string>;
-const NAME_CODES: Record<BarNameCode, true> = { personnel: true, no_partner: true, hidden: true };
+const NAME_CODES: Record<BarNameCode, true> = { personnel: true };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const POINT_REASONS = { no_account: true, too_large: true };
+
+const CARD_FIELDS = ["id", "kind", "title", "width", "ready", "grid", "model", "phone"];
+const MONTHS: readonly unknown[] = [6, 12];
+
+function areOptions(chart: ChartId, options: Fields): boolean {
+  const definition = CHART_DEFINITIONS[chart];
+  const { months, period, account_id: accountId, category_id: categoryId } = options;
+  const isColumns = definition.shape === "columns";
+  const takesMonths = isColumns && definition.columns === null;
+  const takesPeriod = !isColumns && definition.hasPeriod;
+  const takesAccount = isColumns && definition.takesAccount === true;
+  return (
+    hasOnly(options, ["months", "period", "account_id", "category_id"]) &&
+    (takesMonths ? MONTHS.includes(months) : months === undefined) &&
+    (takesPeriod ? isOneOf(CHART.period, period) : period === undefined) &&
+    (accountId === undefined || (takesAccount && typeof accountId === "string")) &&
+    (chart === "category_by_month" ? typeof categoryId === "string" : categoryId === undefined)
+  );
+}
+
+export function isKnownChartCard(card: LayoutCard): card is ChartCard {
+  const { kind, title, width, ready, ...fields }: Fields = card;
+  return (
+    hasOnly(fields, CARD_FIELDS) &&
+    kind === "chart" &&
+    typeof title === "string" &&
+    (width === 1 || width === 2 || width === 3) &&
+    isObject(ready) &&
+    hasOnly(ready, ["chart", "options"]) &&
+    typeof ready.chart === "string" &&
+    isKnownChart(ready.chart) &&
+    isObject(ready.options) &&
+    areOptions(ready.chart, ready.options)
+  );
+}
 
 function isColumn(column: unknown): boolean {
   if (!isObject(column)) return false;

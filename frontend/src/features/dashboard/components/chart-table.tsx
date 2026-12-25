@@ -29,10 +29,10 @@ export function ChartTable({
   density = "normal",
 }: Drawn<ColumnsChart> & { density?: "normal" | "compact" | "tight" }) {
   const row = density === "normal" ? "py-1.5" : "py-0.5";
-  const labels = chart.series.map(({ key }, index) => (
-    <span key={key} className="inline-flex items-center gap-1.5">
+  const labels = chart.series.map((series, index) => (
+    <span key={series.key} className="inline-flex items-center gap-1.5">
       {chart.series.length > 1 ? <Swatch index={index} /> : null}
-      {seriesName(key, names)}
+      {seriesName(series, names)}
     </span>
   ));
   return (

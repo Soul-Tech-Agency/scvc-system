@@ -1,7 +1,8 @@
-import type { Card, CardValue, Catalog, CatalogMetric } from "../api/types";
+import type { Card, CardValue, Catalog, CatalogMetric, LayoutCard } from "../api/types";
 import type { Place } from "./grid/geometry";
-import { metricLeavesOf } from "./leaves";
+import { isCardLeaf, isMetric, leavesOf } from "./leaves";
 import { catalogMetric } from "./metrics";
+import { reachedFrom } from "./references";
 
 export type NumberModel = "number" | "number_details" | "number_comparison" | "number_chart";
 
@@ -12,14 +13,21 @@ export const LAST_MONTH = HISTORY_MONTHS - 2;
 
 type Reads = CatalogMetric & { reads?: readonly string[] };
 
-export function hasPastValues(card: Pick<Card, "formula" | "format">, catalog: Catalog | undefined): boolean {
-  const leaves = metricLeavesOf(card.formula);
+export function hasPastValues(
+  card: Pick<Card, "formula" | "format">,
+  catalog: Catalog | undefined,
+  cards: readonly LayoutCard[] = [],
+): boolean {
   const metric: Reads | null = catalogMetric(catalog, WITH_PAST_VALUES);
+  if (card.format === "percent" || !metric?.reads?.includes("month_end")) return false;
+  const used = reachedFrom(card.formula, cards);
+  const leaves = [card, ...used].flatMap(({ formula }) => leavesOf(formula));
   return (
-    leaves.length > 0 &&
-    leaves.every((leaf) => leaf.metric === WITH_PAST_VALUES) &&
-    card.format !== "percent" &&
-    metric?.reads?.includes("month_end") === true
+    leaves.some(isMetric) &&
+    leaves.every((leaf) => {
+      if (isCardLeaf(leaf)) return used.some(({ id }) => id === leaf.card);
+      return !isMetric(leaf) || leaf.metric === WITH_PAST_VALUES;
+    })
   );
 }
 

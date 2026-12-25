@@ -16,6 +16,7 @@ import { CHART_DEFINITIONS } from "../lib/chart-model";
 import type { Catalog } from "../api/types";
 import { aCatalog, aValue, cardId, IDS } from "./dashboard-factories";
 
+const NOT_CHOSEN = { product: null, harvest: null };
 const DELAYS = ["30", "60", "90", "over_90"] as const;
 
 export function aChartCard(chart: ChartId, change: Partial<ChartCard> = {}): ChartCard {
@@ -61,6 +62,7 @@ export function columnsChart(
     })),
     notes: [],
     empty: false,
+    chosen: NOT_CHOSEN,
     ...change,
   };
 }
@@ -134,6 +136,7 @@ export function barsChart(
     without_price: [],
     notes: [],
     empty: false,
+    chosen: NOT_CHOSEN,
     ...change,
   };
 }
@@ -172,30 +175,6 @@ export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
     ],
     { total: { kind: "all", value: "165331.00" } },
   ),
-  paid_by_supplier: barsChart(
-    [
-      ["Posto Modelo", "41870.55"],
-      [{ code: "no_partner" }, "9310.00"],
-    ],
-    { total: { kind: "all", value: "51180.55" }, period: DECEMBER, notes: ["offsets_included"] },
-  ),
-  receivable_by_client: barsChart(
-    [
-      ["Cliente Exemplo", "96210.00"],
-      ["Cliente Exemplo", "42000.00"],
-      [{ code: "no_partner" }, "8000.00"],
-      [{ code: "hidden" }, "500.00"],
-    ],
-    { total: { kind: "all", value: "146710.00" }, notes: ["payroll_left_out"] },
-  ),
-  payable_by_supplier: barsChart([["Posto Modelo", "64380.00"]], {
-    total: { kind: "all", value: "64380.00" },
-    notes: ["payroll_left_out"],
-  }),
-  payable_by_category: barsChart([["Fretes", "64380.00"]], {
-    total: { kind: "all", value: "64380.00" },
-    notes: ["payroll_left_out"],
-  }),
 };
 
 export function aChartValue(chart: ChartData | null, change: Partial<ChartValue> = {}): ChartValue {

@@ -30,7 +30,7 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 
 ## Bars (G9)
 
-By category, account and person. The answer has at most eight bars, already ranked, with "Outros" and the total summed by the server.
+By category and by account; the bars by person come with the slice that names their charts on the server. The answer has at most eight bars, already ranked, with "Outros" and the total summed by the server.
 
 | Model | From | Shows, in this order |
 |---|---|---|
@@ -41,7 +41,6 @@ By category, account and person. The answer has at most eight bars, already rank
 - "Outros" is gray and its name says how many it adds.
 - From 30rem inside the card, name, bar and value share a line, and every bar starts and ends at the same place. Below it, the bar goes under the name.
 - A long name shows one line on the grid, and "Ver tudo" shows it whole. A screen reader always reads it whole. Equal names stay separate.
-- A name the member cannot see is "Nome oculto", with the reason below the bars.
 - A negative value goes to the other side of zero. Zero is a thin line; any other value has at least 6 px.
 - **People's pay.** "Sem os gastos com pessoal…" is above the bars and the total is "Total sem pessoal". An answer that has a bar of pay together with that notice, or in any chart but "Despesas por categoria", is not drawn.
 - An answer with bars left out of a total is not drawn: no money chart has them.
@@ -60,7 +59,5 @@ The table of values is always there for a screen reader, after one sentence abou
 | Account or category gone; no button until the panel of a chart exists | Este registro não existe mais. Edite o card. |
 | Account whose name the member cannot see | Conta: nome oculto |
 | Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
-| Bars by client without one | Sem cliente informado |
-| Bar whose name the member cannot see | Nome oculto · Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. |
 | Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
 | Sentence for the screen reader, bars | {título}, {período ou hoje}. Os valores estão na lista abaixo. |

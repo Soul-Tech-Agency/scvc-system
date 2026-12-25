@@ -176,10 +176,6 @@ export const EMPTY_CHARTS: Record<ChartId, string> = {
   expenses_by_category: NO_EXPENSE,
   income_by_category: "Nenhuma receita neste período.",
   balance_by_account: NO_ACCOUNT,
-  paid_by_supplier: NOTHING,
-  receivable_by_client: NOTHING_OPEN,
-  payable_by_supplier: NOTHING_OPEN,
-  payable_by_category: NOTHING_OPEN,
 };
 
 export const SERIES: Record<SeriesKey, string> = {
@@ -228,16 +224,10 @@ export const CHART = {
   today: "hoje",
   names: {
     personnel: "Pessoal",
-    no_supplier: "Sem fornecedor informado",
-    no_client: "Sem cliente informado",
-    hidden: "Nome oculto",
   },
-  hiddenHelp:
-    "Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso.",
   rest: {
     categories: (count: number) => (count === 1 ? "Outros (1 categoria)" : `Outros (${count} categorias)`),
     accounts: (count: number) => (count === 1 ? "Outras (1 conta)" : `Outras (${count} contas)`),
-    people: (count: number) => (count === 1 ? "Outros (1 nome)" : `Outros (${count} nomes)`),
   },
   more: (count: number) => `Mais ${count}`,
   total: { all: "Total", without_personnel: "Total sem pessoal" },
