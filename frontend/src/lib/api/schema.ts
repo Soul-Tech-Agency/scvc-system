@@ -40198,6 +40198,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per ticket, sent again with every retry of the same request. For 7 days, the same key and body answer the ticket the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -40209,6 +40211,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the ticket the first request saved, as it is now for a caller with `ticket:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and no number is used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
             /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0) */
             201: {
                 headers: {
@@ -40218,7 +40229,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request, unknown field or invalid `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -40263,7 +40274,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written */
+            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -17,6 +18,7 @@ use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::scale_repository::ensure_manual;
 use super::ticket_links::{links_from_json, links_json};
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
@@ -1950,12 +1952,20 @@ impl TicketRepository for PgTicketRepository {
             .map_err(foreign_key_conflict)
     }
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn register_manual(
         &self,
         choices: &ManualChoices,
+        claim: Option<(&Attempt, Uuid)>,
         admit: &AdmitManual<'_>,
     ) -> Result<Ticket, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some((attempt, ticket_id)) = claim {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, ticket_id).await?;
+        }
         let scale = ensure_manual(&mut tx, choices.company_id, choices.user_id).await?;
         let number = manual_tickets::next_number(&mut tx, choices.company_id).await?;
         let aliases = manual_tickets::resolve_manual(&mut tx, scale.id(), choices).await?;

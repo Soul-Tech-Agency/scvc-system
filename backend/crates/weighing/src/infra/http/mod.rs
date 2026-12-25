@@ -1,5 +1,7 @@
 mod discount_alias;
 mod manual_ticket;
+#[cfg(test)]
+mod manual_ticket_retry_tests;
 mod participant_alias;
 mod product_alias;
 mod scale;

@@ -66,6 +66,7 @@ fn another(pool: &PgPool) -> PgWorld {
 
 fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
     RegisterManualTicketRequest {
+        retry: None,
         direction: "inbound".to_string(),
         product_id: pg.world.soybean,
         partners: vec![
@@ -411,6 +412,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
                 partners: vec![(PartnerType::Producer, pg.world.marco)],
                 own_stock: false,
             },
+            None,
             &|_slot| {
                 Err(DomainError::Invalid {
                     field: "test",

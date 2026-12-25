@@ -743,13 +743,18 @@ impl Ticket {
         })
     }
 
-    pub fn new_manual(draft: TicketDraft, manual: ManualTicketData) -> Result<Self, DomainError> {
+    pub fn new_manual(
+        id: Uuid,
+        draft: TicketDraft,
+        manual: ManualTicketData,
+    ) -> Result<Self, DomainError> {
         let mut ticket = Self::new(TicketDraft {
             external_id: manual.code(),
             scale_code: manual.code(),
             third_party: false,
             ..draft
         })?;
+        ticket.id = id;
         ticket.origin = TicketOrigin::Manual(Box::new(manual));
         Ok(ticket)
     }
@@ -1626,6 +1631,13 @@ impl Ticket {
         self.send_to_stock(links)
     }
 
+    /// The ticket as `admit_in_harvest` left it, without what the stock answered since.
+    pub fn without_stock_answers(mut self, harvest_id: Option<Uuid>, links: &TicketLinks) -> Self {
+        self.stock = TicketStock::skipped();
+        self.admit_in_harvest(harvest_id, links);
+        self
+    }
+
     pub fn request_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         if self.stock.status != StockStatus::AwaitingLinks
             || self.is_removed()
@@ -2188,6 +2200,7 @@ mod tests {
             via_assistant: false,
         };
         let ticket = Ticket::new_manual(
+            Uuid::now_v7(),
             TicketDraft {
                 third_party: true,
                 ..draft()
