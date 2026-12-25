@@ -1452,7 +1452,7 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(contractPath(contract.id))}
         >
           {CONTRACT_FORM_TEXTS.back}

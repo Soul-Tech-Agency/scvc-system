@@ -274,7 +274,7 @@ function TaxesBlock({
   }
   if (query.isError) {
     return (
-      <Button type="button" variant="outline" className="self-start max-md:h-11" onClick={() => void query.refetch()}>
+      <Button type="button" variant="outline" className="self-start" onClick={() => void query.refetch()}>
         {PURCHASE_FORM_TEXTS.taxesRetry}
       </Button>
     );
