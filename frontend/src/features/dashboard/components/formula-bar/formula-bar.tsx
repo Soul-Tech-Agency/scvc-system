@@ -13,7 +13,7 @@ import { isBusy, usePreview } from "../../api/dashboard";
 import type { CardFormat, Catalog, Formula, MetricLeaf } from "../../api/types";
 import { leafOfNode, toDocument, toPieces } from "../../lib/formula-text/document";
 import { figureInfo, leafKey, namedFigures } from "../../lib/formula-text/figure-words";
-import { argumentNames, callAt, functionName } from "../../lib/formula-text/functions";
+import { callAt, functionName, spokenArgument } from "../../lib/formula-text/functions";
 import { parseFormula, type ParsedFormula } from "../../lib/formula-text/parse";
 import { printFormula } from "../../lib/formula-text/print";
 import { STEP_TEXTS, suggestionsFor, type Step, type Suggestion } from "../../lib/formula-text/suggestions";
@@ -118,7 +118,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const emptyText = menu?.step.kind === "product" && !readable.products ? BUILDER.productNoPermission : texts.empty;
 
   const call = callAt(pieces, state.selection.end);
-  const spokenCall = call ? `${call.info.name}: ${argumentNames(call.info)[call.argument]}` : "";
+  const spokenCall = call ? spokenArgument(call) : "";
 
   const isSettled = submitted || settled === state.doc;
   const isErrorShown = !read.ok && isSettled && (submitted || !(menu && hasOptions));

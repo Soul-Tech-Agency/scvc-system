@@ -62,6 +62,10 @@ export function callAt(text: FormulaText, cursor: number): Call | null {
     else if (token.kind === "separator" && current) current.argument += 1;
   });
   const call = opened.findLast(({ info }) => info !== null);
-  if (!call?.info) return null;
-  return { info: call.info, argument: Math.min(call.argument, argumentNames(call.info).length - 1) };
+  return call?.info ? { info: call.info, argument: call.argument } : null;
+}
+
+export function spokenArgument({ info, argument }: Call): string {
+  const name = info.repeats ? `número ${argument + 1}` : info.args[Math.min(argument, info.args.length - 1)];
+  return `${info.name}: ${name}`;
 }

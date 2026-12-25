@@ -24,7 +24,7 @@ export type Step = { kind: "metric" } | { kind: "product" | "harvest"; term: Mea
 export type Suggestion = { id: string; label: string; detail?: string; next: Step | MetricLeaf | { fn: FunctionName } };
 
 export const STEP_TEXTS: Record<Step["kind"], { label: string; empty: string; count: (count: number) => string }> = {
-  metric: { label: BUILDER.chooseMeasure, empty: BUILDER.noMeasure, count: FORMULA_BAR.optionCount },
+  metric: { label: FORMULA_BAR.choose, empty: BUILDER.noMeasure, count: FORMULA_BAR.optionCount },
   product: { label: BUILDER.chooseProduct, empty: BUILDER.noProduct, count: BUILDER.productCount },
   harvest: { label: BUILDER.chooseHarvest, empty: "", count: FORMULA_BAR.optionCount },
 };

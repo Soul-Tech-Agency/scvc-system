@@ -77,9 +77,15 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     return fail(FORMULA_ERRORS.missingAfter(before.text), before);
   };
 
+  const isCommaBetween = ({ text }: Token): boolean => {
+    const isFollowed = ["number", "figure", "name", "word", "open"].includes(tokens[position]?.kind);
+    return isArgument && (text.split(",").length > 2 || (text.endsWith(",") && isFollowed));
+  };
+
   const readNumber = (token: Token, sign: "" | "-"): Formula => {
     count(token);
     if (token.text.includes(".")) fail(FORMULA_ERRORS.dot, token);
+    if (isCommaBetween(token)) fail(FORMULA_ERRORS.commaBetween, token);
     const problem = fixedNumberError(token.text);
     if (problem) fail(problem, token);
     const next = tokens[position];
@@ -202,7 +208,8 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     if (next.kind === "separator") return isArgument ? value : fail(FORMULA_ERRORS.separatorOutside, next);
     if (next.kind === "comparison") return mayCompare ? value : fail(FORMULA_ERRORS.comparisonOutside, next);
     if (next.kind === "symbol") fail(FORMULA_ERRORS.unknown(next.text), next);
-    return fail(FORMULA_ERRORS.missingOperation, next);
+    const isComma = isArgument && next.kind === "number" && next.text.startsWith(",");
+    return fail(isComma ? FORMULA_ERRORS.commaBetween : FORMULA_ERRORS.missingOperation, next);
   };
 
   const readChain = (joins: "add" | "mul", splits: "sub" | "div", readPart: () => Formula): Formula => {

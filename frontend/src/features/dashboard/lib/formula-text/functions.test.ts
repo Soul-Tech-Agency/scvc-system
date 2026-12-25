@@ -4,13 +4,13 @@ import type { Formula } from "../../api/types";
 import { BALANCE } from "../../test/dashboard-factories";
 import { isPlainFormula, metricLeavesOf } from "../leaves";
 import { readFormula } from "../readout";
-import { callAt } from "./functions";
+import { callAt, spokenArgument } from "./functions";
 
 describe("callAt", () => {
   it.each<[string, number, string, number]>([
     ["=SOMA(", 6, "SOMA", 0],
     ["=soma(1;2", 9, "SOMA", 1],
-    ["=SOMA(1;2;3;4;", 14, "SOMA", 2],
+    ["=SOMA(1;2;3;4;", 14, "SOMA", 4],
     ["=SE(5>3;1;0)", 9, "SE", 1],
     ["=SE(5>3;ABS(2);0)", 12, "ABS", 0],
     ["=SE(5>3;ABS(2);0)", 15, "SE", 2],
@@ -22,6 +22,18 @@ describe("callAt", () => {
 
   it.each([["=SOMA(1;2)", 10], ["=SOMA(1;2)", 5], ["=(1+2", 5], ["=SOMAR(1", 8]])("finds none in %s at %i", (text, cursor) => {
     expect(callAt(text, cursor)).toBeNull();
+  });
+});
+
+describe("spokenArgument", () => {
+  it.each([
+    ["=SOMA(", "SOMA: número 1"],
+    ["=SOMA(1;2;3;", "SOMA: número 4"],
+    ["=ARRED(1;", "ARRED: casas decimais, de 0 a 6"],
+    ["=ABS(1;2", "ABS: número"],
+  ])("says where the cursor is in %s", (text, spoken) => {
+    const call = callAt(text, text.length);
+    expect(call && spokenArgument(call)).toBe(spoken);
   });
 });
 

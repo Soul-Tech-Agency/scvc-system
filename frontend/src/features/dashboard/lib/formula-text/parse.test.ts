@@ -28,6 +28,7 @@ const errorOf = (text: FormulaText) => {
   return parsed.ok ? null : parsed.error;
 };
 
+const COMMA = "Dentro de uma função, separe os números com ponto e vírgula, como em SOMA(1;2).";
 const SEPARATOR = 'Use ";" só entre as partes de uma função, como em SOMA(1;2).';
 const COMPARISON = "Uma comparação só pode ser a primeira parte de SE, como em SE(5>3;1;0).";
 const CONDITION = "SE começa com uma comparação entre dois números, como 5>3.";
@@ -97,6 +98,11 @@ describe("parseFormula", () => {
     ["a function that does not exist", "=2+SOMAR(1;2)", noFunction("SOMAR"), 3, 8],
     ["a function without its parenthesis", "=media+1", "Falta abrir um parêntese depois de MÉDIA.", 1, 6],
     ["a decimal comma as a separator", "=SOMA(1,2)", twoNumbers("SOMA"), 1, 5],
+    ["a comma and a space as a separator", "=SOMA(1, 2)", COMMA, 6, 8],
+    ["commas as separators", "=SOMA(1,2,3)", COMMA, 6, 11],
+    ["a comma after a figure", ["=SOMA(", BALANCE, ", ", BALANCE, ")"], COMMA, 7, 8],
+    ["a comma before a function", "=SE(5>3;1, ABS(2);0)", COMMA, 8, 10],
+    ["a decimal still being typed in a function", "=SOMA(1,", "Digite um número, por exemplo 0,10.", 6, 8],
     ["one number in a list", "=2*maximo(1)", twoNumbers("MÁXIMO"), 3, 9],
     ["no number in a function", "=SOMA()", "Falta um número depois de (.", 5, 6],
     ["an empty argument", "=SOMA(1;;2)", "Falta um número depois de ;.", 7, 8],

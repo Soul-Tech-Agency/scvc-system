@@ -12,6 +12,7 @@ export const FORMULA_ERRORS = {
   condition: "SE começa com uma comparação entre dois números, como 5>3.",
   comparisonOutside: "Uma comparação só pode ser a primeira parte de SE, como em SE(5>3;1;0).",
   places: "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.",
+  commaBetween: "Dentro de uma função, separe os números com ponto e vírgula, como em SOMA(1;2).",
   separatorOutside: 'Use ";" só entre as partes de uma função, como em SOMA(1;2).',
   dot: "Use vírgula para as casas decimais e não use ponto.",
   percent: (typed: string, decimal: string) => `Escreva ${decimal} no lugar de ${typed}%.`,
@@ -30,6 +31,7 @@ export const FIGURE_WORDS = {
 
 export const FORMULA_BAR = {
   label: "Conta",
+  choose: "Escolha o número ou a função",
   goToError: "Ir para o erro",
   filters: "Filtros",
   optionCount: (count: number) => (count === 1 ? "1 opção" : `${count} opções`),

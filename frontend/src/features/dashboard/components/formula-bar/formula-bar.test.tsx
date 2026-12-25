@@ -73,7 +73,7 @@ describe("FormulaBar", () => {
     expect(field()).toHaveAttribute("aria-activedescendant", first.id);
     expect(second).toHaveAttribute("aria-posinset", "2");
     expect(second).toHaveAttribute("aria-setsize", "2");
-    expect(screen.getByText("Escolha o número. 2 opções")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Escolha o número ou a função. 2 opções")).toHaveAttribute("role", "status");
     expect(await seriousAxeViolations()).toEqual([]);
 
     press("ArrowDown");
@@ -397,20 +397,15 @@ describe("FormulaBar", () => {
     expect(await within(result()).findByText("=MÉDIA([Saldo das contas];4)")).toBeInTheDocument();
   });
 
-  it("keeps the parenthesis that is already there when a function is chosen", () => {
-    const { onChange } = open({ fn: "sum", args: [{ const: "1" }, { const: "2" }] });
-    expect(field()).toHaveTextContent("=SOMA(1;2)");
-    paste("+ma");
+  it("keeps the parenthesis that is already there when a function is chosen", async () => {
+    const { onChange, user } = open();
+    paste("ma(3;4)");
+    await user.click(await screen.findByRole("button", { name: "Ir para o erro" }));
+    await user.click(screen.getByRole("button", { name: "Número" }));
     expect(optionNames()[0]).toMatch(/^MÁXIMO/);
     press("Enter");
-    paste("3;4)");
-    expect(onChange).toHaveBeenLastCalledWith({
-      op: "add",
-      args: [
-        { fn: "sum", args: [{ const: "1" }, { const: "2" }] },
-        { fn: "max", args: [{ const: "3" }, { const: "4" }] },
-      ],
-    });
+    expect(field()).toHaveTextContent("=MÁXIMO(3;4)");
+    expect(onChange).toHaveBeenLastCalledWith({ fn: "max", args: [{ const: "3" }, { const: "4" }] });
   });
 
   it("copies a figure as its name, without its ids", async () => {
