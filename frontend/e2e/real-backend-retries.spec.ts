@@ -423,7 +423,7 @@ test("a purchase that leaves the balance negative and whose answer was lost move
     titles: await world.titles(),
   });
   const grain = async () =>
-    (await world.read<{ quantity: number }[]>("/stock-balances?per_page=100")).reduce((sum, row) => sum + row.quantity, 0);
+    (await world.read<{ quantity: number }[]>("/stock-balances?company_stock=true&per_page=100")).map((row) => row.quantity);
   const submit = page.getByRole("button", { name: "Registrar compra", exact: true });
   const confirm = page.getByRole("button", { name: "Lançar assim" });
   const fill = async () => {
@@ -450,13 +450,13 @@ test("a purchase that leaves the balance negative and whose answer was lost move
     await submit.click();
     await expect(page.getByText(reload ? REUSED : ALREADY_SAVED)).toBeVisible();
     expect(await count()).toEqual({ purchases: saved, titles: saved });
-    await expect.poll(grain, { timeout: 30_000 }).toBe(-12_000_000 * saved);
+    await expect.poll(grain, { timeout: 30_000 }).toEqual([12_000_000 * saved]);
   }
   await registerAsNew(page);
   await confirm.click();
   await expect(page.getByText("Compra registrada.")).toBeVisible();
   expect(await count()).toEqual({ purchases: 3, titles: 3 });
-  await expect.poll(grain, { timeout: 30_000 }).toBe(-36_000_000);
+  await expect.poll(grain, { timeout: 30_000 }).toEqual([36_000_000]);
 });
 
 test("a fixation whose answer was lost fixes once, also when nothing is left and after a reload", async ({ page }) => {

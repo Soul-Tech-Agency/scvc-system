@@ -257,9 +257,15 @@ test.describe("Financeiro and the session", () => {
     await expect(dialog.getByRole("alert")).toHaveCount(0);
   });
 
-  test("closes the dialog of a baixa on a 404 and says so in a toast", async ({ page }) => {
+  test("closes the dialog of a baixa when the conta is gone and says so in a toast", async ({ page }) => {
+    const notFound = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+    let gone = false;
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
-      "POST /settlements": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),
+      "GET /titles/*": () => (gone ? notFound : { status: 200, body: { data: title } }),
+      "POST /settlements": () => {
+        gone = true;
+        return notFound;
+      },
     });
 
     await page.getByRole("button", { name: "Dar baixa", exact: true }).click();
