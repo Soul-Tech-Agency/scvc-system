@@ -1017,6 +1017,7 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
             "tarefas/mudancas_de_situacao.csv",
             "tarefas/observacoes.csv",
             "tarefas/fotos_e_videos.csv",
+            "tarefas/arquivos.csv",
         ]
     );
     assert!(!has_more);
@@ -2024,7 +2025,7 @@ impl Db {
     async fn comment(&self, task: &Task, text: &str) -> TaskComment {
         let comment = TaskComment::new(self.company_id, task.id(), text, Uuid::now_v7()).unwrap();
         PgTaskCommentRepository::new(self.pool.clone())
-            .add(&comment, audit(comment.id()))
+            .add(&comment, audit(comment.id()), None)
             .await
             .unwrap();
         comment
@@ -2139,6 +2140,15 @@ async fn a_page_of_the_timeline_reads_only_its_task_through_the_indexes(pool: Pg
          SELECT gen_random_uuid(), company_id, '2026-10-17', 'task', id, 'Visto', 'ok',
                 requester_id, created_at + n * interval '1 day'
          FROM tasks.tasks, generate_series(1, 5) AS n",
+        "INSERT INTO tasks.task_files
+           (id, company_id, task_id, kind, content_type, size_bytes, sha256, uploaded_by,
+            uploaded_at, removed_by, removed_at)
+         SELECT gen_random_uuid(), company_id, id, 'pdf', 'application/pdf', 1, repeat('0', 64),
+                requester_id, created_at + n * interval '1 hour',
+                CASE WHEN n = 5 THEN requester_id END,
+                CASE WHEN n = 5 THEN created_at + interval '6 hours' END
+         FROM tasks.tasks, generate_series(1, 5) AS n",
+        "ANALYZE tasks.task_files",
         "ANALYZE tasks.tasks",
         "ANALYZE tasks.task_comments",
         "ANALYZE tasks.task_events",
@@ -2167,6 +2177,8 @@ async fn a_page_of_the_timeline_reads_only_its_task_through_the_indexes(pool: Pg
             "task_comments_task_created_at_idx",
             "task_events_task_changed_at_idx",
             "observations_record_of_id_idx",
+            "task_files_task_uploaded_at_idx",
+            "task_files_task_removed_at_idx",
         ] {
             assert!(plan.contains(index), "no {index}:\n{plan}");
         }

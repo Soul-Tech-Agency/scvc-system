@@ -6,12 +6,14 @@ pub mod observation_repository;
 pub mod queries;
 pub mod sector_repository;
 pub mod task_comment_repository;
+pub mod task_file_repository;
 pub mod task_repository;
 pub mod task_step_repository;
 pub mod task_timeline_repository;
 #[cfg(test)]
 mod tests;
 pub mod unit_of_work;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 

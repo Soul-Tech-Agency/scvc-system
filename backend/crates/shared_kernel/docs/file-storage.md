@@ -45,7 +45,7 @@ pub trait UploadPrecheck: Send + Sync {
 }
 ```
 
-- `UploadPurpose` names one target route each, with the types it takes (`media_types()`), its largest size (`max_bytes()`), and its text for another type (`refused_message()`), all from `media.rs`. `check_declared_size(size)` answers on `size_bytes` before the type is known; `check_first_bytes(bytes, size)` reads the type from the first part and holds the declared size to that type's limit, on `file`. A purpose is added only with its slice (S2: `tasks`; S3: `fiscal`), and `app` widens `sessions_purpose_known` with it.
+- `UploadPurpose` names one target route each, with the types it takes (`media_types()`), its largest size (`max_bytes()`), and its text for another type (`refused_message()`), all from `media.rs`. `check_declared_size(size)` answers on `size_bytes` before the type is known; `check_first_bytes(bytes, size)` reads the type from the first part and holds the declared size to that type's limit, on `file`. A purpose is added only with its slice (S3: `fiscal`), and `app` widens `sessions_purpose_known` with it.
 
 | Purpose | Route | Types (limit) |
 |---|---|---|
@@ -55,6 +55,7 @@ pub trait UploadPrecheck: Send + Sync {
 | `finance_partner_contract_attachment` | `POST /partner-contracts/{id}/attachments` | as the contract's |
 | `finance_service_contract_attachment` | `POST /service-contracts/{id}/attachments` | as the contract's |
 | `payroll_run_document` | `POST /payroll/runs/{id}/documents` | PDF (20 MB) |
+| `tasks_task_file` | `POST /tasks/{id}/files` | JPEG, PNG, WebP (10 MB), PDF (20 MB), ZIP (20 MB): only a DOCX or an XLSX, told when it is attached |
 
 - `UploadPrecheck` is read-only and answers the codes and texts of the route's own checks before the body. It returns the `UploadTargetKey`: the SHA-256 of the target's canonical form, which the route computes the same way, so a staged file is bound to one record.
 - The route claims after its own checks before the body, reads `StagedFile.body` as it reads the request's file, calls `settle` after its commit, and `release` when nothing was saved. `settle` and `release` with a lease no longer held change nothing.
@@ -62,6 +63,10 @@ pub trait UploadPrecheck: Send + Sync {
 - Only a user session owns an upload: `upload_member(actor)` answers its user and refuses an integration key, `System` and the assistant with 403 (`claim` uses it too).
 - The digest, the target's key and the upload's id never go to a log: the `Debug` of `StagedFile` and `UploadTargetKey` hides them.
 - `InMemoryStagedUploads` is the fake for the modules' tests: `stage(actor, StagedContent)` puts a complete file, `set_state`, `run_out_lease`, `corrupt`, `fail_settles` and `fail_releases` set the cases up, and `state(id)` reads the result.
+
+## Word and Excel
+
+`office_turn()` waits for one of the 2 checks the process runs at once: take it before reading the file. `office_type(&turn, bytes)` (feature `office`) then answers `Docx`, `Xlsx`, or `None` for anything else, a file with macros included. It reads the archive's directory and `[Content_Types].xml` only (ADR 0054 D5): at most 2,000 entries, a 1 MB directory and 1 MB of that part once open; no ZIP64, no encryption, no repeated name, no data around the archive. It proves the type, not that the file is harmless, so these files are only downloaded.
 
 ## Keys
 

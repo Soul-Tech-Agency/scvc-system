@@ -2,6 +2,12 @@ use std::borrow::Cow;
 use std::fmt;
 use std::io::{Cursor, ErrorKind, Read};
 
+use shared_kernel::storage::zip_directory::declared_directory;
+#[cfg(test)]
+use shared_kernel::storage::zip_directory::{
+    COUNT_SENTINEL, EOCD_BYTES, EOCD_SIGNATURE, MAX_COMMENT_BYTES, SIZE_SENTINEL, ZIP64_EOCD_BYTES,
+    ZIP64_EOCD_SIGNATURE, ZIP64_LOCATOR_BYTES, ZIP64_LOCATOR_SIGNATURE,
+};
 use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType, OriginalName};
 use zip::{CompressionMethod, ZipArchive};
 
@@ -12,15 +18,6 @@ pub const MAX_XML_BYTES: u64 = 1024 * 1024;
 pub const MAX_PDF_BYTES: u64 = 5 * 1024 * 1024;
 pub const MAX_RATIO: u64 = 200;
 
-const EOCD_SIGNATURE: u32 = 0x0605_4b50;
-const EOCD_BYTES: usize = 22;
-const MAX_COMMENT_BYTES: usize = 65_535;
-const ZIP64_LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
-const ZIP64_LOCATOR_BYTES: usize = 20;
-const ZIP64_EOCD_SIGNATURE: u32 = 0x0606_4b50;
-const ZIP64_EOCD_BYTES: usize = 56;
-const COUNT_SENTINEL: u64 = 0xFFFF;
-const SIZE_SENTINEL: u64 = 0xFFFF_FFFF;
 const CHUNK_BYTES: usize = 64 * 1024;
 const SNIFF_BYTES: usize = 4 * 1024;
 
@@ -146,11 +143,6 @@ pub fn expand(
     Ok(entries)
 }
 
-struct DeclaredDirectory {
-    entries: u64,
-    central_directory_bytes: u64,
-}
-
 struct PlannedEntry {
     index: usize,
     name: String,
@@ -161,7 +153,7 @@ struct PlannedEntry {
 type EntryOutcome = Result<(EntryMedia, Vec<u8>), EntryRefusal>;
 
 fn check_declared_directory(bytes: &[u8]) -> Result<(), ZipRefusal> {
-    let directory = declared_directory(bytes)?;
+    let directory = declared_directory(bytes).ok_or(ZipRefusal::Invalid)?;
     if directory.entries > MAX_ENTRIES as u64 {
         return Err(ZipRefusal::TooManyEntries);
     }
@@ -169,86 +161,6 @@ fn check_declared_directory(bytes: &[u8]) -> Result<(), ZipRefusal> {
         return Err(ZipRefusal::TooLarge);
     }
     Ok(())
-}
-
-fn declared_directory(bytes: &[u8]) -> Result<DeclaredDirectory, ZipRefusal> {
-    let eocd = find_eocd(bytes).ok_or(ZipRefusal::Invalid)?;
-    let field = |offset: usize, width: usize| {
-        let at = eocd.checked_add(offset).ok_or(ZipRefusal::Invalid)?;
-        let value = match width {
-            2 => read_u16(bytes, at).map(u64::from),
-            _ => read_u32(bytes, at).map(u64::from),
-        };
-        value.ok_or(ZipRefusal::Invalid)
-    };
-    let classic = DeclaredDirectory {
-        entries: field(8, 2)?.max(field(10, 2)?),
-        central_directory_bytes: field(12, 4)?,
-    };
-    let Some(zip64) = zip64_directory(bytes, eocd)? else {
-        return Ok(classic);
-    };
-    Ok(DeclaredDirectory {
-        entries: zip64
-            .entries
-            .max(unless_sentinel(classic.entries, COUNT_SENTINEL)),
-        central_directory_bytes: zip64.central_directory_bytes.max(unless_sentinel(
-            classic.central_directory_bytes,
-            SIZE_SENTINEL,
-        )),
-    })
-}
-
-fn unless_sentinel(value: u64, sentinel: u64) -> u64 {
-    if value == sentinel { 0 } else { value }
-}
-
-fn find_eocd(bytes: &[u8]) -> Option<usize> {
-    let highest = bytes.len().checked_sub(EOCD_BYTES)?;
-    let lowest = bytes
-        .len()
-        .saturating_sub(EOCD_BYTES.saturating_add(MAX_COMMENT_BYTES));
-    (lowest..=highest)
-        .rev()
-        .find(|&position| read_u32(bytes, position) == Some(EOCD_SIGNATURE))
-}
-
-fn zip64_directory(bytes: &[u8], eocd: usize) -> Result<Option<DeclaredDirectory>, ZipRefusal> {
-    let Some(locator) = eocd.checked_sub(ZIP64_LOCATOR_BYTES) else {
-        return Ok(None);
-    };
-    if read_u32(bytes, locator) != Some(ZIP64_LOCATOR_SIGNATURE) {
-        return Ok(None);
-    }
-    let offset = read_u64(bytes, locator.saturating_add(8)).ok_or(ZipRefusal::Invalid)?;
-    let record = usize::try_from(offset).map_err(|_| ZipRefusal::Invalid)?;
-    let record_end = record
-        .checked_add(ZIP64_EOCD_BYTES)
-        .ok_or(ZipRefusal::Invalid)?;
-    if record_end > locator || read_u32(bytes, record) != Some(ZIP64_EOCD_SIGNATURE) {
-        return Err(ZipRefusal::Invalid);
-    }
-    let field = |offset: usize| read_u64(bytes, record + offset).ok_or(ZipRefusal::Invalid);
-    Ok(Some(DeclaredDirectory {
-        entries: field(24)?.max(field(32)?),
-        central_directory_bytes: field(40)?,
-    }))
-}
-
-fn read_array<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
-    bytes.get(at..at.checked_add(N)?)?.try_into().ok()
-}
-
-fn read_u16(bytes: &[u8], at: usize) -> Option<u16> {
-    read_array(bytes, at).map(u16::from_le_bytes)
-}
-
-fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
-    read_array(bytes, at).map(u32::from_le_bytes)
-}
-
-fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
-    read_array(bytes, at).map(u64::from_le_bytes)
 }
 
 fn plan_entries(

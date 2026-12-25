@@ -235,15 +235,18 @@ pub fn csv(
     csv.finish(CSV).map_err(corrupt)
 }
 
+/// Each file kept, with its path in the .zip and its key.
+pub fn stored(rows: &[AttachmentRow]) -> Vec<(String, String)> {
+    let mut paths = paths(rows);
+    rows.iter()
+        .filter_map(|row| paths.remove(&row.id).map(|path| (path, row.key())))
+        .collect()
+}
+
 pub fn files_page(
-    rows: &[AttachmentRow],
+    mut files: Vec<(String, String)>,
     page: usize,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    let paths = paths(rows);
-    let mut files: Vec<(&String, String)> = rows
-        .iter()
-        .filter_map(|row| paths.get(&row.id).map(|path| (path, row.key())))
-        .collect();
     files.sort();
     let start = page.saturating_mul(FILES_PER_PAGE);
     let entries = files
@@ -346,8 +349,8 @@ mod tests {
         rows[0].removed_at = Some(at);
         rows[0].removed_by = Some(Uuid::nil());
 
-        let (first, more) = files_page(&rows, 0).unwrap();
-        let (second, last) = files_page(&rows, 1).unwrap();
+        let (first, more) = files_page(stored(&rows), 0).unwrap();
+        let (second, last) = files_page(stored(&rows), 1).unwrap();
 
         assert!(!paths(&rows).contains_key(&rows[0].id));
         assert_eq!((first.len(), more), (100, true));

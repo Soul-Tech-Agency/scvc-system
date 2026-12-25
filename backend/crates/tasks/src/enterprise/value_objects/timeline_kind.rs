@@ -4,6 +4,8 @@ pub enum TimelineKind {
     Comment,
     Concluded,
     Created,
+    FileAdded,
+    FileRemoved,
     Observation,
     Status,
 }
@@ -12,6 +14,8 @@ text_enum!(TimelineKind, "after", "O cursor é inválido.", {
     Comment => "comment",
     Concluded => "concluded",
     Created => "created",
+    FileAdded => "file_added",
+    FileRemoved => "file_removed",
     Observation => "observation",
     Status => "status",
 });

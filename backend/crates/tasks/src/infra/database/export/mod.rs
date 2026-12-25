@@ -1,4 +1,5 @@
 mod attachments;
+mod task_files;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
@@ -38,7 +39,11 @@ pub async fn export_company_page(
             let mut conn = pool.acquire().await?;
             let rows = attachments::rows(&mut conn, company_id).await?;
             let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            attachments::files_page(&rows, files_page)
+            let mut files = attachments::stored(&rows);
+            files.extend(task_files::stored(
+                &task_files::rows(&mut conn, company_id).await?,
+            ));
+            attachments::files_page(files, files_page)
         }
     }
 }
@@ -76,8 +81,11 @@ async fn tables(
     let paths = attachments::paths(&rows);
     let mut files = files;
     files.push(attachments::csv(&rows, &paths)?);
+    let of_tasks = task_files::rows(&mut tx, company_id).await?;
+    files.push(task_files::csv(&of_tasks)?);
     tx.commit().await?;
-    Ok((files, !paths.is_empty()))
+    let has_files = !paths.is_empty() || !task_files::stored(&of_tasks).is_empty();
+    Ok((files, has_files))
 }
 
 fn status_label(status: TaskStatus) -> &'static str {

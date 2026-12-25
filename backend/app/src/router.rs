@@ -327,6 +327,14 @@ fn api_routes(
         UploadPurpose::PayrollRunDocument,
         Arc::new(payroll::run_document_precheck(pool.clone())),
     );
+    prechecks.insert(
+        UploadPurpose::TasksTaskFile,
+        Arc::new(tasks::task_file_precheck(
+            pool.clone(),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+        )),
+    );
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -479,6 +487,7 @@ fn api_routes(
                 gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+                staged.clone(),
             ),
             tasks::COMPANY_KINDS,
         ))

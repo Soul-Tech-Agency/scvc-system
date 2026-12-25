@@ -747,6 +747,11 @@ mod tests {
         for id in [
             "fiscal_invoice_download_pdf",
             "tasks_attachment_file",
+            "tasks_task_file_file",
+            "tasks_task_file_list",
+            "tasks_task_file_preview",
+            "tasks_task_file_remove",
+            "tasks_task_file_send",
             "party_company_list",
         ] {
             assert!(catalog.get(id).is_none(), "{id} is reachable");
@@ -814,6 +819,11 @@ mod tests {
                 "tasks_task_change_status",
                 "tasks_task_comment_get",
                 "tasks_task_comment_register",
+                "tasks_task_file_file",
+                "tasks_task_file_list",
+                "tasks_task_file_preview",
+                "tasks_task_file_remove",
+                "tasks_task_file_send",
                 "tasks_task_get",
                 "tasks_task_step_list",
                 "tasks_task_step_register",

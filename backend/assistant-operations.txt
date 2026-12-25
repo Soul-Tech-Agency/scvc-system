@@ -559,6 +559,11 @@ tasks_task_change_status                   write      -        Mudar situação 
 tasks_task_comment_get                     read       -        Consultar comentário da tarefa
 tasks_task_comment_register                write      -        Cadastrar comentário da tarefa
 tasks_task_comment_update                  write      -        Atualizar comentário da tarefa
+tasks_task_file_file                       closed     -        -
+tasks_task_file_list                       closed     -        -
+tasks_task_file_preview                    closed     -        -
+tasks_task_file_remove                     closed     physical -
+tasks_task_file_send                       closed     -        -
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas

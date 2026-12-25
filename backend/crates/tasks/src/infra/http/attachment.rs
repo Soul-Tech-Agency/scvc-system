@@ -112,7 +112,7 @@ impl Throughput {
 
     fn set_kind(&mut self, kind: MediaKind) {
         self.min_bytes = match kind {
-            MediaKind::Photo | MediaKind::Document | MediaKind::Archive => {
+            MediaKind::Photo | MediaKind::Document | MediaKind::Archive | MediaKind::Office => {
                 PHOTO_MIN_BYTES_PER_WINDOW
             }
             MediaKind::Video => VIDEO_MIN_BYTES_PER_WINDOW,
