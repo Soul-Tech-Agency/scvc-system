@@ -15,6 +15,7 @@ mod attach;
 mod companies;
 mod corrections;
 mod document_links;
+mod employee_list;
 mod generic;
 mod int84_flags;
 mod invoices;

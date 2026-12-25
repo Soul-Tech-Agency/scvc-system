@@ -177,7 +177,7 @@ async fn a_failure_without_a_lookup_of_the_employees_answers_a_fixed_text() {
         (
             "apply_confirmed",
             json!({ "confirmation": "x" }),
-            "O sistema não conseguiu atender o pedido.",
+            "Informe a confirmação da prévia.",
         ),
     ] {
         let (is_error, text) = server.call_as(FULL, tool, arguments).await;

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::writes::{Shared, write_api};
 use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_over};
-use crate::api::{TIMEOUT, UNANSWERED};
+use crate::api::{TIMEOUT, NO_ANSWER};
 use crate::catalog::OPENAPI;
 use crate::privacy::{Employees, drop_hidden_matches, searched_operations};
 
@@ -372,6 +372,6 @@ async fn the_reads_of_a_search_share_one_deadline() {
     .await;
     let (is_error, text) = search(&server, json!({ "q": "silva" })).await;
     assert!(is_error);
-    assert!(text.contains(UNANSWERED), "{text}");
+    assert!(text.contains(NO_ANSWER), "{text}");
     assert!((1..5).contains(&reads.lock().unwrap().len()));
 }

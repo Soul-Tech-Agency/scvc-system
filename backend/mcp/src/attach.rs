@@ -128,7 +128,7 @@ pub struct LinkRequest {
 }
 
 pub fn parse_request(arguments: &Map<String, Value>) -> Result<LinkRequest, ToolFailure> {
-    let fail = |message: &str| Err(ToolFailure::new(message));
+    let fail = |message: &'static str| Err(ToolFailure::new(message));
     let Some(kind) = arguments
         .get("target")
         .and_then(Value::as_str)

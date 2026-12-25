@@ -111,8 +111,8 @@ pub struct Employees {
     names: HashSet<String>,
     full_names: HashMap<String, Vec<Vec<String>>>,
     documents: HashSet<String>,
-    payroll: HashSet<String>,
-    payroll_categories: HashSet<String>,
+    payroll: HashSet<Uuid>,
+    payroll_categories: HashSet<Uuid>,
 }
 
 /// A combining accent or an invisible format character: part of the word it follows, and left
@@ -225,16 +225,13 @@ impl Employees {
     /// The company's payroll titles, the input purchases that generated them and their
     /// settlements (`payroll_record_ids`), and its payroll categories
     /// (`payroll_category_ids`), as `GET /assistant/employees` gives them.
-    pub fn add_payroll(&mut self, records: &[Value], categories: &[Value]) {
-        let ids = |values: &[Value]| -> HashSet<String> {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(canonical)
-                .collect()
-        };
-        self.payroll.extend(ids(records));
-        self.payroll_categories.extend(ids(categories));
+    pub fn set_payroll(&mut self, records: HashSet<Uuid>, categories: HashSet<Uuid>) {
+        self.payroll = records;
+        self.payroll_categories = categories;
+    }
+
+    fn is_payroll(&self, id: &str) -> bool {
+        Uuid::parse_str(id).is_ok_and(|id| self.payroll.contains(&id))
     }
 
     /// Whether any text at any depth of `value` holds the id of a payroll title or of one of
@@ -244,10 +241,10 @@ impl Employees {
             Value::Object(fields) => fields.values().any(|value| self.names_payroll(value)),
             Value::Array(items) => items.iter().any(|item| self.names_payroll(item)),
             Value::String(text) => {
-                self.payroll.contains(&canonical(text))
+                self.is_payroll(text)
                     || text
                         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                        .any(|word| !word.is_empty() && self.payroll.contains(&canonical(word)))
+                        .any(|word| self.is_payroll(word))
             }
             _ => false,
         }
@@ -315,7 +312,8 @@ impl Employees {
                 Some("titles" | "input-purchases" | "transactions")
             ) && body["category_id"]
                 .as_str()
-                .is_some_and(|id| self.payroll_categories.contains(&canonical(id))))
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .is_some_and(|id| self.payroll_categories.contains(&id)))
             || path_args.values().any(|value| self.names_payroll(value))
             || self.names_payroll(body)
     }
@@ -1846,7 +1844,10 @@ mod tests {
     #[test]
     fn the_payroll_and_whole_record_rules_run_before_the_texts_are_masked() {
         let mut employees = employees();
-        employees.add_payroll(&[json!("0190a8a8-7b1c-7c3e-8f00-0000000000a1")], &[]);
+        employees.set_payroll(
+            HashSet::from([uuid::uuid!("0190a8a8-7b1c-7c3e-8f00-0000000000a1")]),
+            HashSet::new(),
+        );
         let mut body = json!({ "data": [
             { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000a1", "description": "José da Silva" },
             { "id": "t2", "origin": "employee_payment", "description": "José da Silva" },
