@@ -16,8 +16,8 @@ export function TaskPurchaseNotice({ taskId, responsible }: { taskId: string; re
   const canRead = useCan("purchase_request:read") || responsible;
   const list = useTaskRequests(taskId, canRead);
   const open = list.requests?.filter((request) => isRequestOpen(request.status)) ?? [];
-  if (list.requests && open.length === 0) return null;
-  const checking = canRead && list.isFetching && !list.requests;
+  if (!canRead || (list.requests && open.length === 0)) return null;
+  const checking = list.isFetching && !list.requests;
   const unknown = !list.requests && !checking;
   return (
     <Alert variant={unknown ? "warning" : "info"} role="status">
@@ -28,7 +28,7 @@ export function TaskPurchaseNotice({ taskId, responsible }: { taskId: string; re
         ))}
         {checking ? <p>{CHECKING_TEXT}</p> : null}
         {unknown ? <p>{UNKNOWN_TEXT}</p> : null}
-        {unknown && canRead ? (
+        {unknown ? (
           <Button type="button" variant="outline" size="sm" className="text-foreground max-sm:h-11" onClick={() => void list.refetch()}>
             Tentar de novo
           </Button>

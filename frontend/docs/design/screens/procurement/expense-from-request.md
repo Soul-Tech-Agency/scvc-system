@@ -70,6 +70,7 @@ On opening, the form reads the request (`GET /purchase-requests/{id}`) and decid
 | Not Comprado | an `Alert` (warning) in place of the form: title "O pedido ainda não foi comprado", text "Marque a compra no pedido antes de lançar a despesa." and the button "Ver o pedido" |
 | Comprado with an expense recorded | an `Alert` (info): title "Este pedido já tem despesa lançada", text "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo." and the button "Ver o pedido" |
 | 404 `not_found` | the not-found state of 6.7, button "Voltar para pedidos de compra" |
+| The request changed while the form is open | the form keeps what was typed, the values and the notice of the first read, and the link to the request, also when the read answers 403; "Este pedido já tem despesa lançada" or "O pedido ainda não foi comprado" shows above the form, with the same text and button |
 | 403 `forbidden` (no `purchase_request:read`) | the preset is dropped: the form opens as it does without a request, with an `Alert` (info) "Você não tem permissão para ver o pedido, então o formulário abriu vazio." and `purchase_request_id` is not sent |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 

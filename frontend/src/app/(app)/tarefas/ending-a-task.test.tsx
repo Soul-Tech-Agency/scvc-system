@@ -107,13 +107,15 @@ describe("ending a task with purchases (AC-13)", () => {
   });
 
   it.each(PLACES.filter(([name]) => name !== "Minhas tarefas"))(
-    "says it can't know to who can't read the requests, without asking, from %s",
+    "shows and asks nothing to who can't read the requests, from %s",
     async (_name, ui, conclude) => {
       const asked = serve(withOpen, notMine);
       renderPage(ui, restrictedTo("task:read", "task:update"));
       const dialog = await conclude();
-      expect(dialog.getByText(UNKNOWN_TEXT)).toBeInTheDocument();
-      expect(dialog.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
+      expect(dialog.queryByText(UNKNOWN_TEXT)).not.toBeInTheDocument();
+      expect(dialog.queryByText(CHECKING_TEXT)).not.toBeInTheDocument();
+      expect(dialog.queryByText(OPEN_TEXT)).not.toBeInTheDocument();
       expect(asked).toEqual([]);
     },
   );

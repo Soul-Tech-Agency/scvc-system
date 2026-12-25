@@ -1,10 +1,11 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http as mswHttp, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DIESEL_ID, EXPENSE_ID, PARTNER_ID, aCategory, anAccount, anInputPurchase } from "@/features/finance/test/factories";
 import { serveAccounts, serveCategories, servePartners, serveProducts } from "@/features/finance/test/helpers";
+import { purchaseRequestKeys } from "@/features/procurement/api/keys";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aRequest } from "@/features/procurement/test/factories";
 import { errorJson, renderPage, serveRequest } from "@/features/procurement/test/helpers";
@@ -19,19 +20,21 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+function bought(request: Partial<PurchaseRequest>) {
+  return aRequest({
+    status: "bought",
+    pending_expense: true,
+    item: "Diesel",
+    product_id: DIESEL_ID,
+    product_name: "Diesel S10",
+    choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 41000 }),
+    bought: { bought_on: "2026-10-14", bought_by: "Ana" },
+    ...request,
+  });
+}
+
 function setup(request: Partial<PurchaseRequest>) {
-  serveRequest(
-    aRequest({
-      status: "bought",
-      pending_expense: true,
-      item: "Diesel",
-      product_id: DIESEL_ID,
-      product_name: "Diesel S10",
-      choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 41000 }),
-      bought: { bought_on: "2026-10-14", bought_by: "Ana" },
-      ...request,
-    }),
-  );
+  serveRequest(bought(request));
   servePartners([aPartner({ id: PARTNER_ID, name: "Posto Um", types: ["supplier"] })]);
   serveProducts([aProduct({ id: DIESEL_ID, name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" })]);
   serveCategories([aCategory({ name: "Combustível" })]);
@@ -43,15 +46,15 @@ function setup(request: Partial<PurchaseRequest>) {
       return HttpResponse.json({ data: anInputPurchase() }, { status: 201 });
     }),
   );
-  renderPage(<InputPurchaseCreateView />, { searchParams: "?pedido=request-12" });
-  return bodies;
+  const { queryClient } = renderPage(<InputPurchaseCreateView />, { searchParams: "?pedido=request-12" });
+  return { bodies, queryClient };
 }
 
 describe("InputPurchaseCreateView", () => {
   beforeEach(() => resetNavigation());
 
   it("fills the product, the cost and the date, and asks the quantity in the stock's unit (AC-21)", async () => {
-    const bodies = setup({ quantity: "2", unit: "gallon" });
+    const { bodies } = setup({ quantity: "2", unit: "gallon" });
     expect(await screen.findByText(/^O pedido foi de 2 Galão\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto do item 1" })).toHaveTextContent("Diesel S10"));
     expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("410,00");
@@ -79,6 +82,32 @@ describe("InputPurchaseCreateView", () => {
     setup({ quantity: "2.5", unit: "liter" });
     expect(await screen.findByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue("2,5");
     expect(screen.queryByText(/^O pedido foi de/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["the expense recorded by someone else", () => HttpResponse.json({ data: bought({ version: 9, pending_expense: false }) }), "Este pedido já tem despesa lançada"],
+    ["no permission any more", () => HttpResponse.json(errorJson("forbidden", "Você não tem permissão para esta ação."), { status: 403 }), null],
+  ])("keeps what was typed and the link to the request when a new read brings %s", async (_name, answer, warning) => {
+    const { bodies, queryClient } = setup({ quantity: "2.5", unit: "liter" });
+    const cost = await screen.findByRole("textbox", { name: "Custo total do item 1" });
+    await userEvent.clear(cost);
+    await userEvent.type(cost, "39900");
+    server.use(mswHttp.get(`${API_URL}/purchase-requests/request-12`, answer));
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    if (warning) expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(cost).toBeInTheDocument();
+    expect(cost).toHaveValue("399,00");
+    await userEvent.click(screen.getByRole("combobox", { name: "Fornecedor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Posto Um/ }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Categoria" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Combustível/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar compra de insumos" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ purchase_request_id: "request-12", installments: [{ amount: 39900 }] });
   });
 
   it("asks for another product when the request's is gone", async () => {
