@@ -48,7 +48,7 @@ use crate::application::usecases::dashboard::wrong_kind;
 use crate::enterprise::value_objects::card_field::{MAX_CARDS, PREVIEW, PREVIEW_USES, USES};
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
-use crate::infra::layout_json::{self, AnyCardJson, LayoutError, SentCardJson};
+use crate::infra::layout_json::{self, AnyCardJson, CardJson, LayoutError, SentCardJson};
 use chart_data::{DashboardChartCardInput, DashboardChartValueBody};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
