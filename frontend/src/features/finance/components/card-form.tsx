@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -40,6 +41,7 @@ import {
   type UpdateCardBody,
 } from "../api/cards";
 import { financeAccountKeys } from "../api/keys";
+import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
 import {
   CARD_TEXTS,
   controlledFromText,
@@ -49,7 +51,7 @@ import {
 } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { FINANCE_PATHS } from "../lib/paths";
+import { FINANCE_PATHS, cardBillsPath } from "../lib/paths";
 import {
   CARD_MESSAGES,
   cardFormSchema,
@@ -379,6 +381,7 @@ function CardEdit({ id }: { id: string }) {
   const card = useCard(id);
   const canUpdate = useCan("account:update");
   const canDelete = useCan("account:delete");
+  const canReadBills = useCan("title:read");
   const [confirming, setConfirming] = useState(false);
 
   if (card.isPending) {
@@ -415,16 +418,23 @@ function CardEdit({ id }: { id: string }) {
         title={data.name}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={data.name} />}
         actions={
-          canDelete ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
-              onClick={() => setConfirming(true)}
-            >
-              {CARD_TEXTS.removeAction}
-            </Button>
-          ) : null
+          <>
+            {canReadBills && data.credit ? (
+              <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Link href={cardBillsPath(data.id)}>{CARD_BILL_TEXTS.see}</Link>
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+                onClick={() => setConfirming(true)}
+              >
+                {CARD_TEXTS.removeAction}
+              </Button>
+            ) : null}
+          </>
         }
       />
       {canUpdate ? <CardForm card={data} /> : <CardReadOnly card={data} />}

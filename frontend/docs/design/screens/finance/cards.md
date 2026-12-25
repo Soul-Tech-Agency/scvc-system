@@ -32,12 +32,12 @@ Above the debit cards, only when there is one. Table "Lista de cartões de créd
 | Column | Shows | API field |
 |---|---|---|
 | Cartão | the name (link), and "{bandeira} · final {4 dígitos}" under it | `name`, `brand`, `last_digits` |
-| Fatura atual | what the printed bill shows (`total - credit_in`), and "Vence em {dd/mm/aaaa}" under it; "—" without a bill | `credit.current_bill` |
+| Fatura atual | what the printed bill shows (`total - credit_in`), and "Vence em {dd/mm/aaaa}" under it, a link to the bill with `title:read`; "—" without a bill | `credit.current_bill` |
 | Total devido | money | `credit.owed` |
 | Limite disponível | money, in the destructive color with "−" when negative; "—" without a limit | `credit.available` |
 | Crédito no cartão | money | `credit.credit` |
 
-On a phone each card is a row with the same figures as pairs of label and value; the limit left is hidden without a limit, and the credit when it is zero. The row menu is the debit card's.
+On a phone each card is a row with the same figures as pairs of label and value; the limit left is hidden without a limit, and the credit when it is zero. The row menu is the debit card's, with "Ver faturas" first, for `title:read` (`card-bills.md`); the card's page has the same link.
 
 ## Form
 

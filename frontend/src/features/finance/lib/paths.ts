@@ -20,6 +20,14 @@ export function cardPath(id: string): string {
   return `${FINANCE_PATHS.accounts}/cartoes/${id}`;
 }
 
+export function cardBillsPath(cardId: string): string {
+  return `${cardPath(cardId)}/faturas`;
+}
+
+export function cardBillPath(id: string): string {
+  return `${FINANCE_PATHS.payables}/faturas/${id}`;
+}
+
 export function titlePath(id: string, direction: "in" | "out"): string {
   return `${direction === "out" ? FINANCE_PATHS.payables : FINANCE_PATHS.receivables}/${id}`;
 }

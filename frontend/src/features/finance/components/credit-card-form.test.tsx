@@ -1,7 +1,8 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -95,7 +96,8 @@ describe("while credit cards are offered", () => {
     expect(screen.queryByRole("radio", { name: "Cartão" })).not.toBeInTheDocument();
   });
 
-  it("registers after showing the starting debt that can't be corrected", async () => {
+  it("registers, in the page's company, after showing the starting debt that can't be corrected", async () => {
+    setActiveCompanyId("company-1");
     const sent = captureCards();
     renderPage(<CardCreatePage />);
     await fillCredit();
@@ -115,12 +117,13 @@ describe("while credit cards are offered", () => {
       dialog.getByText("Depois de salvar, a data e o valor já devido não podem ser corrigidos."),
     ).toBeInTheDocument();
     expect(sent).toEqual([]);
+    act(() => setActiveCompanyId("company-2"));
     await userEvent.click(dialog.getByRole("button", { name: "Cadastrar cartão" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas"));
     expect(sent).toEqual([
       {
-        company: expect.any(String),
+        company: "company-1",
         body: {
           kind: "credit",
           name: "Cartão Exemplo",

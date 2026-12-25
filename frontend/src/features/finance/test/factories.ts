@@ -180,6 +180,36 @@ export function aCardBill(overrides: Partial<components["schemas"]["CardBillData
   };
 }
 
+export function aCardBillLine(overrides: Partial<components["schemas"]["CardBillLineData"]> = {}) {
+  return {
+    entry_id: "01960000-0000-7000-8000-0000000000c9",
+    kind: "purchase",
+    description: "Energia",
+    amount: 100_000,
+    installment: 1,
+    installments: 1,
+    occurred_on: "2026-10-10",
+    reversed: false,
+    settlement_id: null,
+    title_id: null,
+    ...overrides,
+  };
+}
+
+export function aCardBillPayment(overrides: Partial<components["schemas"]["CardBillPaymentData"]> = {}) {
+  return {
+    id: "01960000-0000-7000-8000-0000000000ca",
+    account_id: ACCOUNT_ID,
+    account_name: "Sicredi Principal",
+    amount: 40_000,
+    interest: 0,
+    paid_on: "2026-11-04",
+    missing_receipt: false,
+    reversed: false,
+    ...overrides,
+  };
+}
+
 export function aCreditCard(
   overrides: Partial<CardData> = {},
   credit: Partial<components["schemas"]["CreditData"]> = {},

@@ -9,9 +9,11 @@ import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { cn } from "@/lib/utils";
 
+import { printedTotal } from "../api/card-bills";
 import { useCards, type Card, type CreditCard } from "../api/cards";
 import { CARD_TEXTS, cardNumberText, debitedFrom, dueOnText } from "../lib/card-texts";
-import { cardPath, historyPath } from "../lib/paths";
+import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
+import { cardBillPath, cardBillsPath, cardPath, historyPath } from "../lib/paths";
 import { RemoveCardDialog } from "./remove-card-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 
@@ -22,8 +24,12 @@ function isCreditCard(card: Card): card is CreditCard {
 function useCardActions() {
   const canUpdate = useCan("account:update");
   const canSeeHistory = useCan("change_record:read");
+  const canReadBills = useCan("title:read");
   const canDelete = useCan("account:delete");
   return (card: Card, onRemove: () => void): RowAction[] => [
+    ...(canReadBills && card.credit
+      ? [{ kind: "link" as const, label: CARD_BILL_TEXTS.see, href: cardBillsPath(card.id) }]
+      : []),
     { kind: "link", label: canUpdate ? "Editar" : "Ver", href: cardPath(card.id) },
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("card", card.id) }]
@@ -32,13 +38,20 @@ function useCardActions() {
   ];
 }
 
-function CurrentBill({ card, className }: { card: CreditCard; className?: string }) {
+function CurrentBill({ card }: { card: CreditCard }) {
+  const canReadBills = useCan("title:read");
   const bill = card.credit.current_bill;
   if (!bill) return <EmptyValue />;
   return (
-    <span className={cn("flex flex-col", className)}>
-      <Money value={bill.total - bill.credit_in} />
-      <span className="text-sm text-muted-foreground tabular-nums">{dueOnText(bill.due_on)}</span>
+    <span className="flex flex-col">
+      <Money value={printedTotal(bill)} />
+      <span className="text-sm text-muted-foreground tabular-nums">
+        {canReadBills ? (
+          <TextLink href={cardBillPath(bill.id)}>{dueOnText(bill.due_on)}</TextLink>
+        ) : (
+          dueOnText(bill.due_on)
+        )}
+      </span>
     </span>
   );
 }
