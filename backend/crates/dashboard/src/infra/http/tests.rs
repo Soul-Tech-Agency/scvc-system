@@ -1227,11 +1227,23 @@ fn placed(card: &Value, x: i64) -> Value {
     placed["grid"] = json!({ "x": x, "y": 0, "w": 4, "h": 2 });
     placed["model"] = json!("comparison");
     placed["phone"] = json!(x);
+    placed["width"] = json!(1);
     placed
 }
 
+fn tiled(cards: &[Value]) -> Vec<Value> {
+    (0..)
+        .zip(cards)
+        .map(|(index, card)| {
+            let mut tiled = placed(card, index % 3 * 4);
+            tiled["grid"]["y"] = json!(index / 3 * 2);
+            tiled
+        })
+        .collect()
+}
+
 #[sqlx::test(migrations = false)]
-async fn a_later_versions_fields_change_nothing_in_a_card(pool: PgPool) {
+async fn a_card_with_a_place_keeps_its_value_and_is_answered_with_it(pool: PgPool) {
     let api = api(&pool).await;
     let plain = [known(), card(json!({ "const": "2" }))];
     let cards = [placed(&plain[0], 8), placed(&plain[1], 0)];
@@ -1239,7 +1251,7 @@ async fn a_later_versions_fields_change_nothing_in_a_card(pool: PgPool) {
 
     let (status, read) = api.owner(Method::GET, "/dashboard", None).await;
     assert_eq!(status, StatusCode::OK, "{read}");
-    assert_eq!(read, json!({ "data": { "version": 1, "cards": plain } }));
+    assert_eq!(read, json!({ "data": { "version": 1, "cards": cards } }));
 
     let (_, values) = api.owner(Method::GET, "/dashboard/values", None).await;
     assert_eq!(
@@ -1259,7 +1271,7 @@ async fn a_later_versions_fields_change_nothing_in_a_card(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_later_versions_fields_survive_every_save_that_omits_them(pool: PgPool) {
+async fn a_client_that_omits_the_presentation_loses_none_of_it(pool: PgPool) {
     let api = api(&pool).await;
     let (a, b, added) = (known(), known(), known());
     let chart = placed(&chart(), 4);
@@ -1284,7 +1296,7 @@ async fn a_later_versions_fields_survive_every_save_that_omits_them(pool: PgPool
     ];
     let (status, saved) = api.put(2, &sent).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
-    assert_eq!(saved["data"]["cards"][2], edited);
+    assert_eq!(saved["data"]["cards"][2], placed(&edited, 0));
     let after_the_edit = json!([placed(&b, 8), chart, placed(&edited, 0), added]);
     assert_eq!(api.stored().await, after_the_edit);
 
@@ -1295,15 +1307,17 @@ async fn a_later_versions_fields_survive_every_save_that_omits_them(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_malformed_later_field_is_kept_and_takes_no_figure_away(pool: PgPool) {
+async fn a_malformed_presentation_is_kept_and_takes_no_figure_away(pool: PgPool) {
     let api = api(&pool).await;
     let odd = [
         json!(null),
-        json!("x"),
+        json!("X y"),
         json!(-1),
         json!(1.5),
-        json!([1]),
+        json!(1000),
         json!({ "x": "0", "y": -3, "w": 99, "z": { "deep": [null] } }),
+        json!({ "x": 0, "y": 0, "w": 2, "h": 2 }),
+        json!({ "x": 0, "y": 0, "w": 4, "h": 2, "z": 1 }),
     ];
     let mut plain = Vec::new();
     let mut cards = Vec::new();
@@ -1333,32 +1347,238 @@ async fn a_malformed_later_field_is_kept_and_takes_no_figure_away(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_client_cannot_send_a_later_versions_field(pool: PgPool) {
+async fn a_save_stores_and_answers_the_place_the_model_and_the_phones_order(pool: PgPool) {
     let api = api(&pool).await;
-    let (plain, chart) = (known(), chart());
-    let cards = [placed(&plain, 0), chart.clone()];
-    api.store(&cards).await;
+    let mut cards = Vec::new();
+    for (row, w) in (3..=12).enumerate() {
+        let mut card = placed(&known(), 0);
+        card["grid"] = json!({ "x": 12 - w, "y": row * 6 + 100, "w": w, "h": 2 + row % 5 });
+        card["phone"] = json!(999 - row);
+        cards.push(card);
+    }
 
-    for name in ["grid", "model", "phone"] {
-        let with = |card: &Value| {
-            let mut card = card.clone();
-            card[name] = placed(&plain, 4)[name].clone();
-            card
-        };
-        for sent in [with(&plain), with(&known()), with(&unsupported(&chart))] {
-            let (status, body) = api.put(1, &[sent]).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
-            assert_eq!(error(&body, "code"), "bad_request");
-        }
-        let (status, _) = api.preview(json!({ "card": with(&plain) })).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+    let (status, saved) = api.put(0, &cards).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    for (card, width) in cards.iter_mut().zip([1, 1, 2, 2, 2, 2, 3, 3, 3, 3]) {
+        card["width"] = json!(width);
+    }
+    assert_eq!(saved["data"]["cards"], json!(cards));
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(read, saved);
+    assert_eq!(api.stored().await, json!(cards));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_null_model_goes_back_to_automatic_and_an_absent_one_stays(pool: PgPool) {
+    let api = api(&pool).await;
+    let card = known();
+    let mut stored = placed(&card, 0);
+    api.store(std::slice::from_ref(&stored)).await;
+
+    let mut sent = card.clone();
+    sent["phone"] = json!(7);
+    assert_eq!(api.put(1, &[sent]).await.0, StatusCode::OK);
+    stored["phone"] = json!(7);
+    assert_eq!(api.stored().await, json!([stored]));
+
+    let mut sent = card;
+    sent["model"] = json!(null);
+    assert_eq!(api.put(2, &[sent]).await.0, StatusCode::OK);
+    stored.as_object_mut().unwrap().remove("model");
+    assert_eq!(api.stored().await, json!([stored]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_place_or_a_size_refused_names_the_card_and_changes_nothing(pool: PgPool) {
+    let api = api(&pool).await;
+    let first = placed(&known(), 0);
+    let (mut second, tall) = (known(), chart());
+    second["title"] = json!("Outro");
+    let cards = [first.clone(), second.clone(), tall.clone()];
+    api.store(&cards).await;
+    let at = |card: &Value, (x, y, w, h): (i64, i64, i64, i64)| {
+        let mut card = card.clone();
+        card["grid"] = json!({ "x": x, "y": y, "w": w, "h": h });
+        card
+    };
+    let tall = unsupported(&tall);
+
+    let refused = [
+        (at(&second, (9, 0, 4, 2)), "Outro"),
+        (at(&second, (-1, 0, 4, 2)), "Outro"),
+        (at(&second, (4, 1000, 4, 2)), "Outro"),
+        (at(&second, (4, 0, 2, 2)), "Outro"),
+        (at(&second, (4, 0, 4, 1)), "Outro"),
+        (at(&second, (4, 0, 4, 7)), "Outro"),
+        (at(&second, (3, 1, 4, 2)), "Outro"),
+        (at(&tall, (3, 1, 4, 2)), "Vendas da Maria"),
+        (at(&tall, (4, 0, 9, 2)), "Vendas da Maria"),
+        (at(&tall, (4, 0, 4, 1000)), "Vendas da Maria"),
+    ];
+    for (sent, title) in refused {
+        let (status, body) = api.put(1, &[first.clone(), sent.clone()]).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{sent}");
+        assert_eq!(error(&body, "code"), "invalid");
+        assert_eq!(error(&body, "field"), "cards/1/grid");
+        let message = format!(
+            "O card {title} não cabe nesse lugar ou nesse tamanho. Mude o lugar ou o tamanho e salve de novo."
+        );
+        assert_eq!(error(&body, "message"), message);
+    }
+    for (name, value) in [
+        ("phone", json!(-1)),
+        ("phone", json!(1000)),
+        ("model", json!("")),
+        ("model", json!("Number")),
+        ("model", json!("x".repeat(41))),
+    ] {
+        let mut sent = second.clone();
+        sent[name] = value;
+        let (status, body) = api.put(1, &[first.clone(), sent]).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(error(&body, "field"), format!("cards/1/{name}"));
     }
     assert_eq!(api.stored().await, json!(cards));
     assert!(actions(&pool).await.is_empty());
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_stale_tab_does_not_touch_a_later_versions_fields(pool: PgPool) {
+async fn a_presentation_of_another_shape_is_a_bad_request(pool: PgPool) {
+    let api = api(&pool).await;
+    let stored = chart();
+    api.store(std::slice::from_ref(&stored)).await;
+
+    for (name, value) in [
+        ("grid", json!(null)),
+        ("grid", json!([0, 0, 4, 2])),
+        ("grid", json!({ "x": 0, "y": 0, "w": 4 })),
+        ("grid", json!({ "x": 0, "y": 0, "w": 4, "h": 2, "z": 1 })),
+        ("grid", json!({ "x": 0, "y": 0.5, "w": 4, "h": 2 })),
+        ("grid", json!({ "x": "0", "y": 0, "w": 4, "h": 2 })),
+        ("model", json!(1)),
+        ("phone", json!(null)),
+        ("phone", json!("1")),
+    ] {
+        let mut sent = known();
+        sent[name] = value.clone();
+        let (status, body) = api.put(1, &[sent]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name} {value}");
+        assert_eq!(error(&body, "code"), "bad_request");
+    }
+    let mut sent = unsupported(&stored);
+    sent["model"] = json!("chart");
+    assert_eq!(api.put(1, &[sent]).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(api.stored().await, json!([stored]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_place_sent_wins_over_one_kept_and_the_kept_card_loses_only_its_place(pool: PgPool) {
+    let api = api(&pool).await;
+    let (a, b, c) = (known(), known(), known());
+    let chart = placed(&chart(), 4);
+    let cards = [placed(&a, 0), chart.clone(), placed(&b, 8), c.clone()];
+    api.store(&cards).await;
+    let mut wide = c;
+    wide["grid"] = json!({ "x": 0, "y": 1, "w": 7, "h": 2 });
+
+    let (status, saved) = api.put(1, &[a.clone(), b.clone(), wide.clone()]).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let without_place = |card: &Value| {
+        let mut card = card.clone();
+        card.as_object_mut().unwrap().remove("grid");
+        card
+    };
+    wide["width"] = json!(2);
+    let expected = json!([
+        without_place(&placed(&a, 0)),
+        without_place(&chart),
+        placed(&b, 8),
+        wide
+    ]);
+    assert_eq!(api.stored().await, expected);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_stored_places_that_overlap_the_first_card_stays(pool: PgPool) {
+    let api = api(&pool).await;
+    let (a, b) = (known(), known());
+    let cards = [placed(&a, 0), placed(&b, 2)];
+    api.store(&cards).await;
+    let mut second = placed(&b, 2);
+    second.as_object_mut().unwrap().remove("grid");
+
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(read["data"]["cards"], json!([placed(&a, 0), second]));
+    assert_eq!(api.stored().await, json!(cards));
+
+    let answered = read["data"]["cards"].as_array().unwrap();
+    let (status, saved) = api.put(1, answered).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(api.stored().await, json!([placed(&a, 0), second]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_place_not_accepted_takes_no_room_and_leaves_when_a_new_one_is_sent(pool: PgPool) {
+    let api = api(&pool).await;
+    let (a, b) = (known(), known());
+    let mut huge = a.clone();
+    huge["grid"] = json!({ "x": 0, "y": 0, "w": 12, "h": 50 });
+    api.store(&[huge.clone(), b.clone()]).await;
+
+    let sent = [a.clone(), placed(&b, 0)];
+    let (status, saved) = api.put(1, &sent).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"]["cards"], json!([a, placed(&b, 0)]));
+    assert_eq!(api.stored().await, json!([huge, placed(&b, 0)]));
+
+    let sent = [placed(&a, 4), b.clone()];
+    assert_eq!(api.put(2, &sent).await.0, StatusCode::OK);
+    assert_eq!(api.stored().await, json!([placed(&a, 4), placed(&b, 0)]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_unsupported_card_is_moved_with_the_rest_intact(pool: PgPool) {
+    let api = api(&pool).await;
+    let mut stored = placed(&chart(), 0);
+    stored["grid"] = json!({ "x": 0, "y": 0, "w": 1, "h": 40 });
+    api.store(std::slice::from_ref(&stored)).await;
+
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(
+        read["data"]["cards"],
+        json!([{
+            "id": stored["id"], "kind": "unsupported", "title": stored["title"], "width": 1,
+            "grid": stored["grid"], "phone": 0,
+        }])
+    );
+    let mut moved = unsupported(&stored);
+    moved["grid"] = json!({ "x": 2, "y": 900, "w": 10, "h": 999 });
+    moved["phone"] = json!(3);
+    let (status, saved) = api.put(1, std::slice::from_ref(&moved)).await;
+
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    stored["grid"] = moved["grid"].clone();
+    stored["phone"] = json!(3);
+    stored["width"] = json!(3);
+    assert_eq!(api.stored().await, json!([stored]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_preview_takes_a_card_with_its_presentation(pool: PgPool) {
+    let api = api(&pool).await;
+    let card = known();
+
+    let (_, plain) = api.preview(json!({ "card": card })).await;
+    let (status, shown) = api.preview(json!({ "card": placed(&card, 0) })).await;
+
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown, plain);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_stale_tab_does_not_touch_a_place(pool: PgPool) {
     let api = api(&pool).await;
     let (a, b) = (known(), known());
     api.store(&[placed(&a, 0), placed(&b, 4)]).await;
@@ -1400,10 +1620,11 @@ async fn a_dashboard_of_release_1_is_read_and_saved_as_it_was(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_audit_and_the_export_carry_a_later_versions_fields(pool: PgPool) {
+async fn the_audit_and_the_export_carry_the_presentation(pool: PgPool) {
     let api = api(&pool).await;
     let (plain, added) = (known(), known());
-    let stored = placed(&plain, 0);
+    let mut stored = placed(&plain, 0);
+    stored["phone"] = json!("Maria");
     api.store(std::slice::from_ref(&stored)).await;
 
     api.put(1, &[added.clone(), plain]).await;
@@ -1413,12 +1634,8 @@ async fn the_audit_and_the_export_carry_a_later_versions_fields(pool: PgPool) {
         written[0].personal_fields,
         [
             "/cards/0/title",
-            "/cards/0/grid",
-            "/cards/0/model",
             "/cards/0/phone",
             "/cards/1/title",
-            "/cards/1/grid",
-            "/cards/1/model",
             "/cards/1/phone",
         ]
     );
@@ -1461,7 +1678,7 @@ async fn suggestions_replace_every_card_in_one_version_step(pool: PgPool) {
     let written = actions(&pool).await;
     assert_eq!(written.len(), 1);
     assert_eq!(written[0].action, "dashboard.dashboard.suggest");
-    for field in ["/cards/0/title", "/cards/0/model", "/cards/1"] {
+    for field in ["/cards/0/title", "/cards/1", "/cards/2/title"] {
         assert!(written[0].personal_fields.contains(&field.to_string()));
     }
     let action = serde_json::to_value(&written[0]).unwrap();
@@ -1544,33 +1761,33 @@ async fn a_replacement_reaches_only_the_members_dashboard_in_the_company(pool: P
     }
 }
 
-fn full_layout(world: &World) -> Vec<Value> {
+fn full_layout(world: &World, limit: usize) -> Vec<Value> {
     let leaf = world.stock(world.diesel, json!({}));
     let size = |cards: &[Value]| json!({ "version": 1, "cards": cards }).to_string().len();
     let mut cards: Vec<Value> = (0..24).map(|_| card(leaf.clone())).collect();
     for index in (0..24).cycle() {
         let mut grown = cards.clone();
         grown[index]["formula"] = op("add", &[grown[index]["formula"].clone(), leaf.clone()]);
-        if size(&grown) > LAYOUT_BODY_LIMIT {
+        if size(&grown) > limit {
             break;
         }
         cards = grown;
     }
-    let mut missing = LAYOUT_BODY_LIMIT - size(&cards);
+    let mut missing = limit - size(&cards);
     for card in &mut cards {
         let more = missing.min(40);
         card["title"] = json!(format!("Card de teste{}", "x".repeat(more)));
         missing -= more;
     }
-    assert_eq!(size(&cards), 36 * 1024);
+    assert_eq!(size(&cards), limit);
     cards
 }
 
 #[sqlx::test(migrations = false)]
 async fn the_kept_fields_do_not_count_in_the_36_kb_of_a_save(pool: PgPool) {
     let api = api(&pool).await;
-    let plain = full_layout(&api.world);
-    let cards: Vec<Value> = plain.iter().map(|card| placed(card, 11)).collect();
+    let plain = full_layout(&api.world, LAYOUT_BODY_LIMIT);
+    let cards = tiled(&plain);
     api.store(&cards).await;
 
     let (status, body) = api.put(1, &plain).await;
@@ -1591,6 +1808,22 @@ async fn the_kept_fields_do_not_count_in_the_36_kb_of_a_save(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_full_dashboard_of_release_1_can_still_save_its_first_places(pool: PgPool) {
+    let api = api(&pool).await;
+    let plain = full_layout(&api.world, 32 * 1024);
+    api.store(&plain).await;
+    let mut cards = tiled(&plain);
+    for card in &mut cards {
+        card["model"] = json!("x".repeat(40));
+    }
+
+    let (status, body) = api.put(1, &cards).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(api.stored().await, json!(cards));
+}
+
+#[sqlx::test(migrations = false)]
 async fn what_is_read_can_always_be_sent_back(pool: PgPool) {
     let api = api(&pool).await;
     let mut malformed = known();
@@ -1604,10 +1837,11 @@ async fn what_is_read_can_always_be_sent_back(pool: PgPool) {
 
     let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
     let answered = read["data"]["cards"].as_array().unwrap();
-    for card in answered {
-        for name in ["grid", "model", "phone"] {
-            assert!(card.get(name).is_none(), "{card}");
-        }
+    assert_eq!(answered[0], cards[0]);
+    assert_eq!(answered[0]["kind"], "number");
+    assert_eq!(answered[1]["kind"], "number");
+    for name in ["grid", "model", "phone"] {
+        assert!(answered[1].get(name).is_none(), "{name}");
     }
     let (status, saved) = api.put(1, answered).await;
 
@@ -1619,7 +1853,7 @@ async fn what_is_read_can_always_be_sent_back(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_save_that_kept_fields_take_over_the_tables_limit_changes_nothing(pool: PgPool) {
     let api = api(&pool).await;
-    let mut plain = full_layout(&api.world);
+    let mut plain = full_layout(&api.world, LAYOUT_BODY_LIMIT);
     let mut stored = plain[0].clone();
     stored["model"] = json!("x".repeat(50 * 1024));
     api.store(std::slice::from_ref(&stored)).await;

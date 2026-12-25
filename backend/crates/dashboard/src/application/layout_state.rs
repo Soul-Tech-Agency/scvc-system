@@ -15,9 +15,9 @@ pub fn layout_state(layout: &Layout) -> Value {
     json!({ "cards": cards })
 }
 
-/// The JSON pointers of the personal data in `layout_state`: each title, each field kept for a
-/// later version, whose content nothing here checks, and the whole of a card this build cannot
-/// read.
+/// The JSON pointers of the personal data in `layout_state`: each title, each field of the
+/// presentation kept without being accepted, whose content nothing here checks, and the whole of
+/// a card this build cannot read.
 pub fn personal_fields(layout: &Layout) -> Vec<String> {
     layout
         .slots()
@@ -25,7 +25,7 @@ pub fn personal_fields(layout: &Layout) -> Vec<String> {
         .enumerate()
         .flat_map(|(index, slot)| match slot {
             Slot::Readable(card) => std::iter::once("title")
-                .chain(card.later_fields().keys().map(String::as_str))
+                .chain(card.unaccepted())
                 .map(|name| format!("/cards/{index}/{name}"))
                 .collect(),
             Slot::Unsupported(_) => vec![format!("/cards/{index}")],
@@ -44,7 +44,7 @@ pub fn every_field(state: &Value) -> Vec<String> {
 }
 
 fn card_state(card: &Card) -> Value {
-    let mut state = card.later_fields().clone();
+    let mut state = card.presentation().clone();
     state.insert("id".to_string(), json!(card.id()));
     state.insert("kind".to_string(), json!(NUMBER));
     state.insert("title".to_string(), json!(card.title()));

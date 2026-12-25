@@ -1,11 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use super::card::{Card, Layout, Slot, check_ids, too_many_cards};
+use super::card::{Card, Layout, Slot, check_ids, drop_taken_places, too_many_cards};
 use super::unsupported_card::UnsupportedCard;
-use crate::enterprise::value_objects::card_field::MAX_CARDS;
+use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS};
+use crate::enterprise::value_objects::formula::invalid;
+use crate::enterprise::value_objects::presentation::{Grid, SentPresentation};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SentCard {
@@ -14,7 +16,7 @@ pub enum SentCard {
 }
 
 impl SentCard {
-    fn id(&self) -> Uuid {
+    pub fn id(&self) -> Uuid {
         match self {
             Self::Readable(card) => card.id(),
             Self::Unsupported(id) => *id,
@@ -36,6 +38,7 @@ pub enum MergeError {
 pub struct SentLayout {
     cards: Vec<SentCard>,
     removed: Vec<Uuid>,
+    presentations: HashMap<Uuid, SentPresentation>,
 }
 
 impl SentLayout {
@@ -44,7 +47,19 @@ impl SentLayout {
             return Err(too_many_cards());
         }
         check_ids(cards.iter().map(SentCard::id))?;
-        Ok(Self { cards, removed })
+        Ok(Self {
+            cards,
+            removed,
+            presentations: HashMap::new(),
+        })
+    }
+
+    /// What was sent of how each card, by its id, is shown.
+    pub fn with_presentations(self, presentations: HashMap<Uuid, SentPresentation>) -> Self {
+        Self {
+            presentations,
+            ..self
+        }
     }
 
     /// The readable cards with the position each was sent in.
@@ -59,9 +74,10 @@ impl SentLayout {
     }
 
     /// Every unsupported card of `stored` stays, unchanged: in the position sent, or, when it
-    /// was not sent, after the card it followed. Only one in `removed` leaves. A readable card
-    /// keeps the later version's fields stored under its id.
-    pub fn over(self, stored: &Layout) -> Result<Layout, MergeError> {
+    /// was not sent, after the card it followed. Only one in `removed` leaves. What was not sent
+    /// of a card's presentation stays as it is stored. A place sent wins over one kept, which is
+    /// dropped; two sent never overlap.
+    pub fn over(mut self, stored: &Layout) -> Result<Layout, MergeError> {
         let mut kept: HashMap<Uuid, UnsupportedCard> = stored
             .slots()
             .iter()
@@ -85,24 +101,37 @@ impl SentLayout {
             kept.remove(id).ok_or_else(|| missing(*id))?;
         }
         let mut slots = Vec::with_capacity(self.cards.len());
-        for card in self.cards {
-            slots.push(match card {
+        let mut placed: Vec<Grid> = Vec::new();
+        let mut placed_ids = HashSet::new();
+        for (index, card) in self.cards.into_iter().enumerate() {
+            let mut slot = match card {
                 SentCard::Readable(card) if kept.contains_key(&card.id()) => {
                     return Err(MergeError::Mismatch);
                 }
                 SentCard::Readable(card) => {
-                    let later_fields = stored.slots().iter().find_map(|slot| match slot {
+                    let presentation = stored.slots().iter().find_map(|slot| match slot {
                         Slot::Readable(before) if before.id() == card.id() => {
-                            Some(before.later_fields().clone())
+                            Some(before.presentation().clone())
                         }
                         _ => None,
                     });
-                    Slot::Readable(card.with_later_fields(later_fields.unwrap_or_default()))
+                    Slot::Readable(card.with_presentation(presentation.unwrap_or_default()))
                 }
                 SentCard::Unsupported(id) => {
                     Slot::Unsupported(kept.remove(&id).ok_or_else(|| missing(id))?)
                 }
-            });
+            };
+            let sent = self.presentations.remove(&slot.id()).unwrap_or_default();
+            if let Some(cells) = sent.grid {
+                let grid = Grid::new(cells, slot.bounds())
+                    .filter(|grid| !placed.iter().any(|other| other.overlaps(*grid)))
+                    .ok_or_else(|| misplaced(&slot, index))?;
+                slot.place(grid);
+                placed.push(grid);
+                placed_ids.insert(slot.id());
+            }
+            slot.present(sent);
+            slots.push(slot);
         }
         let mut next = 0;
         for slot in stored.slots() {
@@ -113,8 +142,19 @@ impl SentLayout {
                 next += 1;
             }
         }
+        drop_taken_places(&mut slots, &placed_ids);
         Layout::restore(slots).map_err(MergeError::Refused)
     }
+}
+
+fn misplaced(slot: &Slot, index: usize) -> MergeError {
+    let title = slot.title().unwrap_or_else(|| "sem título".to_string());
+    MergeError::Refused(invalid(
+        CardField::at(index).grid,
+        &format!(
+            "O card {title} não cabe nesse lugar ou nesse tamanho. Mude o lugar ou o tamanho e salve de novo."
+        ),
+    ))
 }
 
 #[cfg(test)]

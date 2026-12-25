@@ -15,6 +15,7 @@ use crate::application::usecases::dashboard::catalog::DashboardCatalog;
 use crate::application::usecases::dashboard::values::DashboardValues;
 use crate::enterprise::entities::card::{Card, NUMBER, Slot};
 use crate::enterprise::entities::unsupported_card::UnsupportedCard;
+use crate::enterprise::value_objects::presentation::Grid;
 use crate::enterprise::value_objects::unit::Unit;
 
 const UNSUPPORTED: &str = "unsupported";
@@ -138,6 +139,24 @@ pub enum DashboardFormulaData {
     Operation(DashboardOperationFormulaData),
 }
 
+/// A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
+/// from 3 to 12 and `h` from 2 to 6.
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardGridData {
+    #[schema(minimum = 0, maximum = 11)]
+    x: i32,
+    #[schema(minimum = 0, maximum = 999)]
+    y: i32,
+    #[schema(minimum = 1, maximum = 12)]
+    w: i32,
+    #[schema(minimum = 1, maximum = 999)]
+    h: i32,
+}
+
+/// `grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,
+/// `width` is derived from it and the one sent is ignored. A preview ignores the three.
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -150,6 +169,14 @@ pub struct DashboardCardInput {
     width: i32,
     format: DashboardFormatData,
     formula: DashboardFormulaData,
+    #[schema(nullable = false)]
+    grid: Option<DashboardGridData>,
+    /// How the card is drawn; the names are the screen's. `null` goes back to automatic.
+    #[schema(pattern = "^[a-z_]{1,40}$")]
+    model: Option<String>,
+    /// The order on the phone.
+    #[schema(nullable = false, minimum = 0, maximum = 999)]
+    phone: Option<i32>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -165,6 +192,15 @@ pub struct DashboardCardData {
     format: &'static str,
     #[schema(value_type = DashboardFormulaData)]
     formula: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = DashboardGridData, required = false)]
+    grid: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, pattern = "^[a-z_]{1,40}$")]
+    model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 0, maximum = 999)]
+    phone: Option<u16>,
 }
 
 impl From<&Card> for DashboardCardData {
@@ -176,6 +212,9 @@ impl From<&Card> for DashboardCardData {
             width: card.width(),
             format: card.format().as_str(),
             formula: formula_state(card.formula()),
+            grid: card.grid().map(Grid::state),
+            model: card.model().map(str::to_string),
+            phone: card.phone(),
         }
     }
 }
@@ -187,7 +226,8 @@ pub enum DashboardUnsupportedKindData {
     Unsupported,
 }
 
-/// A stored card this version cannot read. `title` and `width` are ignored.
+/// A stored card this version cannot read. `title` and `width` are ignored; `grid` and `phone`
+/// move it, and stay as they are stored when absent.
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -198,6 +238,10 @@ pub struct DashboardUnsupportedCardInput {
     title: Option<String>,
     #[schema(nullable = false)]
     width: Option<i32>,
+    #[schema(nullable = false)]
+    grid: Option<DashboardGridData>,
+    #[schema(nullable = false, minimum = 0, maximum = 999)]
+    phone: Option<i32>,
 }
 
 #[derive(ToSchema)]
@@ -220,6 +264,12 @@ pub struct DashboardUnsupportedCardData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, minimum = 1, maximum = 3)]
     width: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = DashboardGridData, required = false)]
+    grid: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 0, maximum = 999)]
+    phone: Option<u16>,
 }
 
 impl From<&UnsupportedCard> for DashboardUnsupportedCardData {
@@ -229,6 +279,8 @@ impl From<&UnsupportedCard> for DashboardUnsupportedCardData {
             kind: UNSUPPORTED,
             title: card.title(),
             width: card.width(),
+            grid: card.grid().map(Grid::state),
+            phone: card.phone(),
         }
     }
 }
@@ -260,7 +312,7 @@ impl From<&StoredLayout> for DashboardData {
     fn from(stored: &StoredLayout) -> Self {
         Self {
             version: stored.version,
-            cards: stored.layout.slots().iter().map(Into::into).collect(),
+            cards: stored.layout.shown().iter().map(Into::into).collect(),
         }
     }
 }

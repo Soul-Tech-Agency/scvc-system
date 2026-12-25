@@ -16,7 +16,7 @@ This file is the module's index: the rules every task here needs are below, and 
 - Values are exact `Ratio<i128>`, with checked operations only, and are rounded once, at the answer. No float and no `rust_decimal`.
 - Nothing is cached and no value is stored. Logs never carry a title or a value.
 - Card titles are personal data: every one goes in the audit's `personal_fields`, and so does the whole of a card this build cannot read.
-- A stored card this build cannot read never stops the others and is never changed or dropped by a save.
+- A stored card this build cannot read never stops the others and is never dropped by a save, which changes only its place.
 - Each port method is one SQL statement on the evaluation's connection.
 
 ## Topics

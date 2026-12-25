@@ -22,28 +22,37 @@ A member with no row reads version 0 and no cards. The reset keeps the row, so a
 | id | made by the client; by the server for a suggestion |
 | kind | `number`, the only one |
 | title | 1 to 60 characters, trimmed, no control or bidi characters. Personal data |
-| width | 1 to 3 columns |
+| width | 1 to 3 columns, for the versions without the grid; derived from the place when there is one |
 | format | `auto`, `number` (as `auto`; the screen hides the unit), `integer`, `percent` |
 | formula | below |
 
-### Fields of a later version
+### Place, model and order on the phone
 
-A stored card may also have `grid` (`{ x, y, w, h }`, on 12 columns), `model` (a short identifier) and `phone` (the order on a phone). Nothing in this version writes them. They are read and kept so that going back from the version that does loses nothing.
+Three optional fields of a stored card (ADR 0030 D14.1). `layout_schema` stays 1. They change no value.
 
-- **They never cross the API.** No answer has them, and one sent in a `PUT` or a preview is an unknown field (400), so a client can neither set nor change them.
-- A save takes them from the stored card with the same id, whatever else changes in it. A new card has none, and a removed one takes its own away.
-- Their values are not checked. A malformed one is kept as it is stored, and the card works.
-- With another unknown field, or anything else this version cannot read, the card is an unsupported one, kept whole.
-- They do not count in the 36 KB of a save, which is the body's. Well formed, they add about 2 KB to 24 cards, far from the table's 65 536 bytes. A number-card layout at the limit is stored in less than 65 536 bytes with them. A save that kept values take over that limit fails (500) and changes nothing.
-- The screen also accepts them in a card, for a tab of this version still open when a later one is published. It sends them back as received; if the server has gone back to this version by then, the save is a 400 until the page is reloaded.
+| Field | Accepted | Absent |
+|---|---|---|
+| `grid` | `{ x, y, w, h }`, whole cells on 12 columns: `x` from 0, `y` 0 to 999, `x + w` at most 12. A `number` has `w` 3 to 12 and `h` 2 to 6; an unsupported card, `w` 1 to 12 and `h` 1 to 999 | the screen places the card |
+| `model` | `^[a-z_]{1,40}$`. The server does not know the names | automatic |
+| `phone` | 0 to 999, ties allowed | after the ones that have it |
+
+- **Absent in a save, a field stays as it is stored** under that id, so a client that does not know it loses nothing. `model: null` goes back to automatic. A new card has only what is sent, and a removed one takes its fields away. A `grid` or a `phone` can be replaced, not cleared.
+- **`width` is derived with an accepted `grid`,** sent or stored, and the one sent is ignored: `w` up to 4 is 1, up to 8 is 2, more is 3.
+- **Refused, 422 on `cards/{i}/grid`:** a sent place out of the grid, a size out of the card's bounds, and a place over another one sent. 422 on `model` and `phone` out of the table above; another shape or type is 400.
+- **A kept place gives way:** when it overlaps one sent, or one kept of a card before it, its `grid` is dropped, and never a 422. The answers also leave out the place of the second of two stored ones that overlap.
+- Empty rows are accepted. The server computes no place: a card without one is answered without one, and nothing stored is rewritten on reading.
+- **A stored value that is not accepted never makes a card unreadable.** It is kept as it is, takes no room, is never answered, and leaves only when a new one is sent. This must hold for every later version: what is stored is read forever.
+- A preview takes the three fields and ignores them.
+- **Size:** they count in the 36 KB of a save when sent. Well formed, they add about 2 KB to 24 cards, so a dashboard that fit in the 32 KB of release 1 can save its first places. What the save does not carry, a kept field or a large unsupported card, can take the stored layout over the table's 65 536 bytes; that save fails (500) and changes nothing.
+- **Release rule:** the version that writes them is published after the one that only keeps them. After the first place is saved, going back to release 1 is not allowed.
 
 ### Unsupported card
 
 A stored card this build cannot read, by the rules of a save: another `kind`, no `formula`, an unknown metric, chart, field or shape, a limit it breaks. What still makes the whole layout unreadable (500) is the layout itself: a card without a valid `id`, two cards with the same one, more than 24, or any field beside `cards`. **A later version that changes the layout, and not a card, needs a publish of its own first, with a reader that tolerates the change.**
 
-- It is kept exactly as it is stored and is never evaluated. The other cards work.
-- It is answered as `{ id, kind: "unsupported", title, width }`; `title` and `width` only when they can be read.
-- A save carries it as `{ id, kind: "unsupported" }` (a `title` and a `width` sent are ignored) and the stored card stays, unchanged, in the position sent.
+- It is kept as it is stored, except for its place, and is never evaluated. The other cards work.
+- It is answered as `{ id, kind: "unsupported", title, width, grid, phone }`; each after `kind` only when it can be read.
+- A save carries it as `{ id, kind: "unsupported" }` (a `title` and a `width` sent are ignored) and the stored card stays, unchanged, in the position sent. With a `grid` or a `phone`, only these change in it, and `width` with the `grid`.
 - One stored that a save leaves out **goes back** after the card it followed, so a client that does not know it cannot erase it. It counts for the 24 cards: with no room for it the save is refused, and nothing is lost.
 - It leaves only when its id is in the save's `remove_unsupported`, with the reset, or with suggestions that replace every card.
 - 400: an `unsupported` card or a `remove_unsupported` id that is not stored, and a readable card with the id of an unsupported one that stays. 409 `conflict`: either of the two for a card this build reads (a tab open across a rollback and a return).

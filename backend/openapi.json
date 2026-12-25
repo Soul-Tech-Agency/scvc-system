@@ -10639,7 +10639,7 @@
         },
         "responses": {
           "200": {
-            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`",
+            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged except for the `grid` and `phone` sent, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -10689,7 +10689,7 @@
             }
           },
           "422": {
-            "description": "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)",
+            "description": "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), one that needs more than 48 source calls (`field` `cards`), or a `grid` out of the grid, out of the card's sizes or over another one sent (`field` such as `cards/3/grid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74301,12 +74301,25 @@
           "formula": {
             "$ref": "#/components/schemas/DashboardFormulaData"
           },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -74322,6 +74335,7 @@
       },
       "DashboardCardInput": {
         "type": "object",
+        "description": "`grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,\n`width` is derived from it and the one sent is ignored. A preview ignores the three.",
         "required": [
           "id",
           "kind",
@@ -74337,12 +74351,30 @@
           "formula": {
             "$ref": "#/components/schemas/DashboardFormulaData"
           },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the card is drawn; the names are the screen's. `null` goes back to automatic.",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The order on the phone.",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -74572,6 +74604,43 @@
           }
         ],
         "description": "A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,\ncounting the leaf."
+      },
+      "DashboardGridData": {
+        "type": "object",
+        "description": "A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`\nfrom 3 to 12 and `h` from 2 to 6.",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 1
+          },
+          "w": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 12,
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 11,
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardHarvestOptionData": {
         "type": "object",
@@ -75005,12 +75074,21 @@
           "kind"
         ],
         "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -75025,18 +75103,27 @@
       },
       "DashboardUnsupportedCardInput": {
         "type": "object",
-        "description": "A stored card this version cannot read. `title` and `width` are ignored.",
+        "description": "A stored card this version cannot read. `title` and `width` are ignored; `grid` and `phone`\nmove it, and stay as they are stored when absent.",
         "required": [
           "id",
           "kind"
         ],
         "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string"
