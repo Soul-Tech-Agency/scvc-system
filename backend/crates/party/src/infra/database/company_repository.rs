@@ -591,6 +591,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM party.write_idempotency WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1362,6 +1366,17 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+            sqlx::query(
+                "INSERT INTO party.write_idempotency
+                   (company_id, caller_kind, caller_id, key, request_hash, record_id, created_at)
+                 VALUES ($1, 'user', $2, gen_random_uuid(), repeat('a', 64), $3, now())",
+            )
+            .bind(company_id)
+            .bind(owner.id())
+            .bind(partner.id())
+            .execute(&pool)
+            .await
+            .unwrap();
             documents.push(document_id);
         }
         let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
@@ -1399,6 +1414,11 @@ mod tests {
             left,
             [("documents".to_string(), 1), ("addresses".to_string(), 1)]
         );
+        let keys: Vec<Uuid> = sqlx::query_scalar("SELECT company_id FROM party.write_idempotency")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(keys, [other.id()]);
         let kept: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM party.partner_documents WHERE company_id = $1",
         )

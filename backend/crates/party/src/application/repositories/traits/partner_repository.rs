@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::{Document, PartnerType};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -87,6 +88,16 @@ pub trait PartnerRepository: Send + Sync {
         partner: &Partner,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
+
+    /// `register`, claiming the attempt first.
+    async fn register_attempt(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     async fn save(
         &self,

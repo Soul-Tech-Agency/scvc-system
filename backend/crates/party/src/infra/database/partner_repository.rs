@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::{
     Address, AddressFields, Document, DocumentKind, PartnerType, Phone,
 };
@@ -11,6 +12,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository,
 };
@@ -362,6 +364,45 @@ pub(super) async fn write_address(
     Ok(())
 }
 
+impl PgPartnerRepository {
+    async fn insert(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+        attempt: Option<&Attempt>,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, partner.id()).await?;
+        }
+        sqlx::query(
+            "INSERT INTO party.partners
+               (id, company_id, name, normalized_name, phone, document, person_kind, types,
+                state_registration, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(partner.id())
+        .bind(partner.company_id())
+        .bind(partner.name())
+        .bind(partner.normalized_name().as_str())
+        .bind(partner.phone().map_or("", Phone::as_str))
+        .bind(partner.document().map(Document::as_str))
+        .bind(partner.person_kind().as_str())
+        .bind(types_of(partner))
+        .bind(partner.state_registration().map(StateRegistration::as_str))
+        .bind(partner.created_at())
+        .bind(partner.deleted_at())
+        .execute(&mut *tx)
+        .await?;
+        write_address(&mut tx, partner).await?;
+        write_phones(&mut tx, partner).await?;
+        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl PartnerRepository for PgPartnerRepository {
     async fn find_by_id(
@@ -471,32 +512,20 @@ impl PartnerRepository for PgPartnerRepository {
         partner: &Partner,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO party.partners
-               (id, company_id, name, normalized_name, phone, document, person_kind, types,
-                state_registration, created_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-        )
-        .bind(partner.id())
-        .bind(partner.company_id())
-        .bind(partner.name())
-        .bind(partner.normalized_name().as_str())
-        .bind(partner.phone().map_or("", Phone::as_str))
-        .bind(partner.document().map(Document::as_str))
-        .bind(partner.person_kind().as_str())
-        .bind(types_of(partner))
-        .bind(partner.state_registration().map(StateRegistration::as_str))
-        .bind(partner.created_at())
-        .bind(partner.deleted_at())
-        .execute(&mut *tx)
-        .await?;
-        write_address(&mut tx, partner).await?;
-        write_phones(&mut tx, partner).await?;
-        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
+        self.insert(partner, action, None).await
+    }
+
+    async fn register_attempt(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        self.insert(partner, action, Some(attempt)).await
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
     }
 
     async fn save(
