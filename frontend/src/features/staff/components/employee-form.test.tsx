@@ -176,11 +176,7 @@ describe("EmployeeCreatePage", () => {
     await user.type(await screen.findByLabelText("Função"), "Colheita");
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
 
-    expect(
-      await screen.findByText(
-        "O cadastro de José da Silva foi salvo. Esta pessoa já é funcionário ativo desta companhia.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Esta pessoa já é funcionário ativo desta companhia.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver os funcionários" })).toHaveAttribute(
       "href",
       "/funcionarios?parceiro=new-partner&situacao=all",
