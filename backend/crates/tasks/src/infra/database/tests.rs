@@ -2121,9 +2121,9 @@ async fn a_page_of_the_timeline_reads_only_its_task_through_the_indexes(pool: Pg
     for statement in [
         "INSERT INTO tasks.tasks
            (id, company_id, number, title, area_id, requester_id, priority, status, origin,
-            created_at)
+            concluded_on, created_at)
          SELECT gen_random_uuid(), company_id, number + n, title, area_id, requester_id, priority,
-                status, origin, created_at
+                'done', origin, '2026-10-17', created_at
          FROM tasks.tasks, generate_series(1, 2000) AS n",
         "INSERT INTO tasks.task_comments (id, company_id, task_id, text, author_id, created_at)
          SELECT gen_random_uuid(), company_id, id, 'Comentário ' || n, requester_id,
@@ -2171,6 +2171,7 @@ async fn a_page_of_the_timeline_reads_only_its_task_through_the_indexes(pool: Pg
             assert!(plan.contains(index), "no {index}:\n{plan}");
         }
         assert!(!plan.contains("Seq Scan"), "{plan}");
+        assert!(!plan.contains("tasks_company_id_status_idx"), "{plan}");
     }
 }
 

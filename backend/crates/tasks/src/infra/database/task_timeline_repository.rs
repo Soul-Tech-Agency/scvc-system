@@ -14,7 +14,8 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::timeline_kind::TimelineKind;
 
 /// One branch per source, each one with the task, the cursor, the order and the limit, so a page
-/// never reads more than a page of each (ADR 0054 D6).
+/// never reads more than a page of each (ADR 0054 D6). `IS NOT DISTINCT FROM 'done'` keeps the
+/// task's primary key: with `=` the planner may read every concluded task of the company.
 pub(super) const PAGE: &str = r#"
 SELECT * FROM (
   (SELECT 'comment' COLLATE "C" AS kind, c.created_at AS at, c.id, c.author_id AS person,
@@ -76,7 +77,7 @@ SELECT * FROM (
      SELECT ((t.concluded_on + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
             - interval '1 microsecond' AS at
    ) old
-   WHERE t.company_id = $1 AND t.id = $2 AND t.status = 'done'
+   WHERE t.company_id = $1 AND t.id = $2 AND t.status IS NOT DISTINCT FROM 'done'
      AND NOT EXISTS (
        SELECT 1 FROM tasks.task_events e
        WHERE e.company_id = $1 AND e.task_id = $2 AND e.to_status = 'done')
