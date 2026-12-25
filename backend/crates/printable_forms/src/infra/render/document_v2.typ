@@ -1,7 +1,11 @@
 #let tree = json(bytes(sys.inputs.tree))
 #let meta = json(bytes(sys.inputs.meta))
 
-#let families = (dejavu_sans: "DejaVu Sans")
+#let families = (
+  dejavu_sans: "DejaVu Sans",
+  liberation_sans: ("Liberation Sans", "DejaVu Sans"),
+  liberation_serif: ("Liberation Serif", "DejaVu Sans"),
+)
 #let accent = rgb(tree.style.accent)
 #let section-look = tree.style.section
 #let space = (
@@ -16,7 +20,7 @@
 #let highlight-fill = rgb(241, 247, 242)
 
 #set text(
-  font: families.at(tree.style.font, default: "DejaVu Sans"),
+  font: families.at(tree.style.font),
   size: 10.5pt,
   fill: ink,
 )

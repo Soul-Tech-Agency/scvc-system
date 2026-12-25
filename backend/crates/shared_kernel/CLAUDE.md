@@ -55,7 +55,7 @@ src/
 ├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
 ├── photo.rs            # feature photo: decode, preview
 ├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
-├── typeset/            # feature typeset: mod.rs (Typesetter, Job), world.rs, fonts.rs and fonts/ (DejaVu Sans, NOTICE)
+├── typeset/            # feature typeset: mod.rs (Typesetter, Job), world.rs, fonts.rs and fonts/ (DejaVu Sans, Liberation Sans and Serif, their notices)
 ├── text.rs             # normalize_for_search
 ├── retention.rs        # FISCAL_DOCUMENT_YEARS, COUNTING, retained_until, purgeable_through
 └── value_objects/      # one file per value object

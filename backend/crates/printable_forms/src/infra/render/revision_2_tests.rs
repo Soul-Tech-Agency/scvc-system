@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use shared_kernel::typeset::testing::page_texts;
 use shared_kernel::typeset::{DEFAULT_CONCURRENCY, Rendered, Typesetter, assert_program_is_safe};
 use uuid::Uuid;
@@ -177,6 +178,68 @@ async fn each_ready_made_style_prints_every_text_in_its_accent_and_section_look(
             preset.style().section != SectionLook::Plain,
             "{preset:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn each_ready_made_style_embeds_its_own_font() {
+    for (preset, font) in [
+        (StylePreset::Classico, "DejaVuSans"),
+        (StylePreset::Moderno, "LiberationSans"),
+        (StylePreset::Campo, "DejaVuSans"),
+        (StylePreset::Formal, "LiberationSerif"),
+    ] {
+        let definition = parse_any_definition(&reference(preset, "definition")).unwrap();
+        let IssueRender::Pdf { pdf, .. } = issued(&tree(&definition)).await else {
+            panic!("{preset:?} too long");
+        };
+        let pdf = String::from_utf8_lossy(&pdf);
+        for family in ["DejaVuSans", "LiberationSans", "LiberationSerif"] {
+            assert_eq!(pdf.contains(family), family == font, "{preset:?} {family}");
+        }
+    }
+}
+
+#[test]
+fn the_liberation_files_are_the_ones_of_the_pinned_release() {
+    let folder =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../shared_kernel/src/typeset/fonts");
+    for (file, expected) in [
+        (
+            "LiberationSans-Regular.ttf",
+            "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8",
+        ),
+        (
+            "LiberationSans-Bold.ttf",
+            "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173",
+        ),
+        (
+            "LiberationSans-Italic.ttf",
+            "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0",
+        ),
+        (
+            "LiberationSans-BoldItalic.ttf",
+            "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee",
+        ),
+        (
+            "LiberationSerif-Regular.ttf",
+            "058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74",
+        ),
+        (
+            "LiberationSerif-Bold.ttf",
+            "d754ba427cfe0bca54ae052384baa8f842da5bd6550ad4da024ac441e7a7d5ce",
+        ),
+        (
+            "LiberationSerif-Italic.ttf",
+            "0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e",
+        ),
+        (
+            "LiberationSerif-BoldItalic.ttf",
+            "f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7",
+        ),
+    ] {
+        let bytes = std::fs::read(folder.join(file)).unwrap();
+        assert_eq!(hex::encode(Sha256::digest(&bytes)), expected, "{file}");
     }
 }
 

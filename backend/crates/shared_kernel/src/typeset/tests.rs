@@ -90,12 +90,49 @@ fn embeds_the_four_dejavu_sans_faces_and_their_notice() {
 
 #[test]
 fn the_world_knows_only_the_embedded_family() {
-    let world = SandboxWorld::new("x", Dict::new()).unwrap();
+    let world = SandboxWorld::new("x", FontSet::DejaVuSans.fonts(), Dict::new()).unwrap();
 
     let families: Vec<&str> = world.book().families().map(|(name, _)| name).collect();
 
     assert_eq!(families, [FAMILY]);
     assert!(world.font(4).is_none());
+}
+
+#[test]
+fn the_document_set_adds_the_liberation_faces_after_the_dejavu_ones() {
+    let faces = &FontSet::Documents.fonts().faces;
+    let families: Vec<&str> = faces
+        .iter()
+        .map(|face| face.info().family.as_str())
+        .collect();
+    assert_eq!(families[..4], [FAMILY; 4]);
+    assert_eq!(families[4..8], ["Liberation Sans"; 4]);
+    assert_eq!(families[8..], ["Liberation Serif"; 4]);
+    for (document, dejavu) in faces.iter().zip(&fonts::FONTS.faces) {
+        assert!(document.data().as_slice() == dejavu.data().as_slice());
+    }
+    let notices = include_str!("../../../../THIRD_PARTY_NOTICES.md");
+    for notice in [NOTICE, LIBERATION_NOTICE] {
+        assert!(notices.contains(notice.trim()));
+    }
+    assert!(LIBERATION_NOTICE.contains("SIL OPEN FONT LICENSE Version 1.1"));
+}
+
+#[tokio::test]
+async fn a_program_with_the_document_set_prints_its_fonts_and_falls_back_to_dejavu() {
+    let source = "#text(font: \"Liberation Serif\")[Olá] #text(font: \"Liberation Sans\", weight: \"bold\")[Olá] #text(font: (\"Liberation Sans\", \"DejaVu Sans\"))[⚙]";
+    let program = Program::new("test_document_fonts", source).with_fonts(FontSet::Documents);
+
+    let pdf = render(with_pdf(Job::new(program), "id"))
+        .await
+        .unwrap()
+        .pdf
+        .unwrap();
+
+    let text = String::from_utf8_lossy(&pdf);
+    for font in ["LiberationSerif", "LiberationSans-Bold", "DejaVuSans"] {
+        assert!(text.contains(font), "{font}");
+    }
 }
 
 #[test]
@@ -205,7 +242,7 @@ async fn a_url_or_a_package_import_fails() {
 
 #[test]
 fn the_world_refuses_every_file_but_the_program() {
-    let world = SandboxWorld::new("#lorem(3)", Dict::new()).unwrap();
+    let world = SandboxWorld::new("#lorem(3)", FontSet::DejaVuSans.fonts(), Dict::new()).unwrap();
     let main = world.main();
     assert!(world.file(main).is_ok());
     assert!(world.source(main).is_ok());

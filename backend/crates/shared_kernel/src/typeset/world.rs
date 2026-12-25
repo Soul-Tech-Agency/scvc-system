@@ -7,7 +7,7 @@ use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
 use typst::{Library, LibraryExt, World};
 
-use super::fonts::{FAMILY, FONTS};
+use super::fonts::{FAMILY, Fonts};
 
 const MAIN_PATH: &str = "/main.typ";
 
@@ -25,16 +25,18 @@ pub(super) struct SandboxWorld {
     library: LazyHash<Library>,
     main: FileId,
     source: Source,
+    fonts: &'static Fonts,
 }
 
 impl SandboxWorld {
-    pub(super) fn new(program: &str, inputs: Dict) -> Option<Self> {
+    pub(super) fn new(program: &str, fonts: &'static Fonts, inputs: Dict) -> Option<Self> {
         let main = (*MAIN)?;
         let library = Library::builder().with_inputs(inputs).build();
         Some(Self {
             library: LazyHash::new(library),
             main,
             source: Source::new(main, format!("{}{program}", prelude())),
+            fonts,
         })
     }
 
@@ -49,7 +51,7 @@ impl World for SandboxWorld {
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        &FONTS.book
+        &self.fonts.book
     }
 
     fn main(&self) -> FileId {
@@ -73,7 +75,7 @@ impl World for SandboxWorld {
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        FONTS.faces.get(index).cloned()
+        self.fonts.faces.get(index).cloned()
     }
 
     fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {

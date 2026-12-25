@@ -6,7 +6,9 @@ use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::Value;
 use shared_kernel::http::error_response;
-use shared_kernel::typeset::{Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter};
+use shared_kernel::typeset::{
+    FontSet, Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter,
+};
 use uuid::Uuid;
 
 use super::designed_tree_json::designed_tree_json;
@@ -20,7 +22,8 @@ pub const DOCUMENT_PROGRAM: Program =
 pub const DESIGNED_PROGRAM: Program = Program::new(
     "printable_forms.document_v2",
     include_str!("document_v2.typ"),
-);
+)
+.with_fonts(FontSet::Documents);
 pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
 pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";

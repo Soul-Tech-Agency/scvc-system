@@ -23,7 +23,7 @@ use typst_pdf::{PdfOptions, Timestamp};
 use typst_svg::SvgOptions;
 use uuid::Uuid;
 
-pub use fonts::{FAMILY, NOTICE, covers, first_uncovered};
+pub use fonts::{FAMILY, FontSet, LIBERATION_NOTICE, NOTICE, covers, first_uncovered};
 
 use world::SandboxWorld;
 
@@ -49,11 +49,20 @@ const FORBIDDEN_RAW_OPTIONS: [&str; 2] = ["syntaxes", "theme"];
 pub struct Program {
     name: &'static str,
     source: &'static str,
+    fonts: FontSet,
 }
 
 impl Program {
     pub const fn new(name: &'static str, source: &'static str) -> Self {
-        Self { name, source }
+        Self {
+            name,
+            source,
+            fonts: FontSet::DejaVuSans,
+        }
+    }
+
+    pub const fn with_fonts(self, fonts: FontSet) -> Self {
+        Self { fonts, ..self }
     }
 
     pub fn name(&self) -> &'static str {
@@ -300,7 +309,8 @@ fn compile_document(job: &Job) -> Result<PagedDocument, TypesetError> {
             )
         })
         .collect();
-    let world = SandboxWorld::new(job.program.source, inputs).ok_or(TypesetError::Sandbox)?;
+    let world = SandboxWorld::new(job.program.source, job.program.fonts.fonts(), inputs)
+        .ok_or(TypesetError::Sandbox)?;
     let document: PagedDocument = typst::compile(&world)
         .output
         .map_err(|errors| compile_error(&world, &errors))?;

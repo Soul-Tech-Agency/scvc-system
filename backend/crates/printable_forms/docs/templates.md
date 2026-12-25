@@ -26,8 +26,8 @@
 
 - `LayoutRevision::of(definition)` chooses the layout and `LayoutRevision::limits` its pages, page breaks and render budget. An issue whose version was stored with another revision than its format's is an internal error.
 - `build_document_tree` gives a `DocumentTree`: `First` (`RenderTree`, `tree_json.rs`, `document.typ`) or `Designed` (`DesignedTree`, `designed_tree_json.rs`, `document_v2.typ`). The first layout's program, serializer and faces are never edited, and its reference files never change.
-- The designed layout draws the style: accent on the titles, section look, spacing. "Em caixa" groups a Título and what follows it until the next Título, a page break or the signatures. "R$" and "CEP" are joined to their number with a no-break space.
-- **Not drawn yet:** tables, images, header and footer. They weigh in the budget (a cell 60 plus its text, an image 500, the header 200), and a tree that holds one is never whole (`CutReason::NotDrawnYet`). Every font prints as DejaVu Sans until the other faces are embedded: `families` in `document_v2.typ` is where they enter.
+- The designed layout draws the style: font (a character the font doesn't draw comes from DejaVu Sans), accent on the titles, section look, spacing. "Em caixa" groups a Título and what follows it until the next Título, a page break or the signatures. "R$" and "CEP" are joined to their number with a no-break space.
+- **Not drawn yet:** tables, images, header and footer. They weigh in the budget (a cell 60 plus its text, an image 500, the header 200), and a tree that holds one is never whole (`CutReason::NotDrawnYet`).
 - Reference files: `tests/golden/documents/revision_2/`, the definition and the tree of each ready-made style, from invented data.
 
 ## Usecases and routes

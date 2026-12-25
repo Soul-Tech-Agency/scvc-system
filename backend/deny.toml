@@ -62,7 +62,7 @@ deny = [
     { name = "hyper", wrappers = ["app", "axum", "hyper-rustls", "hyper-util", "reqwest"], reason = "ADR 0035 D10: HTTP only through the server and reqwest; never through typst* (hyper-util and hyper-rustls are closed for typeset by shared_kernel's tests/typeset_supply_chain.rs)" },
 ]
 features = [
-    { crate = "typst-assets", deny = ["fonts"], reason = "ADR 0035 D1: the typeset World knows only the embedded DejaVu Sans faces" },
+    { crate = "typst-assets", deny = ["fonts"], reason = "ADR 0035 D1: the typeset World knows only the faces embedded from crates/shared_kernel/src/typeset/fonts, whose notices are in THIRD_PARTY_NOTICES.md" },
 ]
 
 [sources]
