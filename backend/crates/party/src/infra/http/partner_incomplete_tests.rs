@@ -15,12 +15,12 @@ use crate::application::usecases::fixtures::{CATALOG, ana, anonymous, bruno, com
 use crate::enterprise::entities::company::Company;
 use crate::infra::database::testing::migrate;
 
-struct Env {
+pub(super) struct Env {
     pool: PgPool,
     user: Uuid,
-    company: Uuid,
+    pub(super) company: Uuid,
     user2: Uuid,
-    company2: Uuid,
+    pub(super) company2: Uuid,
 }
 
 async fn send(
@@ -71,7 +71,7 @@ impl Env {
     }
 }
 
-async fn env(pool: PgPool) -> Env {
+pub(super) async fn env(pool: PgPool) -> Env {
     migrate(&pool).await;
     let (first, second) = (bruno(), ana());
     let users = PgUserRepository::new(pool.clone());

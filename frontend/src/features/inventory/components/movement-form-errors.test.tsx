@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { aCompany, aMovement, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -290,28 +291,24 @@ describe("MovementFormPage API errors", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("shows a server failure as a toast and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+  it("says the answer was lost after a server failure and keeps what was typed", async () => {
     server.use(http.post("/movements", () => new HttpResponse(null, { status: 500 })));
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
 
     await sendExit();
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(quantityBox()).toHaveValue("1");
     expect(screen.getByRole("button", { name: "Registrar saída" })).toBeEnabled();
   });
 
-  it("shows a network failure as a toast and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+  it("says the answer was lost after a network failure and keeps what was typed", async () => {
     server.use(http.post("/movements", () => HttpResponse.error()));
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
 
     await sendExit();
 
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
-    );
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(quantityBox()).toHaveValue("1");
     expect(screen.getByRole("button", { name: "Registrar saída" })).toBeEnabled();
   });

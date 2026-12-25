@@ -27,17 +27,23 @@ impl Caller {
     pub fn require_user(&self) -> Result<Uuid, UseCaseError>;
 }
 
+pub enum AssistantReach {
+    Member,
+    Only(BTreeSet<String>),
+}
+
 pub struct Actor {
     caller: Caller,
     company_id: Uuid,
     owner: bool,
     permissions: BTreeSet<String>,
+    reach: Option<AssistantReach>,
 }
 
 impl Actor {
     pub fn user(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, permissions: BTreeSet<String>) -> Self;
     pub fn integration(request_id: Option<Uuid>, key_id: Uuid, company_id: Uuid, permissions: BTreeSet<String>) -> Self;
-    pub fn assistant(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, effective_permissions: BTreeSet<String>, connection_id: Uuid) -> Self;
+    pub fn assistant(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, effective_permissions: BTreeSet<String>, reach: AssistantReach, connection_id: Uuid) -> Self;
     pub fn system(request_id: Option<Uuid>, company_id: Uuid) -> Self;
     pub fn with_assistant_connection(self, connection_id: Uuid) -> Self;
     pub fn caller(&self) -> &Caller;
@@ -45,6 +51,7 @@ impl Actor {
     pub fn user_id(&self) -> Option<Uuid>;
     pub fn is_owner(&self) -> bool;
     pub fn has(&self, permission: &str) -> bool;
+    pub fn scope_allows(&self, permission: &str) -> bool;
     pub fn require(&self, permission: &'static str) -> Result<(), UseCaseError>;
     pub fn require_owner(&self) -> Result<(), UseCaseError>;
 }
@@ -56,6 +63,7 @@ pub trait Origin {
 ```
 
 - `is_owner` is true for owners and `System`. `has` is true for owners, `System`, the permissions in the list, and those a permission in the list implies (`IMPLIED_PERMISSIONS`: `camera:watch` implies `camera:read`, Q163; see Implied permissions in `backend/docs/authorization.md`). The implied ones are derived once, when `Actor::user` or `Actor::integration` builds the actor (the actor carries the effective list), and never added to the stored list. `Actor::assistant` takes a list already derived and cut by `app` (ADR 0033 D17.3) and does not derive again.
+- `scope_allows` says whether the way the user came in lets a permission through, whether or not he holds it. A right that comes from being someone and not from a permission (the responsible's right to the prices of his task, ADR 0054 D4) needs both the right and `scope_allows` for each permission the right stands in for. The rights that `tasks` already grants to a responsible don't check it yet. It is true for a user in person and for a connection that follows its member (`AssistantReach::Member`, the `full` scope); for a narrowed connection (`AssistantReach::Only`), only for the codes of its scope; false for an integration, for `System`, and for an actor that got its connection from `with_assistant_connection`, whose reach isn't known. It never grants anything: `has` and `require` don't read it.
 - `require` returns `UseCaseError::Forbidden(permission)`, and `require_owner` returns `Forbidden("owner")`. `require_user` returns `Unauthenticated` for an anonymous caller and `Forbidden("user")` for an integration or `System`.
 - `assistant_connection_id` is the assistant (MCP) connection a request came through (see `docs/adr/0001-mcp-server.md`, Decision 5); `None` from every constructor but `Actor::assistant`. `app`'s authentication layer builds the assistant's actor with `Actor::assistant`, which sets it on its `Caller`; `Caller::with_assistant_connection` sets it on a `Caller`, and `Actor::with_assistant_connection` on an existing actor's `Caller`. It changes no permission check.
 - `Origin` is implemented by `Caller` (no company) and `Actor` (its company). `EventEnvelope::new` and `ActionPerformed::new` take either one.

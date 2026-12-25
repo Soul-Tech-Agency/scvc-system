@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 
+import { forgetRegisterKeys } from "@/lib/api/register-key";
 import { clearAllDrafts, clearCompanyDrafts } from "@/lib/drafts";
 
 export const ACTIVE_COMPANY_KEY = "active_company_id";
@@ -14,6 +15,7 @@ const sessionListeners = new Set<() => void>();
 
 let tabCompany: string | null = null;
 let tabUser: string | null = null;
+let timesLeft = 0;
 
 function read(kind: StorageKind, key: string): string | null {
   if (typeof window === "undefined") return null;
@@ -70,11 +72,22 @@ export function clearActiveCompanyId(): void {
   emit();
 }
 
+function getTabUser(): string | null {
+  return tabUser ?? read("sessionStorage", SESSION_USER_KEY);
+}
+
+export function timesSessionWasLeft(): number {
+  return timesLeft;
+}
+
 function forgetTab(): void {
+  timesLeft += 1;
   tabCompany = null;
   tabUser = null;
   write("sessionStorage", ACTIVE_COMPANY_KEY, null);
+  write("sessionStorage", SESSION_USER_KEY, null);
   clearAllDrafts();
+  forgetRegisterKeys();
 }
 
 export function endSharedSession(): void {
@@ -85,20 +98,22 @@ export function endSharedSession(): void {
 }
 
 function leaveSession(): void {
-  if (tabUser === null && getActiveCompanyId() === null) return;
+  if (getTabUser() === null && getActiveCompanyId() === null) return;
   forgetTab();
   emit();
   for (const listener of sessionListeners) listener();
 }
 
 export function shareSessionUser(userId: string): void {
-  if (tabUser !== null && tabUser !== userId) leaveSession();
+  if (isAnotherUser(userId)) leaveSession();
   tabUser = userId;
+  write("sessionStorage", SESSION_USER_KEY, userId);
   write("localStorage", SESSION_USER_KEY, userId);
 }
 
 function isAnotherUser(userId: string | null): boolean {
-  return tabUser !== null && userId !== null && userId !== tabUser;
+  const user = getTabUser();
+  return user !== null && userId !== null && userId !== user;
 }
 
 function onStorage(event: StorageEvent): void {
@@ -125,7 +140,7 @@ function onFocus(): void {
     leaveSession();
     return;
   }
-  if (sharedUser === null || sharedUser !== tabUser) return;
+  if (sharedUser === null || sharedUser !== getTabUser()) return;
   const companyId = getActiveCompanyId();
   if (companyId) write("localStorage", ACTIVE_COMPANY_KEY, companyId);
 }

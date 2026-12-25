@@ -86,6 +86,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     supplier_id: "01960000-0000-7000-8000-0000000000b2",
     supplier_name: "Agro Insumos",
     total: 1_100_000,
+    purchase_request_id: null,
+    purchase_request_number: null,
     ...overrides,
   };
 }
@@ -173,6 +175,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     payroll: false,
     not_charged_amount: 0,
     not_charged: [],
+    purchase_request_id: null,
+    purchase_request_number: null,
     ...overrides,
   };
 }

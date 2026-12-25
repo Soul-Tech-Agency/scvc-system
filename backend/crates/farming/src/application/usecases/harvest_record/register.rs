@@ -1,4 +1,5 @@
 use chrono::NaiveDate;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -14,10 +15,13 @@ pub struct RegisterHarvestRecordRequest {
     pub destination_id: Option<Uuid>,
     pub ticket_code: Option<String>,
     pub notes: Option<String>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterHarvestRecordResponse {
     pub data: HarvestRecordDetails,
+    /// The colheita an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterHarvestRecordUseCase {
@@ -35,6 +39,45 @@ impl RegisterHarvestRecordUseCase {
         request: RegisterHarvestRecordRequest,
     ) -> Result<RegisterHarvestRecordResponse, UseCaseError> {
         actor.require("field_harvest:create")?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.deps.harvest_records.find_attempt(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let record = self
+                    .deps
+                    .harvest_records
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|record| !record.is_removed())
+                    .ok_or_else(record_removed)?;
+                if record.version() != 0 && !actor.has("field_harvest:read") {
+                    return Err(key_reused());
+                }
+                Ok(RegisterHarvestRecordResponse {
+                    data: self.deps.one(actor.company_id(), record).await?,
+                    replayed: true,
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterHarvestRecordRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterHarvestRecordResponse, UseCaseError> {
         let company_id = actor.company_id();
 
         let planting = self
@@ -66,10 +109,14 @@ impl RegisterHarvestRecordUseCase {
             .await?;
 
         let action = record_action(actor, "register", None, Some(&record));
-        self.deps.harvest_records.register(&record, &action).await?;
+        self.deps
+            .harvest_records
+            .register(&record, &action, attempt)
+            .await?;
 
         Ok(RegisterHarvestRecordResponse {
             data: self.deps.one(company_id, record).await?,
+            replayed: false,
         })
     }
 }
@@ -90,6 +137,7 @@ mod tests {
 
     fn request(planting_id: Uuid) -> RegisterHarvestRecordRequest {
         RegisterHarvestRecordRequest {
+            retry: None,
             planting_id,
             harvested_on: "2026-03-10".parse().unwrap(),
             net_grams: 30_000_000,

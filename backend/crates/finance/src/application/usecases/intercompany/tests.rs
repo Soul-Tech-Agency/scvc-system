@@ -140,6 +140,7 @@ impl Kit {
 
     fn request(&self, title_id: Uuid, account_id: Uuid) -> RegisterIntercompanyPaymentRequest {
         RegisterIntercompanyPaymentRequest {
+            retry: None,
             title_id,
             installment_number: 1,
             account_id,
@@ -162,6 +163,7 @@ impl Kit {
         RegisterIntercompanyPaymentUseCase::new(self.sharing.clone())
             .handle(actor, request)
             .await
+            .map(|response| response.data)
     }
 }
 

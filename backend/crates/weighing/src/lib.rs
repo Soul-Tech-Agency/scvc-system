@@ -30,6 +30,7 @@ pub use infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
     find_weighed_by_month, search_service_tickets,
 };
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, manual_ticket_router, router};
 pub use infra::jobs::{

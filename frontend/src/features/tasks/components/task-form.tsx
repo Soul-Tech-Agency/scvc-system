@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
@@ -32,6 +31,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { memberNameKeys } from "@/lib/records/member-names";
+import { useFormRouter } from "@/lib/use-form-router";
 import { isCalendarDate } from "@/lib/validators";
 
 import { fetchAreas, fetchSectors, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, useAreas } from "../api/areas";
@@ -386,7 +386,7 @@ function useRefreshLists(form: TaskForm) {
 }
 
 function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const canRead = useCan("task:read");
   const register = useRegisterTask();
   const areas = useAreas();
@@ -466,6 +466,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
       mode="steps"
       formId={FORM_ID}
       draftVersion={DRAFT_VERSION}
+      filledByForm={["area_id"]}
       submitLabel={TASK_FORM_TEXTS.register}
       pendingLabel={TASK_FORM_TEXTS.registering}
       onSubmit={onSubmit}
@@ -485,7 +486,7 @@ function namesOf(task: Task): Names {
 }
 
 function TaskEditForm({ task }: { task: Task }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateTask(task.id);
   const formerKeys = task.responsibles.filter((person) => !isCurrent(person)).map(refKey);

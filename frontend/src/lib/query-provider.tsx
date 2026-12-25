@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { subscribeSessionLeft } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import { requestCompanyChoice } from "@/lib/company-required";
 import { createQueryClient } from "@/lib/query-client";
-import { sessionLostHref } from "@/lib/return-path";
-import { closeSessionGate, openSessionGate } from "@/lib/session-gate";
+import { isPublicPath, sessionLostHref } from "@/lib/return-path";
+import { blocksRequestsFrom, closeSessionGate, openSessionGate } from "@/lib/session-gate";
 
 export function QueryProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -16,11 +17,14 @@ export function QueryProvider({ children }: { children: ReactNode }) {
     openSessionGate();
     const client: QueryClient = createQueryClient({
       onUnauthenticated: () => {
-        const href = sessionLostHref(window.location);
-        if (!href || !closeSessionGate(window.location.pathname)) return;
+        const { pathname } = window.location;
+        if (isPublicPath(pathname) || !closeSessionGate(pathname)) return;
         void client.cancelQueries();
         client.clear();
-        router.replace(href);
+        whenAddressSettles(() => {
+          const href = sessionLostHref(window.location);
+          if (href && blocksRequestsFrom(pathname)) router.replace(href);
+        });
       },
       onCompanyRequired: requestCompanyChoice,
     });

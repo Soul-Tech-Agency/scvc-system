@@ -29,6 +29,7 @@ pub mod scale_repository;
 pub mod ticket_alerts;
 mod ticket_links;
 pub mod ticket_repository;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 
@@ -68,6 +69,7 @@ pub(crate) mod testing {
     use async_trait::async_trait;
     use chrono::{DateTime, NaiveDate, Utc};
     use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
+    use shared_kernel::idempotency::{Attempt, Stored};
     use shared_kernel::{Caller, Page, PageRequest, RepositoryError, UseCaseError};
     use sqlx::PgPool;
     use uuid::Uuid;
@@ -303,13 +305,18 @@ pub(crate) mod testing {
             self.inner.resend(candidates, apply).await
         }
 
+        async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+            self.inner.find_attempt(attempt).await
+        }
+
         async fn register_manual(
             &self,
             choices: &ManualChoices,
+            claim: Option<(&Attempt, Uuid)>,
             admit: &AdmitManual<'_>,
         ) -> Result<Ticket, RepositoryError> {
             self.rival_writes_first().await;
-            self.inner.register_manual(choices, admit).await
+            self.inner.register_manual(choices, claim, admit).await
         }
 
         async fn manual_aliases(

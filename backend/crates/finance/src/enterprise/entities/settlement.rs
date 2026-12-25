@@ -142,6 +142,15 @@ impl Settlement {
         })
     }
 
+    /// This settlement as `draft` registered it, without its later corrections.
+    pub fn as_registered(&self, draft: SettlementDraft) -> Result<Self, DomainError> {
+        Ok(Self {
+            id: self.id,
+            created_at: self.created_at,
+            ..Self::new(draft)?
+        })
+    }
+
     pub fn offset(
         company_id: Uuid,
         offset_id: Uuid,

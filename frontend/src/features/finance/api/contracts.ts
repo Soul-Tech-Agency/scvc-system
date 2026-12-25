@@ -8,7 +8,8 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -20,6 +21,8 @@ import {
   titleKeys,
   type ContractListParams,
 } from "./keys";
+
+export const REGISTER_CONTRACT_PATH = "/contracts";
 
 export type Contract = components["schemas"]["ContractData"];
 export type ContractBrokerage = components["schemas"]["ContractBrokerageData"];
@@ -55,8 +58,13 @@ export async function fetchContract(id: string, signal?: AbortSignal): Promise<C
   return dataOf(await api.GET("/contracts/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function registerContract(body: RegisterContractBody): Promise<Contract> {
-  return dataOf(await api.POST("/contracts", { body })).data;
+export async function registerContract(body: RegisterContractBody, key: string, companyId?: string) {
+  const result = await api.POST(REGISTER_CONTRACT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { contract: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function updateContract(id: string, body: UpdateContractBody): Promise<Contract> {
@@ -129,17 +137,24 @@ function refreshBrokerages(queryClient: QueryClient) {
 
 export function useRegisterContract() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_CONTRACT_PATH);
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
+      queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
+      refreshBrokerages(queryClient),
+    ]);
   return useMutation({
-    mutationFn: registerContract,
-    onSuccess: (contract) => {
-      queryClient.setQueryData(contractKeys.detail(contract.id), contract);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
-        refreshBrokerages(queryClient),
-      ]);
+    mutationFn: ({ answerLost, ...body }: RegisterContractBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerContract(body, key, companyId), answerLost)),
+    onSuccess: ({ contract, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(contractKeys.detail(contract.id), contract);
+      return refresh();
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

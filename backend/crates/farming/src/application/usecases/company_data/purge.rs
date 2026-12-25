@@ -58,6 +58,7 @@ impl PurgeCompanyDataUseCase {
             "plantings": counts.plantings,
             "applications": counts.applications,
             "harvest_records": counts.harvest_records,
+            "write_idempotency": counts.write_idempotency,
         }));
         let purged = self
             .company_data_repository
@@ -114,6 +115,7 @@ mod tests {
                 plantings: 1,
                 applications: 0,
                 harvest_records: 1,
+                write_idempotency: 0,
             })
         );
         assert_eq!(again.data, None);

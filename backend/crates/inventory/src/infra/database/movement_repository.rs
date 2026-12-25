@@ -3,11 +3,13 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
     BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
@@ -862,6 +864,28 @@ impl MovementRepository for PgMovementRepository {
             };
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_attempt(
+        &self,
+        movement: &Movement,
+        attempt: &Attempt,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, movement.id()).await?;
+        let movements = std::slice::from_ref(movement);
+        let (settled, negatives, _) =
+            match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(refused),
+            };
+        tx.commit().await?;
+        Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
     }
 
     async fn register_batch(

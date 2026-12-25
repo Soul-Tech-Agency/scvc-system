@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -335,31 +335,34 @@ pub struct PurchaseListQuery {
     operation_id = "finance_purchase_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing")),
     request_body(
         content = RegisterPurchaseBody,
         description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register", body = RegisteredPurchaseBody),
         (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration", body = RegisteredPurchaseBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`)", body = ErrorBody),
+        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterPurchaseBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterPurchaseBody>,
 ) -> Result<(StatusCode, Json<RegisteredPurchaseBody>), UseCaseError> {
     let response =
         RegisterPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
+                    retry,
                     producer_id: body.producer_id,
                     product_id: body.product_id,
                     harvest_id: body.harvest_id,
@@ -373,8 +376,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(RegisteredPurchaseBody {
             data: PurchaseData::new(&response.data, &response.labels),
             negative_balances: response

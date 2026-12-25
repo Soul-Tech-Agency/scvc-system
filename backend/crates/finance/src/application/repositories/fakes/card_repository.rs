@@ -35,11 +35,15 @@ fn label(state: &State, company_id: Uuid, transaction_id: Uuid) -> Option<CardLa
         .cards
         .iter()
         .find(|card| Some(card.id()) == mark.card_id)?;
-    Some(CardLabel {
+    Some(label_of(card))
+}
+
+fn label_of(card: &Card) -> CardLabel {
+    CardLabel {
         id: card.id(),
         name: card.name().to_string(),
         kind: card.kind(),
-    })
+    }
 }
 
 #[async_trait]
@@ -85,6 +89,19 @@ impl CardRepository for FakeFinance {
                     && (any || !card.is_removed())
             })
             .map(|card| card.name().to_string()))
+    }
+
+    async fn label(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<CardLabel>, RepositoryError> {
+        Ok(self
+            .state()
+            .cards
+            .iter()
+            .find(|card| card.company_id() == company_id && card.id() == id)
+            .map(label_of))
     }
 
     async fn of_transactions(

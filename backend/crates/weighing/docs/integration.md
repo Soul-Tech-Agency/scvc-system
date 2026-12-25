@@ -45,7 +45,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Event | Source module | What it does |
 |---|---|---|
-| `CompanyPurged` | `party` | purges all of the company's scales, tickets, and aliases (already in its data export) |
+| `CompanyPurged` | `party` | purges all of the company's scales, tickets, and aliases (already in its data export), and its registers' idempotency keys |
 | `PartnerPurged` | `party` | unlinks every participant alias linked to that partner (`partner_id` back to `None`) |
 | `ProductPurged` | `inventory` | unlinks every product alias linked to that product (`product_id` back to `None`) |
 | `TicketStockPosted` | `inventory` | `Requested` → `Posted`, keeping `movement_id` in `stock_movement_id`, and the harvest the posting landed on (`harvest_id`, ADR 0008 §R2, read from the payload when present; events written before `inventory` sent it have none) in `posted_harvest_id` |
@@ -77,3 +77,4 @@ A ticket's `register` record has no subjects when its participants are linked to
 | Table | Description |
 |---|---|
 | `weighing.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |
+| `weighing.write_idempotency` | the `Idempotency-Key`s of its registers (see `crates/shared_kernel/docs/register-retries.md`) |

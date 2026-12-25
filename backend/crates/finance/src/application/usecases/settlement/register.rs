@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -9,7 +10,9 @@ use super::{card_race, check_card, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
+};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -24,11 +27,29 @@ pub struct RegisterSettlementRequest {
     pub interest: i64,
     pub discount: i64,
     pub settled_on: NaiveDate,
+    pub retry: Option<RequestKey>,
+}
+
+impl RegisterSettlementRequest {
+    fn draft(&self, company_id: Uuid) -> SettlementDraft {
+        SettlementDraft {
+            company_id,
+            title_id: self.title_id,
+            installment_number: self.installment_number,
+            account_id: self.account_id,
+            amount: self.amount,
+            interest: self.interest,
+            discount: self.discount,
+            settled_on: self.settled_on,
+        }
+    }
 }
 
 pub struct RegisterSettlementResponse {
     pub data: Settlement,
     pub labels: Labels,
+    /// The settlement an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterSettlementUseCase {
@@ -50,6 +71,49 @@ impl RegisterSettlementUseCase {
         request: RegisterSettlementRequest,
     ) -> Result<RegisterSettlementResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let saved = self
+                    .repositories
+                    .settlements
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if actor.has("settlement:read") {
+                    return self.respond(actor, saved, true).await;
+                }
+                let registered = saved.as_registered(request.draft(actor.company_id()))?;
+                let mut response = self.respond(actor, registered, true).await?;
+                let card = match request.card_id {
+                    Some(card_id) => {
+                        self.repositories
+                            .cards
+                            .label(actor.company_id(), card_id)
+                            .await?
+                    }
+                    None => None,
+                };
+                response.labels.set_settlement_card(id, card);
+                Ok(response)
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterSettlementRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterSettlementResponse, UseCaseError> {
         capped_money("amount", request.amount)?;
         capped_money("interest", request.interest)?;
         capped_money("discount", request.discount)?;
@@ -76,16 +140,7 @@ impl RegisterSettlementUseCase {
             )
             .await?;
         }
-        let settlement = Settlement::new(SettlementDraft {
-            company_id: actor.company_id(),
-            title_id: title.id(),
-            installment_number: request.installment_number,
-            account_id: account.id(),
-            amount: request.amount,
-            interest: request.interest,
-            discount: request.discount,
-            settled_on: request.settled_on,
-        })?;
+        let settlement = Settlement::new(request.draft(actor.company_id()))?;
         account.check_date(request.settled_on, "settled_on")?;
         title.settle(request.installment_number, request.amount)?;
         let transaction = Transaction::new(TransactionDraft {
@@ -114,6 +169,7 @@ impl RegisterSettlementUseCase {
         .after(after)
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));
         changes
             .card_marks
             .extend(request.card_id.map(|card_id| CardMark {
@@ -129,6 +185,15 @@ impl RegisterSettlementUseCase {
             .await
             .map_err(card_race)?;
 
+        self.respond(actor, settlement, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        settlement: Settlement,
+        replayed: bool,
+    ) -> Result<RegisterSettlementResponse, UseCaseError> {
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -139,6 +204,7 @@ impl RegisterSettlementUseCase {
         Ok(RegisterSettlementResponse {
             data: settlement,
             labels,
+            replayed,
         })
     }
 }
@@ -156,6 +222,7 @@ mod tests {
     fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
         RegisterSettlementRequest {
             card_id: None,
+            retry: None,
             title_id,
             version: None,
             installment_number: 1,

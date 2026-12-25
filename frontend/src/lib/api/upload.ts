@@ -1,4 +1,4 @@
-import { getActiveCompanyId } from "@/lib/active-company";
+import { getActiveCompanyId, timesSessionWasLeft } from "@/lib/active-company";
 import { neutralFileName } from "@/lib/media";
 import {
   blocksRequestsFrom,
@@ -114,7 +114,9 @@ function postMultipart<T>(
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
 
+    const timesLeft = timesSessionWasLeft();
     const finish = () => signal?.removeEventListener("abort", abort);
+    const signedOut = () => timesLeft !== timesSessionWasLeft();
 
     request.open("POST", apiUrl(path));
     request.withCredentials = true;
@@ -133,6 +135,7 @@ function postMultipart<T>(
 
     request.onload = () => {
       finish();
+      if (signedOut()) return;
       const text = typeof request.responseText === "string" ? request.responseText : "";
       if (request.status >= 200 && request.status < 300) {
         try {
@@ -152,10 +155,12 @@ function postMultipart<T>(
     };
     request.onerror = () => {
       finish();
+      if (signedOut()) return;
       reject(networkError());
     };
     request.ontimeout = () => {
       finish();
+      if (signedOut()) return;
       reject(networkError());
     };
     request.onabort = () => {

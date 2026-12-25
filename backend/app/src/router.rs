@@ -19,13 +19,14 @@ use utoipa_scalar::{Scalar, Servable};
 use crate::adapters::{
     AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
-    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
+    TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -315,6 +316,7 @@ fn api_routes(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
         Arc::new(PartyMemberDirectory::new(pool.clone())),
         Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
         gateways.file_storage.clone(),
         Arc::new(FiscalNoteDirectory::new(pool.clone())),
         fiscal::signature_anchors()?,
@@ -400,6 +402,7 @@ fn api_routes(
                     Arc::new(InventoryStockDirectory::new(pool.clone())),
                     Arc::new(PartyMemberDirectory::new(pool.clone())),
                     Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
                     gateways.file_storage.clone(),
                 ),
                 staged.clone(),
@@ -416,6 +419,7 @@ fn api_routes(
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
                 config.not_charged_preview_key.clone(),
             ),
@@ -432,6 +436,7 @@ fn api_routes(
                     Arc::new(InventoryStockDirectory::new(pool.clone())),
                     Arc::new(PartyMemberDirectory::new(pool.clone())),
                     Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
                     gateways.file_storage.clone(),
                     Arc::new(FiscalNoteDirectory::new(pool.clone())),
                     fiscal::signature_anchors()?,
@@ -493,6 +498,8 @@ fn api_routes(
                 products.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                Arc::new(TasksTaskDirectory::new(pool.clone())),
+                Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
             ),
             procurement::COMPANY_KINDS,
         ))
@@ -567,6 +574,7 @@ fn api_routes(
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
             ),
             staged.clone(),
@@ -583,6 +591,7 @@ fn api_routes(
             Arc::new(InventoryStockDirectory::new(pool.clone())),
             Arc::new(PartyMemberDirectory::new(pool.clone())),
             Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
             gateways.file_storage.clone(),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
@@ -713,6 +722,7 @@ mod tests {
     mod qa_s1i_statements;
     mod qa_s2_small_upload;
     mod service_contracts_served;
+    mod tasks_purchase_requests;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -1366,6 +1376,11 @@ mod tests {
             assert!(finance::PERMISSIONS.contains(&permission), "{permission}");
             assert!(catalog.contains(&permission), "{permission}");
         }
+    }
+
+    #[test]
+    fn the_task_permission_procurement_checks_is_a_tasks_permission() {
+        assert!(tasks::PERMISSIONS.contains(&"task:read"));
     }
 
     #[test]
@@ -4746,6 +4761,7 @@ mod tests {
 
     mod manual_reversal;
     mod negative_manual;
+    mod purchase_request_expense;
     mod qa_h4_purchase_confirm;
     mod qa_manual_reversal;
     mod qa_negative_manual;

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
+import { Suspense } from "react";
 
+import { AddressWatcher } from "@/components/shared/address-watcher";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_NAME } from "@/lib/brand";
@@ -25,6 +27,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-svh">
         <NuqsAdapter>
+          <Suspense>
+            <AddressWatcher />
+          </Suspense>
           <QueryProvider>
             <TooltipProvider>
               {children}

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -574,11 +575,33 @@ impl TicketRepository for FakeStore {
         Ok(paginate(tickets, page))
     }
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
+    }
+
     async fn register_manual(
         &self,
         choices: &ManualChoices,
+        claim: Option<(&Attempt, Uuid)>,
         admit: &AdmitManual<'_>,
     ) -> Result<Ticket, RepositoryError> {
+        if let Some((attempt, _)) = claim
+            && self.find_attempt(attempt).await?.is_some()
+        {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
         let scale = match ScaleRepository::manual(self, choices.company_id).await? {
             Some(scale) => scale,
             None => {
@@ -602,6 +625,10 @@ impl TicketRepository for FakeStore {
             .lock()
             .unwrap()
             .insert(choices.company_id, number);
+        self.attempts
+            .lock()
+            .unwrap()
+            .extend(claim.map(|(attempt, ticket_id)| (attempt.clone(), ticket_id)));
         self.tickets.lock().unwrap().push(admission.ticket.clone());
         self.record(&admission.action, &admission.events);
         Ok(admission.ticket)

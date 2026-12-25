@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::value_objects::{AddressFields, PartnerType, Phone};
 use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
 use super::{
     PERSONAL_FIELDS, PartnerPhoneInput, address, document, partner_json, phones, state_registration,
@@ -22,14 +24,43 @@ pub struct RegisterPartnerRequest {
     pub types: Vec<PartnerType>,
     pub state_registration: Option<String>,
     pub address: Option<AddressFields>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterPartnerResponse {
     pub data: Partner,
+    /// The partner an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterPartnerUseCase {
     partner_repository: Arc<dyn PartnerRepository>,
+}
+
+impl RegisterPartnerRequest {
+    fn partner(&self, company_id: Uuid) -> Result<Partner, UseCaseError> {
+        let phones = match phones(self.phone.as_deref(), self.phones.as_deref(), None)? {
+            Some(phones) => phones,
+            None => match self
+                .phone
+                .as_deref()
+                .filter(|phone| !phone.trim().is_empty())
+            {
+                Some(phone) => PartnerPhones::single(Phone::new(phone)?),
+                None => PartnerPhones::empty(),
+            },
+        };
+        Ok(Partner::new(
+            company_id,
+            &self.name,
+            phones,
+            document(self.document.as_deref())?,
+            self.person_kind,
+            self.types.clone(),
+            state_registration(self.state_registration.as_deref())?,
+            address(self.address.clone())?,
+        )?)
+    }
 }
 
 impl RegisterPartnerUseCase {
@@ -43,28 +74,49 @@ impl RegisterPartnerUseCase {
         request: RegisterPartnerRequest,
     ) -> Result<RegisterPartnerResponse, UseCaseError> {
         actor.require("partner:create")?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
-        let phones = match phones(request.phone.as_deref(), request.phones.as_deref(), None)? {
-            Some(phones) => phones,
-            None => match request
-                .phone
-                .as_deref()
-                .filter(|phone| !phone.trim().is_empty())
-            {
-                Some(phone) => PartnerPhones::single(Phone::new(phone)?),
-                None => PartnerPhones::empty(),
-            },
-        };
-        let partner = Partner::new(
-            actor.company_id(),
-            &request.name,
-            phones,
-            document(request.document.as_deref())?,
-            request.person_kind,
-            request.types,
-            state_registration(request.state_registration.as_deref())?,
-            address(request.address)?,
-        )?;
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.partner_repository.find_attempt(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(partner) => Ok(RegisterPartnerResponse {
+                data: partner,
+                replayed: false,
+            }),
+            Outcome::Replayed(id) => {
+                let partner = self
+                    .partner_repository
+                    .find_by_id(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if !actor.has("partner:read")
+                    && !partner.is_as_registered(request.partner(actor.company_id())?)
+                {
+                    return Err(key_reused());
+                }
+                Ok(RegisterPartnerResponse {
+                    data: partner,
+                    replayed: true,
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterPartnerRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<Partner, UseCaseError> {
+        let partner = request.partner(actor.company_id())?;
 
         if let Some(document) = partner.document()
             && self
@@ -82,16 +134,22 @@ impl RegisterPartnerUseCase {
             .after(partner_json(&partner))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([partner.id()]);
-        self.partner_repository.register(&partner, &action).await?;
+        match attempt {
+            Some(attempt) => {
+                self.partner_repository
+                    .register_attempt(&partner, &action, attempt)
+                    .await?
+            }
+            None => self.partner_repository.register(&partner, &action).await?,
+        }
 
-        Ok(RegisterPartnerResponse { data: partner })
+        Ok(partner)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
-    use uuid::Uuid;
 
     use super::*;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
@@ -101,6 +159,7 @@ mod tests {
 
     fn request() -> RegisterPartnerRequest {
         RegisterPartnerRequest {
+            retry: None,
             name: "João da Silva".to_string(),
             phone: Some("(14) 98888-7777".to_string()),
             phones: None,

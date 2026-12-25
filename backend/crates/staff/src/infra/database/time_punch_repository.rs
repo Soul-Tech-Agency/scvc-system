@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::time_punch_repository::{
     PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
@@ -145,6 +147,52 @@ pub struct PgTimePunchRepository {
 impl PgTimePunchRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn insert(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
+        action: &ActionPerformed,
+        attempt: Option<&Attempt>,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, punch.id()).await?;
+        }
+        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        if let Some(months) = closed_months {
+            check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
+        }
+        if let Some(expected) = last_punch
+            && last_valid_punch(&mut *tx, punch.company_id(), punch.employee_id()).await?
+                != expected
+        {
+            return Err(conflict(PUNCHES_CHANGED));
+        }
+        sqlx::query(
+            "INSERT INTO staff.time_punches
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(punch.id())
+        .bind(punch.company_id())
+        .bind(punch.employee_id())
+        .bind(punch.punched_at())
+        .bind(punch.origin().as_str())
+        .bind(punch.disregarded())
+        .bind(punch.version())
+        .bind(punch.created_at())
+        .execute(&mut *tx)
+        .await?;
+        if let Some(adjustment) = adjustment {
+            insert_adjustment(&mut tx, adjustment).await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }
 
@@ -316,38 +364,32 @@ impl TimePunchRepository for PgTimePunchRepository {
         last_punch: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
-        if let Some(months) = closed_months {
-            check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
-        }
-        if let Some(expected) = last_punch
-            && last_valid_punch(&mut *tx, punch.company_id(), punch.employee_id()).await?
-                != expected
-        {
-            return Err(conflict(PUNCHES_CHANGED));
-        }
-        sqlx::query(
-            "INSERT INTO staff.time_punches
-               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        self.insert(punch, adjustment, closed_months, last_punch, action, None)
+            .await
+    }
+
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        self.insert(
+            punch,
+            adjustment,
+            closed_months,
+            last_punch,
+            action,
+            Some(attempt),
         )
-        .bind(punch.id())
-        .bind(punch.company_id())
-        .bind(punch.employee_id())
-        .bind(punch.punched_at())
-        .bind(punch.origin().as_str())
-        .bind(punch.disregarded())
-        .bind(punch.version())
-        .bind(punch.created_at())
-        .execute(&mut *tx)
-        .await?;
-        if let Some(adjustment) = adjustment {
-            insert_adjustment(&mut tx, adjustment).await?;
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
+        .await
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
     }
 
     async fn save(

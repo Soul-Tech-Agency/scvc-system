@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 78] = [
+const PURGE_ORDER: [&str; 79] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -31,6 +31,7 @@ const PURGE_ORDER: [&str; 78] = [
      ORDER BY id FOR UPDATE",
     "DELETE FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1",
     // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
+    "DELETE FROM finance.write_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_links WHERE company_id = $1",
     "DELETE FROM finance.document_invoices WHERE company_id = $1",
@@ -266,9 +267,16 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let write_idempotency: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.write_idempotency WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyFinanceCounts {
             cards: cards.0,
             transaction_cards: cards.1,
+            write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,
             service_contracts: service.0,

@@ -99,6 +99,16 @@ impl Partner {
         })
     }
 
+    /// Whether nothing changed since `registered`, a registration with the same data.
+    pub fn is_as_registered(&self, registered: Self) -> bool {
+        *self
+            == Self {
+                id: self.id,
+                created_at: self.created_at,
+                ..registered
+            }
+    }
+
     pub fn id(&self) -> Uuid {
         self.id
     }

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
 import { aHarvest, aPartner, aProduct, aStockBalance, errorBody } from "@/test/factories";
@@ -45,7 +44,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 90_000 });
 configure({ asyncUtilTimeout: 6_000 });
 
-const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const pedro = aPartner({ id: PRODUCER_ID, name: "Pedro", types: ["producer"] });
 const fixation = aContract({
   partner_id: PRODUCER_ID,
@@ -260,14 +260,13 @@ describe("PurchaseFormPage: the taxes and the API", () => {
     expect(await within(group).findByText(message)).toBeInTheDocument();
   });
 
-  it("keeps every field and the taxes checked, and shows a toast, when the server cannot be reached", async () => {
+  it("keeps every field and the taxes checked, and shows an alert, when the server cannot be reached", async () => {
     const { bodies } = setup({ post: () => HttpResponse.error() });
-    const error = vi.spyOn(notify, "error");
     renderPage(<PurchaseFormPage />);
     await fill();
     const check = await screen.findByRole("checkbox", { name: "Funrural · 1,63%" });
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(bodies).toHaveLength(1);
     expect(check).toBeChecked();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("500");
@@ -285,12 +284,11 @@ describe("PurchaseFormPage: the taxes and the API", () => {
           : HttpResponse.json({ data: aPurchase() }, { status: 201 });
       },
     });
-    const error = vi.spyOn(notify, "error");
     renderPage(<PurchaseFormPage />);
     await fill();
     await screen.findByRole("checkbox", { name: "Funrural · 1,63%" });
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/compras/${PURCHASE_ID}`));
     expect(bodies).toHaveLength(2);

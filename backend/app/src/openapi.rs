@@ -21,7 +21,7 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 #[openapi(
     info(
         title = "Management API",
-        description = "API for managing grain storage and trading."
+        description = "API for managing grain storage and trading. After `idempotency_key_reused` or `idempotency_record_removed`, check the record before sending the request again with a new `Idempotency-Key`. A replay answers no `negative_balances`: an integration that sends `confirm_negative_balance` up front and loses the first answer must read the balance."
     ),
     paths(
         crate::router::health,
@@ -676,6 +676,17 @@ mod tests {
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
+        for (path, method) in [
+            ("/purchase-requests", "post"),
+            ("/purchase-requests/{id}/quotes", "post"),
+            ("/purchase-requests/{id}/quotes/{quote_id}", "patch"),
+            ("/purchase-requests/{id}/mark", "post"),
+            ("/purchase-requests/{id}/unmark", "post"),
+            ("/observations", "post"),
+        ] {
+            assert!(has(path, method, "429"), "{method} {path} has no 429");
+        }
+        assert!(!has("/purchase-requests/{id}/choose", "post", "429"));
         assert!(!has("/company/purge/cancel", "post", "429"));
         assert!(!has("/companies/{id}/purge/cancel", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {

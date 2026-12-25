@@ -22,6 +22,7 @@ pub use infra::database::queries::{
     find_partners_for_print, find_primary_payment_accounts, find_user_by_contact,
     find_user_contacts, search_partner_ids,
 };
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::{purge_unconfirmed_users, start_scheduled_company_purges};

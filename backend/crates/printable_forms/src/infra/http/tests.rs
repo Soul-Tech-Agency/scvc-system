@@ -10,7 +10,7 @@ use chrono::DateTime;
 use serde_json::{Value, json};
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
-use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, UseCaseError};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -151,6 +151,7 @@ impl Api {
                         self.company,
                         true,
                         granted(&[MANAGE, ISSUE, READ]),
+                        AssistantReach::Member,
                         connection,
                     ),
                 )

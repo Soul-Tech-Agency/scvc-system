@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::storage::UploadPurpose;
 use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use tokio::sync::mpsc;
@@ -681,21 +681,23 @@ const CONTRACT_SHAPE: &str = "A service contract (contrato de prestação de ser
         content = RegisterServiceContractBody,
         description = "The client (a partner of the company), a `Grain` product, a harvest of its crop, the period, the payment (`term` with days or a date, or `on_delivery`), the billing basis (default `net_before_discounts`), notes, and 1 or 2 lines (one per `service_type`; `per_sack_per_moisture_point` only for `drying`, with `base_moisture`). Without `number`, the next of the service contracts' own sequence is taken when saved. A trading field (`pricing`, `price_per_sack`, `premium`, `quantity`, `brokerage`, `quality_items`, `additional_buyer_ids`, `barter`, `on_fixation`), even `null`, is 422 on it; any other unknown field is 400. The company's first service contract ever also creates the categories \"Receita de limpeza\" and \"Receita de secagem\" if missing"
     ),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per service contract, sent again with every retry of the same request. For 7 days, the same key and body answer the service contract the first request saved, and save nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the service contract the first request saved, as it is now, or as it was registered for a caller without `service_contract:read`; nothing is saved", body = ServiceContractBody),
         (status = 201, description = CONTRACT_SHAPE, body = ServiceContractBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `service_contract:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The client, the product, or the harvest doesn't exist in the company, or a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another service contract, not removed, has the typed number (`service_contract_number_in_use`, \"Já existe um contrato de serviço com o número {número}.\"), or the suggested number kept being taken (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`)", body = ErrorBody),
+        (status = 422, description = "Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`); the `Idempotency-Key` already saved a service contract with another body, or one changed since for a caller without `service_contract:read` (`idempotency_key_reused`), or that service contract was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterServiceContractBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterServiceContractBody>,
 ) -> Result<(StatusCode, Json<ServiceContractBody>), UseCaseError> {
     let trading_field = body.trading_field();
     let response =
@@ -703,6 +705,7 @@ pub async fn register(
             .handle(
                 &actor,
                 RegisterServiceContractRequest {
+                    retry,
                     number: body.number,
                     partner_id: body.partner_id,
                     product_id: body.product_id,
@@ -720,10 +723,12 @@ pub async fn register(
                 },
             )
             .await?;
-    Ok((
-        StatusCode::CREATED,
-        self::body(&response.data, &response.labels),
-    ))
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, self::body(&response.data, &response.labels)))
 }
 
 #[utoipa::path(

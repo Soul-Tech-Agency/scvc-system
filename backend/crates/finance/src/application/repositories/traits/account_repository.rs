@@ -38,6 +38,12 @@ pub struct AccountView {
     pub close: AccountCloseView,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedAccountView {
+    pub view: AccountView,
+    pub shared: bool,
+}
+
 #[async_trait]
 pub trait AccountRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Account>, RepositoryError>;
@@ -60,6 +66,18 @@ pub trait AccountRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError>;
 
+    async fn view_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError>;
+
+    async fn list_removed(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<RemovedAccountView>, RepositoryError>;
+
     async fn names(
         &self,
         company_id: Uuid,
@@ -80,6 +98,13 @@ pub trait AccountRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
+
+    /// Which of these accounts are removed, or were removed and restored at least once.
+    async fn ever_removed_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError>;
 
     /// ADR 0045 R9.3: the company's months with a live month close, from `from`'s month on, in
     /// ascending order.

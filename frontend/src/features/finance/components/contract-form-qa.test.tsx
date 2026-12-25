@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notify } from "@/lib/notify";
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { addDays } from "@/lib/period";
 import { aHarvest, aProduct, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -293,8 +293,7 @@ describe("Cadastrar contrato: what the API refuses", () => {
     expect(screen.getByRole("textbox", { name: /Comissão por saca/ })).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("toasts a lost connection and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error");
+  it("says a lost connection and keeps what was typed", async () => {
     setupContractForm();
     server.use(http.post("/contracts", () => Response.error()));
     renderPage(<ContractCreatePage />);
@@ -303,9 +302,7 @@ describe("Cadastrar contrato: what the API refuses", () => {
     await continueTo(STEP_NAMES.delivery);
     await continueTo(STEP_NAMES.purchaseExtras);
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
-    );
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
     for (const name of [STEP_NAMES.delivery, STEP_NAMES.payment, STEP_NAMES.price]) {
       await userEvent.click(screen.getByRole("button", { name: "Voltar" }));

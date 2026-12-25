@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -19,11 +20,18 @@ import { documentKeys } from "../documents/api/keys";
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
 
-export async function registerSettlement({
-  companyId,
-  ...body
-}: RegisterSettlementBody & { companyId?: string }): Promise<Settlement> {
-  return dataOf(await api.POST("/settlements", { body, headers: companyHeaders(companyId) })).data;
+export const REGISTER_SETTLEMENT_PATH = "/settlements";
+
+export async function registerSettlement(
+  body: RegisterSettlementBody,
+  key: string,
+  companyId?: string,
+): Promise<{ settlement: Settlement; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_SETTLEMENT_PATH, {
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  return { settlement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function removeSettlement(id: string, companyId?: string): Promise<Settlement> {
@@ -63,10 +71,23 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
 
 export function useRegisterSettlement() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   return useMutation({
-    mutationFn: registerSettlement,
+    mutationFn: ({
+      companyId,
+      answerLost,
+      ...body
+    }: RegisterSettlementBody & { companyId?: string; answerLost?: boolean }) => {
+      const key = keyOf(body.title_id, companyId);
+      return key.send(async (value) =>
+        refuseUnexpectedRepeat(await registerSettlement(body, value, key.companyId), answerLost),
+      );
+    },
     onSuccess: () => refreshAfterSettlement(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (isLostAnswer(error)) void refreshAfterSettlement(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

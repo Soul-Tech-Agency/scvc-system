@@ -3,26 +3,34 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::sharing::SharingState;
 use super::transaction::TransactionData;
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::usecases::account::BankInput;
 use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
 use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
+use crate::application::usecases::account::list_removed::{
+    ListRemovedAccountsRequest, ListRemovedAccountsUseCase,
+};
 use crate::application::usecases::account::purge::{PurgeAccountRequest, PurgeAccountUseCase};
 use crate::application::usecases::account::register::{
     RegisterAccountRequest, RegisterAccountUseCase,
 };
 use crate::application::usecases::account::remove::{RemoveAccountRequest, RemoveAccountUseCase};
+use crate::application::usecases::account::restore::{
+    RestoreAccountRequest, RestoreAccountUseCase,
+};
 use crate::application::usecases::account::transfer::{
     TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
 };
 use crate::application::usecases::account::update::{UpdateAccountRequest, UpdateAccountUseCase};
+use crate::application::usecases::sharing::Sharing;
 use crate::enterprise::entities::account::Account;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -183,6 +191,31 @@ pub struct AccountDetailBody {
 pub struct AccountListBody {
     data: Vec<AccountData>,
     meta: PageMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountData {
+    #[serde(flatten)]
+    account: AccountData,
+    /// The version `POST /accounts/{id}/restore` expects
+    #[schema(example = 1)]
+    version: i64,
+    /// Whether it was offered to another company when it was removed; the restore withdraws that
+    #[schema(example = false)]
+    shared: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountListBody {
+    data: Vec<RemovedAccountData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreAccountBody {
+    #[schema(example = 1)]
+    version: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -397,6 +430,88 @@ pub async fn remove(
 }
 
 #[utoipa::path(
+    get,
+    path = "/accounts/removed",
+    operation_id = "finance_account_removed_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AccountListQuery),
+    responses(
+        (status = 200, description = "The company's removed accounts, the latest removed first, each with its balance and the version its restore expects", body = RemovedAccountListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_removed(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AccountListQuery>,
+) -> Result<Json<RemovedAccountListBody>, UseCaseError> {
+    let response = ListRemovedAccountsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListRemovedAccountsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(RemovedAccountListBody {
+        data: response
+            .data
+            .iter()
+            .map(|row| RemovedAccountData {
+                account: AccountData::from(&row.view),
+                version: row.view.account.version(),
+                shared: row.shared,
+            })
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/restore",
+    operation_id = "finance_account_restore",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The removed account's id")),
+    request_body = RestoreAccountBody,
+    responses(
+        (status = 200, description = "The account, back in the list with the transactions it had", body = AccountBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it isn't removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn restore(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RestoreAccountBody>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = RestoreAccountUseCase::new(Sharing::clone(&sharing))
+        .handle(
+            &actor,
+            RestoreAccountRequest {
+                id,
+                version: body.version,
+            },
+        )
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
     post,
     path = "/accounts/{id}/purge",
     operation_id = "finance_account_purge",
@@ -438,16 +553,20 @@ pub async fn purge(
     operation_id = "finance_account_transfer",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The account the money leaves")),
+    params(
+        ("id" = Uuid, Path, description = "The account the money leaves"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per transfer, sent again with every retry of the same request. For 7 days, the same key and body answer the transfer the first request saved, and save nothing"),
+    ),
     request_body = TransferBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key`, account and body again: the transfer the first request saved, as it is now with `transaction:read`, and as it was registered without it; nothing is saved", body = TransferResultBody),
         (status = 201, description = "The two transactions of the transfer, with the same `transfer_id` as their `origin_id`", body = TransferResultBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "One of the accounts doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "An account was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another account or body (`idempotency_key_reused`), or the transfer was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -455,12 +574,13 @@ pub async fn transfer(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<TransferBody>,
+    IdempotentJson(body, retry): IdempotentJson<TransferBody>,
 ) -> Result<(StatusCode, Json<TransferResultBody>), UseCaseError> {
     let response = TransferBetweenAccountsUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
             TransferBetweenAccountsRequest {
+                retry,
                 from_account_id: id,
                 to_account_id: body.to_account_id,
                 amount: body.amount,
@@ -469,23 +589,28 @@ pub async fn transfer(
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     let transfer = response.data;
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TransferResultBody {
             data: TransferData {
                 transfer_id: transfer.transfer_id,
                 outgoing: TransactionData::transfer_side(
                     &transfer.outgoing,
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                     transfer.incoming.account_id(),
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                 ),
                 incoming: TransactionData::transfer_side(
                     &transfer.incoming,
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                     transfer.outgoing.account_id(),
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                 ),
             },
         }),
