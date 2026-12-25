@@ -64,6 +64,7 @@ export const DOCUMENT_TEXTS = {
   reversedPayment: "Pagamento estornado",
   reversedPaymentExplained: "O pagamento foi estornado. O comprovante continua guardado.",
   noneInPayment: "Nenhum documento neste pagamento.",
+  paymentRestricted: "Os comprovantes deste pagamento não podem ser mostrados aqui.",
   paymentLimit: "Este pagamento já tem 10 documentos.",
   duplicate: "Possível duplicidade",
   divergence: "Divergência de valor",

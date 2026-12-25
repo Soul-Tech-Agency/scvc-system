@@ -18,6 +18,7 @@ import {
   aTitle,
   anAccount,
 } from "../test/factories";
+import { reopensBillText } from "../lib/card-texts";
 import { renderPage, serveAccounts, serveCards, serveTitle } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
@@ -36,9 +37,9 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const mark = { id: CREDIT_CARD_ID, name: "Cartão Exemplo", kind: "credit" };
 
-type Preview = { refused?: boolean; paid?: number };
+type Preview = { refused?: boolean; paid?: number; open?: number };
 
-function servePreview({ refused = false, paid }: Preview = {}) {
+function servePreview({ refused = false, paid, open = 12_345 }: Preview = {}) {
   const asked: { query: Record<string, string>; company: string | null }[] = [];
   server.use(
     http.get("/cards/{id}/purchase-bills", ({ request, response }) => {
@@ -52,6 +53,7 @@ function servePreview({ refused = false, paid }: Preview = {}) {
         due_on: `2026-0${index + 2}-05`,
         amount: Number(query.amount) / count,
         paid: paid === index + 1,
+        open_amount: open,
         closed: refused,
       }));
       return response(200).json({ data: { bills, refused } });
@@ -133,11 +135,23 @@ describe("paying an account with a credit card", () => {
     const dialog = await openWithCard();
     await chooseCard(dialog, "1");
     expect(await within(dialog).findByText("Entra na fatura que vence em 05/02/2026.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/^Esta fatura já foi paga\. A compra vai deixar R\$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Esta fatura já foi paga\. A compra vai deixar R\$\s123,45 em aberto nela\.$/)).toBeInTheDocument();
     expect(within(dialog).getByText("Esta compra passa do limite do cartão.")).toBeInTheDocument();
     await submit(dialog);
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ installments: 1 });
+  });
+
+  it("doesn't warn about a paid bill whose credit covers the purchase", async () => {
+    servePreview({ paid: 1, open: 0 });
+    const dialog = await openWithCard();
+    await chooseCard(dialog, "1");
+    expect(await within(dialog).findByText(/^Entra na fatura que vence em/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/já foi paga/)).not.toBeInTheDocument();
+  });
+
+  it("warns without an amount when the member can't see what the bill has open", () => {
+    expect(reopensBillText(null)).toBe("Esta fatura já foi paga, e a compra entra nela.");
   });
 
   it("says when a bill is closed and shows the refusal of the date", async () => {

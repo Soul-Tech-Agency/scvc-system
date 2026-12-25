@@ -206,6 +206,7 @@ export function aCardBillPayment(overrides: Partial<components["schemas"]["CardB
     interest: 0,
     paid_on: "2026-11-04",
     missing_receipt: false,
+    documents_restricted: false,
     reversed: false,
     ...overrides,
   };

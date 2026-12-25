@@ -15,10 +15,15 @@ export function useTitleDocuments(titleId: string, { enabled = true }: { enabled
   });
 }
 
-export function useCardBillPaymentDocuments(paymentId: string, companyId?: string) {
+export function useCardBillPaymentDocuments(
+  paymentId: string,
+  companyId?: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: inCompany(documentKeys.ofCardBillPayment(paymentId), companyId),
     queryFn: ({ signal }) => fetchCardBillPaymentDocuments(paymentId, signal, companyId),
+    enabled,
   });
 }
 

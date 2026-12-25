@@ -112,6 +112,20 @@ describe("receipts of a bill's payment", () => {
     expect(screen.queryByRole("button", { name: ATTACH })).not.toBeInTheDocument();
   });
 
+  it("says that the receipts can't be shown, without asking for them or taking a new one", async () => {
+    let asked = 0;
+    serveBill(() => aCardBillPayment({ documents_restricted: true }));
+    servePaymentDocuments(() => {
+      asked += 1;
+      return [];
+    });
+    renderPage(<CardBillPage id={CARD_BILL_ID} />);
+    expect(await screen.findByText("Os comprovantes deste pagamento não podem ser mostrados aqui.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum documento neste pagamento.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ATTACH })).not.toBeInTheDocument();
+    expect(asked).toBe(0);
+  });
+
   it("follows the member's permissions", async () => {
     serveBill(() => PAYMENT);
     servePaymentDocuments(() => [receipt()]);

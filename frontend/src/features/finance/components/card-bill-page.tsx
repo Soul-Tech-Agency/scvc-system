@@ -28,6 +28,7 @@ import {
   type CardBillLine,
   type CardBillPayment,
 } from "../api/card-bills";
+import { useCard } from "../api/cards";
 import { DOCUMENT_TEXTS } from "../documents/lib/labels";
 import { CARD_BILL_TEXTS, billTitle, installmentText, paidOfText, undoPaymentLabel } from "../lib/card-bill-texts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
@@ -282,6 +283,9 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const canPay = useCan("settlement:create");
   const canUndo = useCan("settlement:delete");
   const canReadReceipts = useCan("settlement:read");
+  const canReadCard = useCan("account:read");
+  const card = useCard(bill.card_id, { enabled: canUndo && canReadCard && payments.length > 0, companyId });
+  const cardRemoved = isNotFound(card.error);
   const [paying, setPaying] = useState(false);
   const [undoing, setUndoing] = useState<CardBillPayment | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -321,7 +325,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         <Payments
           payments={payments}
           onUndo={
-            canUndo
+            canUndo && !cardRemoved
               ? (payment) => {
                   setUndoing(payment);
                   setConfirming(true);

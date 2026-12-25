@@ -92,8 +92,9 @@ export function purchaseBillText(installment: number, count: number, dueOn: stri
   return `${installment} de ${count} · fatura que vence em ${formatCalendarDate(dueOn)} · ${formatMoney(amount)}`;
 }
 
-export function reopensBillText(amount: number): string {
-  return `Esta fatura já foi paga. A compra vai deixar ${formatMoney(amount)} em aberto nela.`;
+export function reopensBillText(open: number | null): string {
+  if (open === null) return "Esta fatura já foi paga, e a compra entra nela.";
+  return `Esta fatura já foi paga. A compra vai deixar ${formatMoney(open)} em aberto nela.`;
 }
 
 export function reversePurchaseText(name: string, installment: number): string {

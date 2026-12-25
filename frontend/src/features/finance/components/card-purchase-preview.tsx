@@ -44,6 +44,8 @@ export function CardPurchasePreview({
   const preview = useCardPurchaseBills(cardId, asked, companyId);
   const stale = asked.amount !== amount || asked.settled_on !== settledOn || asked.installments !== installments;
   const bills = preview.data?.bills ?? [];
+  const warnsPaid = (bill: (typeof bills)[number]) =>
+    bill.paid && bill.open_amount !== 0 && preview.data?.refused === false;
   return (
     <div aria-live="polite" className="flex flex-col gap-2 text-sm">
       {preview.isError ? (
@@ -63,13 +65,13 @@ export function CardPurchasePreview({
               {bills.map((bill) => (
                 <li key={bill.installment}>
                   {purchaseBillText(bill.installment, bills.length, bill.due_on, bill.amount)}
-                  {bill.paid && !preview.data.refused ? <Warning text={reopensBillText(bill.amount)} /> : null}
+                  {warnsPaid(bill) ? <Warning text={reopensBillText(bill.open_amount)} /> : null}
                 </li>
               ))}
             </ul>
           )}
-          {bills.length === 1 && bills[0].paid && !preview.data.refused ? (
-            <Warning text={reopensBillText(bills[0].amount)} />
+          {bills.length === 1 && warnsPaid(bills[0]) ? (
+            <Warning text={reopensBillText(bills[0].open_amount)} />
           ) : null}
           {preview.data.refused ? <Warning text={CARD_TEXTS.purchaseRefused} /> : null}
         </>

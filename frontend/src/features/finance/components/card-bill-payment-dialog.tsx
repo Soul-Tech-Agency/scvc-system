@@ -346,7 +346,7 @@ export function UndoCardBillPaymentDialog({
       description={payment ? undoPaymentText(payment) : ""}
       confirmLabel={CARD_BILL_TEXTS.undo}
       pendingLabel={CARD_BILL_TEXTS.undoing}
-      codes={["conflict", "card_credit_in_closed_bill", PERIOD_CLOSED]}
+      codes={["conflict", "card_removed", "card_credit_in_closed_bill", PERIOD_CLOSED]}
       onConfirm={async () => {
         if (!payment) return;
         try {

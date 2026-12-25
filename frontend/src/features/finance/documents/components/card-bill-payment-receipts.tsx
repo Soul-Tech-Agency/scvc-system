@@ -28,7 +28,7 @@ export function CardBillPaymentReceipts({
 }) {
   const isOwner = useIsOwner();
   const canChange = useCan("settlement:create");
-  const documents = useCardBillPaymentDocuments(payment.id, companyId);
+  const documents = useCardBillPaymentDocuments(payment.id, companyId, { enabled: !payment.documents_restricted });
   const [attaching, setAttaching] = useState(false);
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -51,7 +51,9 @@ export function CardBillPaymentReceipts({
       <h3 id={headingId} ref={heading} tabIndex={-1} className="text-sm font-semibold wrap-anywhere">
         {label}
       </h3>
-      {documents.isPending ? (
+      {payment.documents_restricted ? (
+        <p className="text-sm text-muted-foreground">{DOCUMENT_TEXTS.paymentRestricted}</p>
+      ) : documents.isPending ? (
         <Skeleton className="h-18 w-3/5" />
       ) : documents.isError ? (
         <ErrorAlert message={errorMessage(documents.error)} onRetry={() => void documents.refetch()} />

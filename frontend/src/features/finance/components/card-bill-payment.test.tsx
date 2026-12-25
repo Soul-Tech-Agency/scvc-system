@@ -217,6 +217,17 @@ describe("undoing a payment", () => {
     expect(await screen.findByText("Estornado")).toBeInTheDocument();
   });
 
+  it("is not offered once the card was removed", async () => {
+    payments = [aCardBillPayment()];
+    serveCards([]);
+    renderPage(<CardBillPage id={CARD_BILL_ID} />);
+    expect(await screen.findByRole("table", { name: "Pagamentos da fatura" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Estornar o pagamento de 04/11/2026" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: "Pagar fatura" })).toBeInTheDocument();
+  });
+
   it("shows why it is refused", async () => {
     const message =
       "Desfazer este pagamento muda a fatura já conferida em 10/2026. O dono precisa reabrir o cartão nesse mês antes.";
