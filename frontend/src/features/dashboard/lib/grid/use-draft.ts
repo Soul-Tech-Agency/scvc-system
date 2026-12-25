@@ -1,9 +1,11 @@
 import { useReducer } from "react";
 
+import type { LayoutCard } from "../../api/types";
 import {
   arrange,
   closeEmptyRows,
   COLUMNS,
+  freePlace,
   moveStep,
   resizeCard,
   type CardKind,
@@ -11,24 +13,33 @@ import {
   type Place,
   type PlacedCard,
 } from "./geometry";
+import { firstSize, kindOf } from "./placed-cards";
 
 type Places = readonly PlacedCard[];
-export type Gesture = { id: string; target: Place; places: Places };
+type Cards = readonly LayoutCard[];
+export type Gesture = { id: string; target: Place; places: Places; card?: LayoutCard };
 export type Draft = {
   first: Places;
   dropped: Places;
-  history: readonly { id: string; places: Places }[];
+  cards: Cards;
+  history: readonly { id: string; places: Places; cards: Cards; isEdit?: boolean }[];
   gesture: Gesture | null;
 };
 type DraftAction =
   | { type: "take"; id: string }
   | { type: "move"; direction: Direction }
   | { type: "place"; kind: CardKind; to: Partial<Place> }
+  | { type: "carry"; card: LayoutCard }
+  | { type: "out" }
+  | { type: "add"; card: LayoutCard }
+  | { type: "edit"; card: LayoutCard }
+  | { type: "remove"; id: string }
   | { type: "drop" }
   | { type: "put_back" }
   | { type: "undo" };
 
 export function isSamePlaces(one: Places, other: Places): boolean {
+  if (one.length !== other.length) return false;
   return one.every((card, index) => {
     const { x, y, w, h } = other[index];
     return card.x === x && card.y === y && card.w === w && card.h === h;
@@ -60,12 +71,31 @@ export function placesOf({ gesture, dropped }: Draft): Places {
   return gesture?.places ?? dropped;
 }
 
-export function startDraft(places: Places): Draft {
-  return { first: places, dropped: places, history: [], gesture: null };
+export function cardsOf({ gesture, cards }: Draft): Cards {
+  return gesture?.card ? [...cards, gesture.card] : cards;
+}
+
+export function startDraft(places: Places, cards: Cards = []): Draft {
+  return { first: places, dropped: places, cards, history: [], gesture: null };
+}
+
+function step(draft: Draft, id: string, next: { dropped: Places; cards: Cards }, isEdit = false): Draft {
+  const { dropped: places, cards, history } = draft;
+  return { ...draft, ...next, history: [...history, { id, places, cards, isEdit }], gesture: null };
+}
+
+function edit(draft: Draft, card: LayoutCard): Draft {
+  if (!draft.dropped.some(({ id }) => id === card.id)) return draft;
+  const next = {
+    dropped: closeEmptyRows(resizeCard(draft.dropped, card.id, kindOf(card), {})),
+    cards: draft.cards.map((item) => (item.id === card.id ? card : item)),
+  };
+  const last = draft.history.at(-1);
+  return last?.isEdit && last.id === card.id ? { ...draft, ...next } : step(draft, card.id, next, true);
 }
 
 export function changeDraft(draft: Draft, action: DraftAction): Draft {
-  const { dropped, gesture, history } = draft;
+  const { dropped, gesture } = draft;
   switch (action.type) {
     case "take": {
       const settled = changeDraft(draft, { type: "drop" });
@@ -76,25 +106,47 @@ export function changeDraft(draft: Draft, action: DraftAction): Draft {
       return gesture ? { ...draft, gesture: moveGesture(dropped, gesture, action.direction) } : draft;
     case "place":
       return gesture ? { ...draft, gesture: placeGesture(dropped, gesture, action.kind, action.to) } : draft;
+    case "carry": {
+      const settled = changeDraft(draft, { type: "drop" });
+      const { card } = action;
+      const target = { x: 0, y: 0, ...firstSize(card) };
+      return { ...settled, gesture: { id: card.id, card, target, places: settled.dropped } };
+    }
+    case "out":
+      return gesture ? { ...draft, gesture: { ...gesture, places: dropped } } : draft;
+    case "add": {
+      const settled = changeDraft(draft, { type: "drop" });
+      const { card } = action;
+      const place = { id: card.id, ...freePlace(settled.dropped, firstSize(card)) };
+      return step(settled, card.id, {
+        dropped: closeEmptyRows([...settled.dropped, place]),
+        cards: [...settled.cards, card],
+      });
+    }
+    case "edit":
+      return edit(changeDraft(draft, { type: "drop" }), action.card);
+    case "remove": {
+      const settled = changeDraft(draft, { type: "drop" });
+      const isOther = ({ id }: { id: string }) => id !== action.id;
+      return step(settled, action.id, {
+        dropped: closeEmptyRows(settled.dropped.filter(isOther)),
+        cards: settled.cards.filter(isOther),
+      });
+    }
     case "drop":
       if (!gesture) return draft;
       if (isSamePlaces(gesture.places, dropped)) return { ...draft, gesture: null };
-      return {
-        ...draft,
-        dropped: gesture.places,
-        history: [...history, { id: gesture.id, places: dropped }],
-        gesture: null,
-      };
+      return step(draft, gesture.id, { dropped: gesture.places, cards: cardsOf(draft) });
     case "put_back":
       return { ...draft, gesture: null };
     case "undo": {
       const settled = changeDraft(draft, { type: "drop" });
       const last = settled.history.at(-1);
-      return last ? { ...settled, dropped: last.places, history: settled.history.slice(0, -1) } : settled;
+      return last ? { ...settled, dropped: last.places, cards: last.cards, history: settled.history.slice(0, -1) } : settled;
     }
   }
 }
 
-export function useDraft(places: Places) {
-  return useReducer(changeDraft, places, startDraft);
+export function useDraft(places: Places, cards: Cards) {
+  return useReducer(changeDraft, null, () => startDraft(places, cards));
 }

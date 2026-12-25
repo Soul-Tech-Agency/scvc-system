@@ -83,6 +83,7 @@ async function open(
       };
     },
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
+    "POST /dashboard/preview": () => ({ status: 200, body: { data: aValue({ value: "1234.50" }) } }),
   });
   await storeActiveCompany(page, owner.id);
   await page.goto("/painel");
@@ -572,6 +573,106 @@ test.describe("dragging on the dashboard's grid (G4)", () => {
     await expect(handle).toHaveAttribute("aria-pressed", "false");
     await page.getByRole("button", { name: "Desfazer" }).click();
     await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
+  });
+});
+
+test.describe("the gallery of Editar (G5)", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
+
+  const NEW = "A receber em aberto";
+  const openGallery = async (page: Page) => {
+    await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+    const gallery = page.getByRole("complementary", { name: "Adicionar" });
+    await expect(gallery.getByRole("button", { name: new RegExp(`^${NEW}`) })).toBeVisible();
+    return gallery;
+  };
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const width of [1024, 1440]) {
+      test(`drags an element to the grid, and adds one with Enter, at ${width} px in ${colorScheme}`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height: 900 });
+        await edit(page);
+        const gallery = await openGallery(page);
+        await expect(gallery.getByRole("textbox", { name: "Buscar número" })).toBeFocused();
+        await soundAt(page, width);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        expect(await wcagViolations(page)).toEqual([]);
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-gallery.png`) });
+
+        const item = (await gallery.getByRole("button", { name: new RegExp(`^${NEW}`) }).boundingBox())!;
+        const grid = (await page.locator("[data-grid]").boundingBox())!;
+        await page.mouse.move(item.x + 40, item.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(item.x + 20, item.y + 10, { steps: 3 });
+        await expect(page.locator("[data-landing]")).toHaveCount(0);
+        await page.mouse.move(grid.x + 30, grid.y + 30, { steps: 15 });
+        const added = page.getByRole("region", { name: NEW, exact: true });
+        await expect(page.locator("[data-landing]")).toBeVisible();
+        await expect(added).toContainText("1.234,50");
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-gallery-drag.png`) });
+        await page.mouse.up();
+        await expect(page.getByText(`${NEW}, coluna 1, linha 1, 4 por 2`)).toBeAttached();
+        await expect(async () => {
+          const box = (await added.boundingBox())!;
+          expect(Math.abs(box.x - grid.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(box.y - grid.y)).toBeLessThanOrEqual(1);
+        }).toPass({ timeout: 5000 });
+        await soundAt(page, width);
+
+        await gallery.getByRole("button", { name: /^Estoque/ }).focus();
+        await page.keyboard.press("Enter");
+        const panel = page.getByRole("complementary", { name: "Detalhes do número" });
+        await expect(panel.getByRole("combobox", { name: "Produto" })).toBeFocused();
+        await expect(page.getByRole("region", { name: "Estoque", exact: true })).toBeInViewport();
+        await page.getByRole("button", { name: "Salvar", exact: true }).click();
+        await expect(page.getByText("Falta escolher o produto em Estoque.")).toBeVisible();
+        expect(await wcagViolations(page)).toEqual([]);
+        await soundAt(page, width);
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-panel.png`) });
+      });
+    }
+  }
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`adds with a tap in a window that got narrow, in ${colorScheme}`, async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await edit(page);
+      const gallery = await openGallery(page);
+      for (const width of [768, 360, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const item = gallery.getByRole("button", { name: new RegExp(`^${NEW}`) });
+        await item.scrollIntoViewIfNeeded();
+        if (width < 768) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-gallery.png`) });
+        const before = await page.getByRole("region", { name: NEW, exact: true }).count();
+        await item.click();
+        await expect(page.getByRole("region", { name: NEW, exact: true })).toHaveCount(before + 1);
+        await expect(page.getByRole("region", { name: NEW, exact: true }).last()).toBeInViewport();
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        await soundAt(page, width);
+      }
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+  }
+
+  test("keeps the list and the panel usable with the text at 200%", async ({ page }, info) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await edit(page);
+    const gallery = await openGallery(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const isCut = (name: string) =>
+      page.getByRole("complementary", { name }).evaluate((aside) => aside.scrollWidth > aside.clientWidth + 1);
+    expect(await isCut("Adicionar")).toBe(false);
+    await page.screenshot({ path: info.outputPath("text-200-gallery.png") });
+    await gallery.getByRole("button", { name: /^Estoque/ }).click();
+    await expect(page.getByRole("combobox", { name: "Produto" })).toBeFocused();
+    expect(await isCut("Detalhes do número")).toBe(false);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath("text-200-panel.png") });
   });
 });
 

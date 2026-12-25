@@ -25,7 +25,7 @@ import {
   useRestoreDashboard,
   useSaveDashboard,
 } from "../api/dashboard";
-import type { Dashboard, LayoutCard } from "../api/types";
+import type { CardValue, Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
 import { cardsInPlace } from "../lib/grid/placed-cards";
@@ -257,11 +257,13 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     focusNext(() => document.getElementById(EDIT_GRID_ID));
   };
 
-  const saveEdit = async (edited: LayoutCard[]) => {
+  const saveEdit = async (edited: LayoutCard[], asked: ReadonlyMap<string, CardValue | null>) => {
     if (!editing) return;
     setEditError(null);
     try {
       await save.mutateAsync({ version: editing.version, cards: edited });
+      for (const [cardId, value] of asked) cache.storeValue(cardId, value);
+      if ([...asked.values()].includes(null)) void values.refetch();
       leaveEditing();
     } catch (error) {
       if (isConflict(error)) setConflict({ message: errorMessage(error), order: false, edit: true });
@@ -312,7 +314,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           failed={valuesFailed}
           saving={save.isPending}
           error={editError}
-          onSave={(edited) => void saveEdit(edited)}
+          onSave={(edited, asked) => void saveEdit(edited, asked)}
           onLeave={leaveEditing}
         />
       );

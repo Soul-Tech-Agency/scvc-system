@@ -103,6 +103,11 @@ export const ORGANIZE = {
 
 export const EDIT_GRID = {
   open: "Editar",
+  add: "Adicionar",
+  search: "Buscar número",
+  close: "Fechar",
+  details: "Detalhes do número",
+  missingProduct: (title: string) => `Falta escolher o produto em ${title}.`,
   save: "Salvar",
   saving: "Salvando…",
   cancel: "Cancelar",
@@ -121,7 +126,7 @@ export const EDIT_GRID = {
   },
   resizes: { left: "Mais estreito", right: "Mais largo", up: "Mais baixo", down: "Mais alto" },
   discardTitle: "Descartar as alterações?",
-  discardDescription: "O lugar e o tamanho dos cards voltam a ser os de antes.",
+  discardDescription: "O que você mudou no dashboard não será salvo.",
   discardCancel: "Voltar",
   discard: "Descartar",
 };

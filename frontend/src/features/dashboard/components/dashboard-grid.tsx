@@ -1,6 +1,6 @@
 "use client";
 
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +12,7 @@ import { useRetryCard } from "../api/dashboard";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard } from "../api/types";
 import type { Place } from "../lib/grid/geometry";
 import type { CardInPlace } from "../lib/grid/placed-cards";
+import type { AskedValue } from "../lib/use-draft-values";
 import { cardName, cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
@@ -48,6 +49,8 @@ function GridCard({
   loading,
   dimmed,
   canRetry,
+  isIncomplete,
+  onRetryAsked,
   controls,
   onGone,
   onRemove,
@@ -60,6 +63,8 @@ function GridCard({
   loading: boolean;
   dimmed: boolean;
   canRetry: boolean;
+  isIncomplete?: boolean;
+  onRetryAsked?: () => void;
   controls?: ReactNode;
   onGone?: () => void;
   onRemove?: () => void;
@@ -81,7 +86,8 @@ function GridCard({
       loading={loading}
       dimmed={dimmed}
       canEdit={!controls}
-      onRetry={canRetry && !controls ? retryCard : undefined}
+      isIncomplete={isIncomplete}
+      onRetry={controls ? onRetryAsked : canRetry ? retryCard : undefined}
       retrying={retry.isPending}
       place={place}
       menu={
@@ -106,7 +112,7 @@ export function DashboardGrid({
   fetching,
   failed,
   controls,
-  dragProps,
+  asked,
   onGone,
   onRemove,
   children,
@@ -117,14 +123,14 @@ export function DashboardGrid({
   fetching: boolean;
   failed: boolean;
   controls?: (card: CardInPlace) => ReactNode;
-  dragProps?: HTMLAttributes<HTMLElement>;
+  asked?: ReadonlyMap<string, AskedValue>;
   onGone?: () => void;
   onRemove?: (card: LayoutCard) => void;
   children?: ReactNode;
 }) {
   const cards = placed.map(({ card }) => card);
   return (
-    <div className={cn(GRID, controls && GRID_LINES)} aria-busy={fetching || undefined} {...dragProps}>
+    <div className={cn(GRID, controls && GRID_LINES)} data-grid="" aria-busy={fetching || undefined}>
       {placed.map(({ card, ...place }) => {
         if (!isKnownCard(card)) {
           return (
@@ -144,7 +150,8 @@ export function DashboardGrid({
             />
           );
         }
-        const value = values?.cards.find((item) => item.id === card.id);
+        const own = asked?.get(card.id);
+        const value = own ? (own.value ?? undefined) : values?.cards.find((item) => item.id === card.id);
         return (
           <GridCard
             key={card.id}
@@ -153,8 +160,10 @@ export function DashboardGrid({
             place={place}
             value={value}
             catalog={catalog}
-            loading={fetching && !value}
-            dimmed={fetching && value !== undefined}
+            loading={own ? own.loading : fetching && !value}
+            dimmed={!own && fetching && value !== undefined}
+            isIncomplete={own?.isIncomplete}
+            onRetryAsked={own?.retry}
             canRetry={!failed}
             controls={controls?.({ card, ...place })}
             onGone={onGone}

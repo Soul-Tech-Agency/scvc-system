@@ -1,4 +1,4 @@
-import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
@@ -95,6 +95,12 @@ export function useCatalog(enabled = true) {
   });
 }
 
+function previewInput({ id, format, formula }: Pick<Card, "id" | "format" | "formula">): Card {
+  return { id, kind: "number", title: PREVIEW_TITLE, width: 1, format, formula };
+}
+
+const previewOptions = { staleTime: 0, gcTime: 0, ...evaluation, ...readOnce } as const;
+
 export function usePreview(formula: Formula | null, format: CardFormat, uses: Card[] = [], cardId = PREVIEW_CARD_ID) {
   const companyId = useCompanyId();
   return useQuery({
@@ -103,24 +109,30 @@ export function usePreview(formula: Formula | null, format: CardFormat, uses: Ca
       previewCard(
         companyId,
         {
-          card: {
-            id: cardId,
-            kind: "number",
-            title: PREVIEW_TITLE,
-            width: 1,
-            format,
-            formula: formula as Formula,
-          },
+          card: previewInput({ id: cardId, format, formula: formula as Formula }),
           ...(uses.length > 0 ? { uses } : {}),
         },
         signal,
       ),
     enabled: formula !== null,
-    staleTime: 0,
-    gcTime: 0,
     placeholderData: keepPreviousData,
-    ...evaluation,
-    ...readOnce,
+    ...previewOptions,
+  });
+}
+
+export function usePreviews(asked: readonly { card: Card; uses: readonly Card[]; enabled: boolean }[]) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: asked.map(({ card, uses, enabled }) => {
+      const used = uses.map(previewInput);
+      return {
+        queryKey: [...dashboardKeys.preview(companyId, card.formula, card.format, used), card.id],
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          previewCard(companyId, { card: previewInput(card), ...(used.length > 0 ? { uses: used } : {}) }, signal),
+        enabled,
+        ...previewOptions,
+      };
+    }),
   });
 }
 

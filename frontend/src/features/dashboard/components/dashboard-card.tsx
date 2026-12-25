@@ -1,4 +1,4 @@
-import { Ban, CalendarOff, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarOff, CircleHelp, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -17,7 +17,7 @@ import { isKnownHistory } from "../lib/known-chart";
 import { isKnownValue } from "../lib/known-value";
 import { hasPastValues, numberModel, showsHistory } from "../lib/number-model";
 import { editCardPath } from "../lib/paths";
-import { CARD, RETRY } from "../lib/texts";
+import { CARD, EDITOR, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
@@ -152,6 +152,7 @@ export type DashboardCardProps = {
   catalog?: Catalog;
   cards?: readonly LayoutCard[];
   loading?: boolean;
+  isIncomplete?: boolean;
   dimmed?: boolean;
   menu?: ReactNode;
   onRetry?: () => void;
@@ -167,6 +168,7 @@ export function DashboardCard({
   catalog,
   cards,
   loading = false,
+  isIncomplete = false,
   dimmed = false,
   menu,
   onRetry,
@@ -175,7 +177,7 @@ export function DashboardCard({
   place,
   history,
 }: DashboardCardProps) {
-  const shown: CardValue | null = loading
+  const shown: CardValue | null = loading || isIncomplete
     ? null
     : (value ?? {
         id: card.id,
@@ -235,7 +237,9 @@ export function DashboardCard({
           : undefined
       }
     >
-      {shown === null ? (
+      {isIncomplete ? (
+        <StateLines icon={CircleHelp} main={EDITOR.previewWaiting} />
+      ) : shown === null ? (
         <LoadingBody card={card} />
       ) : isUnsupported ? (
         <UnsupportedBody />
@@ -252,7 +256,7 @@ export function DashboardCard({
           </span>
         </p>
       ) : null}
-      {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
+      {!isIncomplete && !isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words card={card} value={value} catalog={catalog} cards={cards} />
       ) : null}
       {hasHistory && shown ? (

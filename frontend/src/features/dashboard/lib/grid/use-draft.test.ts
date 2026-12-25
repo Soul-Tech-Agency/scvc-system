@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { aCard, cardId, IDS } from "../../test/dashboard-factories";
 import type { PlacedCard } from "./geometry";
-import { changeDraft, placesOf, startDraft, type Draft } from "./use-draft";
+import { cardsOf, changeDraft, placesOf, startDraft, type Draft } from "./use-draft";
 
 const TWO: PlacedCard[] = [
   { id: "a", x: 0, y: 0, w: 4, h: 2 },
@@ -99,5 +100,51 @@ describe("the draft of the grid", () => {
       const rows = new Set([...cells].map((cell) => Number(cell.split(":")[1])));
       expect(rows.size).toBe(Math.max(...rows) + 1);
     }
+  });
+});
+
+describe("elements added to the draft", () => {
+  const [one, two] = [aCard(1), aCard(2)];
+  const start = () => startDraft([{ id: one.id, x: 0, y: 0, w: 4, h: 2 }], [one]);
+  const ids = (draft: Draft) => cardsOf(draft).map(({ id }) => id);
+
+  it("adds in the first free place after the last one, and undoes it", () => {
+    const added = run([{ type: "add", card: two }], start());
+    expect(seen(added)).toEqual([[one.id, 0, 0, 4, 2], [two.id, 4, 0, 4, 2]]);
+    expect(ids(added)).toEqual([one.id, two.id]);
+    const undone = run([{ type: "undo" }], added);
+    expect(seen(undone)).toEqual(seen(start()));
+    expect(ids(undone)).toEqual([one.id]);
+  });
+
+  it("carries a new one over the grid and out of it, and keeps it only when it is dropped inside", () => {
+    const inside = run([{ type: "carry", card: two }, { type: "place", kind: "number", to: { x: 0, y: 0 } }], start());
+    expect(seen(inside)).toEqual([[one.id, 0, 2, 4, 2], [two.id, 0, 0, 4, 2]]);
+    const dropped = run([{ type: "drop" }], inside);
+    expect(ids(dropped)).toEqual([one.id, two.id]);
+    expect(dropped.history).toHaveLength(1);
+    const outside = run([{ type: "out" }, { type: "drop" }], inside);
+    expect(seen(outside)).toEqual(seen(start()));
+    expect(ids(outside)).toEqual([one.id]);
+    expect(outside.history).toEqual([]);
+  });
+
+  it("grows an element that starts to show one line per harvest, and the others make room", () => {
+    const lines = { ...one, formula: { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } } };
+    const from = run([{ type: "add", card: two }, take(two.id), { type: "place", kind: "number", to: { x: 0, y: 2 } }], start());
+    const grown = run([{ type: "edit", card: lines }], from);
+    expect(seen(grown)).toEqual([[one.id, 0, 0, 4, 3], [two.id, 0, 3, 4, 2]]);
+  });
+
+  it("undoes the edits of one element in a row together", () => {
+    const edited = run([{ type: "edit", card: { ...one, title: "A" } }, { type: "edit", card: { ...one, title: "AB" } }], start());
+    expect(edited.history).toHaveLength(1);
+    expect(cardsOf(run([{ type: "undo" }], edited))).toEqual([one]);
+  });
+
+  it("takes an added one out and closes its rows", () => {
+    const removed = run([{ type: "add", card: two }, { type: "remove", id: cardId(1) }], start());
+    expect(seen(removed)).toEqual([[two.id, 4, 0, 4, 2]]);
+    expect(ids(removed)).toEqual([two.id]);
   });
 });

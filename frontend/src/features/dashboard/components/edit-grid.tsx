@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleAlert, GripVertical, MoreHorizontal, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleAlert, GripVertical, MoreHorizontal, Plus, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -10,17 +10,24 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-import type { Catalog, DashboardValues, LayoutCard } from "../api/types";
+import { useCatalog } from "../api/dashboard";
+import type { Card, CardValue, Catalog, DashboardValues, LayoutCard } from "../api/types";
 import { cardTitleId } from "../lib/focus-card";
+import { filterProblem, galleryGroups, titleProblem } from "../lib/gallery";
 import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard } from "../lib/grid/geometry";
-import { cardsInPlace, kindOf } from "../lib/grid/placed-cards";
-import { changeDraft, isSamePlaces, placesOf, useDraft } from "../lib/grid/use-draft";
-import { cardName } from "../lib/known-card";
-import { CARD_MENU, EDIT_GRID, SIZES } from "../lib/texts";
+import { cardsInPlace, firstSize, kindOf } from "../lib/grid/placed-cards";
+import { cardsOf, changeDraft, isSamePlaces, placesOf, useDraft } from "../lib/grid/use-draft";
+import { cardName, isKnownCard } from "../lib/known-card";
+import { MAX_CARDS } from "../lib/limits";
+import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, PANEL, SIZES } from "../lib/texts";
+import { useDraftValues } from "../lib/use-draft-values";
 import { useLeaveGuard } from "../lib/use-leave-guard";
 import { useNextFocus } from "../lib/use-next-focus";
+import { useReadable } from "../lib/use-readable";
 import { placeStyle } from "./card-frame";
+import { CardPanel } from "./card-panel";
 import { DashboardGrid } from "./dashboard-grid";
+import { Gallery } from "./gallery";
 import { useDrag } from "./use-drag";
 
 const ARROWS = [
@@ -39,9 +46,16 @@ const KEYS: Partial<Record<string, Direction>> = {
 const SIZE_COLUMNS = COLUMNS / SIZES.length;
 
 export const SAVE_EDIT_ID = "salvar-dashboard";
+const ADD_ID = "adicionar-elemento";
+const ASIDE_ID = "painel-de-edicao";
 
 function handleId(cardId: string): string {
   return `card-${cardId}-mover`;
+}
+
+function visible(id: string): HTMLElement | null {
+  const element = document.getElementById(id);
+  return element?.checkVisibility?.() === false ? null : element;
 }
 
 export function EditGrid({
@@ -62,12 +76,21 @@ export function EditGrid({
   failed: boolean;
   saving: boolean;
   error: { message: string; canRetry: boolean } | null;
-  onSave: (cards: LayoutCard[]) => void;
+  onSave: (cards: LayoutCard[], values: ReadonlyMap<string, CardValue | null>) => void;
   onLeave: () => void;
 }) {
   const [start] = useState(() => cardsInPlace(cards));
-  const ordered = start.map(({ card }) => card);
-  const [draft, change] = useDraft(start.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })));
+  const [stored] = useState(() => start.map(({ card }) => card));
+  const [draft, change] = useDraft(
+    start.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })),
+    stored,
+  );
+  const ordered = cardsOf(draft);
+  const [hasGallery, setHasGallery] = useState(false);
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  const [isChecked, setIsChecked] = useState(false);
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const goesToPanel = useRef(false);
   const [panel, setPanel] = useState<string | null>(null);
   const [announced, setAnnounced] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -77,7 +100,7 @@ export function EditGrid({
 
   const { gesture, history } = draft;
   const places = placesOf(draft);
-  const changed = !isSamePlaces(places, draft.first);
+  const changed = !isSamePlaces(places, draft.first) || ordered !== stored;
   const guard = useLeaveGuard(changed);
   const cardOf = (cardId: string) => ordered.find(({ id }) => id === cardId);
 
@@ -86,18 +109,82 @@ export function EditGrid({
     setAnnounced(id);
   };
 
+  const readable = useReadable();
+  const opened = ordered.find(({ id }) => id === openedId);
+  const openedCard = opened && isKnownCard(opened) ? opened : null;
+  const catalogQuery = useCatalog(hasGallery || openedCard !== null);
+  const isFull = ordered.length >= MAX_CARDS;
+
+  const problemOf = (card: Card) => {
+    const before = stored.find(({ id }) => id === card.id);
+    if (before === card || !catalog) return null;
+    const isSameFormula = before && isKnownCard(before) && before.formula === card.formula;
+    return titleProblem(card) ?? (isSameFormula ? null : filterProblem(card, catalog, readable));
+  };
+  const asked = useDraftValues(stored, ordered, (card) => !catalog || filterProblem(card, catalog, readable) === null);
+  const firstProblem = isChecked
+    ? ordered.filter(isKnownCard).map(problemOf).find((problem) => problem !== null)
+    : undefined;
+
+  const focusPanel = () =>
+    focusNext(() => {
+      const aside = document.getElementById(ASIDE_ID);
+      return aside?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? aside?.querySelector<HTMLElement>("input");
+    });
+
+  const openPanel = (cardId: string) => {
+    setOpenedId(cardId);
+    focusPanel();
+  };
+
+  const closePanel = (cardId: string) => {
+    setOpenedId(null);
+    if (hasGallery) focusPanel();
+    else focusNext(() => visible(handleId(cardId)) ?? document.getElementById(ADD_ID));
+  };
+
+  const closeGallery = () => {
+    setHasGallery(false);
+    focusNext(() => document.getElementById(ADD_ID));
+  };
+
+  const settleNew = (card: LayoutCard) => {
+    setIsChecked(false);
+    setAnnounced(card.id);
+    setAddedId(card.id);
+    if (isKnownCard(card) && catalog && filterProblem(card, catalog, readable) !== null) openPanel(card.id);
+  };
+
   const { moving, dragProps } = useDrag({
     places,
     disabled: saving,
-    onTake: take,
-    onPlace: (id, to) => {
-      const card = cardOf(id);
-      if (card) change({ type: "place", kind: kindOf(card), to });
+    newCard: (itemId) => {
+      const item = catalog && galleryGroups(catalog).flatMap(({ items }) => items).find(({ id }) => id === itemId);
+      if (!item || isFull) return null;
+      const card = item.card(crypto.randomUUID());
+      return { card, size: firstSize(card) };
     },
-    onDrop: () => change({ type: "drop" }),
+    onTake: (id, card) => {
+      if (card) change({ type: "carry", card });
+      else take(id);
+      setAnnounced(id);
+    },
+    onPlace: (id, to, fresh) => {
+      const card = fresh ?? cardOf(id);
+      if (!to) change({ type: "out" });
+      else if (card) change({ type: "place", kind: kindOf(card), to });
+    },
+    onDrop: () => {
+      change({ type: "drop" });
+      if (gesture?.card && places.some(({ id }) => id === gesture.id)) settleNew(gesture.card);
+    },
     onPutBack: () => change({ type: "put_back" }),
   });
-  const order = readingOrder(moving ? draft.dropped : places).map(({ id }) => id);
+  const settledPlaces = moving ? draft.dropped : places;
+  const order = [
+    ...readingOrder(settledPlaces),
+    ...places.filter(({ id }) => !settledPlaces.some((place) => place.id === id)),
+  ].map(({ id }) => id);
   const placed = order.flatMap((id) => {
     const [card, place] = [cardOf(id), places.find((item) => item.id === id)];
     return card && place ? [{ ...place, card }] : [];
@@ -110,13 +197,33 @@ export function EditGrid({
     document.getElementById(cardTitleId(takenId))?.closest("section")?.scrollIntoView({ block: "nearest" });
   }, [takenId, places, moving]);
 
+  useEffect(() => {
+    if (!addedId) return;
+    document.getElementById(cardTitleId(addedId))?.closest("section")?.scrollIntoView({ block: "nearest" });
+  }, [addedId]);
+
   const describe = ({ id, x, y, w, h }: PlacedCard) => {
     const card = cardOf(id);
     return card ? EDIT_GRID.place(cardName(card, ordered), x + 1, y + 1, w, h) : "";
   };
   const announcedPlace = places.find((place) => place.id === announced);
 
-  const save = () => onSave(placed.map(({ card, x, y, w, h }) => ({ ...card, grid: { x, y, w, h } })));
+  const save = () => {
+    const wrong = ordered.filter(isKnownCard).find((card) => problemOf(card) !== null);
+    setIsChecked(true);
+    if (wrong) {
+      openPanel(wrong.id);
+      return;
+    }
+    onSave(
+      placed.map(({ card, x, y, w, h }) => ({
+        ...card,
+        ...(isKnownCard(card) && !stored.includes(card) ? { title: card.title.trim() } : {}),
+        grid: { x, y, w, h },
+      })),
+      new Map([...asked].map(([id, { value }]) => [id, value])),
+    );
+  };
 
   const cancel = () => {
     if (changed) setConfirming(true);
@@ -129,7 +236,7 @@ export function EditGrid({
     if (!last) return;
     change({ type: "undo" });
     setAnnounced(last.id);
-    if (changes.length === 1) focusNext(() => document.getElementById(handleId(last.id)));
+    if (changes.length === 1) focusNext(() => visible(handleId(last.id)) ?? document.getElementById(ADD_ID));
   };
 
   const resize = (card: LayoutCard, direction: Direction) => {
@@ -202,6 +309,10 @@ export function EditGrid({
             </Button>
           </PopoverTrigger>
           <PopoverContent
+            onCloseAutoFocus={(event) => {
+              if (goesToPanel.current) event.preventDefault();
+              goesToPanel.current = false;
+            }}
             align="end"
             aria-label={CARD_MENU.name(name)}
             className="max-h-(--radix-popover-content-available-height) overflow-y-auto"
@@ -255,11 +366,77 @@ export function EditGrid({
                 ))}
               </div>
             </fieldset>
+            {isKnownCard(card) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  goesToPanel.current = true;
+                  setPanel(null);
+                  change({ type: "drop" });
+                  openPanel(card.id);
+                }}
+              >
+                {EDIT_GRID.details}
+              </Button>
+            ) : null}
           </PopoverContent>
         </Popover>
       </div>
     );
   };
+
+  const aside = () => {
+    if (openedCard && !catalog) {
+      return catalogQuery.isError ? (
+        <ErrorAlert message={CATALOG_FAILED} onRetry={() => void catalogQuery.refetch()} />
+      ) : (
+        <p role="status">{EDITOR.loading}</p>
+      );
+    }
+    if (openedCard && catalog) {
+      return (
+        <CardPanel
+          key={openedCard.id}
+          card={openedCard}
+          catalog={catalog}
+          readable={readable}
+          refusal={asked.get(openedCard.id)?.refusal ?? null}
+          isChecked={isChecked}
+          disabled={saving}
+          onChange={(card) => change({ type: "edit", card })}
+          onRemove={
+            stored.some(({ id }) => id === openedCard.id)
+              ? undefined
+              : () => {
+                  change({ type: "remove", id: openedCard.id });
+                  setAnnounced(openedCard.id);
+                  closePanel(openedCard.id);
+                }
+          }
+          onClose={() => closePanel(openedCard.id)}
+        />
+      );
+    }
+    if (!hasGallery) return null;
+    return (
+      <Gallery
+        catalog={catalog}
+        failed={catalogQuery.isError && !catalogQuery.isFetching}
+        isFull={isFull}
+        disabled={saving}
+        onRetry={() => void catalogQuery.refetch()}
+        onAdd={(item) => {
+          const card = item.card(crypto.randomUUID());
+          change({ type: "add", card });
+          settleNew(card);
+        }}
+        onClose={closeGallery}
+      />
+    );
+  };
+  const asideContent = aside();
 
   return (
     <>
@@ -290,6 +467,27 @@ export function EditGrid({
           <Undo2 aria-hidden="true" />
           {EDIT_GRID.undo}
         </Button>
+        <Button
+          type="button"
+          id={ADD_ID}
+          variant="outline"
+          size="sm"
+          className="max-md:h-11"
+          aria-expanded={hasGallery}
+          aria-controls={hasGallery ? ASIDE_ID : undefined}
+          disabled={saving}
+          onClick={() => {
+            if (hasGallery && !openedCard) closeGallery();
+            else {
+              setOpenedId(null);
+              setHasGallery(true);
+              focusPanel();
+            }
+          }}
+        >
+          <Plus aria-hidden="true" />
+          {EDIT_GRID.add}
+        </Button>
         <p id={helpId} className="text-sm text-muted-foreground max-lg:hidden">
           {EDIT_GRID.help}
         </p>
@@ -301,42 +499,67 @@ export function EditGrid({
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : null}
-      <DashboardGrid
-        placed={placed}
-        values={values}
-        catalog={catalog}
-        fetching={fetching}
-        failed={failed}
-        controls={controls}
-        dragProps={dragProps}
-      >
-        {landing ? (
-          <div
-            aria-hidden="true"
-            data-landing=""
-            style={placeStyle(landing)}
-            className="rounded-xl border-2 border-dashed border-ring bg-secondary max-lg:hidden lg:col-(--col) lg:row-(--row)"
-          />
-        ) : null}
-        {placed.map(({ id, x, y, w, h }) => (
-          <div
-            key={id}
-            aria-hidden="true"
-            data-card-id={id}
-            style={placeStyle({ x, y, w, h })}
-            className="pointer-events-none relative max-lg:hidden lg:col-(--col) lg:row-(--row) *:pointer-events-auto *:absolute"
+      {firstProblem ? (
+        <Alert variant="destructive" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription>{firstProblem}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="flex flex-col gap-4 lg:flex-row-reverse lg:items-start" {...dragProps}>
+        {asideContent ? (
+          <aside
+            id={ASIDE_ID}
+            aria-label={openedCard ? EDIT_GRID.details : EDIT_GRID.add}
+            className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:w-64 lg:shrink-0"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              if (!event.currentTarget.contains(event.target as Node)) return;
+              if (openedCard) closePanel(openedCard.id);
+              else closeGallery();
+            }}
           >
-            <span data-resize="right" className="inset-y-4 -right-1 w-2 cursor-ew-resize" />
-            <span data-resize="bottom" className="inset-x-4 -bottom-1 h-2 cursor-ns-resize" />
-            <span
-              data-resize="corner"
-              className="right-0 bottom-0 size-6 cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground"
-            />
-          </div>
-        ))}
-      </DashboardGrid>
+            {asideContent}
+          </aside>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <DashboardGrid
+            placed={placed}
+            values={values}
+            catalog={catalog}
+            fetching={fetching}
+            failed={failed}
+            controls={controls}
+            asked={asked}
+          >
+            {landing ? (
+              <div
+                aria-hidden="true"
+                data-landing=""
+                style={placeStyle(landing)}
+                className="rounded-xl border-2 border-dashed border-ring bg-secondary max-lg:hidden lg:col-(--col) lg:row-(--row)"
+              />
+            ) : null}
+            {placed.map(({ id, x, y, w, h }) => (
+              <div
+                key={id}
+                aria-hidden="true"
+                data-card-id={id}
+                style={placeStyle({ x, y, w, h })}
+                className="pointer-events-none relative max-lg:hidden lg:col-(--col) lg:row-(--row) *:pointer-events-auto *:absolute"
+              >
+                <span data-resize="right" className="inset-y-4 -right-1 w-2 cursor-ew-resize" />
+                <span data-resize="bottom" className="inset-x-4 -bottom-1 h-2 cursor-ns-resize" />
+                <span
+                  data-resize="corner"
+                  className="right-0 bottom-0 size-6 cursor-nwse-resize touch-none after:absolute after:right-1.5 after:bottom-1.5 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground"
+                />
+              </div>
+            ))}
+          </DashboardGrid>
+        </div>
+      </div>
       <p role="status" className="sr-only">
-        {announcedPlace ? describe(announcedPlace) : ""}
+        {announcedPlace ? describe(announcedPlace) : announced && !moving ? PANEL.count(ordered.length) : ""}
       </p>
       <ConfirmDialog
         open={confirming || guard.asking}

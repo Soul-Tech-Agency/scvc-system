@@ -54,7 +54,10 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Edit, arrows | Mover para a esquerda · Mover para a direita · Mover para cima · Mover para baixo | approve |
 | Edit, size | Tamanho · Pequeno · Médio · Largo · Mais estreito · Mais largo · Mais baixo · Mais alto | the four steps: approve |
 | Edit status | {título}, coluna {n}, linha {n}, {largura} por {altura} | spec |
-| Edit discard | Descartar as alterações? · O lugar e o tamanho dos cards voltam a ser os de antes. · Voltar · Descartar | the second: approve |
+| Edit discard | Descartar as alterações? · O que você mudou no dashboard não será salvo. · Voltar · Descartar | the second: approve |
+| Edit, list of elements | Adicionar · Buscar número · Conta · Fechar | "Buscar número": approve |
+| Edit, panel of an element | Detalhes do número | approve (suggested in place of "Filtros") |
+| Edit, choice missing | Falta escolher o produto em {título}. | the user's list in the spec |
 | Conflict, edit | Se você recarregar, esta edição será perdida. · Voltar · Recarregar | the first: approve |
 | Conflict title | O painel foi alterado em outra tela | approve |
 | Conflict body | O painel foi alterado em outra tela. Recarregue para ver a versão atual. | adr (API message) |

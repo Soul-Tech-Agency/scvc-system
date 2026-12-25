@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -120,7 +120,7 @@ describe("dragging on the grid", () => {
   it.each<[string, () => void]>([
     ["Esc", () => void fireEvent.keyDown(document.body, { key: "Escape" })],
     ["a cancelled pointer", () => void fireEvent.pointerCancel(grid(), at(420, 20))],
-    ["a lost pointer", () => void fireEvent.lostPointerCapture(grid(), at(420, 20))],
+    ["a lost pointer", () => void fireEvent.lostPointerCapture(grid().parentElement!.parentElement!, at(420, 20))],
     ["a button released out of sight", () => void fireEvent.pointerMove(grid(), at(500, 20, { buttons: 0 }))],
   ])("puts the card back with %s", async (_, lose) => {
     await edit();
@@ -244,6 +244,75 @@ describe("dragging on the grid", () => {
     const { cards } = fake.callsTo("save")[0].body as LayoutInput;
     expect(cards.map(({ title, grid: place }) => [title, place?.y])).toEqual([["A pagar", 0], ["Saldo", 2], ["A receber", 2]]);
     expect(fake.callsTo("values")).toHaveLength(1);
+  });
+
+  describe("from the gallery", () => {
+    const OUTSIDE = COLUMN * 12 + 100;
+
+    async function openGallery() {
+      const { fake, user } = await edit();
+      await user.click(button("Adicionar"));
+      return { fake, user, item: await screen.findByRole("button", { name: /^A pagar em aberto/ }) };
+    }
+
+    it("lands on the marked cells with its first size and its value, as one change", async () => {
+      const { fake, user, item } = await openGallery();
+      fireEvent.pointerDown(item, at(OUTSIDE, 20));
+      fireEvent.pointerMove(item, at(OUTSIDE - 20, 20));
+      expect(landing()).toBeNull();
+      expect(screen.queryByRole("region", { name: "A pagar em aberto" })).not.toBeInTheDocument();
+      fireEvent.pointerMove(grid(), at(430, 30));
+      expect(cells(landing()!)).toEqual(["5 / span 4", "1 / span 2"]);
+      expect(cells(card("A receber"))[1]).toBe("3 / span 2");
+      fireEvent.pointerUp(grid(), at(430, 30, { buttons: 0 }));
+      expect(landing()).toBeNull();
+      expect(cells(card("A pagar em aberto"))).toEqual(["5 / span 4", "1 / span 2"]);
+      expect(await within(card("A pagar em aberto")).findByText("R$ 182.340,55")).toBeInTheDocument();
+      expect(fake.callsTo("preview")).toHaveLength(1);
+      expect(fake.callsTo("save")).toHaveLength(0);
+      await user.click(button("Desfazer"));
+      expect(screen.queryByRole("region", { name: "A pagar em aberto" })).not.toBeInTheDocument();
+      expect(cells(card("A receber"))).toEqual(["5 / span 4", "1 / span 2"]);
+      expect(button("Salvar")).toBeDisabled();
+    });
+
+    it.each<[string, () => void]>([
+      ["dropped outside the grid", () => {
+        fireEvent.pointerMove(grid(), at(OUTSIDE, 30));
+        fireEvent.pointerUp(grid(), at(OUTSIDE, 30, { buttons: 0 }));
+      }],
+      ["left with Esc", () => void fireEvent.keyDown(document.body, { key: "Escape" })],
+    ])("adds nothing when it is %s", async (_, end) => {
+      const { item } = await openGallery();
+      fireEvent.pointerDown(item, at(OUTSIDE, 20));
+      fireEvent.pointerMove(grid(), at(430, 30));
+      expect(landing()).not.toBeNull();
+      end();
+      expect(screen.queryByRole("region", { name: "A pagar em aberto" })).not.toBeInTheDocument();
+      expect(cells(card("A receber"))).toEqual(["5 / span 4", "1 / span 2"]);
+      expect(button("Salvar")).toBeDisabled();
+      expect(button("Desfazer")).toBeDisabled();
+    });
+
+    it("starts by touch only on the grip, so a finger scrolls the list", async () => {
+      const { item } = await openGallery();
+      const touch = { pointerType: "touch" };
+      fireEvent.pointerDown(item, at(OUTSIDE, 20, touch));
+      fireEvent.pointerMove(grid(), at(430, 30, touch));
+      expect(landing()).toBeNull();
+      fireEvent.pointerUp(grid(), at(430, 30, { ...touch, buttons: 0 }));
+      fireEvent.pointerDown(item.querySelector("[data-card-handle]")!, at(OUTSIDE, 20, touch));
+      fireEvent.pointerMove(grid(), at(430, 30, touch));
+      expect(landing()).not.toBeNull();
+    });
+
+    it("opens the panel at the product when the element needs one", async () => {
+      await openGallery();
+      fireEvent.pointerDown(button("Estoque sc"), at(OUTSIDE, 20));
+      fireEvent.pointerMove(grid(), at(430, 30));
+      fireEvent.pointerUp(grid(), at(430, 30, { buttons: 0 }));
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus());
+    });
   });
 
   it("scrolls the page near its edges, only while dragging towards them", async () => {
