@@ -30,7 +30,9 @@ pub(crate) const PARTNER_NAMES: [&str; 13] = [
     "recipient_name",
 ];
 /// The query fields that search texts, and in each list that has one, the answered fields it looks
-/// into, at any depth; an empty name is the item itself.
+/// into, at any depth; an empty name is the item itself. The search of
+/// `printable_forms_issued_form_list` also looks into fields its answer doesn't carry, so that
+/// list can't be opened to the assistant as it is.
 const SEARCHES: [&str; 2] = ["q", "search"];
 const SEARCHED: [(&str, &[&str]); 22] = [
     ("drying_dryer_list", &["name"]),
@@ -69,6 +71,8 @@ const SEARCHED: [(&str, &[&str]); 22] = [
             "external_id",
             "name",
             "number",
+            "partner_name",
+            "product_name",
             "scale_code",
             "source_document",
             "tractor_plate",
@@ -614,19 +618,23 @@ pub fn searched_operations() -> Vec<&'static str> {
     SEARCHED.iter().map(|(id, _)| *id).collect()
 }
 
+/// The terms of a text search, from the request as it goes to the API.
+pub fn search_terms(query: &[(String, String)]) -> Vec<&str> {
+    query
+        .iter()
+        .filter(|(key, term)| SEARCHES.contains(&key.as_str()) && !term.trim().is_empty())
+        .map(|(_, term)| term.as_str())
+        .collect()
+}
+
 /// Leaves out of a searched list the items that match only in what `filter_employees` takes out
 /// of the fields searched. Runs before it, over the answer as the API gave it.
 pub fn drop_hidden_matches(
     operation_id: &str,
-    query: &Map<String, Value>,
+    terms: &[&str],
     body: &mut Value,
     employees: &Employees,
 ) {
-    let terms: Vec<&str> = SEARCHES
-        .iter()
-        .filter_map(|key| query.get(*key)?.as_str())
-        .filter(|term| !term.trim().is_empty())
-        .collect();
     let Some(items) = body["data"].as_array_mut().filter(|_| !terms.is_empty()) else {
         return;
     };

@@ -6,6 +6,7 @@ use axum::response::Json;
 use axum::routing::get;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use super::writes::{Shared, write_api};
 use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_with};
@@ -32,8 +33,39 @@ fn titles() -> Vec<Value> {
     .collect()
 }
 
+fn page_of(data: Vec<Value>, query: &HashMap<String, String>) -> Json<Value> {
+    let number = |key: &str, default: usize| query.get(key).map_or(default, |n| n.parse().unwrap());
+    let (page, per_page) = (number("page", 1), number("per_page", 20));
+    let total = data.len();
+    let data: Vec<Value> = data
+        .into_iter()
+        .skip((page - 1) * per_page)
+        .take(per_page)
+        .collect();
+    Json(
+        json!({ "data": data, "meta": { "page": page, "per_page": per_page, "total": total,
+        "totals": { "open_amount": 12345 } } }),
+    )
+}
+
+async fn search(server: &super::Server, query: Value) -> (bool, String) {
+    server
+        .call_as(
+            FULL,
+            "read",
+            json!({ "operation_id": "finance_title_list", "query": query }),
+        )
+        .await
+}
+
 async fn server() -> super::Server {
-    server_with(|resource| {
+    server_of(titles(), Reads::default()).await
+}
+
+type Reads = Arc<Mutex<Vec<(usize, usize)>>>;
+
+async fn server_of(titles: Vec<Value>, reads: Reads) -> super::Server {
+    server_with(move |resource| {
         Router::new()
             .route(
                 "/assistant/employees",
@@ -46,22 +78,27 @@ async fn server() -> super::Server {
             )
             .route(
                 "/titles",
-                get(|Query(query): Query<HashMap<String, String>>| async move {
-                    let term = query.get("q").cloned().unwrap_or_default().to_lowercase();
-                    let data: Vec<Value> = titles()
-                        .into_iter()
-                        .filter(|title| {
-                            title["description"]
-                                .as_str()
-                                .unwrap()
-                                .to_lowercase()
-                                .contains(&term)
-                        })
-                        .collect();
-                    let total = data.len();
-                    Json(json!({ "data": data, "meta": {
-                        "page": 1, "per_page": 20, "total": total, "total_pages": 1 } }))
-                }),
+                get(
+                    move |Query(query): Query<HashMap<String, String>>| async move {
+                        let number = |key: &str| query.get(key).map_or(0, |n| n.parse().unwrap());
+                        reads
+                            .lock()
+                            .unwrap()
+                            .push((number("page"), number("per_page")));
+                        let term = query.get("q").cloned().unwrap_or_default().to_lowercase();
+                        let data: Vec<Value> = titles
+                            .into_iter()
+                            .filter(|title| {
+                                title["description"]
+                                    .as_str()
+                                    .unwrap()
+                                    .to_lowercase()
+                                    .contains(&term)
+                            })
+                            .collect();
+                        page_of(data, &query)
+                    },
+                ),
             )
             .fallback_service(write_api(resource, Shared::default()))
     })
@@ -112,12 +149,7 @@ fn left(operation_id: &str, term: &str, items: Value) -> usize {
     let mut employees = Employees::default();
     employees.add(&[json!({ "id": EMPLOYEE, "name": NAME, "document": "11144477735" })]);
     let mut body = json!({ "data": items });
-    drop_hidden_matches(
-        operation_id,
-        json!({ "search": term }).as_object().unwrap(),
-        &mut body,
-        &employees,
-    );
+    drop_hidden_matches(operation_id, &[term], &mut body, &employees);
     body["data"].as_array().unwrap().len()
 }
 
@@ -134,6 +166,11 @@ fn only_the_fields_searched_decide() {
     assert_eq!(left(list, "silva", request), 0);
     let names = json!([NAME, "Loja do Silva"]);
     assert_eq!(left("procurement_quote_store_names", "silva", names), 1);
+    let manual = json!([{ "scale_code": "A2", "product_name": "Milho",
+        "participants": [{ "partner_type": "driver", "name": null, "partner_id": EMPLOYEE,
+            "partner_name": NAME }] }]);
+    assert_eq!(left("weighing_ticket_list", "jose", manual.clone()), 0);
+    assert_eq!(left("weighing_ticket_list", "milho", manual), 1);
     let ticket = json!([{ "scale_code": "A1",
         "participants": [{ "partner_type": "driver", "name": NAME }] }]);
     assert_eq!(left("weighing_ticket_list", "a1", ticket.clone()), 1);
@@ -163,4 +200,115 @@ fn every_list_with_a_search_names_the_fields_it_looks_into() {
         .collect();
     found.sort_unstable();
     assert_eq!(found, searched_operations());
+}
+
+fn many(description: &str, count: usize) -> Vec<Value> {
+    (0..count)
+        .map(|at| {
+            json!({ "id": format!("0190a8a8-7b1c-7c3e-8f00-{at:012}"), "origin": "manual",
+                "description": description, "partner_id": "p1", "partner_name": "Produtor" })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_pages_of_a_search_are_cut_after_the_filters() {
+    let server = server().await;
+    let titles = titles();
+    for (page, expected, has_more) in [(1, Some(1), true), (2, Some(4), false), (3, None, false)] {
+        let (is_error, text) = search(
+            &server,
+            json!({ "q": "silva", "per_page": 1, "page": page }),
+        )
+        .await;
+        assert!(!is_error, "{text}");
+        let body: Value = serde_json::from_str(&text).unwrap();
+        let ids: Vec<&Value> = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|title| &title["id"])
+            .collect();
+        let expected: Vec<&Value> = expected
+            .iter()
+            .map(|at: &usize| &titles[*at]["id"])
+            .collect();
+        assert_eq!(ids, expected, "{page}");
+        assert_eq!(
+            body["meta"],
+            json!({ "page": page, "per_page": 1, "has_more": has_more })
+        );
+    }
+    for query in [
+        json!({ "q": "silva", "per_page": 101 }),
+        json!({ "q": "silva", "page": 0 }),
+    ] {
+        assert!(search(&server, query).await.0);
+    }
+}
+
+#[tokio::test]
+async fn a_search_with_only_hidden_matches_answers_like_one_with_none() {
+    let server = server().await;
+    for paging in [json!({}), json!({ "per_page": 1 }), json!({ "page": 2 })] {
+        let with = |term: &str| {
+            let mut query = paging.clone();
+            query["q"] = json!(term);
+            query
+        };
+        let hidden = search(&server, with("jos")).await;
+        assert!(!hidden.0, "{}", hidden.1);
+        assert_eq!(hidden, search(&server, with("nada disso")).await);
+    }
+}
+
+#[tokio::test]
+async fn a_search_reads_the_list_at_most_five_times() {
+    let reads = Reads::default();
+    let mut titles = many(&format!("Vale de {NAME}"), 450);
+    titles.extend(many("Frete Silva", 1));
+    let server = server_of(titles.clone(), reads.clone()).await;
+    let (is_error, text) = search(&server, json!({ "q": "silva" })).await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        *reads.lock().unwrap(),
+        (1..=5).map(|page| (page, 100)).collect::<Vec<_>>()
+    );
+
+    let reads = Reads::default();
+    titles.extend(many(&format!("Vale de {NAME}"), 100));
+    let server = server_of(titles, reads.clone()).await;
+    let (is_error, text) = search(&server, json!({ "q": "silva" })).await;
+    assert!(is_error);
+    assert!(text.contains("Refine a busca."), "{text}");
+    assert_eq!(reads.lock().unwrap().len(), 5);
+
+    let reads = Reads::default();
+    let server = server_of(many("Frete Silva", 600), reads.clone()).await;
+    let (is_error, text) = search(&server, json!({ "q": "silva", "page": 5 })).await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["data"].as_array().unwrap().len(), 20);
+    assert_eq!(body["meta"]["has_more"], true);
+    assert_eq!(reads.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_search_over_the_answer_limit_reads_smaller_pages() {
+    let reads = Reads::default();
+    let long = format!("Frete Silva {}", "x".repeat(15_000));
+    let server = server_of(many(&long, 100), reads.clone()).await;
+    let (is_error, text) = search(&server, json!({ "q": "silva", "per_page": 5 })).await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["data"].as_array().unwrap().len(), 5);
+    assert_eq!(*reads.lock().unwrap(), [(1, 100), (1, 20)]);
+
+    let long = format!("Frete Silva {}", "x".repeat(60_000));
+    let server = server_of(many(&long, 100), Reads::default()).await;
+    let (is_error, text) = search(&server, json!({ "q": "silva", "per_page": 5 })).await;
+    assert!(is_error);
+    assert!(text.contains("Refine a busca."), "{text}");
 }

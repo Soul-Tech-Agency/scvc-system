@@ -12,7 +12,9 @@ use rmcp::service::{RequestContext, RoleServer};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, REFUSED, TOO_LARGE, TOO_MANY, ToolFailure};
+use crate::api::{
+    Api, ApiError, Identity, MAX_RESPONSE_BYTES, REFUSED, TOO_LARGE, TOO_MANY, ToolFailure,
+};
 use crate::attach;
 use crate::catalog::{Catalog, Operation};
 use crate::enrichers;
@@ -22,6 +24,12 @@ use crate::privacy::{self, Employees};
 use crate::writes::{self, WRITE_TOOLS};
 
 const ME_TRIES: usize = 3;
+/// The API's page size when none is asked, and its largest.
+const DEFAULT_PAGE: usize = 20;
+const SEARCH_PAGE: usize = 100;
+/// The most reads of a list that one text search makes.
+const SEARCH_READS: usize = 5;
+const REFINE: &str = "Refine a busca.";
 const ASK_COMPANY: &str =
     "Pergunte ao membro em qual empresa. Use list_companies para ver as empresas desta conexão.";
 const NOT_IN_CONNECTION: &str = "Esta empresa não está nesta conexão. Use list_companies.";
@@ -470,6 +478,12 @@ impl Assistant {
         if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
+        let terms = privacy::search_terms(&query);
+        if !terms.is_empty() && operation.has_query("page") {
+            return self
+                .search(identity, operation, &path, &query, &employees, full)
+                .await;
+        }
         let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
         self.refuse_payroll_title(
             identity,
@@ -480,15 +494,72 @@ impl Assistant {
             &body,
         )
         .await?;
-        privacy::drop_hidden_matches(operation_id, args("query")?, &mut body, &employees);
-        if full {
-            privacy::filter_employees(operation_id, &mut body, &employees)
-                .map_err(ToolFailure::new)?;
-            privacy::apply_full(operation_id, &mut body).map_err(ToolFailure::new)?;
-        } else {
-            privacy::apply(operation_id, &mut body, &employees).map_err(ToolFailure::new)?;
-        }
+        filter_read(operation_id, &terms, &mut body, &employees, full)?;
         Ok(body)
+    }
+
+    /// A text search in a paged list: reads it from the first page, filters it, and only then cuts
+    /// the caller's page, so neither the page nor `meta` depends on what was left out.
+    async fn search(
+        &self,
+        identity: &Identity,
+        operation: &Operation,
+        path: &str,
+        query: &[(String, String)],
+        employees: &Employees,
+        full: bool,
+    ) -> Result<Value, ToolFailure> {
+        let (page, per_page) = caller_page(query)?;
+        let start = (page - 1).saturating_mul(per_page);
+        let wanted = start.saturating_add(per_page);
+        let sized = operation.has_query("per_page");
+        let terms = privacy::search_terms(query);
+        let filters: Vec<(String, String)> = query
+            .iter()
+            .filter(|(key, _)| key != "page" && key != "per_page")
+            .cloned()
+            .collect();
+        let mut size = if sized { SEARCH_PAGE } else { DEFAULT_PAGE };
+        let mut offset = 0;
+        let mut visible = Vec::new();
+        let mut ended = false;
+        for _ in 0..SEARCH_READS {
+            let mut request = filters.clone();
+            request.push(("page".to_owned(), (offset / size + 1).to_string()));
+            if sized {
+                request.push(("per_page".to_owned(), size.to_string()));
+            }
+            let mut body = match self.state.api.get(identity, path, &request).await {
+                Err(ApiError::TooLarge) if sized && size > DEFAULT_PAGE => {
+                    size = DEFAULT_PAGE;
+                    continue;
+                }
+                Err(ApiError::TooLarge) => return Err(ToolFailure::new(REFINE)),
+                answer => answer?.json()?,
+            };
+            let read = body["data"]
+                .as_array()
+                .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))?
+                .len();
+            offset += size;
+            ended = read < size || body["meta"]["total"].as_u64() == Some(offset as u64);
+            filter_read(&operation.id, &terms, &mut body, employees, full)?;
+            if let Some(items) = body["data"].as_array_mut() {
+                visible.append(items);
+            }
+            if ended || visible.len() > wanted {
+                break;
+            }
+        }
+        if !ended && visible.len() <= wanted {
+            return Err(ToolFailure::new(REFINE));
+        }
+        let has_more = visible.len() > wanted;
+        let data: Vec<Value> = visible.into_iter().skip(start).take(per_page).collect();
+        Ok(json!({
+            "data": data,
+            "meta": { "page": page, "per_page": per_page, "has_more": has_more },
+        }))
     }
 
     async fn post_read(
@@ -594,6 +665,39 @@ impl Assistant {
         employees.add_payroll(records, categories);
         Ok(employees)
     }
+}
+
+/// What a `read` answers after the filters, in the order they run.
+fn filter_read(
+    operation_id: &str,
+    terms: &[&str],
+    body: &mut Value,
+    employees: &Employees,
+    full: bool,
+) -> Result<(), ToolFailure> {
+    privacy::drop_hidden_matches(operation_id, terms, body, employees);
+    if full {
+        privacy::filter_employees(operation_id, body, employees).map_err(ToolFailure::new)?;
+        privacy::apply_full(operation_id, body).map_err(ToolFailure::new)
+    } else {
+        privacy::apply(operation_id, body, employees).map_err(ToolFailure::new)
+    }
+}
+
+/// The page and its size as the caller asked, within the API's own limits.
+fn caller_page(query: &[(String, String)]) -> Result<(usize, usize), ToolFailure> {
+    let number = |name: &str, default: usize, limit: usize| {
+        query
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or(Some(default), |(_, value)| value.parse().ok())
+            .filter(|number| (1..=limit).contains(number))
+            .ok_or_else(|| ToolFailure::new(crate::catalog::invalid(name)))
+    };
+    Ok((
+        number("page", 1, u32::MAX as usize)?,
+        number("per_page", DEFAULT_PAGE, SEARCH_PAGE)?,
+    ))
 }
 
 enum Pick {
