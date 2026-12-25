@@ -476,6 +476,31 @@ describe("FreightEditPage: the states", () => {
     await waitFor(() => expect(bodies).toEqual([{ terms: "fob" }]));
   });
 
+  it("stays where the member went when a save ends after the form was left", async () => {
+    setup();
+    serveFreight(() => aFreight({ ticket_id: null, ticket_scale_code: null }));
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const sent = vi.fn();
+    server.use(
+      http.patch("/freights/{id}", async ({ response }) => {
+        sent();
+        await waiting;
+        return response(200).json({ data: aFreight() });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    success.mockClear();
+    const { unmount } = renderPage(<FreightEditPage id={FREIGHT_ID} />);
+    await userEvent.click(await screen.findByRole("radio", { name: /^FOB/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    unmount();
+    answer();
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows the API's refusal for a baixa with a link to the conta", async () => {
     setup();
     serveFreight(() => aFreight({ ticket_id: null, ticket_scale_code: null }));

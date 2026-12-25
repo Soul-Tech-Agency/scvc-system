@@ -39,7 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
-import { REGISTER_KEY_ERRORS, RENEWED_CODE, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, isLostAnswer, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
@@ -158,8 +158,8 @@ function kindOf(value: string): SalaryKind {
   return value === "registered" || value === "contractor" ? value : "day_laborer";
 }
 
-function useLastSalaryCategory(enabled: boolean): string | null {
-  const list = useEmployees({ status: "all", per_page: 100 }, { enabled });
+function useLastSalaryCategory(enabled: boolean, companyId: string | undefined): string | null {
+  const list = useEmployees({ status: "all", per_page: 100 }, { enabled, companyId });
   const latest = [...(list.data?.data ?? [])]
     .filter((employee) => employee.salary_category_id)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -214,6 +214,8 @@ function FoundNotice({ partner }: { partner: Partner }) {
 
 function EmployeeCreate() {
   const router = useFormRouter();
+  const canReadEmployees = useCan("employee:read");
+  const leavePath = canReadEmployees ? EMPLOYEES_PATH : "/";
   const queryClient = useQueryClient();
   const canReadPartner = useCan("partner:read");
   const savePartner = useSavePartner();
@@ -221,6 +223,7 @@ function EmployeeCreate() {
   const outcome = useRegisterOutcome();
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
+  const answerLostFor = useRef<string | null>(null);
   const [failure, setFailure] = useState<{ code: string; partnerId: string; salary: boolean } | null>(null);
   const refocusStep = useRef(false);
   const forbiddenRef = useRef<HTMLDivElement>(null);
@@ -239,7 +242,7 @@ function EmployeeCreate() {
   const payDay = useWatch({ control: form.control, name: "pay_day" });
   const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
   const withSalary = canSetSalary && salaryKind !== "day_laborer";
-  const lastUsed = useLastSalaryCategory(canSetSalary);
+  const lastUsed = useLastSalaryCategory(canSetSalary, companyId);
   useEffect(() => {
     if (failure?.code === "forbidden") forbiddenRef.current?.focus();
   }, [failure]);
@@ -266,7 +269,7 @@ function EmployeeCreate() {
   const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
     ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}) }
     : null;
-  const preview = useSalaryPreview(previewParams);
+  const preview = useSalaryPreview(previewParams, companyId);
   const dayLaborer = kind === "day_laborer";
 
   const searchStatus = !searchable
@@ -559,19 +562,28 @@ function EmployeeCreate() {
       notify.success("Funcionário cadastrado.");
       const activeCompanyId = getActiveCompanyId();
       const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
-      router.push(companyChanged ? EMPLOYEES_PATH : employeeHref(employee.id));
+      router.push(canReadEmployees && !companyChanged ? employeeHref(employee.id) : leavePath);
     } catch (error) {
+      const lost = isLostAnswer(error);
+      if (lost) answerLostFor.current = person.id;
       if (!isApiError(error)) throw error;
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
-      throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas o funcionário não. ${error.message}` });
+      if (error.code === "employee_exists" && answerLostFor.current === person.id) {
+        throw new ApiError({
+          ...error,
+          message: `${person.name} já está em Funcionários. O envio anterior pode ter sido salvo, mesmo sem a resposta do servidor.`,
+        });
+      }
+      const employeeText = lost ? "não sabemos se o funcionário também foi" : "o funcionário não";
+      throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas ${employeeText}. ${error.message}` });
     }
   };
 
   return (
     <div className="mx-auto w-full max-w-2xl">
       <DocumentTitle title={TITLE} />
-      <PageHeader title={TITLE} breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />} />
+      <PageHeader title={TITLE} breadcrumb={<PageBreadcrumb trail={canReadEmployees ? TRAIL : [{ label: TRAIL[0].label }]} current={TITLE} />} />
       <StepForm
         form={form}
         steps={steps}
@@ -582,7 +594,7 @@ function EmployeeCreate() {
         submitLabel={TITLE}
         pendingLabel="Cadastrando…"
         apiErrors={API_ERRORS}
-        onCancel={() => router.push(EMPLOYEES_PATH)}
+        onCancel={() => router.push(leavePath)}
         onSubmit={onSubmit}
       />
     </div>
@@ -638,7 +650,7 @@ function SalarySection({
           ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
         }
       : null;
-  const preview = useSalaryPreview(previewParams);
+  const preview = useSalaryPreview(previewParams, useActiveCompany()?.company.id);
   return (
     <section aria-labelledby="salario" className="flex flex-col gap-4">
       <h2 id="salario" className="text-lg font-semibold">

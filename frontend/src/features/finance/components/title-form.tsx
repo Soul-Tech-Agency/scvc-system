@@ -46,6 +46,7 @@ import {
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
@@ -204,7 +205,7 @@ function payeeRule(kind: TitleKind, current: TitleDetail | null): PayeeRule {
 }
 
 function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const formId = useId();
   const preset = mode.kind === "create" ? (mode.preset ?? null) : null;
@@ -241,6 +242,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadTitles = useCan("title:read");
+  const leavePath = canReadTitles ? titleListPath(kind) : "/";
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
@@ -349,7 +351,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(titleListPath(kind));
+      router.push(leavePath);
       return;
     }
     if (preset) {
@@ -357,7 +359,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       return;
     }
     if (!again) {
-      router.push(titleHref(title.id, kind));
+      router.push(canReadTitles ? titleHref(title.id, kind) : leavePath);
       return;
     }
     form.reset({
@@ -398,7 +400,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
   };
 
-  const cancelPath = preset ? preset.requestHref : current ? titleHref(current.id, kind) : titleListPath(kind);
+  const cancelPath = preset ? preset.requestHref : current ? titleHref(current.id, kind) : leavePath;
   const expectedTotal = fixedTotal ?? typedTotal;
 
   return (
@@ -713,6 +715,7 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
 
 export function TitleCreatePage({ kind, preset = null }: { kind: TitleKind; preset?: ExpensePreset | null }) {
   const canCreate = useCan("title:create");
+  const canReadTitles = useCan("title:read");
   const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   const texts = KIND_FORM_TEXTS[kind];
@@ -721,7 +724,10 @@ export function TitleCreatePage({ kind, preset = null }: { kind: TitleKind; pres
       <PageHeader
         title={texts.newTitle}
         breadcrumb={
-          <PageBreadcrumb trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: titleListPath(kind) }]} current={texts.newTitle} />
+          <PageBreadcrumb
+            trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: canReadTitles ? titleListPath(kind) : undefined }]}
+            current={texts.newTitle}
+          />
         }
       />
       {preset?.notice}

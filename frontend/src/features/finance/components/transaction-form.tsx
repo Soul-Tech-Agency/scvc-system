@@ -335,7 +335,7 @@ function TransactionForm() {
     if (outcome.hasLeft()) return;
     if (!again) {
       const period = monthPeriodQuery(valid.date, today);
-      router.push(`${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}`);
+      router.push(canReadTransactions ? `${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}` : "/");
       return;
     }
     form.reset({
@@ -418,7 +418,7 @@ function TransactionForm() {
     <div className="mx-auto w-full max-w-2xl" onClickCapture={resetIntent}>
       <PageHeader
         title={TITLE}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />}
+        breadcrumb={<PageBreadcrumb trail={canReadTransactions ? TRAIL : [{ label: TRAIL[0].label }]} current={TITLE} />}
         actions={
           kind ? (
             <Button
@@ -552,7 +552,7 @@ function TransactionForm() {
             <FormActions
               submitLabel={KIND_TEXT[kind].submit}
               pendingLabel="Registrando…"
-              onCancel={() => router.push(LIST_PATH)}
+              onCancel={() => router.push(canReadTransactions ? LIST_PATH : "/")}
               submitDisabled={blockers.length > 0}
               secondaryAction={
                 <Button

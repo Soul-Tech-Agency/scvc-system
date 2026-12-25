@@ -117,7 +117,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Continuar (step 1) | checks the step | none |
 | Registrar pagamento (step 2 submit; Enter) | on 201: toast "Pagamento registrado.", goes to the payment's page | `POST /employee-payments` `{ employee_id, kind, reference_month, amount, days? (only for daily_wage), category_id, notes?, due_on }` or `{ …, paid_from: { account_id, settled_on } }` (`finance_employee_payment_register`) → 201 with the payment and its conta (`title_id`, `title_status`, `open_amount`) |
 | Registrar e adicionar outro | the same call, toast "Pagamento registrado.", keeps what the `another` rule says | `POST /employee-payments` |
-| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20) | none |
+| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20); a new one without `employee_payment:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
@@ -135,14 +135,14 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab (only with `employee_payment:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toast above |
+| Success | the toast above; a member without `employee_payment:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 
 The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/employee-payments`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, and otherwise goes to the payment.
+- The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty, and otherwise goes to the payment.
 - After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
 - **Automatic salary:** a repeated payment taken as a success says that it was already saved, and goes to the list instead of the payment. When its answer warns that an automatic salary of that month still stands, the warning shows as in a first answer, also after "Registrar e adicionar outro", before "Formulário limpo." Otherwise nothing is said about the automatic salary: the answer doesn't tell whether one was canceled, and the list shows it.
 - **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
