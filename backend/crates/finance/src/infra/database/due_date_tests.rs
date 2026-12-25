@@ -55,6 +55,7 @@ impl Case {
             .handle(
                 &self.docs.owner(),
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: number,

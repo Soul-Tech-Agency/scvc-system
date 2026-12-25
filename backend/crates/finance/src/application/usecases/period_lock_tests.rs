@@ -99,6 +99,7 @@ impl Locked {
 
     fn register_request(&self, occurred_on: &str) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            retry: None,
             account_id: self.cash.id(),
             direction: "out".to_string(),
             amount: 5_000,
@@ -160,6 +161,7 @@ impl Locked {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,

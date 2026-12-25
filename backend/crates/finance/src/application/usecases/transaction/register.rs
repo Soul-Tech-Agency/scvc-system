@@ -1,14 +1,17 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, require_planting};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_planting,
+};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -21,11 +24,37 @@ pub struct RegisterTransactionRequest {
     pub description: String,
     pub category_id: Uuid,
     pub planting_id: Option<Uuid>,
+    pub retry: Option<RequestKey>,
+}
+
+impl RegisterTransactionRequest {
+    fn transaction(
+        &self,
+        company_id: Uuid,
+        direction: CashDirection,
+    ) -> Result<Transaction, DomainError> {
+        let mut transaction = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: self.account_id,
+            direction,
+            amount: self.amount,
+            occurred_on: self.occurred_on,
+            description: &self.description,
+            origin: TransactionOrigin::Manual(self.category_id),
+        })?;
+        transaction.plant(self.planting_id)?;
+        Ok(transaction)
+    }
 }
 
 pub struct RegisterTransactionResponse {
     pub data: TransactionEntry,
     pub labels: Labels,
+    /// The transaction an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
+    /// The balance after the transaction is of now: a replay shows it only with
+    /// `transaction:read`.
+    pub hides_balance: bool,
 }
 
 pub struct RegisterTransactionUseCase {
@@ -47,6 +76,45 @@ impl RegisterTransactionUseCase {
         request: RegisterTransactionRequest,
     ) -> Result<RegisterTransactionResponse, UseCaseError> {
         actor.require("transaction:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let mut entry = self
+                    .repositories
+                    .transactions
+                    .entry(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                let hides_balance = !actor.has("transaction:read");
+                if hides_balance {
+                    let registered =
+                        request.transaction(actor.company_id(), request.direction.parse()?)?;
+                    entry.transaction = entry.transaction.as_registered(registered);
+                    entry.category_id = Some(request.category_id);
+                }
+                Ok(RegisterTransactionResponse {
+                    replayed: true,
+                    hides_balance,
+                    ..self.respond(actor, entry).await?
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterTransactionRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterTransactionResponse, UseCaseError> {
         capped_money("amount", request.amount)?;
 
         let direction = request.direction.parse::<CashDirection>()?;
@@ -64,16 +132,7 @@ impl RegisterTransactionUseCase {
             .ok_or(UseCaseError::NotFound("category"))?;
         direction.check_category(category.kind())?;
         account.check_date(request.occurred_on, "occurred_on")?;
-        let mut transaction = Transaction::new(TransactionDraft {
-            company_id: actor.company_id(),
-            account_id: account.id(),
-            direction,
-            amount: request.amount,
-            occurred_on: request.occurred_on,
-            description: &request.description,
-            origin: TransactionOrigin::Manual(category.id()),
-        })?;
-        transaction.plant(request.planting_id)?;
+        let transaction = request.transaction(actor.company_id(), direction)?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
 
         let action = ActionPerformed::new(
@@ -85,6 +144,7 @@ impl RegisterTransactionUseCase {
         .after(transaction_json(&transaction))
         .personal_fields(["/description"]);
         let mut changes = Changes::audited(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), transaction.id()));
         changes.transactions.push(Stored::New(transaction.clone()));
         period_lock::commit(&self.repositories, changes).await?;
 
@@ -94,6 +154,14 @@ impl RegisterTransactionUseCase {
             .entry(actor.company_id(), transaction.id())
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
+        self.respond(actor, entry).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        entry: TransactionEntry,
+    ) -> Result<RegisterTransactionResponse, UseCaseError> {
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -104,6 +172,8 @@ impl RegisterTransactionUseCase {
         Ok(RegisterTransactionResponse {
             data: entry,
             labels,
+            replayed: false,
+            hides_balance: false,
         })
     }
 }
@@ -117,6 +187,7 @@ mod tests {
 
     fn request(account_id: Uuid, direction: &str, category_id: Uuid) -> RegisterTransactionRequest {
         RegisterTransactionRequest {
+            retry: None,
             account_id,
             direction: direction.to_string(),
             amount: 32_000,

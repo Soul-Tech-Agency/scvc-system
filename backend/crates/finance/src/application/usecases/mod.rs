@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, RequestKey};
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
@@ -173,6 +174,24 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
         code,
         message: message.to_string(),
     })
+}
+
+/// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
+/// checks.
+pub fn attempt_of(
+    actor: &Actor,
+    retry: Option<&RequestKey>,
+) -> Result<Option<Attempt>, UseCaseError> {
+    retry
+        .map(|retry| Attempt::new(actor, retry.clone()))
+        .transpose()
+}
+
+pub fn record_removed() -> UseCaseError {
+    rule(
+        "idempotency_record_removed",
+        "Este registro já tinha sido salvo e depois foi removido.",
+    )
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {

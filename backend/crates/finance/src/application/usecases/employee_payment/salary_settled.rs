@@ -333,6 +333,7 @@ mod flow_tests {
             .handle(
                 &kit.owner(),
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id,
                     version: None,
                     installment_number: 1,

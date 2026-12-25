@@ -1339,6 +1339,8 @@ mod document_tests;
 #[cfg(test)]
 mod intercompany_tests;
 #[cfg(test)]
+mod money_retry_tests;
+#[cfg(test)]
 mod not_charged_http_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
