@@ -1,7 +1,10 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+import { PARTNER_CONTRACT_ID, aPartnerContract } from "@/features/finance/partner-contracts/test/factories";
 import { aMovement, aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
 
+import { SHORT, baseHandlers, worldOf } from "./finance-commerce-world";
+import { serviceHandlers, serviceState } from "./finance-service-contracts-world";
 import { HARVEST_RECORD_ID, application, farmOwner, farming } from "./farming-mock";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
@@ -150,6 +153,24 @@ const ticket: Register = {
   },
 };
 
+const commerce = worldOf(SHORT);
+const service = serviceState();
+const trading = baseHandlers(commerce, {
+  ...serviceHandlers(service),
+  "GET /contracts/next-number": () => ({ status: 200, body: { data: { number: "012/2026" } } }),
+  "GET /input-purchases": () => ({ status: 200, body: pageOf([]) }),
+  "GET /partner-contracts": () => ({ status: 200, body: pageOf([]) }),
+  "GET /partner-contracts/next-number": () => ({ status: 200, body: { data: { number: "004/2026" } } }),
+  "GET /partner-contracts/seller-balance": () => ({ status: 200, body: { data: null } }),
+  "GET /partner-contracts/sellers": () => ({ status: 200, body: { data: [] } }),
+  "GET /partner-contracts/eligible-sellers": () => ({
+    status: 200,
+    body: { data: [{ partner_id: "01960000-0000-7000-8000-0000000009e1", name: "Sócio A" }] },
+  }),
+  "GET /partner-contracts/*": () => ({ status: 200, body: { data: aPartnerContract() } }),
+});
+const HARVEST = commerce.harvest.name;
+
 const FORMS: (Register & { name: string })[] = [
   { name: "movement", ...movement },
   { name: "manual ticket", ...ticket },
@@ -188,6 +209,95 @@ const FORMS: (Register & { name: string })[] = [
       await next(page, "A carga");
       await page.getByRole("textbox", { name: "Peso líquido" }).fill("18000");
       await page.getByRole("textbox", { name: "Peso final" }).fill("17460");
+    },
+  },
+  {
+    name: "contract",
+    path: "/comercial/contratos/novo",
+    api: "/contracts",
+    company: owner.id,
+    handlers: trading,
+    data: { data: { ...commerce.purchaseFixed, number: "012/2026" } },
+    submit: "Cadastrar contrato",
+    done: "Contrato 012/2026 cadastrado.",
+    link: /^Ver contratos/,
+    fill: async (page) => {
+      if (await atLastStep(page, "Cadastrar contrato")) return;
+      await page.getByRole("radio", { name: "Compra" }).click();
+      await choose(page, "Produtor", /^Ana(?! Filial)/);
+      await choose(page, "Produto", /^Soja/);
+      await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(HARVEST);
+      await next(page, "Quantidade e preço");
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
+      await page.getByRole("textbox", { name: /^Preço por saca/ }).fill("65,00");
+      await next(page, "Pagamento");
+      await page.getByRole("radio", { name: "Sobre rodas" }).click();
+      await next(page, "Entrega");
+      await next(page, "Corretor (opcional)");
+    },
+  },
+  {
+    name: "partner contract",
+    path: "/comercial/contratos-de-socios/novo",
+    api: "/partner-contracts",
+    company: owner.id,
+    handlers: trading,
+    data: { data: aPartnerContract({ id: PARTNER_CONTRACT_ID, number: "004/2026" }) },
+    submit: "Cadastrar contrato de sócio",
+    done: "Contrato de sócio 004/2026 cadastrado.",
+    link: /^Ver contratos de sócios/,
+    fill: async (page) => {
+      await choose(page, "Vendedor (sócio)", /^Sócio A/);
+      await choose(page, "Comprador", /^Ana Filial/);
+      await choose(page, "Produto", /^Soja/);
+      await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(HARVEST);
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
+      await page.getByRole("textbox", { name: "Preço por saca" }).fill("65,00");
+      await page.getByRole("textbox", { name: "De", exact: true }).fill("01/02/2026");
+      await page.getByRole("textbox", { name: "Até", exact: true }).fill("30/06/2026");
+    },
+  },
+  {
+    name: "service contract",
+    path: "/comercial/contratos/servico/novo",
+    api: "/service-contracts",
+    company: owner.id,
+    handlers: trading,
+    data: { data: service.contract },
+    submit: "Cadastrar contrato de serviço",
+    done: `Contrato de serviço ${service.contract.number} cadastrado.`,
+    link: /^Ver contratos de serviço/,
+    fill: async (page) => {
+      if (await atLastStep(page, "Cadastrar contrato de serviço")) return;
+      await choose(page, "Cliente", /^Ana(?! Filial)/);
+      await choose(page, "Produto", /^Soja/);
+      await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(HARVEST);
+      await next(page, "Serviços e preços");
+      await page.getByRole("checkbox", { name: "Limpeza" }).click();
+      await page.getByRole("radio", { name: "Por saca" }).click();
+      await page.getByRole("textbox", { name: /Preço da limpeza/ }).fill("1,50");
+      await next(page, "Período e pagamento");
+      await page.getByRole("radio", { name: /No dia da medição/ }).click();
+      await next(page, "Estimativa e observações (opcional)");
+      await next(page, "Conferir");
+    },
+  },
+  {
+    name: "partner",
+    path: "/parceiros/novo",
+    api: "/partners",
+    company: owner.id,
+    handlers: trading,
+    data: { data: aPartner({ id: "p3", name: "Maria Souza" }) },
+    submit: "Cadastrar parceiro",
+    done: "Parceiro cadastrado.",
+    link: /^Ver parceiros/,
+    fill: async (page) => {
+      await page.getByRole("textbox", { name: "Nome" }).fill("Maria Souza");
+      await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill("11144477735");
+      await page.getByRole("button", { name: "Adicionar telefone" }).click();
+      await page.getByRole("textbox", { name: "Telefone" }).fill("14988887777");
+      await page.getByRole("checkbox", { name: "Cliente" }).click();
     },
   },
 ];
