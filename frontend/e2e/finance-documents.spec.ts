@@ -171,7 +171,9 @@ test.describe("Documentos da conta", () => {
     );
     await expect(page.getByText("Sem comprovante").first()).toBeVisible();
     await expect(page.getByText("Divergência de valor").first()).toBeVisible();
-    expect(queries.some((q) => q.includes("receipt=without") && q.includes("invoice=with") && q.includes("mismatch=true"))).toBe(true);
+    await expect
+      .poll(() => queries.some((q) => q.includes("receipt=without") && q.includes("invoice=with") && q.includes("mismatch=true")))
+      .toBe(true);
     await expectAccessible(page);
   });
 

@@ -90,6 +90,10 @@ export function formatDateTimeText(value: string | null | undefined): string {
   return formatInstant(value, "dd/MM/yyyy 'às' HH:mm");
 }
 
+export function formatDeadline(value: string): string {
+  return formatInstant(value, "dd/MM 'às' HH:mm");
+}
+
 export function formatDateTimeSeconds(value: string | null | undefined): string {
   return formatInstant(value, "dd/MM/yyyy HH:mm:ss");
 }

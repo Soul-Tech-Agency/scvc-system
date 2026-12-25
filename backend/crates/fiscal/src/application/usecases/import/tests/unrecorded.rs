@@ -232,3 +232,138 @@ async fn a_save_that_outlasts_the_wait_answers_unknown(pool: PgPool) {
 
     assert!(checked.is_err());
 }
+
+async fn until(mut met: impl AsyncFnMut() -> bool) {
+    for _ in 0..500 {
+        if met().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the condition was not met in time");
+}
+
+fn uploading(world: &World, id: Uuid, key: Option<Uuid>) -> tokio::task::JoinHandle<()> {
+    let world = losing(world, &[], false);
+    tokio::spawn(async move {
+        let _ = world
+            .upload_keyed(id, "n.xml", received_xml(83).1, key)
+            .await;
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_error_before_the_save_leaves_no_file(pool: PgPool) {
+    let world = world(&pool).await;
+    let id = world.batch().await;
+    sqlx::query("ALTER TABLE fiscal.invoice_import_idempotency RENAME TO unavailable")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let answer = world
+        .upload_keyed(id, "n.xml", received_xml(83).1, Some(Uuid::now_v7()))
+        .await;
+
+    assert!(answer.is_err());
+    until(async || world.storage.keys().is_empty()).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_analysis_that_fails_leaves_no_file(pool: PgPool) {
+    let mut world = world(&pool).await;
+    let id = world.batch().await;
+    world.deps = losing(&world, &[], false).deps;
+    Arc::get_mut(&mut world.deps).unwrap().documents =
+        Arc::new(FakeDocumentDirectory::default().failing_for(world.company_id));
+
+    let answer = world.upload(id, "n.xml", received_xml(83).1).await;
+
+    assert!(answer.is_err());
+    until(async || world.storage.keys().is_empty()).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_interrupted_before_the_save_leaves_no_file(pool: PgPool) {
+    let world = world(&pool).await;
+    let id = world.batch().await;
+    let mut admin = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE fiscal.invoice_import_idempotency IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    let request = uploading(&world, id, Some(Uuid::now_v7()));
+    until(async || world.storage.keys().len() == 1).await;
+
+    request.abort();
+
+    until(async || world.storage.keys().is_empty()).await;
+    admin.rollback().await.unwrap();
+    assert!(xml_keys(&world).await.is_empty());
+}
+
+/// Holds the COMMIT of a new row until the advisory lock is free; then it is saved or refused.
+async fn gate_commits(pool: &PgPool, refused: bool) {
+    let end = if refused {
+        "RAISE EXCEPTION 'refused';"
+    } else {
+        "RETURN NULL;"
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION public.gate_commit() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN PERFORM pg_advisory_xact_lock(4021); {end} END $$;
+         CREATE CONSTRAINT TRIGGER gate_commit AFTER INSERT ON fiscal.invoice_import_files
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.gate_commit();"
+    )))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn interrupted_in_the_commit(world: &World, refused: bool) {
+    let id = world.batch().await;
+    gate_commits(&world.pool, refused).await;
+    let mut admin = world.pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(4021)")
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    let request = uploading(world, id, None);
+    until(async || {
+        world
+            .scalar(
+                "SELECT count(*) FROM pg_locks
+                 WHERE locktype = 'advisory' AND objid = 4021 AND NOT granted
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .await
+            == 1
+    })
+    .await;
+
+    request.abort();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(world.storage.keys().len(), 1);
+    admin.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_interrupted_in_its_commit_keeps_the_saved_file(pool: PgPool) {
+    let world = world(&pool).await;
+
+    interrupted_in_the_commit(&world, false).await;
+
+    until(async || xml_keys(&world).await.len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(world.storage.keys(), xml_keys(&world).await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_request_interrupted_in_a_refused_commit_leaves_no_file(pool: PgPool) {
+    let world = world(&pool).await;
+
+    interrupted_in_the_commit(&world, true).await;
+
+    until(async || world.storage.keys().is_empty()).await;
+    assert!(xml_keys(&world).await.is_empty());
+}

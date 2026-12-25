@@ -44,6 +44,7 @@ export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
       dataOf(await api.GET("/employees/me/time-sheets/{month}", { params: { path: { month } }, signal })),
     placeholderData: keepPreviousData,
     retry: false,
+    networkMode: "always",
     enabled,
   });
 }

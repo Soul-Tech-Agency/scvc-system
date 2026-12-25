@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { clearCompanyDrafts } from "@/lib/drafts";
 
@@ -71,4 +71,12 @@ export function subscribeActiveCompany(listener: () => void): () => void {
 
 export function useActiveCompanyId(): string | null {
   return useSyncExternalStore(subscribeActiveCompany, getActiveCompanyId, () => null);
+}
+
+export function useCompanyWhileOpen(open: boolean): string | null {
+  const active = useActiveCompanyId();
+  const [pinned, setPinned] = useState<string | null>(null);
+  if (open && pinned === null && active !== null) setPinned(active);
+  if (!open && pinned !== null) setPinned(null);
+  return pinned ?? active;
 }

@@ -72,6 +72,7 @@ pub enum AttachFailure {
     AfterCommit,
     HangsBeforeCommit,
     HangsAfterCommit,
+    ReadHangs,
     Unreachable,
 }
 
@@ -921,6 +922,10 @@ impl DocumentRepository for FakeStore {
         company_id: Uuid,
         run_id: Uuid,
     ) -> Result<Vec<(RunDocument, Document)>, RepositoryError> {
+        let failure = *self.attach_failure.lock().unwrap();
+        if failure == Some(AttachFailure::ReadHangs) {
+            std::future::pending::<()>().await;
+        }
         let documents = self.documents.lock().unwrap().clone();
         Ok(self
             .run_documents
@@ -965,6 +970,22 @@ impl DocumentRepository for FakeStore {
             Some(_) => Err(down()),
             None => Ok(()),
         }
+    }
+
+    async fn attach_once(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError> {
+        let attached = self.run_documents(link.company_id(), link.run_id()).await?;
+        if let Some(found) = attached.into_iter().find(|(_, stored)| {
+            stored.sha256() == document.sha256() && stored.purged_at().is_none()
+        }) {
+            return Ok(Some(found));
+        }
+        self.attach(document, link, action).await?;
+        Ok(None)
     }
 
     async fn is_saved(

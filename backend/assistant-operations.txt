@@ -7,6 +7,10 @@ app_assistant_company_list                 internal   -        -
 app_assistant_employee_list                internal   -        -
 app_health_get                             closed     -        -
 app_permission_list                        full_read  -        Listar permissões
+app_upload_cancel                          closed     soft     -
+app_upload_get                             closed     -        -
+app_upload_open                            closed     -        -
+app_upload_part_put                        closed     -        -
 audit_change_record_get                    full_read  -        Consultar registro de alteração
 audit_change_record_list                   full_read  -        Listar registros de alteração
 audit_request_record_get                   full_read  -        Consultar registro de requisição

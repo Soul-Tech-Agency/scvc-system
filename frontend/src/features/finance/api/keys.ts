@@ -44,6 +44,10 @@ function resourceKeys<TParams>(resource: string) {
   };
 }
 
+export function inCompany<TKey extends readonly unknown[]>(key: TKey, companyId: string | undefined) {
+  return companyId ? ([...key, { company: companyId }] as const) : key;
+}
+
 export const financeKeys = {
   all: [FINANCE_SCOPE] as const,
 };

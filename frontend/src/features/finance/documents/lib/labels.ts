@@ -85,3 +85,12 @@ export function linkedToLine(accounts: number, settlements: number): string | nu
   if (parts.length === 0) return null;
   return `Vinculado a ${parts.join(" e ")}`;
 }
+
+export function kindLabelOf(file: Pick<File, "name">): string {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".xml")) return "XML da nota";
+  if (name.endsWith(".pdf")) return "PDF";
+  if (name.endsWith(".png")) return "PNG";
+  if (name.endsWith(".heic") || name.endsWith(".heif")) return "HEIC";
+  return "JPG";
+}

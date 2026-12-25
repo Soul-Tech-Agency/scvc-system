@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
+import { singleUpload } from "@/lib/api/upload";
 import type { components } from "@/lib/api/schema";
 import {
   FISCAL_PROFILE_STALE_TIME,
@@ -29,7 +30,7 @@ export async function setCertificate(upload: CertificateUpload): Promise<FiscalP
   const form = certificateFormData(upload);
   const body: CertificateForm = { file: upload.file.name, password: upload.password };
   return dataOf(
-    await api.POST("/fiscal-profile/certificate", { body, bodySerializer: () => form }),
+    await singleUpload(api.POST("/fiscal-profile/certificate", { body, bodySerializer: () => form })),
   ).data;
 }
 

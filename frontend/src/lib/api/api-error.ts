@@ -113,11 +113,11 @@ export function sessionEndedError(): ApiError {
   });
 }
 
-export function networkError(): ApiError {
+export function networkError(message: string = NETWORK_ERROR_MESSAGE): ApiError {
   return new ApiError({
     status: 0,
     code: NETWORK_ERROR_CODE,
-    message: NETWORK_ERROR_MESSAGE,
+    message,
   });
 }
 

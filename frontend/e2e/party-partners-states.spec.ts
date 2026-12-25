@@ -149,7 +149,7 @@ test.describe("Parceiros: the list", () => {
 
     await expect(page).toHaveURL(/\?tipo=carrier$/);
     await expect(page.getByRole("combobox", { name: "Tipo: Transportadora" })).toBeVisible();
-    expect(calls.filter((call) => call === "GET /partners").length).toBeGreaterThan(1);
+    await expect.poll(() => calls.filter((call) => call === "GET /partners").length).toBeGreaterThan(1);
   });
 
   test("shows an alphanumeric CNPJ masked and keeps long names inside the screen", { tag: "@visual" }, async ({ page }) => {

@@ -59,7 +59,7 @@ pub use party::{
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
     EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,
-    EmployeeSalaryLaunchWithdrawn, ScheduledSalaryAmountChangeRefused,
+    EmployeeSalaryLaunchWithdrawn, EmployeeTerminated, ScheduledSalaryAmountChangeRefused,
     ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
     ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
     ScheduledSalarySettled,

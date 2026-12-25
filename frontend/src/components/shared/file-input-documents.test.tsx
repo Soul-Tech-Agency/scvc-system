@@ -44,6 +44,24 @@ describe("FileInput, the documents variant (6.17)", () => {
     expect(screen.getByLabelText(/Escolher PDF ou foto/)).toBeInTheDocument();
   });
 
+  it("keeps the default of every text passed as undefined on a phone", () => {
+    setCoarsePointer(true);
+    renderDocuments({ texts: { legend: undefined, takePhoto: undefined, choose: undefined, chooseFiles: undefined } });
+
+    expect(screen.getByRole("group", { name: "Adicionar vias assinadas" })).toBeInTheDocument();
+    expect(screen.getByText("Fotografar o contrato")).toBeVisible();
+    expect(screen.getByLabelText("Fotografar o contrato")).toHaveAccessibleName("Fotografar o contrato");
+    expect(screen.getByText("Escolher PDF ou foto")).toBeVisible();
+    expect(screen.getByLabelText("Escolher PDF ou foto")).toHaveAccessibleName("Escolher PDF ou foto");
+  });
+
+  it("keeps the default of the button passed as undefined on a computer", () => {
+    renderDocuments({ texts: { chooseFiles: undefined } });
+
+    expect(screen.getByText("Escolher arquivos")).toBeVisible();
+    expect(screen.getByLabelText("Escolher arquivos")).toHaveAccessibleName("Escolher arquivos");
+  });
+
   it("offers one button on a computer that accepts PDF and photos, without the camera", async () => {
     const onFiles = renderDocuments();
 

@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
+import { singleUpload } from "@/lib/api/upload";
 import type { components } from "@/lib/api/schema";
 import {
   fetchInvoices,
@@ -66,7 +67,7 @@ export function attachFormData({ xml, pdf, fields }: AttachInvoiceParts): FormDa
 export async function attachInvoice(parts: AttachInvoiceParts): Promise<Invoice> {
   const form = attachFormData(parts);
   const body: AttachInvoiceForm = {};
-  return dataOf(await api.POST("/invoices", { body, bodySerializer: () => form })).data;
+  return dataOf(await singleUpload(api.POST("/invoices", { body, bodySerializer: () => form }))).data;
 }
 
 export function invoiceQueryOptions(id: string) {

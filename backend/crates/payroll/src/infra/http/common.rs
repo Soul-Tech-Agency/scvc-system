@@ -39,7 +39,25 @@ pub struct Form {
     pub fields: HashMap<String, String>,
 }
 
-pub async fn read_form(mut multipart: Multipart, text_fields: &[&str]) -> Result<Form, Response> {
+pub struct FormParts {
+    pub file: Option<Vec<u8>>,
+    pub file_name: Option<String>,
+    pub fields: HashMap<String, String>,
+}
+
+pub async fn read_form(multipart: Multipart, text_fields: &[&str]) -> Result<Form, Response> {
+    let parts = read_parts(multipart, text_fields).await?;
+    Ok(Form {
+        file: parts.file.ok_or_else(bad_request)?,
+        file_name: parts.file_name,
+        fields: parts.fields,
+    })
+}
+
+pub async fn read_parts(
+    mut multipart: Multipart,
+    text_fields: &[&str],
+) -> Result<FormParts, Response> {
     let mut file = None;
     let mut file_name = None;
     let mut fields = HashMap::new();
@@ -62,8 +80,8 @@ pub async fn read_form(mut multipart: Multipart, text_fields: &[&str]) -> Result
             return Err(bad_request());
         }
     }
-    Ok(Form {
-        file: file.ok_or_else(bad_request)?,
+    Ok(FormParts {
+        file,
         file_name,
         fields,
     })
