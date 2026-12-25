@@ -90,6 +90,12 @@ pub fn label_ids<'a>(
     let mut ids = LabelIds::default();
     for title in titles {
         ids.partners.extend(title.partner_id());
+        ids.partners.extend(
+            title
+                .installments()
+                .iter()
+                .filter_map(|installment| Some(installment.reimbursement()?.partner_id)),
+        );
         ids.categories.push(title.category_id());
         ids.plantings.extend(title.planting_id());
         ids.purchase_requests.extend(title.purchase_request_id());

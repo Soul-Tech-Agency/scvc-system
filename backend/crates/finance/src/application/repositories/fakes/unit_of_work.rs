@@ -9,6 +9,9 @@ use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
+use crate::application::repositories::traits::paid_by_other_repository::{
+    LABEL_GONE, LABEL_NAME_KEY,
+};
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
     WAIVER_LEVELING_CHANGED,
@@ -780,6 +783,31 @@ fn check_cards(state: &State, changes: &Changes) -> Result<(), RepositoryError> 
     Ok(())
 }
 
+fn check_labels(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for label in changes.paid_by_other.labels.iter().map(Stored::entity) {
+        if !label.is_removed()
+            && state.person_card_labels.iter().any(|stored| {
+                stored.id() != label.id()
+                    && stored.company_id() == label.company_id()
+                    && stored.name() == label.name()
+                    && !stored.is_removed()
+            })
+        {
+            return Err(RepositoryError::Conflict(LABEL_NAME_KEY.to_string()));
+        }
+    }
+    for used in &changes.paid_by_other.used {
+        if !state.person_card_labels.iter().any(|label| {
+            label.id() == used.label_id
+                && label.company_id() == used.company_id
+                && !label.is_removed()
+        }) {
+            return Err(RepositoryError::Conflict(LABEL_GONE.to_string()));
+        }
+    }
+    Ok(())
+}
+
 fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     let Some(closed) = closed_period(state, changes) else {
         return Ok(());
@@ -825,6 +853,12 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_cards(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
     check_versions!(state.cards, &changes.cards, "cards");
+    check_versions!(
+        state.person_card_labels,
+        &changes.paid_by_other.labels,
+        "card_labels"
+    );
+    check_labels(state, changes)?;
     check_versions!(state.titles, &changes.titles, "titles");
     check_versions!(state.transactions, &changes.transactions, "transactions");
     for change in &changes.transactions {
@@ -1196,6 +1230,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.purged_accounts.is_empty()
             || !changes.cards.is_empty()
             || !changes.card_marks.is_empty()
+            || !changes.paid_by_other.labels.is_empty()
             || !changes.transactions.is_empty()
             || !changes.categories.is_empty()
             || !changes.titles.is_empty()
@@ -1248,6 +1283,7 @@ impl UnitOfWork for FakeFinance {
             cards,
             card_marks,
             credit: _,
+            paid_by_other,
             transactions,
             categories,
             titles,
@@ -1400,6 +1436,8 @@ impl UnitOfWork for FakeFinance {
                 state.card_marks.push(mark);
             }
         }
+        apply_versioned!(state.person_card_labels, paid_by_other.labels);
+        state.label_uses.extend(paid_by_other.used);
         apply_versioned!(state.transactions, transactions);
         apply_plain!(state.categories, categories);
         apply_versioned!(state.titles, titles);

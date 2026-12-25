@@ -14,6 +14,7 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -181,11 +182,21 @@ impl UpdateTitleUseCase {
             if title.category_id() != stored.category_id()
                 || title.planting_id() != stored.planting_id()
             {
-                changes.periods = self
+                let settlements = self
                     .repositories
                     .settlements
                     .of_title(actor.company_id(), title.id())
-                    .await?
+                    .await?;
+                let offsets: Vec<Uuid> = settlements
+                    .iter()
+                    .filter_map(Settlement::offset_id)
+                    .collect();
+                let by_other = self
+                    .repositories
+                    .paid_by_other
+                    .labels_of(actor.company_id(), &offsets)
+                    .await?;
+                changes.periods = settlements
                     .iter()
                     .filter(|settlement| settlement.deleted_at().is_none())
                     .filter_map(|settlement| match settlement.account_id() {
@@ -194,9 +205,17 @@ impl UpdateTitleUseCase {
                             account_id,
                             settlement.settled_on(),
                         )),
-                        None => settlement.intercompany_payment_id().map(|_| {
-                            PeriodTouch::month(actor.company_id(), settlement.settled_on())
-                        }),
+                        None if settlement.intercompany_payment_id().is_some()
+                            || settlement
+                                .offset_id()
+                                .is_some_and(|id| by_other.contains_key(&id)) =>
+                        {
+                            Some(PeriodTouch::month(
+                                actor.company_id(),
+                                settlement.settled_on(),
+                            ))
+                        }
+                        None => None,
                     })
                     .collect();
             }

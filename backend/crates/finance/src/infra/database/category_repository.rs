@@ -308,7 +308,7 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(concat!(
+        let rows: Vec<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(concat!(
             "WITH ",
             expense_refunds!(),
             ", ",
@@ -349,7 +349,16 @@ impl CategoryRepository for PgCategoryRepository {
                         AND s.settled_on BETWEEN $2 AND $3
                         AND o.purpose IN ('not_charged', 'creditor_forgave',
                                           'intercompany_not_charged')), 0)::bigint
-                      AS not_charged
+                      AS not_charged,
+                    COALESCE((
+                      SELECT SUM(s.amount) FROM finance.titles t
+                      JOIN finance.settlements s ON s.title_id = t.id
+                      JOIN finance.offsets o
+                        ON o.id = s.offset_id AND o.company_id = s.company_id
+                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
+                        AND t.company_id = $1 AND s.company_id = $1
+                        AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
+                        AND o.purpose = 'paid_by_other'), 0)::bigint AS paid_by_other
              FROM finance.categories c
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
                AND ",
@@ -364,12 +373,15 @@ impl CategoryRepository for PgCategoryRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(category_id, due, done, not_charged)| CategoryTotals {
-                category_id,
-                due,
-                done,
-                not_charged,
-            })
+            .map(
+                |(category_id, due, done, not_charged, paid_by_other)| CategoryTotals {
+                    category_id,
+                    due,
+                    done,
+                    not_charged,
+                    paid_by_other,
+                },
+            )
             .collect())
     }
 }

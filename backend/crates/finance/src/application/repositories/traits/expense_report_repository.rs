@@ -15,6 +15,9 @@ pub struct ExpenseLine {
     pub payee_id: Option<Uuid>,
     pub paid: i64,
     pub offset_paid: i64,
+    /// ADR 0053 D9: the part of `paid` that went on someone else's card and is not paid back;
+    /// never in `offset_paid`.
+    pub paid_by_other: i64,
     pub due: i64,
     /// #140 A14: the live `creditor_forgave` settlements, never in `paid`.
     pub forgiven: i64,

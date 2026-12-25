@@ -1321,3 +1321,6 @@ async fn a_removed_card_takes_no_charge_and_no_refund_and_says_so_to_who_sees_it
         refused("card_removed")
     );
 }
+
+#[path = "paid_by_other_tests.rs"]
+mod paid_by_other_tests;

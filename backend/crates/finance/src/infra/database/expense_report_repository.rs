@@ -27,9 +27,12 @@ const SETTLEMENTS: &str = concat!(
     "), 0)::bigint,
             COALESCE(SUM(",
     settled_amount!(),
-    ") FILTER (WHERE s.kind = 'offset' AND ",
+    ") FILTER (WHERE s.kind = 'offset' AND o.purpose <> 'paid_by_other' AND ",
     is_charged!(),
     "), 0)::bigint,
+            COALESCE(SUM(",
+    settled_amount!(),
+    ") FILTER (WHERE o.purpose = 'paid_by_other'), 0)::bigint,
             COALESCE(SUM(",
     settled_amount!(),
     ")
@@ -78,6 +81,7 @@ pub(super) const INSTALLMENTS: &str = concat!(
 );
 
 type Key = (Uuid, bool, Option<Uuid>);
+type Sums = (i64, i64, i64, i64, i64);
 
 pub struct PgExpenseReportRepository {
     pool: PgPool,
@@ -97,20 +101,23 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
         range: ExpenseRange,
         with_due: bool,
     ) -> Result<Vec<ExpenseLine>, RepositoryError> {
-        let mut lines: BTreeMap<Key, (i64, i64, i64, i64)> = BTreeMap::new();
+        let mut lines: BTreeMap<Key, Sums> = BTreeMap::new();
         // `partner_id` is optional once #73 is merged: such a title goes to "Sem favorecido".
-        let settled: Vec<(Uuid, bool, Option<Uuid>, i64, i64, i64)> = sqlx::query_as(SETTLEMENTS)
-            .persistent(false)
-            .bind(company_id)
-            .bind(range.from)
-            .bind(range.to)
-            .fetch_all(&self.pool)
-            .await?;
-        for (category_id, payroll, payee_id, paid, offset_paid, forgiven) in settled {
+        let settled: Vec<(Uuid, bool, Option<Uuid>, i64, i64, i64, i64)> =
+            sqlx::query_as(SETTLEMENTS)
+                .persistent(false)
+                .bind(company_id)
+                .bind(range.from)
+                .bind(range.to)
+                .fetch_all(&self.pool)
+                .await?;
+        for (category_id, payroll, payee_id, paid, offset_paid, paid_by_other, forgiven) in settled
+        {
             let entry = lines.entry((category_id, payroll, payee_id)).or_default();
             entry.0 += paid;
             entry.1 += offset_paid;
             entry.3 += forgiven;
+            entry.4 += paid_by_other;
         }
         let manual: Vec<(Uuid, bool, i64)> = sqlx::query_as(TRANSACTIONS)
             .persistent(false)
@@ -147,7 +154,10 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
         Ok(lines
             .into_iter()
             .map(
-                |((category_id, payroll, payee_id), (paid, offset_paid, due, forgiven))| {
+                |(
+                    (category_id, payroll, payee_id),
+                    (paid, offset_paid, due, forgiven, paid_by_other),
+                )| {
                     ExpenseLine {
                         category_id,
                         payroll,
@@ -156,6 +166,7 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
                         offset_paid,
                         due,
                         forgiven,
+                        paid_by_other,
                     }
                 },
             )

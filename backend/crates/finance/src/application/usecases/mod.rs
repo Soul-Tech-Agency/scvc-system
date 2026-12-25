@@ -5,6 +5,7 @@ pub mod barter;
 pub mod board_price;
 pub mod brokerage;
 pub mod card;
+pub mod card_label;
 pub mod category;
 pub mod commercial;
 pub mod commission;
@@ -26,6 +27,7 @@ pub mod input_purchase;
 pub mod intercompany;
 pub mod movement;
 pub mod not_charged;
+pub mod paid_by_other;
 pub mod partner_contract;
 pub mod period_close;
 pub mod period_lock;
@@ -94,6 +96,9 @@ use crate::application::repositories::traits::freight_repository::FreightReposit
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::application::repositories::traits::paid_by_other_repository::{
+    OffsetLabel, PaidByOtherRepository,
+};
 use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
@@ -126,6 +131,7 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -134,6 +140,7 @@ pub struct Repositories {
     pub accounts: Arc<dyn AccountRepository>,
     pub cards: Arc<dyn CardRepository>,
     pub credit_cards: Arc<dyn CreditCardRepository>,
+    pub paid_by_other: Arc<dyn PaidByOtherRepository>,
     pub transactions: Arc<dyn TransactionRepository>,
     pub categories: Arc<dyn CategoryRepository>,
     pub titles: Arc<dyn TitleRepository>,
@@ -479,6 +486,7 @@ pub struct Labels {
     plantings: HashMap<Uuid, PlantingInfo>,
     purchase_requests: HashMap<Uuid, String>,
     offsets: HashMap<Uuid, Offset>,
+    offset_labels: HashMap<Uuid, OffsetLabel>,
     intercompany: HashMap<Uuid, PaymentView>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
@@ -620,6 +628,11 @@ impl Labels {
 
     pub fn offset(&self, id: Uuid) -> Option<&Offset> {
         self.offsets.get(&id)
+    }
+
+    /// Whose card an offset was paid with (ADR 0053 D9).
+    pub fn offset_label(&self, offset_id: Uuid) -> Option<&OffsetLabel> {
+        self.offset_labels.get(&offset_id)
     }
 
     pub fn member(&self, id: Uuid) -> Option<&str> {
@@ -911,6 +924,18 @@ pub async fn load_labels(
             .await?
         {
             labels.offsets.insert(offset.id(), offset);
+        }
+        let by_other: Vec<Uuid> = labels
+            .offsets
+            .values()
+            .filter(|offset| offset.purpose() == OffsetPurpose::PaidByOther)
+            .map(Offset::id)
+            .collect();
+        if !by_other.is_empty() {
+            labels.offset_labels = repositories
+                .paid_by_other
+                .labels_of(company_id, &by_other)
+                .await?;
         }
     }
     let payment_ids = unique(ids.intercompany_payments);

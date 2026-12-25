@@ -4,6 +4,7 @@ mod board_price;
 mod card;
 mod card_bill;
 mod card_entry;
+mod card_label;
 mod category;
 mod commission;
 mod common;
@@ -21,6 +22,7 @@ mod harvest_position;
 mod input_purchase;
 mod intercompany;
 mod not_charged;
+mod paid_by_other;
 mod partner_contract;
 mod partner_contract_attachment;
 mod payable;
@@ -125,6 +127,19 @@ pub fn router(
         .route(
             "/cards/{id}",
             get(card::get).patch(card::update).delete(card::remove),
+        )
+        .route(
+            "/card-labels",
+            post(card_label::register).get(card_label::list),
+        )
+        .route(
+            "/card-labels/{id}",
+            patch(card_label::update).delete(card_label::remove),
+        )
+        .route("/titles/{id}/paid-by-other", post(paid_by_other::register))
+        .route(
+            "/titles/{id}/paid-by-other/{number}",
+            delete(paid_by_other::undo),
         )
         .route("/cards/{id}/bills", get(card_bill::list))
         .route("/cards/{id}/purchase-bills", get(card_bill::purchase_bills))
@@ -843,6 +858,12 @@ pub struct StatementsApiDoc;
         card_entry::move_entry,
         card_entry::remove,
         card_entry::carry,
+        card_label::list,
+        card_label::register,
+        card_label::update,
+        card_label::remove,
+        paid_by_other::register,
+        paid_by_other::undo,
         payable::list,
         transaction::register,
         transaction::list,
@@ -1079,6 +1100,16 @@ pub struct StatementsApiDoc;
         card_entry::CarryCardBillBody,
         card_entry::CardEntryData,
         card_entry::CardEntryBody,
+        card_label::RegisterCardLabelBody,
+        card_label::UpdateCardLabelBody,
+        card_label::CardLabelData,
+        card_label::CardLabelBody,
+        card_label::CardLabelListBody,
+        paid_by_other::RegisterPaidByOtherBody,
+        paid_by_other::PaidByOtherData,
+        paid_by_other::PaidByOtherBody,
+        title::InstallmentReimbursementData,
+        settlement::SettlementCardLabelData,
         payable::PayableData,
         payable::PayableListBody,
         common::PaymentCardData,

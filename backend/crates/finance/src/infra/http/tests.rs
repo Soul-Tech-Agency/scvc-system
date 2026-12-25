@@ -1881,18 +1881,18 @@ async fn the_expense_report_answers_amounts_by_permission(pool: PgPool) {
     assert_eq!(owner["compared_until"], Value::Null);
     assert_eq!(
         owner["total"],
-        json!({ "paid": 25_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0 })
+        json!({ "paid": 25_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0 })
     );
     assert_eq!(
         owner["categories"],
         json!([{
             "category_id": energy, "category_name": "Energia", "removed": false,
-            "paid": 20_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0
+            "paid": 20_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0
         }])
     );
     assert_eq!(
         owner["personnel"],
-        json!({ "paid": 5_000, "due": 0, "previous_paid": 0, "year_before_paid": 0, "offset_paid": 0 })
+        json!({ "paid": 5_000, "due": 0, "previous_paid": 0, "year_before_paid": 0, "offset_paid": 0, "paid_by_other": 0 })
     );
     assert_eq!(
         owner["outside"],

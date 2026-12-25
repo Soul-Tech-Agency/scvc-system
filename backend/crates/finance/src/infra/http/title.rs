@@ -100,6 +100,18 @@ pub struct InstallmentData {
     #[schema(example = "open")]
     status: String,
     overdue: bool,
+    /// Who paid it and will be paid back: `open` is owed to them (ADR 0053)
+    #[schema(required = true)]
+    reimbursement: Option<InstallmentReimbursementData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstallmentReimbursementData {
+    partner_id: Uuid,
+    #[schema(required = true, example = "Pessoa Exemplo")]
+    partner_name: Option<String>,
+    /// The day the person paid
+    paid_on: NaiveDate,
 }
 
 /// ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).
@@ -264,7 +276,7 @@ impl TitleData {
             open_amount: title.open_amount(),
             status: status.to_string(),
             overdue: title.is_overdue(today),
-            has_settlements: title.has_settlements(),
+            has_settlements: title.settled() > 0,
             next_due_on: title.next_due_on(),
             version: title.version(),
             installments: title
@@ -283,6 +295,13 @@ impl TitleData {
                         open: installment.open(),
                         status: installment.status().as_str().to_string(),
                         overdue: installment.is_overdue(today),
+                        reimbursement: installment.reimbursement().map(|owed| {
+                            InstallmentReimbursementData {
+                                partner_id: owed.partner_id,
+                                partner_name: labels.partner(owed.partner_id).map(str::to_string),
+                                paid_on: owed.paid_on,
+                            }
+                        }),
                     }
                 })
                 .collect(),

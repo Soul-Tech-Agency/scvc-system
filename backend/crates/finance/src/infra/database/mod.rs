@@ -30,6 +30,7 @@ pub mod installment_backfill;
 pub mod intercompany_repository;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
+pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod payroll_queries;
@@ -73,6 +74,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         accounts: Arc::new(account_repository::PgAccountRepository::new(pool.clone())),
         cards: Arc::new(card_repository::PgCardRepository::new(pool.clone())),
         credit_cards: Arc::new(credit_card_repository::PgCreditCardRepository::new(
+            pool.clone(),
+        )),
+        paid_by_other: Arc::new(paid_by_other_repository::PgPaidByOtherRepository::new(
             pool.clone(),
         )),
         transactions: Arc::new(transaction_repository::PgTransactionRepository::new(
@@ -188,6 +192,8 @@ mod card_bill_guard_tests;
 #[cfg(test)]
 mod card_bill_migration_tests;
 #[cfg(test)]
+mod card_label_migration_tests;
+#[cfg(test)]
 mod card_tests;
 #[cfg(test)]
 mod competence_tests;
@@ -270,7 +276,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 16] = [
+    const LATEST: [(&str, &str, &str); 17] = [
         (
             "20261202100000",
             include_str!(
@@ -382,6 +388,15 @@ pub(crate) mod testing {
             "20261226100300",
             include_str!("../../../migrations/20261226100300_add_expense_refunds.up.sql"),
             include_str!("../../../migrations/20261226100300_add_expense_refunds.down.sql"),
+        ),
+        (
+            "20261226100400",
+            include_str!(
+                "../../../migrations/20261226100400_add_card_labels_and_reimbursements.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261226100400_add_card_labels_and_reimbursements.down.sql"
+            ),
         ),
     ];
 

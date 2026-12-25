@@ -22,6 +22,7 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
+pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod period_close_repository;
@@ -95,6 +96,9 @@ pub struct State {
     pub cards: Vec<Card>,
     /// The marks of ADR 0053 D3, one by transaction.
     pub card_marks: Vec<crate::application::repositories::traits::unit_of_work::CardMark>,
+    pub person_card_labels: Vec<crate::enterprise::entities::person_card_label::PersonCardLabel>,
+    pub label_uses:
+        Vec<crate::application::repositories::traits::paid_by_other_repository::LabelUse>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
     pub titles: Vec<Title>,
