@@ -184,7 +184,14 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          split_names=(router::tests::qa_ router::tests::printable_forms router::tests::negative_manual)
+          set -o pipefail
+          split_names=(
+            router::tests::qa_
+            router::tests::printable_forms
+            router::tests::negative_manual
+            router::tests::a_purge_or_closed_operation_is_never_registered_in_a_confirmation
+            router::tests::every_purge_and_closed_route_refuses_a_full_owner_token_with_or_without_a_confirmation
+          )
           all="$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name')"
           targets=()
           for package in $all; do
@@ -195,6 +202,10 @@ jobs:
             esac
             if [[ " $parts " == *" $PART "* ]]; then targets+=(-p "$package"); fi
           done
+          if [ "${#targets[@]}" = 0 ]; then
+            echo "::error::Part $PART has no crate: cargo test would run another part's tests."
+            exit 1
+          fi
           names=()
           case "$PART" in
             app-1) names=("${split_names[@]}") ;;
