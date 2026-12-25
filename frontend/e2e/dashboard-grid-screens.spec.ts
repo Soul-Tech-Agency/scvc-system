@@ -256,4 +256,30 @@ test.describe("the dashboard's grid (G3a)", () => {
       await expect(dialog.locator("[data-card-needs]")).toHaveText("−R$\u00a090.071.992.547.409,90/sc");
     });
   }
+
+  test("never paints a number cut while the page gets narrower", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const value = aValue({ id: cardId(1), value: "-123456789.10" });
+    await open(page, [aCard(1, { title: "Saldo", grid: { x: 0, y: 0, w: 4, h: 2 } })], undefined, [value]);
+    const number = page.locator("section[data-narrow] [data-card-needs]");
+    await expect(number).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const painted = await number.evaluateHandle((element) => {
+      const seen = { excess: 0, widths: [] as number[] };
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        seen.excess = Math.max(seen.excess, element.scrollWidth - element.clientWidth);
+        if (seen.widths.at(-1) !== element.clientWidth) seen.widths.push(element.clientWidth);
+      };
+      const look = () => {
+        port2.postMessage(null);
+        requestAnimationFrame(look);
+      };
+      look();
+      return seen;
+    });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect.poll(async () => (await painted.jsonValue()).widths.length).toBeGreaterThan(1);
+    expect((await painted.jsonValue()).excess).toBeLessThanOrEqual(0);
+  });
 });

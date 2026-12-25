@@ -4,10 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 
-import type { ChartId } from "../api/chart-types";
-import { CHART_DEFINITIONS } from "../lib/chart-model";
+import type { BarsChart, BarsChartId, ColumnsChartId } from "../api/chart-types";
 import type { Place } from "../lib/grid/geometry";
-import { aChartCard, aChartValue, columnsChart, months, SAMPLE_CHARTS } from "../test/chart-factories";
+import {
+  aChartCard,
+  aChartValue,
+  barsChart,
+  columnsChart,
+  months,
+  SAMPLE_BARS,
+  SAMPLE_CHARTS,
+} from "../test/chart-factories";
 import { ChartCard, type ChartCardProps } from "./chart-card";
 
 const place = (w: number, h: number): Place => ({ x: 0, y: 0, w, h });
@@ -16,7 +23,7 @@ const MEDIUM = place(6, 4);
 const LARGE = place(8, 6);
 const SEE_ALL = "Ver tudo: Meu gráfico";
 
-function show(chart: ChartId, change: Partial<ChartCardProps> = {}) {
+function show(chart: ColumnsChartId, change: Partial<ChartCardProps> = {}) {
   return render(
     <ChartCard card={aChartCard(chart)} place={MEDIUM} value={aChartValue(SAMPLE_CHARTS[chart])} {...change} />,
   );
@@ -75,6 +82,27 @@ describe("the values of a chart", () => {
     expect(screen.getAllByText("Valor grande demais para mostrar.")).toHaveLength(2);
   });
 
+  it("draws a month too large to calculate unlike a month without an account", () => {
+    const chart = columnsChart(months("2026-07", 6), [["balance", [null, "1.00", "1.00", "1.00", "1.00", "1.00"]]]);
+    chart.series[0].points[2] = { value: null, reason: "too_large" };
+    show("account_balance_by_month", { value: aChartValue(chart) });
+    const plot = slots("chart-plot")[0] as HTMLElement;
+    expect(within(plot).getAllByText("—")).toHaveLength(1);
+    expect(slots("chart-too-large")).toHaveLength(1);
+  });
+
+  it("gives a tiny value a column of its own, down when it is negative", () => {
+    const values = ["900000000.00", "0.01", "-0.01", "0.00", "1.00", "1.00"];
+    show("money_left_by_month", { value: aChartValue(columnsChart(months("2026-07", 6), [["left", values]])) });
+    const drawn = [...slots("chart-column")] as HTMLElement[];
+    expect(drawn).toHaveLength(5);
+    drawn.forEach((column) => expect(column).toHaveClass("min-h-1.5"));
+    expect(drawn[1].style.bottom).not.toBe("");
+    expect(drawn[2].style.top).not.toBe("");
+    expect(Number.parseFloat(drawn[2].style.top)).toBeLessThan(90);
+    expect(slots("chart-zero")).toHaveLength(1);
+  });
+
   it("draws negative values under the zero line and writes the sign", () => {
     show("money_left_by_month");
     expect(cells(screen.getAllByRole("row")[3])).toEqual(["−R$ 114.750,25"]);
@@ -101,9 +129,24 @@ describe("the small model", () => {
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("A receberR$ 12.400,00");
   });
 
-  it("keeps the notice of the payroll left out", () => {
+  it.each([SMALL, MEDIUM, LARGE])("keeps the notice of the payroll left out above the drawing", (size) => {
+    show("expenses_by_month", { place: size });
+    const notice = screen.getByText("Sem os gastos com pessoal: você não tem permissão para ver.");
+    expect(notice.compareDocumentPosition(slots("chart-plot")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("says which account it is of", () => {
+    const ready = { chart: "money_in_and_out" as const, options: { months: 6, account_id: "a" } };
+    const card = aChartCard("money_in_and_out", { ready });
+    const { rerender } = show("money_in_and_out", { card, place: SMALL, names: { account: "Banco Exemplo" } });
+    expect(screen.getByText("Conta: Banco Exemplo")).toBeInTheDocument();
+    const value = aChartValue(SAMPLE_CHARTS.money_in_and_out);
+    rerender(<ChartCard card={card} place={SMALL} value={value} names={{ account: null }} />);
+    expect(screen.getByText("Conta: nome oculto")).toBeInTheDocument();
+  });
+
+  it("names the only series with its month", () => {
     show("expenses_by_month", { place: SMALL });
-    expect(screen.getByText("Sem os gastos com pessoal: você não tem permissão para ver.")).toBeInTheDocument();
     expect(screen.getByText("Despesas pagas · dez/26 (em andamento)")).toBeInTheDocument();
   });
 });
@@ -137,7 +180,7 @@ describe("the states of a chart", () => {
     expect(screen.getByRole("region", { name: "Meu gráfico" })).toHaveAttribute("aria-busy", "true");
   });
 
-  it.each(Object.keys(CHART_DEFINITIONS) as ChartId[])("writes the empty text of %s instead of a drawing", (id) => {
+  it.each(Object.keys(SAMPLE_CHARTS) as ColumnsChartId[])("writes the empty text of %s instead of a drawing", (id) => {
     show(id, { value: aChartValue({ ...SAMPLE_CHARTS[id], empty: true }) });
     expect(screen.getByText(/^Nenhuma |^Nada /)).toBeInTheDocument();
     expect(slots("chart-plot")).toHaveLength(0);
@@ -150,10 +193,10 @@ describe("the states of a chart", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("offers to edit when the account is gone", () => {
-    show("money_in_and_out", { value: aChartValue(null, { state: "unavailable", unit: null }), canEdit: true });
+  it("doesn't lead to the number's editor when the account is gone", () => {
+    show("money_in_and_out", { value: aChartValue(null, { state: "unavailable", unit: null }) });
     expect(screen.getByText("Este registro não existe mais. Edite o card.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Editar card" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -171,4 +214,134 @@ describe("the states of a chart", () => {
     show("money_in_and_out", { value: aChartValue(SAMPLE_CHARTS.expected_cash) });
     expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
   });
+});
+
+const BARS = place(6, 5);
+
+function showBars(chart: BarsChartId, change: Partial<BarsChart> = {}, props: Partial<ChartCardProps> = {}) {
+  const value = aChartValue({ ...SAMPLE_BARS[chart], ...change });
+  return render(<ChartCard card={aChartCard(chart)} place={BARS} value={value} {...props} />);
+}
+
+const items = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+
+describe("Barras", () => {
+  it("writes every bar, the rest as a sum of categories, and the total", async () => {
+    showBars("expenses_by_category");
+    expect(screen.getByText("Este mês: dezembro de 2026")).toBeInTheDocument();
+    expect(items()).toEqual([
+      "PessoalR$ 84.200,00",
+      "Óleo dieselR$ 41.870,55",
+      "FretesR$ 28.300,00",
+      "Manutenção de máquinasR$ 19.640,10",
+      "Energia elétricaR$ 12.480,32",
+      "SecagemR$ 9.310,00",
+      "SegurosR$ 6.200,00",
+      "Outros (5 categorias)R$ 10.570,18",
+    ]);
+    expect(screen.getByText("Total").parentElement).toHaveTextContent("TotalR$ 212.571,15");
+    expect(screen.queryByRole("button", { name: SEE_ALL })).not.toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("draws a negative value on the other side of zero, and zero as a line", () => {
+    showBars("balance_by_account");
+    expect(items()[2]).toBe("Caixa da fazenda−R$ 35.780,00");
+    const [positive, , negative] = slots("chart-bar") as NodeListOf<HTMLElement>;
+    expect(positive.style.left).not.toBe("");
+    expect(negative.style.right).not.toBe("");
+    expect(slots("chart-zero")).toHaveLength(1);
+  });
+
+  it("gives a tiny value a bar of its own, unlike zero", () => {
+    const bars = barsChart([["Banco", "900000000.00"], ["Caixa", "-0.01"], ["Outra", "0.00"]]).bars;
+    showBars("balance_by_account", { bars });
+    const [, tiny] = slots("chart-bar") as NodeListOf<HTMLElement>;
+    expect(tiny).toHaveClass("min-w-1.5");
+    expect(Number.parseFloat(tiny.style.right)).toBeLessThan(90);
+    expect(slots("chart-zero")).toHaveLength(1);
+  });
+
+  it("draws a single bar whole", () => {
+    showBars("payable_by_supplier");
+    const [bar] = slots("chart-bar") as NodeListOf<HTMLElement>;
+    expect(items()).toEqual(["Posto ModeloR$ 64.380,00"]);
+    expect(bar.style.width).toBe("100%");
+  });
+
+  it("keeps equal names apart and explains a hidden name", () => {
+    showBars("receivable_by_client");
+    expect(items()).toEqual([
+      "Cliente ExemploR$ 96.210,00",
+      "Cliente ExemploR$ 42.000,00",
+      "Sem cliente informadoR$ 8.000,00",
+      "Nome ocultoR$ 500,00",
+    ]);
+    expect(screen.getByText(/^Você não tem permissão para ver este nome\./)).toBeInTheDocument();
+  });
+
+  it.each([BARS, SMALL])("names the total without people's pay and says why above the bars", (size) => {
+    const { bars } = SAMPLE_BARS.expenses_by_category;
+    const total = { kind: "without_personnel", value: "128371.15" } as const;
+    showBars("expenses_by_category", { bars: bars.slice(1), total, notes: ["payroll_hidden"] }, { place: size });
+    expect(screen.getByText("Total sem pessoal").parentElement).toHaveTextContent("R$ 128.371,15");
+    const notice = screen.getByText("Sem os gastos com pessoal: você não tem permissão para ver.");
+    expect(notice.compareDocumentPosition(screen.getAllByRole("listitem")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByText("Pessoal")).not.toBeInTheDocument();
+  });
+
+  it("shows no amount when the pay comes with the notice that it is hidden", () => {
+    showBars("expenses_by_category", { notes: ["payroll_hidden"] });
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
+    expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
+  });
+});
+
+describe("Maiores", () => {
+  it("shows three bars, the total and how many more, with no amount, and reads the others out", async () => {
+    showBars("expenses_by_category", {}, { place: SMALL });
+    const others = screen.getByText("Mais 9", { selector: "li" });
+    expect(within(others).getByRole("list")).toHaveClass("sr-only");
+    expect(within(others).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Manutenção de máquinas R$ 19.640,10",
+      "Energia elétrica R$ 12.480,32",
+      "Secagem R$ 9.310,00",
+      "Seguros R$ 6.200,00",
+      "Outros (5 categorias) R$ 10.570,18",
+    ]);
+    expect(items().slice(0, 3)).toEqual(["PessoalR$ 84.200,00", "Óleo dieselR$ 41.870,55", "FretesR$ 28.300,00"]);
+    expect(screen.getByText("Total").parentElement).toHaveTextContent("TotalR$ 212.571,15");
+    expect(slots("chart-bar")).toHaveLength(0);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("doesn't say that there is more when there isn't", () => {
+    showBars("paid_by_supplier", {}, { place: SMALL });
+    expect(screen.queryByText(/^Mais /)).not.toBeInTheDocument();
+  });
+
+  it("opens every bar in Ver tudo, with a long name whole", async () => {
+    const user = userEvent.setup();
+    const name = "Cooperativa Agroindustrial Exemplo dos Produtores de Grãos do Norte";
+    showBars("paid_by_supplier", { bars: barsChart([[name, "1.00"]]).bars }, { place: SMALL });
+    await user.click(screen.getByRole("button", { name: SEE_ALL }));
+    const dialog = screen.getByRole("dialog", { name: "Meu gráfico" });
+    expect(within(dialog).getByText(name)).not.toHaveAttribute("data-card-clamp");
+    expect(slots("chart-bar")).toHaveLength(1);
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+  });
+});
+
+describe("the empty chart in bars", () => {
+  it.each(Object.keys(SAMPLE_BARS) as BarsChartId[])("writes the empty text of %s", (id) => {
+    showBars(id, { bars: [], total: null, rest: null, empty: true });
+    expect(screen.getByText(/^Nenhuma |^Nada /)).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+});
+
+it("doesn't wait for a chart this version doesn't know", () => {
+  const card = aChartCard("money_in_and_out", { ready: { chart: "stock_by_product" as never, options: {} } });
+  render(<ChartCard card={card} place={SMALL} />);
+  expect(screen.getByText(/versão mais nova do sistema/)).toBeInTheDocument();
 });

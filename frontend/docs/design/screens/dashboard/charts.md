@@ -1,19 +1,20 @@
-# Money charts by month
+# Money charts
 
-**Not a route.** The body of a chart card on the grid (`card.md` has the frame, the states and "Ver tudo"). **Backlog:** #80 G8. Rules: `docs/product/features/custom-dashboard-grid.md` ("Models by size", AC-97, AC-98), `docs/product/features/custom-dashboard.md` (AC-30 to AC-48) and `docs/adr/0030-custom-dashboard.md` (D13).
+**Not a route.** The body of a chart card on the grid (`card.md` has the frame, the states and "Ver tudo"). **Backlog:** #80 G8 (by month) and G9 (bars). Rules: `docs/product/features/custom-dashboard-grid.md` ("Models by size", AC-97, AC-98), `docs/product/features/custom-dashboard.md` (AC-30 to AC-48) and `docs/adr/0030-custom-dashboard.md` (D13).
 
-The component takes the answer of `POST /dashboard/charts/preview` and the cells of the card. It is not on the page yet. Bars ("Maiores", "Barras") are G9.
+The component takes the answer of `POST /dashboard/charts/preview` and the cells of the card. It is not on the page yet.
 
 ## Models
 
 | Model | From | Shows, in this order |
 |---|---|---|
-| Resumido (`chart_small`) | 4 × 3 | the month, the value of each series, "Sem os gastos com pessoal…" when the answer has it, small columns |
+| Resumido (`chart_small`) | 4 × 3 | the account when the chart is of one, the month, the value of each series, small columns |
 | Gráfico (`chart`) | 6 × 4; more than 8 columns need 8 of width | account and months, names of the series, columns with the scale and the months, notes |
 | Gráfico e tabela (`chart_table`) | 8 × 6 | account and months, columns, table, notes; from 560 px inside the card the table goes beside the columns |
 
 - The richest model that fits, or the member's choice while it fits. A name this version does not know is automatic. Below 1024 px the card keeps the model of its cells and grows.
 - The month of "Resumido" is the one in progress; in a chart of what falls due, the first month; in "Contas vencidas por atraso", the first column ("Até 30 dias").
+- "Sem os gastos com pessoal: você não tem permissão para ver." is above the columns in every model, never only in "Ver tudo".
 - "Resumido" and "Gráfico" always offer "Ver tudo": columns, table and notes. "Gráfico e tabela" offers it only when something does not fit.
 
 ## Drawing
@@ -21,8 +22,29 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 - Plain HTML and CSS, `aria-hidden`, no animation. The first series is solid (`--chart-1`), the second hatched with a border (`--chart-2`): color is never the only difference.
 - The scale ends at a round number and always has zero. Negative values go down from the zero line and are written with the minus sign.
 - **Zero** is a thin line on the zero line and "R$ 0,00" in the table. **A missing month** is "—" in the drawing, and "—" with its reason in the table.
+- **A month too large to calculate** is the `TriangleAlert` icon in the drawing, and its sentence in the table.
+- A value that is not zero always has a column of at least 6 px, on its side of the zero line, and a side with values has at least an eighth of the other.
+- Where 12 names of months do not fit side by side, one in two or one in four shows, the last always. The table has them all.
 - The month in progress has a muted background, a bold name and "(em andamento)" in the table.
 - Every number written comes from the answer. Only the heights and the ends of the scale are calculated on the screen.
+
+## Bars (G9)
+
+By category, account and person. The answer has at most eight bars, already ranked, with "Outros" and the total summed by the server.
+
+| Model | From | Shows, in this order |
+|---|---|---|
+| Maiores (`bars_top`) | 4 × 3 | period, the first three bars in words, "Mais {n}", the total |
+| Barras (`bars`) | 6 × 5 | period, every bar with its value, "Outros ({n} categorias)", the total, notes |
+
+- "Mais {n}" counts the bars not shown, those inside "Outros" included, and has no amount. A screen reader reads each of them there. "Maiores" always offers "Ver tudo".
+- "Outros" is gray and its name says how many it adds.
+- From 480 px inside the card, name, bar and value share a line, and every bar starts and ends at the same place. Below it, the bar goes under the name.
+- A long name shows one line on the grid, and "Ver tudo" shows it whole. A screen reader always reads it whole. Equal names stay separate.
+- A name the member cannot see is "Nome oculto", with the reason below the bars.
+- A negative value goes to the other side of zero. Zero is a thin line; any other value has at least 6 px.
+- **People's pay.** "Sem os gastos com pessoal…" is above the bars and the total is "Total sem pessoal". An answer that has a bar of pay together with that notice, or in any chart but "Despesas por categoria", is not drawn.
+- An answer with bars left out of a total is not drawn: no money chart has them.
 
 ## Accessibility
 
@@ -35,4 +57,10 @@ The table of values is always there for a screen reader, after one sentence abou
 | Resumido, one series | {série} · {mês}, as in "Sobra · dez/26 (em andamento)" |
 | Category whose kind cannot be read | Valor |
 | Nothing in "Caixa previsto por mês" or in a category | Nada neste período. |
-| Account or category gone | Este registro não existe mais. Edite o card. |
+| Account or category gone; no button until the panel of a chart exists | Este registro não existe mais. Edite o card. |
+| Account whose name the member cannot see | Conta: nome oculto |
+| Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
+| Bars by client without one | Sem cliente informado |
+| Bar whose name the member cannot see | Nome oculto · Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. |
+| Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
+| Sentence for the screen reader, bars | {título}, {período ou hoje}. Os valores estão na lista abaixo. |

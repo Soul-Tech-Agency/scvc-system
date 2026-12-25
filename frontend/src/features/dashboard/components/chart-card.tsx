@@ -7,17 +7,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 import type { ChartCard as Card, ChartData, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
-import { chartModel, currentColumn, type ChartModel } from "../lib/chart-model";
-import { chartSentence, chartSubtitle, columnName, missingText, seriesName } from "../lib/chart-text";
+import { chartModel, currentColumn, isKnownChart, type ChartModel } from "../lib/chart-model";
+import { accountName, chartSentence, chartSubtitle, columnName, missingText, seriesName } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import type { Place } from "../lib/grid/geometry";
 import { isKnownChartValue } from "../lib/known-chart";
-import { BUSY, CARD, CHART, CHART_NOTES, EMPTY_CHARTS } from "../lib/texts";
+import { BUSY, CARD, CHART, EMPTY_CHARTS } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 import { CardFrame } from "./card-frame";
 import { FigureLine, FigureNumber } from "./card-value";
 import { BarsWhole, PeriodLine, TopBars } from "./chart-bars";
-import { ChartLine, ChartNotes, type Drawn } from "./chart-lines";
+import { ChartLine, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
 import { ChartPlot, Swatch } from "./chart-plot";
 import { ChartTable } from "./chart-table";
 import { stateAction, StateLines } from "./dashboard-card";
@@ -74,15 +74,21 @@ function SmallChart(drawn: DrawnColumns) {
     );
     return <FigureLine key={key} name={label} figure={figure} />;
   });
+  const account = accountName(card.ready, names);
   return (
     <>
+      {account ? (
+        <p data-card-item="" data-card-clamp="" className="text-sm wrap-anywhere text-muted-foreground lg:line-clamp-1">
+          {account}
+        </p>
+      ) : null}
       <ChartLine>
         {isAlone ? `${seriesName(chart.series[0].key, names)} · ` : null}
         {columnName(column)}
         {column.in_progress ? ` ${CHART.inProgress}` : null}
       </ChartLine>
       <ul className="contents">{figures}</ul>
-      {chart.notes.includes("payroll_hidden") ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null}
+      <PayrollNotice notes={chart.notes} />
       <div
         data-card-item=""
         data-card-fill=""
@@ -114,6 +120,7 @@ function MediumChart(drawn: DrawnColumns) {
   return (
     <>
       <Subtitle {...drawn} />
+      <PayrollNotice notes={drawn.chart.notes} />
       <Legend {...drawn} />
       <div
         data-card-item=""
@@ -139,6 +146,7 @@ function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolea
         <p className="sr-only">{chartSentence(drawn.card, drawn.chart)}</p>
       </div>
       <Subtitle {...drawn} />
+      <PayrollNotice notes={drawn.chart.notes} />
       {isWide ? (
         <div data-card-item="" data-card-fill="" className={cn("flex gap-7 py-2", fills && "lg:grow")}>
           <div className="flex min-w-0 grow flex-col">
@@ -181,6 +189,7 @@ function DrawnChart({
 }
 
 function LoadingChart({ model }: { model: ChartModel | null }) {
+  const isSmall = model === "chart_small" || model === "bars_top";
   return (
     <div
       data-card-item=""
@@ -190,7 +199,7 @@ function LoadingChart({ model }: { model: ChartModel | null }) {
     >
       <p className="text-sm text-muted-foreground">{CHART.loading}</p>
       <Skeleton
-        className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", model === "chart_small" || model === "bars_top" ? "h-24" : "h-52")}
+        className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", isSmall ? "h-24" : "h-52")}
       />
     </div>
   );
@@ -206,7 +215,6 @@ export type ChartCardProps = {
   menu?: ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
-  canEdit?: boolean;
 };
 
 export function ChartCard({
@@ -219,18 +227,17 @@ export function ChartCard({
   menu,
   onRetry,
   retrying = false,
-  canEdit = false,
 }: ChartCardProps) {
-  const isKnown = value === undefined || isKnownChartValue(card, value);
+  const isKnown = isKnownChart(card.ready.chart) && (value === undefined || isKnownChartValue(card, value));
   const model = place && isKnown ? chartModel(place, card.ready, card.model) : null;
   const state = problem ? "failed" : value?.state;
   const chart = !problem && isKnown && state === "ok" ? value?.chart : null;
   const drawn = chart && !chart.empty ? { card, chart, names } : null;
 
   const body = () => {
+    if (!isKnown) return <UnsupportedBody />;
     if (problem) return <StateLines icon={TriangleAlert} main={problem === "busy" ? BUSY : CARD.failed} />;
     if (!value) return <LoadingChart model={model} />;
-    if (!isKnown) return <UnsupportedBody />;
     if (drawn) return <DrawnChart {...drawn} model={model} fills={place !== undefined} />;
     if (chart) {
       return (
@@ -241,6 +248,7 @@ export function ChartCard({
           ) : (
             <PeriodLine card={card} chart={chart} />
           )}
+          <PayrollNotice notes={chart.notes} />
           <ChartNotes card={card} chart={chart} names={names} />
         </>
       );
@@ -260,7 +268,7 @@ export function ChartCard({
       busy={retrying || (!value && !problem)}
       dimmed={dimmed}
       place={place}
-      action={state && isKnown ? stateAction(state, { card, canEdit, onRetry, retrying }) : null}
+      action={state && isKnown ? stateAction(state, { card, canEdit: false, onRetry, retrying }) : null}
       details={
         drawn
           ? {

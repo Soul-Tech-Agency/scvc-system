@@ -1,9 +1,14 @@
 import type {
+  BarName,
+  BarsChart,
+  BarsChartId,
   ChartCard,
   ChartColumn,
+  ChartData,
   ChartId,
   ChartValue,
   ColumnsChart,
+  ColumnsChartId,
   SeriesKey,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "../lib/chart-model";
@@ -12,7 +17,7 @@ import { aValue, cardId, IDS } from "./dashboard-factories";
 const DELAYS = ["30", "60", "90", "over_90"] as const;
 
 export function aChartCard(chart: ChartId, change: Partial<ChartCard> = {}): ChartCard {
-  const hasMonths = CHART_DEFINITIONS[chart].columns === null;
+  const definition = CHART_DEFINITIONS[chart];
   return {
     id: cardId(1),
     kind: "chart",
@@ -21,7 +26,8 @@ export function aChartCard(chart: ChartId, change: Partial<ChartCard> = {}): Cha
     ready: {
       chart,
       options: {
-        ...(hasMonths ? { months: 6 } : {}),
+        ...(definition.shape === "columns" && definition.columns === null ? { months: 6 } : {}),
+        ...(definition.shape === "bars" && definition.hasPeriod ? { period: "this_month" as const } : {}),
         ...(chart === "category_by_month" ? { category_id: IDS.gone } : {}),
       },
     },
@@ -60,7 +66,7 @@ export function columnsChart(
 const HALF_YEAR = months("2026-07", 6);
 const NEXT_MONTHS = months("2026-12", 6, false);
 
-export const SAMPLE_CHARTS: Record<ChartId, ColumnsChart> = {
+export const SAMPLE_CHARTS: Record<ColumnsChartId, ColumnsChart> = {
   money_in_and_out: columnsChart(
     HALF_YEAR,
     [
@@ -108,6 +114,88 @@ export const SAMPLE_CHARTS: Record<ChartId, ColumnsChart> = {
   ),
 };
 
-export function aChartValue(chart: ColumnsChart | null, change: Partial<ChartValue> = {}): ChartValue {
+export function barsChart(
+  bars: readonly (readonly [string | Extract<BarName, { code: string }>, string])[],
+  change: Partial<BarsChart> = {},
+): BarsChart {
+  return {
+    shape: "bars",
+    bars: bars.map(([name, value], index) => ({
+      key: `bar-${index}`,
+      name: typeof name === "string" ? { text: name } : name,
+      value,
+    })),
+    rest: null,
+    total: null,
+    period: null,
+    left_out: 0,
+    without_price: [],
+    notes: [],
+    empty: false,
+    ...change,
+  };
+}
+
+const DECEMBER = { from: "2026-12-01", to: "2026-12-31" };
+
+export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
+  expenses_by_category: barsChart(
+    [
+      [{ code: "personnel" }, "84200.00"],
+      ["Óleo diesel", "41870.55"],
+      ["Fretes", "28300.00"],
+      ["Manutenção de máquinas", "19640.10"],
+      ["Energia elétrica", "12480.32"],
+      ["Secagem", "9310.00"],
+      ["Seguros", "6200.00"],
+    ],
+    {
+      rest: { count: 5, value: "10570.18" },
+      total: { kind: "all", value: "212571.15" },
+      period: DECEMBER,
+      notes: ["grain_and_withheld_left_out", "offsets_included"],
+    },
+  ),
+  income_by_category: barsChart([["Venda de grãos", "210480.75"]], {
+    total: { kind: "all", value: "210480.75" },
+    period: DECEMBER,
+    notes: ["offsets_included"],
+  }),
+  balance_by_account: barsChart(
+    [
+      ["Banco Exemplo", "148200.55"],
+      ["Cooperativa Modelo", "52910.45"],
+      ["Caixa da fazenda", "-35780.00"],
+      ["Conta parada", "0.00"],
+    ],
+    { total: { kind: "all", value: "165331.00" } },
+  ),
+  paid_by_supplier: barsChart(
+    [
+      ["Posto Modelo", "41870.55"],
+      [{ code: "no_partner" }, "9310.00"],
+    ],
+    { total: { kind: "all", value: "51180.55" }, period: DECEMBER, notes: ["offsets_included"] },
+  ),
+  receivable_by_client: barsChart(
+    [
+      ["Cliente Exemplo", "96210.00"],
+      ["Cliente Exemplo", "42000.00"],
+      [{ code: "no_partner" }, "8000.00"],
+      [{ code: "hidden" }, "500.00"],
+    ],
+    { total: { kind: "all", value: "146710.00" }, notes: ["payroll_left_out"] },
+  ),
+  payable_by_supplier: barsChart([["Posto Modelo", "64380.00"]], {
+    total: { kind: "all", value: "64380.00" },
+    notes: ["payroll_left_out"],
+  }),
+  payable_by_category: barsChart([["Fretes", "64380.00"]], {
+    total: { kind: "all", value: "64380.00" },
+    notes: ["payroll_left_out"],
+  }),
+};
+
+export function aChartValue(chart: ChartData | null, change: Partial<ChartValue> = {}): ChartValue {
   return { ...aValue({ value: null }), chart, ...change };
 }

@@ -35,13 +35,19 @@ type Size = Pick<Place, "w" | "h">;
 const MANY_COLUMNS = 8;
 const WIDTH_FOR_MANY = 8;
 
+export function isKnownChart(chart: string): chart is ChartId {
+  return Object.hasOwn(CHART_DEFINITIONS, chart);
+}
+
 export function columnCount({ chart, options }: ChartCard["ready"]): number {
   const definition = CHART_DEFINITIONS[chart];
   return definition.shape === "columns" ? (definition.columns ?? options.months ?? 0) : 0;
 }
 
 function modelsThatFit({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] {
-  if (CHART_DEFINITIONS[ready.chart].shape === "bars") return w >= 6 && h >= 5 ? ["bars", "bars_top"] : ["bars_top"];
+  if (CHART_DEFINITIONS[ready.chart].shape === "bars") {
+    return w >= 6 && h >= 5 ? ["bars", "bars_top"] : ["bars_top"];
+  }
   const models: ChartModel[] = ["chart_small"];
   if (columnCount(ready) > MANY_COLUMNS && w < WIDTH_FOR_MANY) return models;
   if (w >= 6 && h >= 4) models.unshift("chart");

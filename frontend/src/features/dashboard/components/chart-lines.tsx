@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { ChartCard, ChartData, ChartNames } from "../api/chart-types";
 import { noteTexts } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
-import { CARD } from "../lib/texts";
+import { CARD, CHART_NOTES } from "../lib/texts";
 
 export type Drawn<Chart extends ChartData> = { card: ChartCard; chart: Chart; names: ChartNames };
 
@@ -18,8 +18,13 @@ export function ChartLine({ children }: { children: ReactNode }) {
   );
 }
 
+export function PayrollNotice({ notes }: Pick<ChartData, "notes">) {
+  return notes.includes("payroll_hidden") ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null;
+}
+
 export function ChartNotes({ card, chart, names }: Drawn<ChartData>) {
-  return noteTexts(chart, card, names).map((note) => <ChartLine key={note}>{note}</ChartLine>);
+  const notes = chart.notes.filter((note) => note !== "payroll_hidden");
+  return noteTexts({ ...chart, notes }, card, names).map((note) => <ChartLine key={note}>{note}</ChartLine>);
 }
 
 export function ChartMoney({ value }: { value: string }) {

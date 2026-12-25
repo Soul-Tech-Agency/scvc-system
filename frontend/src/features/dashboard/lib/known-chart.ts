@@ -1,7 +1,7 @@
 import { isYearMonth } from "@/lib/month";
 
 import type { BarNameCode, ChartCard, ChartColumn, ChartNote, ChartValue } from "../api/chart-types";
-import { CHART_DEFINITIONS, columnCount } from "./chart-model";
+import { CHART_DEFINITIONS, columnCount, isKnownChart } from "./chart-model";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
 import { CHART, CHART_NOTES } from "./texts";
 
@@ -84,7 +84,7 @@ function areBars({ ready }: ChartCard, chart: Fields, hasPeriod: boolean): boole
 
 export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean {
   const { state, unit, chart }: Fields = answer;
-  if (!Object.hasOwn(CHART_DEFINITIONS, card.ready.chart) || !isKnownEnvelope(answer)) return false;
+  if (!isKnownChart(card.ready.chart) || !isKnownEnvelope(answer)) return false;
   if (state !== "ok") return true;
   const definition = CHART_DEFINITIONS[card.ready.chart];
   return (

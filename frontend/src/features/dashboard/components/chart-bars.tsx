@@ -4,11 +4,12 @@ import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 import type { BarsChart, ChartCard } from "../api/chart-types";
+import { rangeOf } from "../lib/chart-scale";
 import { barName, chartSentence, periodText, restName } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
-import { CHART, CHART_NOTES } from "../lib/texts";
+import { CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
-import { ChartLine, ChartMoney, ChartNotes, type Drawn } from "./chart-lines";
+import { ChartLine, ChartMoney, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
 
 const IN_ONE_LINE = 480;
 const TOP = 3;
@@ -63,6 +64,7 @@ export function TopBars({ card, chart }: DrawnBars) {
         <p className="sr-only">{chartSentence(card, chart)}</p>
       </div>
       <PeriodLine card={card} chart={chart} />
+      <PayrollNotice notes={chart.notes} />
       <ul className="contents">
         {top.map(({ key, name, value }) => (
           <li key={key} data-card-item="" className="flex w-full shrink-0 flex-wrap gap-x-3 py-px text-sm">
@@ -83,11 +85,6 @@ export function TopBars({ card, chart }: DrawnBars) {
         ) : null}
       </ul>
       <Total total={chart.total} />
-      {chart.notes.includes("payroll_hidden") ? (
-        <p data-card-item="" className="text-xs text-muted-foreground">
-          {CHART_NOTES.payroll_hidden}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -103,7 +100,7 @@ function Bar({ value, high, low, isRest }: { value: number; high: number; low: n
       ) : (
         <span
           data-slot="chart-bar"
-          className={cn("absolute inset-y-0 min-w-0.5", color, value < 0 ? "rounded-l-[4px]" : "rounded-r-[4px]")}
+          className={cn("absolute inset-y-0 min-w-1.5", color, value < 0 ? "rounded-l-[4px]" : "rounded-r-[4px]")}
           style={{ width: percent(value), ...(value < 0 ? { right: percent(high) } : { left: percent(low) }) }}
         />
       )}
@@ -127,16 +124,16 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
   const { ref, width } = useWidth<HTMLDivElement>();
   const rows = rowsOf(card, chart);
   const sizes = rows.map(({ value }) => Number(value));
-  const high = Math.max(0, ...sizes);
-  const low = Math.min(0, ...sizes);
+  const { high, low } = rangeOf(sizes);
   const isOneLine = width !== null && width >= IN_ONE_LINE;
-  const columns = `minmax(0,2fr) minmax(0,3fr) ${widestText(rows.map(({ value }) => value))}ch`;
+  const columns = `minmax(0,2fr) minmax(0,3fr) ${widestText(rows.map(({ value }) => value)) + 1}ch`;
   return (
     <>
       <div ref={ref} className="relative">
         <p className="sr-only">{chartSentence(card, chart)}</p>
       </div>
       <PeriodLine card={card} chart={chart} />
+      <PayrollNotice notes={chart.notes} />
       <ul className="contents">
         {rows.map(({ key, name, value, isRest }, index) => {
           const bar = <Bar value={sizes[index]} high={high} low={low} isRest={isRest} />;
@@ -172,6 +169,9 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
         })}
       </ul>
       <Total total={chart.total} />
+      {chart.bars.some(({ name }) => "code" in name && name.code === "hidden") ? (
+        <ChartLine>{CHART.hiddenHelp}</ChartLine>
+      ) : null}
       <ChartNotes card={card} chart={chart} names={names} />
     </>
   );

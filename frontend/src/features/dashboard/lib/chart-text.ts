@@ -36,7 +36,7 @@ export function noteTexts({ notes, empty }: Pick<ChartData, "notes" | "empty">, 
     .filter((note) => !empty || LEFT_OUT.includes(note))
     .flatMap((note) => {
       if (note !== "offsets_included") return [CHART_NOTES[note]];
-      return kind ? [OFFSETS[kind]] : [];
+      return [OFFSETS[kind ?? "unknown"]];
     });
 }
 
@@ -85,12 +85,17 @@ export function restName(count: number, { ready }: ChartCard): string {
   return CHART.rest[definition.shape === "bars" ? definition.names : "categories"](count);
 }
 
+export function accountName({ options }: ChartCard["ready"], { account }: ChartNames): string | null {
+  if (!options.account_id || account === undefined) return null;
+  return WORDS.account(account ?? CHART.hiddenName);
+}
+
 export function chartSubtitle({ ready }: ChartCard, names: ChartNames): string | null {
   const { months, account_id: accountId } = ready.options;
   if (!months) return null;
   const definition = CHART_DEFINITIONS[ready.chart];
   const takesAccount = definition.shape === "columns" && definition.takesAccount;
-  const account = accountId ? names.account && WORDS.account(names.account) : WORDS.allAccounts;
+  const account = accountId ? accountName(ready, names) : WORDS.allAccounts;
   return [takesAccount ? account : null, CHART.months(months)]
     .filter(Boolean)
     .join(" · ");

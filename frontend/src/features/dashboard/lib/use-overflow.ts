@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 function isNarrow(number: HTMLElement): boolean {
   return number.clientWidth > 0 && number.clientWidth < Number(number.dataset.cardNeeds);
@@ -12,7 +13,7 @@ export function useWidth<T extends HTMLElement>() {
     if (!element) return;
     const measure = () => setWidth(element.clientWidth || null);
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

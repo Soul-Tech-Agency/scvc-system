@@ -1,10 +1,13 @@
+import { TriangleAlert } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
-import type { ChartColumn, ColumnsChart } from "../api/chart-types";
+import type { ChartColumn, ChartPoint, ColumnsChart } from "../api/chart-types";
 import { scaleOf, shortMoney } from "../lib/chart-scale";
 import { columnName, columnShortName } from "../lib/chart-text";
 
 const WIDER: Partial<Record<ChartColumn["kind"], string>> = { overdue: "1.75fr", later: "1.4fr" };
+const MANY_NAMES = 8;
 const FILLS = [
   "bg-chart-1",
   "border border-chart-2 bg-[repeating-linear-gradient(135deg,var(--chart-2)_0_2px,transparent_2px_5px)]",
@@ -14,11 +17,23 @@ export function Swatch({ index }: { index: number }) {
   return <span aria-hidden="true" className={cn("inline-block size-2.5 shrink-0 rounded-[3px]", FILLS[index])} />;
 }
 
-function Missing({ bottom }: { bottom: string }) {
+function Missing({ points, bottom }: { points: readonly ChartPoint[]; bottom: string }) {
+  const isTooLarge = points.some(({ reason }) => reason === "too_large");
   return (
-    <span className="absolute inset-x-0 text-center" style={{ bottom }}>
-      —
+    <span className="absolute inset-x-0 flex justify-center" style={{ bottom }}>
+      {isTooLarge ? <TriangleAlert data-slot="chart-too-large" className="mb-0.5 size-3 shrink-0" /> : "—"}
     </span>
+  );
+}
+
+function nameClass(columns: readonly ChartColumn[], index: number): string {
+  if (!columns.some(({ kind }) => kind === "month")) return "";
+  const fromEnd = columns.length - 1 - index;
+  const isMany = columns.length > MANY_NAMES;
+  return cn(
+    "flex justify-center whitespace-nowrap",
+    fromEnd % 2 === 1 && (isMany ? "@max-[24rem]:invisible" : "@max-[18rem]:invisible"),
+    fromEnd % 4 === 2 && (isMany ? "@max-[12rem]:invisible" : "@max-[9rem]:invisible"),
   );
 }
 
@@ -63,7 +78,7 @@ export function ChartPlot({
               )}
             >
               {values.every((points) => points[index] === null) ? (
-                <Missing bottom={percent(low)} />
+                <Missing points={chart.series.map(({ points }) => points[index])} bottom={percent(low)} />
               ) : (
                 values.map((points, series) => {
                   const value = points[index];
@@ -76,7 +91,7 @@ export function ChartPlot({
                       )}
                     >
                       {value === null ? (
-                        <Missing bottom={percent(low)} />
+                        <Missing points={[chart.series[series].points[index]]} bottom={percent(low)} />
                       ) : value === 0 ? (
                         <span
                           data-slot="chart-zero"
@@ -87,7 +102,7 @@ export function ChartPlot({
                         <span
                           data-slot="chart-column"
                           className={cn(
-                            "absolute inset-x-0",
+                            "absolute inset-x-0 min-h-1.5",
                             FILLS[series],
                             value < 0 ? "rounded-b-[4px]" : "rounded-t-[4px]",
                           )}
@@ -108,12 +123,20 @@ export function ChartPlot({
       </div>
       {bare || low === 0 ? null : <span>{shortMoney(low)}</span>}
       {bare ? null : (
-        <div className="grid text-center" style={columns}>
-          {chart.columns.map((column) => (
-            <span key={columnName(column)} className={cn(column.in_progress && "font-semibold text-foreground")}>
-              {columnShortName(column)}
-            </span>
-          ))}
+        <div className="@container">
+          <div data-slot="chart-names" className="grid text-center" style={columns}>
+            {chart.columns.map((column, index) => (
+              <span
+                key={columnName(column)}
+                className={cn(
+                  nameClass(chart.columns, index),
+                  column.in_progress && "font-semibold text-foreground",
+                )}
+              >
+                {columnShortName(column)}
+              </span>
+            ))}
+          </div>
         </div>
       )}
     </div>

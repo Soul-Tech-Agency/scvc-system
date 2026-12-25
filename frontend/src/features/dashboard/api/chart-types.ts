@@ -89,4 +89,4 @@ export type BarsChart = {
 export type ChartData = ColumnsChart | BarsChart;
 export type ChartValue = CardValue & { chart: ChartData | null };
 export type CategoryKind = "income" | "expense";
-export type ChartNames = { account?: string; categoryKind?: CategoryKind };
+export type ChartNames = { account?: string | null; categoryKind?: CategoryKind };
