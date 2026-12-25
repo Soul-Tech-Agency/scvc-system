@@ -117,7 +117,7 @@ test.describe("Estoque and the session", () => {
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1200");
     await page.getByRole("button", { name: "Registrar saída" }).click();
 
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    await expect(page.getByText(/^Não recebemos a resposta do servidor\./)).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("1200");
     await expect(page.getByRole("button", { name: "Registrar saída" })).toBeEnabled();
     await expect(page).toHaveURL(/\/estoque\/movimentos\/novo/);

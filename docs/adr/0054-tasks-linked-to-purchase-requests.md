@@ -199,7 +199,7 @@ No event, job, message or notification center: the counts are always right, even
 | S2 | `shared_kernel/docs/file-storage.md` | the media types; a file's name in the audit |
 | S3, S4 | `tasks/CLAUDE.md` (the only right from being someone; Pending 2), `docs/tasks.md`, `docs/integration.md`, `docs/observations.md` | the requester's right, the notice, area and responsibles no longer required; the new tables; the action on a task without area |
 
-**S1 is larger than its backend.** "Lançar despesa" from a bought request, with the form filled, is specified in #40 (its slice 2), and only `procurement`'s side of it is built: `finance` neither takes `purchase_request_id` nor publishes `PurchaseRequestExpenseChanged`, and no screen has it. S1 builds both: `finance`'s side as [purchase-request-expenses](../../backend/crates/finance/docs/purchase-request-expenses.md) says, with an additive migration of its own, and the screen once, for the task and for Pedidos de compra. The amount that fills the form is the quote's total, with the freight.
+**S1 is larger than its backend.** "Lançar despesa" from a bought request, with the form filled, is specified in #40 (its slice 2) and the API has it, but no screen has it yet: `purchase_request_id` is only in the frontend's generated `schema.ts`. S1 builds it once, for the task and for Pedidos de compra. The amount that fills the form is the quote's total, with the freight.
 
 ## D10. The state of the expense (approved by the user 2026-12-24)
 

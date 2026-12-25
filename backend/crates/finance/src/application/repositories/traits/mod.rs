@@ -39,3 +39,4 @@ pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
+pub mod write_idempotency_repository;

@@ -10,11 +10,15 @@ pub struct CompanyDataCounts {
     pub plantings: i64,
     pub applications: i64,
     pub harvest_records: i64,
+    pub write_idempotency: i64,
 }
 
 impl CompanyDataCounts {
     pub fn is_empty(&self) -> bool {
-        self.properties == 0 && self.fields == 0 && self.plantings == 0
+        self.properties == 0
+            && self.fields == 0
+            && self.plantings == 0
+            && self.write_idempotency == 0
     }
 }
 

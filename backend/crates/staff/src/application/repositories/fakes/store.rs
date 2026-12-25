@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -18,6 +19,7 @@ pub struct FakeStore {
     pub(super) employees: Mutex<Vec<Employee>>,
     pub(super) punches: Mutex<Vec<TimePunch>>,
     pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
+    pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,

@@ -33,6 +33,9 @@ import { PurchaseFormPage } from "./purchase-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
+
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -487,16 +490,14 @@ describe("Registrar compra: what the API refuses", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("toasts a server error and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error");
+  it("shows a server error as a lost answer and keeps what was typed", async () => {
     await submitWith(500, "internal", "Erro interno. Tente novamente.");
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
     expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveTextContent("João da Silva");
   });
 
-  it("toasts a lost connection and keeps what was typed", async () => {
-    const error = vi.spyOn(notify, "error");
+  it("shows a lost connection as a lost answer and keeps what was typed", async () => {
     setup();
     server.use(http.post("/purchases", () => Response.error()));
     renderPage(<PurchaseFormPage />);
@@ -504,9 +505,7 @@ describe("Registrar compra: what the API refuses", () => {
     await typeQuantity("200");
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.click(register());
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
-    );
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
   });
 

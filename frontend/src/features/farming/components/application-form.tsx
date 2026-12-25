@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, CircleAlert, Info, Plus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { parseAsInteger, parseAsString, useQueryState } from "nuqs";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -16,6 +15,7 @@ import {
 
 import { AreaInput, ECHO_DELAY_MS } from "@/components/shared/area-input";
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -61,12 +61,20 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import {
   harvestKeys,
@@ -98,8 +106,10 @@ import {
   type DoseUnit,
 } from "@/lib/units";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { useRegisterApplication } from "../api/applications";
+import { REGISTER_APPLICATION_PATH, useRegisterApplication } from "../api/applications";
 import { OPERATIONS, OPERATION_LABELS, REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "../lib/labels";
 import { FARMING_PATHS, applicationPath } from "../lib/paths";
 import {
@@ -178,6 +188,7 @@ const API_ERRORS: ApiErrorOptions<ApplicationFormInput> = {
     not_found: "none",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -778,7 +789,7 @@ function PickerStates() {
 }
 
 function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => applicationFormSchema(today), [today]);
@@ -788,6 +799,11 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
     defaultValues: defaultsOf(today, preset),
   });
   const register = useRegisterApplication();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_APPLICATION_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const [repeatAnother, setRepeatAnother] = useState(false);
+  const cleared = useRef("");
   const [, setEtapa] = useQueryState(
     "etapa",
     parseAsInteger.withOptions({ history: "push", scroll: false }),
@@ -797,6 +813,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
   const [status, setStatus] = useState("");
   const productNames = useRef(new Map<string, string>());
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
+  const canReadApplications = useCan("field_application:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadProducts = useCan("product:read");
@@ -871,17 +888,34 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
   ) => {
     setMissing(null);
     let id: string;
+    let alreadySaved: boolean;
     try {
-      id = (await register.mutateAsync(valid)).id;
+      const saved = await register.mutateAsync({ ...valid, answerLost: answerLost.current });
+      id = saved.application.id;
+      alreadySaved = saved.alreadySaved;
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       placeError(error);
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
-    notify.success(APPLICATION_FORM_TEXTS.done);
-    if (!context.another) {
+    answerLost.current = false;
+    setRepeatAnother(false);
+    outcome.saved(alreadySaved, APPLICATION_FORM_TEXTS.done);
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(FARMING_PATHS.applications);
+      return;
+    }
+    if (!context.another && !repeatAnother) {
       router.push(applicationPath(id));
       return;
     }
+    cleared.current = APPLICATION_FORM_TEXTS.anotherAnnouncement.replace(
+      APPLICATION_FORM_TEXTS.done,
+      alreadySaved ? ALREADY_SAVED_MESSAGE : APPLICATION_FORM_TEXTS.done,
+    );
     const current = form.getValues();
     form.reset({
       ...current,
@@ -1124,18 +1158,28 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
       title: APPLICATION_FORM_TEXTS.stepProducts,
       fields: ["doseAreaUnit", "items"],
       render: () => (
-        <ItemsField
-          form={form}
-          missing={missing}
-          onRefresh={refreshPickers}
-          planting={planting}
-          productNames={productNames}
-          onChangeArea={() => {
-            setDetailsOpen(true);
-            void setEtapa(1);
-            window.setTimeout(() => form.setFocus("appliedArea"), 100);
-          }}
-        />
+        <>
+          <EarlierRecordActions
+            href={canReadApplications ? FARMING_PATHS.applications : undefined}
+            label="Ver aplicações"
+            onRegisterAsNew={() => {
+              renewKey();
+              answerLost.current = false;
+            }}
+          />
+          <ItemsField
+            form={form}
+            missing={missing}
+            onRefresh={refreshPickers}
+            planting={planting}
+            productNames={productNames}
+            onChangeArea={() => {
+              setDetailsOpen(true);
+              void setEtapa(1);
+              window.setTimeout(() => form.setFocus("appliedArea"), 100);
+            }}
+          />
+        </>
       ),
     },
   ];
@@ -1162,8 +1206,9 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
         another={{
           label: APPLICATION_FORM_TEXTS.another,
           pendingLabel: APPLICATION_FORM_TEXTS.pending,
-          announcement: APPLICATION_FORM_TEXTS.anotherAnnouncement,
+          announcement: () => cleared.current,
         }}
+        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={preset !== null || presetLoading}
         submitDisabled={blockers.length > 0 || presetLoading}
       />
@@ -1229,5 +1274,6 @@ function ApplicationFormLoader() {
 
 export function ApplicationFormPage() {
   const canCreate = useCan("field_application:create");
-  return canCreate ? <ApplicationFormLoader /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <ApplicationFormLoader key={companyId} /> : <ForbiddenState />;
 }

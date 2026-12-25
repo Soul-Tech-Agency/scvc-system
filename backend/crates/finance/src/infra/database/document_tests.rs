@@ -377,6 +377,7 @@ impl Docs {
                 &self.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -483,6 +484,7 @@ impl Docs {
     pub fn purger(&self) -> PurgeExpiredDocumentsUseCase {
         PurgeExpiredDocumentsUseCase::new(
             Arc::new(PgDocumentRepository::new(self.pool.clone())),
+            self.repositories.write_idempotency.clone(),
             self.kit.storage.clone(),
         )
     }

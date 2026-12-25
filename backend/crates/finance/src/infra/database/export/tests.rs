@@ -91,6 +91,7 @@ struct Ids {
     reversed: Uuid,
     light: Uuid,
     planting: Uuid,
+    purchase_request: Uuid,
     transfer_out: Uuid,
     transfer_in: Uuid,
     deposit: Uuid,
@@ -178,6 +179,7 @@ impl Ids {
             reversed: id(),
             light: id(),
             planting: id(),
+            purchase_request: id(),
             transfer_out: id(),
             transfer_in: id(),
             deposit: id(),
@@ -243,6 +245,7 @@ impl Ids {
             self.reversed,
             self.light,
             self.planting,
+            self.purchase_request,
             self.transfer_out,
             self.transfer_in,
             self.deposit,
@@ -358,7 +361,7 @@ async fn categories(pool: &PgPool, s: &Ids) {
 }
 
 async fn accounts(pool: &PgPool, s: &Ids) {
-    for (id, name, kind, opening_balance, created_at, deleted_at) in [
+    for (id, name, kind, opening_balance, created_at, deleted_at, restored_at) in [
         (
             s.bank,
             "Banco do Brasil",
@@ -366,6 +369,7 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             1_000_000,
             "2026-03-01T12:10:00Z",
             None,
+            Some("2026-03-25T14:00:00Z"),
         ),
         (
             s.cash,
@@ -374,6 +378,7 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             -5_050,
             "2026-03-01T12:11:00Z",
             Some("2026-03-20T13:00:00Z"),
+            None,
         ),
     ] {
         exec(
@@ -381,8 +386,8 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.accounts
                    (id, company_id, name, kind, opening_balance, opening_on, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, '2026-03-01', $6, $7)",
+                    deleted_at, restored_at)
+                 VALUES ($1, $2, $3, $4, $5, '2026-03-01', $6, $7, $8)",
             )
             .bind(id)
             .bind(s.company)
@@ -390,7 +395,8 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             .bind(kind)
             .bind(opening_balance)
             .bind(at(created_at))
-            .bind(deleted_at.map(at)),
+            .bind(deleted_at.map(at))
+            .bind(restored_at.map(at)),
         )
         .await;
     }
@@ -641,6 +647,13 @@ async fn transactions(pool: &PgPool, s: &Ids) {
     ] {
         exec(pool, sqlx::query(query).bind(s.planting).bind(id)).await;
     }
+    exec(
+        pool,
+        sqlx::query("UPDATE finance.titles SET purchase_request_id = $1 WHERE id = $2")
+            .bind(s.purchase_request)
+            .bind(s.manual),
+    )
+    .await;
     exec(
         pool,
         sqlx::query(
@@ -1227,13 +1240,14 @@ async fn employee_payments(pool: &PgPool, s: &Ids) {
 }
 
 async fn input_purchases(pool: &PgPool, s: &Ids) {
-    for (id, invoice_number, purchased_on, status, created_at) in [
+    for (id, invoice_number, purchased_on, status, created_at, purchase_request) in [
         (
             s.supplies,
             Some("NF 123"),
             "2026-03-16",
             "registered",
             "2026-03-16T12:00:00Z",
+            Some(s.purchase_request),
         ),
         (
             s.reverted_supplies,
@@ -1241,6 +1255,7 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
             "2026-03-17",
             "reverted",
             "2026-03-17T12:00:00Z",
+            None,
         ),
     ] {
         exec(
@@ -1248,8 +1263,8 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id,
-                    status, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    status, created_at, purchase_request_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(id)
             .bind(s.company)
@@ -1258,7 +1273,8 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
             .bind(day(purchased_on))
             .bind(s.energy)
             .bind(status)
-            .bind(at(created_at)),
+            .bind(at(created_at))
+            .bind(purchase_request),
         )
         .await;
     }
@@ -1735,13 +1751,14 @@ async fn scenario(pool: &PgPool) -> (Ids, Ids) {
 }
 
 const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da conta;Saldo inicial;\
-                               Data do saldo inicial;Criada em;Removida em";
+                               Data do saldo inicial;Criada em;Removida em;Restaurada em";
 const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
                                    Id da origem;Id da categoria;Id do plantio;Criado em;\
                                    Removido em";
 const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
-                             Id da origem;Id do plantio;Criado em;Removido em";
+                             Id da origem;Id do plantio;Id do pedido de compra;\
+                             Criado em;Removido em";
 const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
@@ -1817,8 +1834,7 @@ const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número 
                                           Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
                                           SHA-256;Enviado por;Enviado em;Removido por;\
                                           Removido em;Nome original";
-const INPUT_PURCHASES_HEADER: &str =
-    "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Criada em";
+const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em";
 const INPUT_PURCHASE_ITEMS_HEADER: &str =
     "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo";
 const BOARD_PRICES_HEADER: &str = "Id;Id do produto;Vale desde;Preço por saca;Criada em";
@@ -2037,12 +2053,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
-                 01/03/2026 09:10;",
+                 01/03/2026 09:10;;25/03/2026 11:00",
                 s.bank
             ),
             format!(
                 "{};Caixa da balança;Caixa;;;;-50,50;01/03/2026;01/03/2026 09:11;\
-                 20/03/2026 10:00",
+                 20/03/2026 10:00;",
                 s.cash
             ),
         ],
@@ -2105,16 +2121,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;05/03/2026 09:00;",
+                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;;05/03/2026 09:00;",
                 s.payable, s.producer, s.grain_purchase, s.spot_purchase
             ),
             format!(
-                "{};A pagar;{};Energia de março;{};Manual;;{};06/03/2026 09:00;\
+                "{};A pagar;{};Energia de março;{};Manual;;{};{};06/03/2026 09:00;\
                  06/03/2026 10:00",
-                s.manual, s.supplier, s.energy, s.planting
+                s.manual, s.supplier, s.energy, s.planting, s.purchase_request
             ),
             format!(
-                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;14/03/2026 09:00;",
+                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;;14/03/2026 09:00;",
                 s.receivable, s.producer, s.fee, s.charged
             ),
         ],
@@ -2237,11 +2253,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};NF 123;16/03/2026;{};Registrada;16/03/2026 09:00",
-                s.supplies, s.supplier, s.energy
+                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00",
+                s.supplies, s.supplier, s.energy, s.purchase_request
             ),
             format!(
-                "{};{};;17/03/2026;{};Desfeita;17/03/2026 09:00",
+                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00",
                 s.reverted_supplies, s.supplier, s.energy
             ),
         ],

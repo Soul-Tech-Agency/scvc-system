@@ -92,6 +92,7 @@ pub struct Title {
     category_id: Uuid,
     origin: TitleOrigin,
     planting_id: Option<Uuid>,
+    purchase_request_id: Option<Uuid>,
     fiscal_invoice_id: Option<Uuid>,
     installments: Vec<Installment>,
     version: i64,
@@ -119,6 +120,7 @@ pub struct TitleRecord {
     pub category_id: Uuid,
     pub origin: TitleOrigin,
     pub planting_id: Option<Uuid>,
+    pub purchase_request_id: Option<Uuid>,
     pub fiscal_invoice_id: Option<Uuid>,
     pub installments: Vec<Installment>,
     pub version: i64,
@@ -215,6 +217,14 @@ pub fn planting_not_allowed() -> DomainError {
     }
 }
 
+pub fn purchase_request_not_allowed() -> DomainError {
+    DomainError::Invalid {
+        field: "purchase_request_id",
+        message: "Só uma conta a pagar lançada à mão pode ser a despesa de um pedido de compra."
+            .to_string(),
+    }
+}
+
 impl Title {
     pub fn new(draft: TitleDraft<'_>) -> Result<Self, DomainError> {
         if draft.partner_id.is_none() && !partner_optional(draft.kind, draft.origin) {
@@ -229,6 +239,7 @@ impl Title {
             category_id: draft.category_id,
             origin: draft.origin,
             planting_id: None,
+            purchase_request_id: None,
             fiscal_invoice_id: None,
             installments: number(draft.installments)?,
             version: 0,
@@ -256,6 +267,7 @@ impl Title {
             category_id: record.category_id,
             origin: record.origin,
             planting_id: record.planting_id,
+            purchase_request_id: record.purchase_request_id,
             fiscal_invoice_id: record.fiscal_invoice_id,
             installments: record.installments,
             version: record.version,
@@ -302,6 +314,22 @@ impl Title {
             return Err(planting_not_allowed());
         }
         self.planting_id = planting_id;
+        Ok(())
+    }
+
+    pub fn purchase_request_id(&self) -> Option<Uuid> {
+        self.purchase_request_id
+    }
+
+    pub fn name_purchase_request(
+        &mut self,
+        purchase_request_id: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        if purchase_request_id.is_some() && (self.kind != TitleKind::Payable || self.is_generated())
+        {
+            return Err(purchase_request_not_allowed());
+        }
+        self.purchase_request_id = purchase_request_id;
         Ok(())
     }
 
@@ -372,6 +400,13 @@ impl Title {
         !self.settled_when_loaded
             && !self.is_removed()
             && self.status() == InstallmentStatus::Settled
+    }
+
+    pub fn without_settlements(mut self) -> Self {
+        for installment in &mut self.installments {
+            installment.settled = 0;
+        }
+        self
     }
 
     pub fn has_settlements(&self) -> bool {
@@ -753,6 +788,7 @@ mod tests {
             category_id: Uuid::now_v7(),
             origin: TitleOrigin::EmployeePayment(Uuid::now_v7()),
             planting_id: None,
+            purchase_request_id: None,
             fiscal_invoice_id: None,
             installments: vec![Installment::restore(1, date("2026-11-07"), 300, settled).unwrap()],
             version: 3,
@@ -1157,6 +1193,33 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
+    }
+
+    #[test]
+    fn only_a_manual_payable_names_a_purchase_request() {
+        let request = Some(Uuid::now_v7());
+        let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 700)]);
+        manual.name_purchase_request(request).unwrap();
+        assert_eq!(manual.purchase_request_id(), request);
+
+        let mut salary = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-04-10", 700)],
+        );
+        let mut supplies = title(
+            TitleOrigin::InputPurchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 700)],
+        );
+        for generated in [&mut salary, &mut supplies] {
+            assert!(matches!(
+                generated.name_purchase_request(request),
+                Err(DomainError::Invalid {
+                    field: "purchase_request_id",
+                    ..
+                })
+            ));
+            assert_eq!(generated.purchase_request_id(), None);
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::{ScaleEvent, TicketAliases};
@@ -46,6 +47,7 @@ pub struct FakeStore {
     pub(super) auto_summaries: Mutex<HashSet<(Uuid, NaiveDate)>>,
     pub(super) redos: Mutex<Vec<ScaleRedo>>,
     pub(super) manual_counters: Mutex<std::collections::HashMap<Uuid, i64>>,
+    pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 

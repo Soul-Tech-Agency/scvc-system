@@ -26,7 +26,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 
 const energy = aCategory();
@@ -81,15 +82,14 @@ function renderOutflow(search = `?tipo=saida&conta=${ACCOUNT_ID}`) {
 describe("TransactionFormPage: API failures", () => {
   beforeEach(() => resetNavigation());
 
-  it("shows a network failure in a toast and keeps what was typed", async () => {
+  it("shows a lost answer in an Alert at the top and keeps what was typed", async () => {
     setup();
     server.use(http.post("/transactions", () => HttpResponse.error()));
-    const error = vi.spyOn(notify, "error");
     renderOutflow();
     await fillOutflow();
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("38,00");
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Tarifa bancária");
     expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Energia");
@@ -97,17 +97,16 @@ describe("TransactionFormPage: API failures", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("shows a 500 in a toast and keeps the form usable", async () => {
+  it("shows a 500 as a lost answer and keeps the form usable", async () => {
     setup();
     server.use(
       http.post("/transactions", ({ response }) => response(500).json(errorBody("internal", INTERNAL))),
     );
-    const error = vi.spyOn(notify, "error");
     renderOutflow();
     await fillOutflow();
     await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("38,00");
     expect(screen.getByRole("button", { name: "Registrar saída" })).toBeEnabled();
   });

@@ -8,6 +8,7 @@ pub mod partner_repository;
 pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
+pub mod write_idempotency;
 
 #[cfg(test)]
 mod member_removed_tests;

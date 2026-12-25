@@ -9,11 +9,16 @@ pub struct CompanyStockCounts {
     pub harvests: i64,
     pub balances: i64,
     pub movements: i64,
+    pub write_idempotency: i64,
 }
 
 impl CompanyStockCounts {
     pub fn is_empty(&self) -> bool {
-        self.products == 0 && self.harvests == 0 && self.balances == 0 && self.movements == 0
+        self.products == 0
+            && self.harvests == 0
+            && self.balances == 0
+            && self.movements == 0
+            && self.write_idempotency == 0
     }
 }
 

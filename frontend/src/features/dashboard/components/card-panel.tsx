@@ -24,11 +24,10 @@ import { filterProblem, titleProblem } from "../lib/gallery";
 import { isMetric } from "../lib/leaves";
 import { CARD_MENU, EDIT_GRID, EDITOR, FORMATS } from "../lib/texts";
 import { suggestedTitle } from "../lib/title";
+import type { ChartRefusal } from "../lib/use-chart-queue";
 import { BuilderField, OptionSelect } from "./builder-field";
 import { ChartFields, type FieldName } from "./chart-fields";
 import { FigureFilters } from "./formula-bar/figure-filters";
-
-type Refusal = { name: string; message: string };
 
 const LINE_BREAKS = /[\r\n]+/g;
 
@@ -42,7 +41,7 @@ function ChartOptions({
   card: ChartCard;
   catalog: Catalog;
   readable: ReadableChoices;
-  refusal: Refusal | null;
+  refusal: ChartRefusal | null;
   onChange: (card: ChartCard) => void;
 }) {
   const choice = readyToChoice(card);
@@ -59,7 +58,6 @@ function ChartOptions({
       ...card,
       ready,
       title: isSuggested ? suggestedChartTitle(next, catalog) : card.title,
-      model: field === "chart" ? undefined : card.model,
     });
   };
   return (
@@ -89,7 +87,7 @@ export function CardPanel({
   card: Card | ChartCard;
   catalog: Catalog;
   readable: ReadableChoices;
-  refusal: Refusal | null;
+  refusal: ChartRefusal | null;
   isChecked: boolean;
   disabled: boolean;
   onChange: (card: Card | ChartCard) => void;

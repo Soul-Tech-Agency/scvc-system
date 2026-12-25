@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::{Address, AddressFields, PartnerType};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -365,27 +365,30 @@ pub struct PartnerListQuery {
     tag = "party",
     security(("session" = []), ("integration_key" = [])),
     request_body = RegisterPartnerBody,
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per partner, sent again with every retry of the same request. For 7 days, the same key and body answer the partner the first request saved, and save nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the partner the first request saved, as it is now; nothing is saved", body = PartnerBody),
         (status = 201, description = "The partner", body = PartnerBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another partner of the company has this document (`partner_document_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a partner with another body, or one changed since for a caller without `partner:read` (`idempotency_key_reused`), or that partner was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): PartyState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterPartnerBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterPartnerBody>,
 ) -> Result<(StatusCode, Json<PartnerBody>), UseCaseError> {
     let response = usecases
         .register_partner
         .handle(
             &actor,
             RegisterPartnerRequest {
+                retry,
                 name: body.name,
                 phone: body.phone,
                 phones: phone_inputs(body.phones),
@@ -398,7 +401,12 @@ pub async fn register(
         )
         .await?;
 
-    Ok((StatusCode::CREATED, Json(PartnerBody::from(&response.data))))
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(PartnerBody::from(&response.data))))
 }
 
 #[utoipa::path(

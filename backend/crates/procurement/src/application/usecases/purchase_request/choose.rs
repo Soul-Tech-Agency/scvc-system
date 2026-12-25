@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::change_action;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_for_change, labels, quote_known,
+    Labels, Ports, Repositories, find_for_purchase, labels, quote_known,
 };
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, Selection};
 
@@ -92,7 +92,7 @@ impl ChoosePurchaseRequestUseCase {
             .transpose()?;
 
         let mut purchase_request =
-            find_for_change(&self.repositories, actor, request.id, request.version).await?;
+            find_for_purchase(&self.repositories, actor, request.id, request.version).await?;
         let settings = self.repositories.settings.get(actor.company_id()).await?;
         purchase_request.check_choose(settings.approval_required())?;
         quote_known(&purchase_request, request.quote_id)?;

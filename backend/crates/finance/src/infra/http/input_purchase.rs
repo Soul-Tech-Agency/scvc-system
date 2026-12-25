@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -49,6 +49,8 @@ pub struct RegisterInputPurchaseBody {
     items: Vec<InputPurchaseItemBody>,
     installments: Option<Vec<InstallmentBody>>,
     paid_from: Option<PaidFromBody>,
+    /// The bought purchase request this input purchase is the expense of
+    purchase_request_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -86,6 +88,11 @@ pub struct InputPurchaseData {
     title: TitleSummaryData,
     #[schema(required = true)]
     barter_contract_id: Option<Uuid>,
+    /// The purchase request this input purchase is the expense of
+    #[schema(required = true)]
+    purchase_request_id: Option<Uuid>,
+    #[schema(required = true, example = "012/2026")]
+    purchase_request_number: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -122,6 +129,11 @@ impl InputPurchaseData {
                 .collect(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
             barter_contract_id,
+            purchase_request_id: purchase.purchase_request_id(),
+            purchase_request_number: purchase
+                .purchase_request_id()
+                .and_then(|id| labels.purchase_request_number(id))
+                .map(str::to_string),
             created_at: purchase.created_at(),
         }
     }
@@ -162,31 +174,34 @@ pub struct InputPurchaseListQuery {
     operation_id = "finance_input_purchase_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing")),
     request_body(
         content = RegisterInputPurchaseBody,
         description = "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total) or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the input purchase the first request saved, as it is now, with `barter_contract_id` always `null`, and the payable's fields `null` for a caller without `input_purchase:read`; nothing is saved, and `inventory` registers no other entry", body = InputPurchaseBody),
         (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock", body = InputPurchaseBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The supplier, a product, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category or the account was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 404, description = "The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterInputPurchaseBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterInputPurchaseBody>,
 ) -> Result<(StatusCode, Json<InputPurchaseBody>), UseCaseError> {
     let response =
         RegisterInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterInputPurchaseRequest {
+                    retry,
                     supplier_id: body.supplier_id,
                     invoice_number: body.invoice_number,
                     purchased_on: body.purchased_on,
@@ -205,11 +220,17 @@ pub async fn register(
                         account_id: paid.account_id,
                         settled_on: paid.settled_on,
                     }),
+                    purchase_request_id: body.purchase_request_id,
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(InputPurchaseBody {
             data: InputPurchaseData::new(&response.data, &response.labels, None),
         }),

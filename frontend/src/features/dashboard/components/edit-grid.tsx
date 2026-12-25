@@ -13,7 +13,7 @@ import {
   Plus,
   Undo2,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -25,18 +25,19 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { useCatalog } from "../api/dashboard";
 import type { ChartCard } from "../api/chart-types";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard, LayoutInput } from "../api/types";
+import { chartModel, chartModelSizes } from "../lib/chart-model";
 import { cardTitleId } from "../lib/focus-card";
 import { chartProblem, filterProblem, galleryGroups, titleProblem } from "../lib/gallery";
-import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard } from "../lib/grid/geometry";
-import { cardsInPlace, firstSize, inPhoneOrder, kindOf } from "../lib/grid/placed-cards";
+import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard, type Size } from "../lib/grid/geometry";
+import { cardsInPlace, firstSize, inPhoneOrder, kindOf, type CardInPlace } from "../lib/grid/placed-cards";
 import { cardsOf, changeDraft, isSameCards, isSamePlaces, placesOf, useDraft } from "../lib/grid/use-draft";
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isEditableCard, isKnownChartCard, isSameChart } from "../lib/known-chart";
 import { MAX_CARDS } from "../lib/limits";
+import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
 import { cardsUsing } from "../lib/references";
-import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
+import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
-import { useDraftCharts } from "../lib/use-draft-charts";
 import { useDraftValues } from "../lib/use-draft-values";
 import { useLeaveGuard } from "../lib/use-leave-guard";
 import { focusElement, useNextFocus } from "../lib/use-next-focus";
@@ -89,7 +90,7 @@ export function EditGrid({
   cards,
   values,
   readOf,
-  onCardsChange,
+  onDraftChange,
   catalog,
   fetching,
   failed,
@@ -102,7 +103,7 @@ export function EditGrid({
   cards: readonly LayoutCard[];
   values: DashboardValues | undefined;
   readOf: (cardId: string) => ChartRead | undefined;
-  onCardsChange: (ids: string) => void;
+  onDraftChange: (drafted: readonly CardInPlace[]) => void;
   catalog: Catalog | undefined;
   fetching: boolean;
   failed: boolean;
@@ -125,6 +126,7 @@ export function EditGrid({
   const [addedId, setAddedId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
   const movesFocus = useRef(false);
+  const leftModels = useRef<Record<string, Partial<Record<string, Pick<ChartCard, "model">>>>>({});
   const isWide = useWideGrid();
   const findCard = (cardId: string | null) =>
     document.getElementById(isWide ? handleId(cardId ?? "") : menuId(cardId ?? "")) ?? document.getElementById(ADD_ID);
@@ -149,9 +151,20 @@ export function EditGrid({
   };
 
   const readable = useReadable();
+  const [goneCategories, setGoneCategories] = useState<readonly string[]>([]);
+  const gone = ordered
+    .filter(isKnownChartCard)
+    .filter(({ id }) => readOf(id)?.value?.state === "unavailable")
+    .map(({ ready }) => ready.options.category_id)
+    .find((category) => category && !goneCategories.includes(category));
+  if (gone) setGoneCategories([...goneCategories, gone]);
+  const readableFor = ({ ready }: ChartCard) => ({
+    ...readable,
+    categories: readable.categories || goneCategories.includes(ready.options.category_id ?? ""),
+  });
   const opened = ordered.find(({ id }) => id === openedId);
   const openedCard = opened && isEditableCard(opened) ? opened : null;
-  const catalogQuery = useCatalog(hasGallery || openedCard !== null);
+  const catalogQuery = useCatalog(hasGallery || openedCard !== null || panel !== null);
   const isFull = ordered.length >= MAX_CARDS;
 
   const problemOf = (card: Card | ChartCard) => {
@@ -159,13 +172,12 @@ export function EditGrid({
     if (!catalog) return null;
     const wrongTitle = before?.title === card.title ? null : titleProblem(card);
     if (isKnownChartCard(card)) {
-      return wrongTitle ?? (before && isSameChart(before, card) ? null : chartProblem(card, catalog, readable));
+      return wrongTitle ?? (before && isSameChart(before, card) ? null : chartProblem(card, catalog, readableFor(card)));
     }
     const isSameFormula = before && isKnownCard(before) && before.formula === card.formula;
     return wrongTitle ?? (isSameFormula ? null : filterProblem(card, catalog, readable));
   };
   const asked = useDraftValues(stored, ordered, (card) => !catalog || filterProblem(card, catalog, readable) === null);
-  const drawn = useDraftCharts(stored, ordered);
   const firstProblem = isChecked
     ? ordered.filter(isEditableCard).map(problemOf).find((problem) => problem !== null)
     : undefined;
@@ -249,8 +261,15 @@ export function EditGrid({
     document.getElementById(cardTitleId(addedId))?.closest("section")?.scrollIntoView({ block: "nearest" });
   }, [addedId]);
 
-  const orderedIds = ordered.map(({ id }) => id).sort().join();
-  useEffect(() => onCardsChange(orderedIds), [onCardsChange, orderedIds]);
+  const { dropped, cards: keptCards } = draft;
+  const carried = gesture?.card;
+  useLayoutEffect(() => {
+    const kept = dropped.flatMap((place) => {
+      const card = keptCards.find(({ id }) => id === place.id);
+      return card ? [{ ...place, card }] : [];
+    });
+    onDraftChange(carried ? [...kept, { id: carried.id, x: 0, y: 0, ...firstSize(carried), card: carried }] : kept);
+  }, [onDraftChange, dropped, keptCards, carried]);
 
   const announcedPlace = places.find((place) => place.id === announced?.id);
   const announcement = () => {
@@ -317,7 +336,7 @@ export function EditGrid({
     onSave(
       onGrid.map(({ card, x, y, w, h }) => {
         const before = stored.find(({ id }) => id === card.id);
-        const isAutomatic = isKnownChartCard(card) && !card.model && before?.kind === "chart" && Boolean(before.model);
+        const isAutomatic = isEditableCard(card) && !card.model && before && before.kind !== "unsupported" && before.model;
         return {
           ...card,
           ...(isEditableCard(card) && before?.title !== card.title ? { title: card.title.trim() } : {}),
@@ -363,7 +382,63 @@ export function EditGrid({
     event.preventDefault();
   };
 
-  const controls = ({ card, w }: PlacedCard & { card: LayoutCard }) => {
+  const modelsOf = (card: LayoutCard, place: Size) => {
+    if (isKnownChartCard(card)) return { sizes: chartModelSizes(card.ready), shown: chartModel(place, card.ready, card.model) };
+    if (!isKnownCard(card) || kindOf(card) === "harvests") return null;
+    if (!catalog && readsOnlyPastFigures(card, ordered)) return null;
+    const hasHistory = hasPastValues(card, catalog, ordered);
+    return { sizes: numberModelSizes(hasHistory), shown: numberModel(place, hasHistory, card.model) };
+  };
+
+  const chooseModel = (card: Card | ChartCard, model: string | undefined) => {
+    change({ type: "edit", card: { ...card, model } });
+    take(card.id);
+  };
+
+  const changeCard = (card: Card | ChartCard) => {
+    const from = cardOf(card.id);
+    if (!isKnownChartCard(card) || !from || !isKnownChartCard(from) || from.ready.chart === card.ready.chart) {
+      change({ type: "edit", card });
+      return;
+    }
+    const models = (leftModels.current[card.id] ??= {});
+    models[from.ready.chart] = { model: from.model };
+    const before = stored.find(({ id }) => id === card.id);
+    const isBefore = before && isKnownChartCard(before) && before.ready.chart === card.ready.chart;
+    const left = models[card.ready.chart] ?? (isBefore ? before : undefined);
+    change({ type: "edit", card: { ...card, model: left?.model } });
+  };
+
+  const modelField = (card: Card | ChartCard, place: Size) => {
+    const models = modelsOf(card, place);
+    if (!models) return null;
+    const fits = (least: Size) => place.w >= least.w && place.h >= least.h;
+    const fitting = models.sizes.filter(fits);
+    const automatic = fitting.length > 1 ? fitting[0].model : null;
+    return (
+      <fieldset className="flex flex-col gap-2 max-lg:hidden">
+        <legend className="mb-2 font-medium">{EDIT_GRID.model}</legend>
+        {models.sizes.map(({ model, ...least }) => (
+          <Button
+            key={model}
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={model === models.shown}
+            aria-disabled={!fits(least) || undefined}
+            className="h-auto min-h-8 flex-wrap justify-start whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:bg-secondary"
+            onClick={() => {
+              if (fits(least)) chooseModel(card, model === automatic ? undefined : model);
+            }}
+          >
+            {MODELS[model]} {fits(least) ? null : <span className="font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
+          </Button>
+        ))}
+      </fieldset>
+    );
+  };
+
+  const controls = ({ card, w, h }: PlacedCard & { card: LayoutCard }) => {
     const name = cardName(card, ordered);
     const isOpen = panel === card.id;
     const isTaken = takenId === card.id;
@@ -489,6 +564,7 @@ export function EditGrid({
                 ))}
               </div>
             </fieldset>
+            {isEditableCard(card) ? modelField(card, { w, h }) : null}
             {isEditableCard(card) ? (
               <Button
                 type="button"
@@ -517,12 +593,13 @@ export function EditGrid({
   const chartOf = (cardId: string) => {
     if (asked.has(cardId)) return undefined;
     const read = readOf(cardId);
-    return drawn.get(cardId) ?? (read && { ...read, onRetry: undefined });
+    if (!read || (read.isPreview && !read.refusal)) return read;
+    return { ...read, onRetry: undefined };
   };
 
   const refusalOf = ({ id }: LayoutCard) => {
     const refused = asked.get(id)?.refusal;
-    return refused ? { name: "format", message: refused } : (drawn.get(id)?.refusal ?? null);
+    return refused ? { name: "format", message: refused } : (readOf(id)?.refusal ?? null);
   };
 
   const aside = () => {
@@ -539,11 +616,11 @@ export function EditGrid({
           key={openedCard.id}
           card={openedCard}
           catalog={catalog}
-          readable={readable}
+          readable={openedCard.kind === "chart" ? readableFor(openedCard) : readable}
           refusal={refusalOf(openedCard)}
           isChecked={isChecked}
           disabled={saving}
-          onChange={(card) => change({ type: "edit", card })}
+          onChange={changeCard}
           onRemove={
             stored.some(({ id }) => id === openedCard.id)
               ? undefined

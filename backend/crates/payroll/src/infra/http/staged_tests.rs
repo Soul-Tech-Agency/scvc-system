@@ -12,7 +12,7 @@ use shared_kernel::storage::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::qa_http_tests::{Env, Reply, T0, full, record_october, req, send};
+use super::qa_http_tests::{Env, Reply, T0, full, post_run, record_october, req, send};
 use super::{Ports, routes, run_document_precheck, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
@@ -23,7 +23,7 @@ use crate::enterprise::entities::document::{Document, NewDocument};
 use crate::enterprise::entities::run_document::RunDocument;
 use crate::enterprise::value_objects::kinds::DocumentPurpose;
 use crate::infra::database::document_repository::PgDocumentRepository;
-use crate::infra::database::testing::action;
+use crate::infra::database::testing::{action, actions};
 
 const BOUNDARY: &str = "stagedboundary";
 
@@ -286,43 +286,178 @@ async fn each_claim_refusal_answers_its_status(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn two_requests_at_the_same_time_attach_the_file_once(pool: PgPool) {
     let staged = Staged::new(pool.clone()).await;
+    let ways = [
+        ["upload_id", "upload_id"],
+        ["file", "file"],
+        ["file", "upload_id"],
+    ];
+    for (round, ways) in ways.into_iter().enumerate() {
+        let pdf = [minimal_pdf(), format!("%{round}").into_bytes()].concat();
+        let one = staged.stage(&staged.actor, &pdf).await;
+        let two = staged.stage(&staged.actor, &pdf).await;
+        let field = |way: &'static str, id: &str| match way {
+            "file" => (way, pdf.clone()),
+            _ => (way, id.as_bytes().to_vec()),
+        };
+        let (first, second) = (field(ways[0], &one), field(ways[1], &two));
+        let first_fields = [(first.0, first.1.as_slice())];
+        let second_fields = [(second.0, second.1.as_slice())];
+
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM payroll.runs WHERE id = $1::uuid FOR NO KEY UPDATE")
+            .bind(&staged.run)
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let release_when_both_are_stored = async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while staged.report_objects(&pdf) < 2 {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("both files are stored while the run is locked");
+            holder.rollback().await.unwrap();
+        };
+
+        let (first, second, ()) = tokio::join!(
+            staged.post(&first_fields),
+            staged.post(&second_fields),
+            release_when_both_are_stored
+        );
+
+        let mut statuses = [first.status, second.status];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED], "{ways:?}");
+        assert_eq!(first.json(), second.json(), "{ways:?}");
+        assert_eq!(staged.reports().await, round as i64 + 1, "{ways:?}");
+        assert_eq!(staged.report_objects(&pdf), 1, "{ways:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_file_in_the_request_is_attached_once_until_it_is_detached(pool: PgPool) {
+    let staged = Staged::new(pool.clone()).await;
     let pdf = minimal_pdf();
-    let one = staged.stage(&staged.actor, &pdf).await;
-    let two = staged.stage(&staged.actor, &pdf).await;
-    let (first_fields, second_fields) = (
-        [("upload_id", one.as_bytes())],
-        [("upload_id", two.as_bytes())],
-    );
 
-    let mut holder = pool.begin().await.unwrap();
-    sqlx::query("SELECT 1 FROM payroll.runs WHERE id = $1::uuid FOR NO KEY UPDATE")
-        .bind(&staged.run)
-        .execute(&mut *holder)
-        .await
-        .unwrap();
-    let release_when_both_are_stored = async {
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while staged.report_objects(&pdf) < 2 {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("both files are stored while the run is locked");
-        holder.rollback().await.unwrap();
-    };
+    let created = staged.post(&[("file", &pdf)]).await;
+    let repeated = staged
+        .post(&[("file", &pdf), ("document_date", b"2026-10-15")])
+        .await;
 
-    let (first, second, ()) = tokio::join!(
-        staged.post(&first_fields),
-        staged.post(&second_fields),
-        release_when_both_are_stored
-    );
-
-    let mut statuses = [first.status, second.status];
-    statuses.sort();
-    assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
-    assert_eq!(first.json(), second.json());
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());
+    assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.text());
+    assert_eq!(repeated.json(), created.json());
     assert_eq!(staged.reports().await, 1);
     assert_eq!(staged.report_objects(&pdf), 1);
+    assert_eq!(actions(&pool, "payroll.run.document_attach").await.len(), 1);
+
+    let document = created.json()["data"]["document_id"].clone();
+    let detached = send(
+        &staged.router,
+        Some(staged.actor.clone()),
+        req(
+            Method::DELETE,
+            &format!("{}/{}", staged.uri(), document.as_str().unwrap()),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(detached.status, StatusCode::NO_CONTENT);
+    let again = staged.post(&[("file", &pdf)]).await;
+
+    assert_eq!(again.status, StatusCode::CREATED, "{}", again.text());
+    assert_ne!(again.json()["data"]["document_id"], document);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_file_on_another_run_or_company_is_another_document(pool: PgPool) {
+    let staged = Staged::new(pool).await;
+    let pdf = minimal_pdf();
+    let first = staged.post(&[("file", &pdf)]).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.text());
+    let other_run = post_run(&staged.env, &staged.router, "2026-09-01", "monthly", None).await;
+    assert_eq!(
+        other_run.status,
+        StatusCode::CREATED,
+        "{}",
+        other_run.text()
+    );
+    let other_run = other_run.json()["data"]["id"].as_str().unwrap().to_string();
+    let foreign_run = record_october(&staged.env, &staged.router, staged.env.b).await;
+    let mut documents = vec![first.json()["data"]["document_id"].clone()];
+
+    for (company, run) in [(staged.env.a, other_run), (staged.env.b, foreign_run)] {
+        let created = send(
+            &staged.router,
+            Some(full(company)),
+            form(&format!("/payroll/runs/{run}/documents"), &[("file", &pdf)]),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());
+        let document = created.json()["data"]["document_id"].clone();
+        assert!(!documents.contains(&document));
+        documents.push(document);
+    }
+
+    let crossed = send(
+        &staged.router,
+        Some(full(staged.env.b)),
+        form(&staged.uri(), &[("file", &pdf)]),
+    )
+    .await;
+    assert_eq!(crossed.status, StatusCode::NOT_FOUND);
+    assert_eq!(staged.reports().await, 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_run_with_the_same_file_twice_answers_the_first_and_keeps_both(pool: PgPool) {
+    let staged = Staged::new(pool.clone()).await;
+    let pdf = minimal_pdf();
+    let first = staged.post(&[("file", &pdf)]).await;
+    let first_id: Uuid = first.json()["data"]["document_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let second_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO payroll.documents
+           (id, company_id, purpose, storage_key, media_type, size_bytes, sha256, document_date,
+            uploaded_by, uploaded_at)
+         SELECT $1::uuid, company_id, purpose,
+                replace(storage_key, id::text, $1::uuid::text), media_type,
+                size_bytes, sha256, document_date, uploaded_by, now()
+         FROM payroll.documents WHERE id = $2",
+    )
+    .bind(second_id)
+    .bind(first_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll.run_documents
+           (id, company_id, run_id, document_id, attached_by, attached_at)
+         SELECT $1::uuid, company_id, run_id, $1::uuid, attached_by, attached_at + interval '1 minute'
+         FROM payroll.run_documents WHERE document_id = $2",
+    )
+    .bind(second_id)
+    .bind(first_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let repeated = staged.post(&[("file", &pdf)]).await;
+
+    assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.text());
+    assert_eq!(repeated.json(), first.json());
+    assert_eq!(staged.reports().await, 2);
+    let attached: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payroll.run_documents WHERE detached_at IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(attached, 2);
 }
 
 #[sqlx::test(migrations = false)]

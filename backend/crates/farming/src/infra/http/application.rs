@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -308,28 +308,31 @@ pub struct ApplicationListQuery {
     operation_id = "farming_application_register",
     tag = "farming",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per application, sent again with every retry of the same request. For 7 days, the same key and body answer the application the first request saved, and save nothing")),
     request_body = RegisterApplicationBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the application the first request saved, as it is now for a caller with `field_application:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and the stock is not asked again", body = ApplicationBody),
         (status = 201, description = "The application, `Requested`: its products are asked of the farm's own stock", body = ApplicationBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `field_application:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The plantio changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items)", body = ErrorBody),
+        (status = 422, description = "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): FarmingState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterApplicationBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterApplicationBody>,
 ) -> Result<(StatusCode, Json<ApplicationBody>), UseCaseError> {
     let response = usecases
         .register_application
         .handle(
             &actor,
             RegisterApplicationRequest {
+                retry,
                 planting_id: body.planting_id,
                 started_on: body.started_on,
                 ended_on: body.ended_on,
@@ -350,10 +353,12 @@ pub async fn register(
             },
         )
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(ApplicationBody::new(&response.data)),
-    ))
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(ApplicationBody::new(&response.data))))
 }
 
 #[utoipa::path(

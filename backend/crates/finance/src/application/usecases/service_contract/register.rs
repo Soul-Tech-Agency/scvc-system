@@ -2,11 +2,13 @@ use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, CLAIMED, Outcome, RequestKey, key_reused, once};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    CREATE, ServiceContractView, ServiceFigures, audited, number_in_use, views, write_error,
+    CREATE, ContractWaiver, Flagged, READ, ServiceContractView, ServiceFigures, audited,
+    figures_of, number_in_use, view_one, views, write_error,
 };
 use crate::application::repositories::traits::service_contract_repository::SeededCategory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -14,7 +16,8 @@ use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::category::category_json;
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, invalid, require_partner, rule,
+    LabelIds, Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels,
+    record_removed, require_partner, rule,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::service_contract::{
@@ -56,11 +59,14 @@ pub struct RegisterServiceContractRequest {
     pub lines: Vec<ServiceLineInput>,
     /// The first trading field the body carried, an explicit `null` included (ADR 0034 D1).
     pub trading_field: Option<&'static str>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterServiceContractResponse {
     pub data: ServiceContractView,
     pub labels: Labels,
+    /// The contract an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterServiceContractUseCase {
@@ -133,6 +139,7 @@ fn registration(
     contract: &ServiceContract,
     suggested: bool,
     seeds: &[SeededCategory],
+    attempt: Option<&Attempt>,
 ) -> Changes {
     let mut changes = Changes::audited(audited(
         actor,
@@ -140,6 +147,7 @@ fn registration(
         None,
         contract,
     ));
+    changes.idempotency = attempt.map(|attempt| (attempt.clone(), contract.id()));
     changes
         .service
         .contracts
@@ -165,6 +173,84 @@ impl RegisterServiceContractUseCase {
         request: RegisterServiceContractRequest,
     ) -> Result<RegisterServiceContractResponse, UseCaseError> {
         actor.require(CREATE)?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let contract = self
+                    .repositories
+                    .service_contracts
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                let (data, labels) = if actor.has(READ) {
+                    view_one(
+                        &self.repositories,
+                        &self.ports,
+                        actor.company_id(),
+                        contract,
+                    )
+                    .await?
+                } else if contract.version() == 0 {
+                    self.registered_view(contract).await?
+                } else {
+                    return Err(key_reused());
+                };
+                Ok(RegisterServiceContractResponse {
+                    data,
+                    labels,
+                    replayed: true,
+                })
+            }
+        }
+    }
+
+    /// The contract as its creation shows it, with nothing linked, billed, or attached.
+    async fn registered_view(
+        &self,
+        contract: ServiceContract,
+    ) -> Result<(ServiceContractView, Labels), UseCaseError> {
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            contract.company_id(),
+            LabelIds {
+                partners: vec![contract.partner_id()],
+                products: vec![contract.product_id()],
+                harvests: vec![contract.harvest_id()],
+                ..LabelIds::default()
+            },
+        )
+        .await?;
+        let data = ServiceContractView {
+            figures: figures_of(&contract, &[], &labels),
+            signed: false,
+            attachments: Some(Vec::new()),
+            flagged: Some(Flagged::default()),
+            waiver: Some(ContractWaiver {
+                measured: 0,
+                waived: 0,
+                until: contract.waiver_window_until(),
+                pending_charges: 0,
+            }),
+            contract,
+        };
+        Ok((data, labels))
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterServiceContractRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterServiceContractResponse, UseCaseError> {
         refuse_trading_field(request.trading_field)?;
         let typed = request
             .number
@@ -207,7 +293,7 @@ impl RegisterServiceContractUseCase {
         let seeds = seeded_categories(actor)?;
 
         let suggested = typed.is_none();
-        let mut attempt = 1;
+        let mut tries = 1;
         loop {
             match &typed {
                 Some(number) => {
@@ -233,12 +319,14 @@ impl RegisterServiceContractUseCase {
             match self
                 .repositories
                 .unit_of_work
-                .commit(registration(actor, &contract, suggested, &seeds))
+                .commit(registration(actor, &contract, suggested, &seeds, attempt))
                 .await
             {
                 Ok(_) => break,
-                Err(RepositoryError::Conflict(_)) if suggested && attempt < NUMBER_ATTEMPTS => {
-                    attempt += 1;
+                Err(RepositoryError::Conflict(what))
+                    if suggested && what != CLAIMED && tries < NUMBER_ATTEMPTS =>
+                {
+                    tries += 1;
                 }
                 Err(error) if suggested => return Err(error.into()),
                 Err(error) => return Err(write_error(error, typed.as_ref())),
@@ -261,7 +349,11 @@ impl RegisterServiceContractUseCase {
             flagged: None,
             waiver: None,
         });
-        Ok(RegisterServiceContractResponse { data, labels })
+        Ok(RegisterServiceContractResponse {
+            data,
+            labels,
+            replayed: false,
+        })
     }
 }
 

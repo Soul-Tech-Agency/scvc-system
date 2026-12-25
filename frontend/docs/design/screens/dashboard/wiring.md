@@ -26,8 +26,8 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 | **G5** gallery | **done**: `home.md`, "Editar". A new kind joins with its items in `galleryGroups`, and its options beside `CardPanel` in `edit-grid.tsx` | nothing | `lib/gallery.ts`, `components/gallery.tsx`, `components/card-panel.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
 | **G6** phone | **done**: `home.md`, "Editar", "On the phone" | nothing | `lib/use-wide-grid.ts`, `components/edit-grid.tsx` | G5 | yes | |
 | **G7, G12, G14** in the grid | the bar in the page of the card; functions and other cards; the removal that names who uses the card | the bar in the panel of the gallery; the cards not saved yet in `board.unsaved` and in the `uses` of the preview; the old addresses lead to "Editar" | `edit-grid.tsx`, `gallery.tsx`, `lib/use-live-result.ts` | G5; the servers of G11 and G13 | with G3b | 1.5 |
-| **G8**, **G9** charts | **done**: the page, the page of the card, the gallery and the panel in "Editar" (`home.md`, `charts.md`). A new chart joins with its definition in `lib/chart-model.ts`, its title and, when its group is not "Dinheiro", its line in `CHART_GROUPS` of `lib/gallery.ts` | nothing | `lib/use-draft-charts.ts`, `lib/gallery.ts`, `components/card-panel.tsx` | G5 | yes | |
-| **G10** past months | on the page, for a card with a stored place; "Modelo" in the page of the card | "Modelo" in the element's menu, with "precisa de…" for the ones that do not fit | `edit-grid.tsx` | G3b | yes | 0.5 |
+| **G8**, **G9** charts | **done**: the page, the page of the card, the gallery and the panel in "Editar" (`home.md`, `charts.md`). A new chart joins with its definition in `lib/chart-model.ts`, its title and, when its group is not "Dinheiro", its line in `CHART_GROUPS` of `lib/gallery.ts` | nothing | `lib/use-chart-queue.ts`, `lib/gallery.ts`, `components/card-panel.tsx` | G5 | yes | |
+| **G10** past months | **done**: the page, the page of the card, and "Modelo" in the element's menu (`home.md`, "Editar") | nothing | `lib/number-model.ts`, `lib/chart-model.ts`, `components/edit-grid.tsx` | G3b | yes | |
 
 ## Order
 

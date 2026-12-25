@@ -33,14 +33,16 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             time_sheet_closings,
             employee_salaries,
             salary_launches,
-        ): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            write_idempotency,
+        ): (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM staff.employees WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punches WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punch_adjustments WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_sheet_closings WHERE company_id = $1),
                (SELECT count(*) FROM staff.employee_salaries WHERE company_id = $1),
-               (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1)",
+               (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1),
+               (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -52,6 +54,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             time_sheet_closings,
             employee_salaries,
             salary_launches,
+            write_idempotency,
         })
     }
 
@@ -71,6 +74,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             .execute(&mut *tx)
             .await?;
         for statement in [
+            "DELETE FROM staff.write_idempotency WHERE company_id = $1",
             "DELETE FROM staff.time_punch_adjustments WHERE company_id = $1",
             "DELETE FROM staff.time_punches WHERE company_id = $1",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1",

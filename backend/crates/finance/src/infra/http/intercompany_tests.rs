@@ -23,6 +23,7 @@ use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
@@ -106,6 +107,7 @@ impl Api {
             Arc::new(FakeStockDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakePlantingDirectory::default()),
+            Arc::new(FakePurchaseRequestDirectory::default()),
             Arc::new(InMemoryFileStorage::default()),
         );
         let docs = documents_router(
@@ -117,6 +119,7 @@ impl Api {
             Arc::new(FakeStockDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakePlantingDirectory::default()),
+            Arc::new(FakePurchaseRequestDirectory::default()),
             Arc::new(InMemoryFileStorage::default()),
             Arc::new(FakeFiscalNoteDirectory::default()),
             shared_kernel::nfe::TrustAnchors::empty(),
@@ -864,6 +867,73 @@ async fn ac6_a_removed_account_or_a_removed_company_answers_the_same_422(pool: P
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["message"], NOT_OFFERED);
     assert_eq!(api.rows().await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_restored_account_is_not_offered_and_its_past_payments_read_the_same(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, past) = api.pay(100).await;
+    let title = api.payable(1_000).await;
+    let payment = format!("{PAY}/{}", past["id"].as_str().unwrap());
+    let mut before = Vec::new();
+    for company in [api.grain, api.farm] {
+        before.push(
+            api.call(company, Who::Owner, Method::GET, &payment, None)
+                .await,
+        );
+        before.push(api.call(company, Who::Owner, Method::GET, PAY, None).await);
+    }
+    assert!(before.iter().all(|(status, _)| *status == StatusCode::OK));
+    let (rows, balance) = (api.rows().await, api.balance(api.card).await);
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(api.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let listed = api.read(api.farm, "/accounts/removed").await;
+    assert_eq!(listed["data"][0]["shared"], true);
+
+    let (status, body) = api
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::POST,
+            &format!("/accounts/{}/restore", api.card),
+            Some(json!({ "version": listed["data"][0]["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, offered) = api
+        .call(
+            api.grain,
+            Who::Owner,
+            Method::GET,
+            "/offered-accounts",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(offered["data"], json!([]));
+    let (status, body) = api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(code(&body), "account_not_offered");
+    let mut after = Vec::new();
+    for company in [api.grain, api.farm] {
+        after.push(
+            api.call(company, Who::Owner, Method::GET, &payment, None)
+                .await,
+        );
+        after.push(api.call(company, Who::Owner, Method::GET, PAY, None).await);
+    }
+    assert_eq!(after, before);
+    assert_eq!(api.rows().await, rows);
+    assert_eq!(api.balance(api.card).await, balance);
+    assert_eq!(api.audits("finance.account_offer.remove").await.len(), 2);
+
+    api.offer(api.card).await;
+    let (status, body) = api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -2866,4 +2936,67 @@ async fn sec_no_refusal_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
         "passing the date is a real payment: {body}"
     );
     assert_eq!(api.rows().await.payments, before.payments + 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let (_, past) = api.pay(100).await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, '2026-11-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(api.farm)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, never_removed) = api.pay(100).await;
+    let (status, body) = api
+        .reverse(api.farm, Who::Owner, &never_removed["id"])
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(api.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body) = api.reverse(api.farm, Who::Owner, &past["id"]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "removed: {body}");
+    assert_eq!(code(&body), "period_closed");
+    let listed = api.read(api.farm, "/accounts/removed").await;
+    let (status, body) = api
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::POST,
+            &format!("/accounts/{}/restore", api.card),
+            Some(json!({ "version": listed["data"][0]["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    api.offer(api.card).await;
+    let title = api.payable(1_000).await;
+    let before = api.rows().await;
+
+    let answers = [
+        api.pay_as(PAYER, Api::body(title, api.card, 1_000)).await,
+        api.reverse(api.grain, Who::Owner, &past["id"]).await,
+        api.reverse(api.farm, Who::Owner, &past["id"]).await,
+    ];
+
+    for (status, body) in answers {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "period_closed",
+                "message": "O mês 11/2026 está fechado na empresa Fazenda São Carlos. Lançamentos entre empresas precisam do mês aberto nas duas.",
+                "scope": "intercompany",
+                "month": "2026-11",
+            })
+        );
+    }
+    assert_eq!(api.rows().await, before);
 }

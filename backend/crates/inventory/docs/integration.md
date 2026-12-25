@@ -79,7 +79,7 @@ The seven `dashboard` queries take `&mut PgConnection`, and `find_products`, `fi
 | `FieldApplicationStockRequested` | `farming` | registers the application's exits (see Field applications in `docs/tickets-and-purchases.md`); payload: `application_id`, `company_id`, `harvest_id`, `occurred_at`, and `items` (`product_id`, `quantity`) |
 | `FieldApplicationReversalRequested` | `farming` | reverses the application's exits (see Field applications in `docs/tickets-and-purchases.md`); payload: `application_id`, `company_id` |
 | `HarvestClosed` | `finance` | records the closing's sobra técnica (see A harvest's sobra técnica in `docs/tickets-and-purchases.md`); payload: `closing_id`, `company_id`, `harvest_id`, `occurred_at`, and `surplus` (`product_id`, `quantity`, `ticket_ids`) |
-| `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export); a transfer to or from another company stays unchanged while that company exists, and is deleted with all its lines by the purge of the last of its companies (see Transfer between companies in `docs/transfers-and-reversals.md`) |
+| `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export), and its registers' idempotency keys; a transfer to or from another company stays unchanged while that company exists, and is deleted with all its lines by the purge of the last of its companies (see Transfer between companies in `docs/transfers-and-reversals.md`) |
 
 `PartnerPurged` is not consumed: movements and balances keep the partner id as history.
 
@@ -110,3 +110,4 @@ The advisory lock on harvests of the same crop is in Concurrency in `docs/produc
 | Table | Description |
 |---|---|
 | `inventory.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |
+| `inventory.write_idempotency` | the `Idempotency-Key`s of its registers (see `crates/shared_kernel/docs/register-retries.md`) |

@@ -30,10 +30,14 @@ The freight of a trip.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction |
+| register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction; with an `Idempotency-Key`, the same request again answers the freight it saved (see Retries of a register) |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
 | update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value; the payable changes only when the value, the due date, or the carrier changes, and then only while it has no settlement (`title_has_settlements`); a change that keeps them (e.g., only `terms`, without a ticket) is allowed with a settled payable, which stays as it is |
 | remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
+
+## Retries of a register
+
+`POST /freights` takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again, with no other freight, payable or action. A caller with `freight:read` gets the freight and its payable as they are now. Without it, the payable's fields are `null`, and a freight corrected since answers `idempotency_key_reused`. A freight removed since answers `idempotency_record_removed`.
 
 ## Errors
 

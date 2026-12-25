@@ -1,13 +1,14 @@
 import { HttpResponse, http as rawHttp } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
+import { endSharedSession } from "@/lib/active-company";
 import { ApiError, networkError } from "@/lib/api/api-error";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import { uploadFile, type UploadResult } from "./import-api";
 import { aRow } from "./test-fixtures";
-import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, splitByCapacity } from "./upload-queue";
+import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, queueFor, splitByCapacity } from "./upload-queue";
 
 type Send = Parameters<typeof createUploadQueue>[1];
 
@@ -153,6 +154,18 @@ describe("upload queue", () => {
   });
 });
 
+describe("queueFor", () => {
+  it("keeps the queue of a batch in the session, and starts another after Sair", () => {
+    const first = queueFor("b1");
+    expect(queueFor("b1")).toBe(first);
+
+    endSharedSession();
+
+    expect(queueFor("b1")).not.toBe(first);
+    expect(queueFor("b1").getSnapshot()).toMatchObject({ items: [], running: false });
+  });
+});
+
 describe("upload errors", () => {
   const failWith = async (error: unknown) => {
     const queue = createUploadQueue("b1", (async () => {
@@ -205,6 +218,37 @@ describe("upload errors", () => {
       code: "network",
       message: "O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.",
     });
+  });
+
+  it.each([
+    ["is stored", 201, "onload"],
+    ["is refused", 422, "onload"],
+    ["is cut", 0, "onerror"],
+  ] as const)("tells nothing after Sair when an upload %s", async (_name, status, event) => {
+    const request = {
+      status,
+      responseText: JSON.stringify({ data: aRow() }),
+      upload: {},
+      open: vi.fn(),
+      setRequestHeader: vi.fn(),
+      getResponseHeader: () => null,
+      send: vi.fn(),
+      onload: () => undefined,
+      onerror: () => undefined,
+    };
+    vi.stubGlobal("XMLHttpRequest", function XMLHttpRequest() {
+      return request;
+    });
+    const told = vi.fn();
+    void uploadFile("b1", file("a.xml"), "key").then(told, told);
+    vi.unstubAllGlobals();
+    expect(request.send).toHaveBeenCalledTimes(1);
+
+    endSharedSession();
+    request[event]();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(told).not.toHaveBeenCalled();
   });
 
   it.each([

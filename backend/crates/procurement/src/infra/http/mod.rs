@@ -12,8 +12,10 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::expense_payment_directory::ExpensePaymentDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::task_directory::TaskDirectory;
 use crate::application::usecases::Ports;
 use crate::infra::database::repositories;
 use common::Procurement;
@@ -23,6 +25,8 @@ pub fn router(
     products: Arc<dyn ProductCatalog>,
     members: Arc<dyn MemberDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    tasks: Arc<dyn TaskDirectory>,
+    expense_payments: Arc<dyn ExpensePaymentDirectory>,
 ) -> Router {
     let procurement = Procurement {
         repositories: repositories(&pool),
@@ -30,6 +34,8 @@ pub fn router(
             products,
             members,
             companies,
+            tasks,
+            expense_payments,
         },
     };
 
@@ -51,6 +57,11 @@ pub fn router(
         .route(
             "/purchase-requests/{id}/quotes/{quote_id}",
             patch(quote::update).delete(quote::remove),
+        )
+        .route("/purchase-requests/{id}/mark", post(purchase_request::mark))
+        .route(
+            "/purchase-requests/{id}/unmark",
+            post(purchase_request::unmark),
         )
         .route(
             "/purchase-requests/{id}/choose",
@@ -92,6 +103,8 @@ pub fn router(
         purchase_request::person_names,
         purchase_request::get,
         purchase_request::update,
+        purchase_request::mark,
+        purchase_request::unmark,
         purchase_request::choose,
         purchase_request::undo_choice,
         purchase_request::approve,
@@ -108,6 +121,8 @@ pub fn router(
     ),
     components(schemas(
         common::QuoteData,
+        common::TaskRef,
+        common::MarkData,
         common::ChoiceData,
         common::ApprovalData,
         common::BoughtData,
@@ -118,9 +133,11 @@ pub fn router(
         common::PurchaseRequestBody,
         common::PurchaseRequestListBody,
         common::NamesBody,
+        purchase_request::FirstQuoteBody,
         purchase_request::RegisterPurchaseRequestBody,
         purchase_request::UpdatePurchaseRequestBody,
         purchase_request::VersionBody,
+        purchase_request::MarkBody,
         purchase_request::ChooseBody,
         purchase_request::DecisionBody,
         purchase_request::BuyBody,

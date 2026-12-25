@@ -11,6 +11,7 @@ import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
@@ -26,13 +27,15 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
-import { StepForm, type StepDefinition } from "@/components/shared/step-form";
+import { StepForm, type StepDefinition, type StepRenderContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -42,9 +45,12 @@ import { GRAIN_CATEGORY, cropLabel } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import {
+  REGISTER_CONTRACT_PATH,
   contractQueryOptions,
   useContract,
   useNextContractNumber,
@@ -206,6 +212,7 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       contract_closed: "none",
       conflict: "none",
       not_found: "alert",
+      ...REGISTER_KEY_ERRORS,
     },
     fields: {
       kind: "kind",
@@ -1197,9 +1204,14 @@ function useAnnouncer() {
 }
 
 function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPreset: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today, locks } = useContractFormModel({ kind: "create", prefill });
   const register = useRegisterContract();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_CONTRACT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canReadContracts = useCan("contract:read");
+  const leavePath = canReadContracts ? COMMERCIAL_PATHS.contracts : "/";
   const refreshPickers = useRefreshPickers();
   const refreshBarter = useRefreshBarter();
   const canReadPartners = useCan("partner:read");
@@ -1207,7 +1219,26 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   const canReadHarvests = useCan("harvest:read");
   const { announcement, announce } = useAnnouncer();
   const rateKind = useWatch({ control: form.control, name: "rateKind" });
-  const steps = useContractSteps({ form, current: null, locks, today, onAnnounce: announce });
+  const steps = useContractSteps({ form, current: null, locks, today, onAnnounce: announce }).map((step, index, all) =>
+    index < all.length - 1
+      ? step
+      : {
+          ...step,
+          render: (context: StepRenderContext) => (
+            <>
+              <EarlierRecordActions
+                href={canReadContracts ? COMMERCIAL_PATHS.contracts : undefined}
+                label="Ver contratos"
+                onRegisterAsNew={() => {
+                  renewKey();
+                  answerLost.current = false;
+                }}
+              />
+              {step.render(context)}
+            </>
+          ),
+        },
+  );
   const blockers = [
     ...(!canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
     ...(!canReadProducts ? [PRODUCTS_NO_PERMISSION] : []),
@@ -1225,23 +1256,28 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         formId={CONTRACT_FORM_ID}
         draftVersion={CONTRACT_DRAFT_VERSION}
         hasPreset={hasPreset}
+        filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
         submitLabel={CONTRACT_FORM_TEXTS.submit}
         pendingLabel={CONTRACT_FORM_TEXTS.submitting}
         apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
         submitDisabled={blockers.length > 0}
-        onCancel={() => router.push(COMMERCIAL_PATHS.contracts)}
+        onCancel={() => router.push(leavePath)}
         onSubmit={async (values) => {
-          let created: Contract;
+          let saved: { contract: Contract; alreadySaved: boolean };
           const body = registerBody(values);
           try {
-            created = await register.mutateAsync(body);
+            saved = await register.mutateAsync({ ...body, answerLost: answerLost.current });
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
             if (body.barter) refreshBarter();
+            if (isFirstAnswerLost(error)) answerLost.current = true;
+            if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
             throw withQualityPath(error);
           }
-          notify.success(registeredText(created.number));
-          router.push(contractPath(created.id));
+          outcome.saved(saved.alreadySaved, registeredText(saved.contract.number));
+          const activeCompanyId = getActiveCompanyId();
+          const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+          router.push(canReadContracts && !companyChanged ? contractPath(saved.contract.id) : leavePath);
         }}
       />
     </div>
@@ -1261,7 +1297,7 @@ function asksRemoval(brokerage: ContractBrokerage, canReadCommissions: boolean):
 }
 
 function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefresh: () => Promise<Contract> }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const [current, setCurrent] = useState(contract);
   const { form, today, locks } = useContractFormModel({ kind: "edit", contract: current });
   const update = useUpdateContract(current.id);
@@ -1515,7 +1551,8 @@ function ContractCreate() {
 
 export function ContractCreatePage() {
   const canCreate = useCan("contract:create");
-  return canCreate ? <ContractCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <ContractCreate key={companyId} /> : <ForbiddenState />;
 }
 
 export function ContractEditPage({ id }: { id: string }) {

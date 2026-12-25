@@ -12,6 +12,7 @@ mod qa_payroll_queries_tests;
 pub mod queries;
 #[cfg(test)]
 mod tests;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 

@@ -98,7 +98,7 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     serveSettings();
     serveLookups();
     const bodies = capturePost();
-    renderPage(<PartnerContractNewPage />, { membership: CREATE });
+    renderPage(<PartnerContractNewPage />, { membership: restrictedTo("partner_contract:create", "partner:read", "product:read", "harvest:read", "partner_contract:read") });
     await screen.findByRole("heading", { level: 1, name: "Novo contrato de sócio" });
     const suggested = await screen.findByRole("textbox", { name: /Número do contrato/ });
     await waitFor(() => expect(suggested).toHaveValue("004/2026"));

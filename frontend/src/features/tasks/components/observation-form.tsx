@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, CheckCircle2, ChevronRight, CircleAlert, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -31,6 +30,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useFormRouter } from "@/lib/use-form-router";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -556,7 +556,7 @@ function NewObservationForm({
   sectorPreset: string | null;
   situationPreset: ObservationSituation | null;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const register = useRegisterObservation();
   const [today] = useState(() => todayInBrasilia());
@@ -701,6 +701,7 @@ function NewObservationForm({
         onCancel={() => router.push(cancelPath)}
         apiErrors={API_ERRORS}
         hasPreset={sectorPreset !== null || task !== null || situationPreset !== null}
+        filledByForm={["action.responsibles", "action.priority"]}
       />
     </div>
   );
@@ -784,7 +785,7 @@ function OpenedTaskView({ observation }: { observation: Observation }) {
 }
 
 function EditObservationForm({ observation }: { observation: Observation }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateObservation(observation.id);
   const [today] = useState(() => todayInBrasilia());

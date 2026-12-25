@@ -39,7 +39,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `FieldApplicationStockRejected` | `inventory` | `Requested` → `Rejected`, keeping `code` and `product_id` |
 | `FieldApplicationStockReversed` | `inventory` | `ReversalRequested` → `Canceled` |
 | `FieldApplicationReversalRejected` | `inventory` | `ReversalRequested` → `Posted`, keeping `code` in `stock_rejection` |
-| `CompanyPurged` | `party` | purges all of the company's propriedades, talhões, plantios, applications, and colheitas (already in its data export) |
+| `CompanyPurged` | `party` | purges all of the company's propriedades, talhões, plantios, applications, and colheitas (already in its data export), and its registers' idempotency keys |
 
 `PartnerPurged` is not consumed: colheitas keep the destination's id as history. An answer for an application in another status writes only the inbox entry.
 

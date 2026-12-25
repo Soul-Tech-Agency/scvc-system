@@ -1,6 +1,7 @@
 //! The daily "Expired documents" job's use case (Decision 4, Amendment 3 H2): purge what left
 //! the UI when its retention ended (`outro` at once), delete the objects after each commit,
-//! retry failed deletes, and sweep idempotency rows older than 24 h.
+//! retry failed deletes, and sweep the documents' idempotency rows older than 24 h and the
+//! registers' older than 7 days.
 use chrono::{Duration, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -12,6 +13,7 @@ use shared_kernel::storage::FileStorage;
 
 use super::{audited, delete_version_objects};
 use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::repositories::traits::write_idempotency_repository::WriteIdempotencyRepository;
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::document::{Document, DocumentVersion};
 use shared_kernel::retention::purgeable_through;
@@ -25,17 +27,24 @@ pub struct PurgeReport {
     pub failed: usize,
     pub objects_retried: usize,
     pub idempotency_swept: u64,
+    pub write_idempotency_swept: u64,
 }
 
 pub struct PurgeExpiredDocumentsUseCase {
     documents: Arc<dyn DocumentRepository>,
+    write_idempotency: Arc<dyn WriteIdempotencyRepository>,
     file_storage: Arc<dyn FileStorage>,
 }
 
 impl PurgeExpiredDocumentsUseCase {
-    pub fn new(documents: Arc<dyn DocumentRepository>, file_storage: Arc<dyn FileStorage>) -> Self {
+    pub fn new(
+        documents: Arc<dyn DocumentRepository>,
+        write_idempotency: Arc<dyn WriteIdempotencyRepository>,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
         Self {
             documents,
+            write_idempotency,
             file_storage,
         }
     }
@@ -91,6 +100,7 @@ impl PurgeExpiredDocumentsUseCase {
         report.idempotency_swept = repository
             .sweep_idempotency(Utc::now() - Duration::hours(24))
             .await?;
+        report.write_idempotency_swept = self.write_idempotency.sweep().await?;
         Ok(report)
     }
 
