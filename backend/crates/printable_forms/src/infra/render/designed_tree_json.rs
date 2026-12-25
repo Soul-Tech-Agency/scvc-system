@@ -157,6 +157,7 @@ fn table_json(index: usize, table: &DesignedTable) -> Value {
                     "column": value.column,
                     "text": joined(&value.text),
                     "flags": flags(value.bold, value.italic, false, false),
+                    "refused": value.refused,
                 })
             })
             .collect::<Vec<_>>(),
@@ -213,8 +214,9 @@ fn blocks_json(tree: &DesignedTree) -> Vec<Value> {
             .take()
             .map(|blocks| json!({ "type": "section", "blocks": blocks }))
     };
+    let closing = tree.closing_start();
     for (index, block) in tree.blocks().iter().enumerate() {
-        let node = match block {
+        let mut node = match block {
             DesignedBlock::Text(text) => block_json(index, text),
             DesignedBlock::Table(table) => table_json(index, table),
             DesignedBlock::Image => continue,
@@ -226,7 +228,10 @@ fn blocks_json(tree: &DesignedTree) -> Vec<Value> {
                 ..
             })
         );
-        if title || *block == DesignedBlock::Text(RenderBlock::PageBreak) {
+        if index >= closing {
+            node["closing"] = json!(true);
+        }
+        if title || index == closing || *block == DesignedBlock::Text(RenderBlock::PageBreak) {
             nodes.extend(close(&mut section));
         }
         if title && boxed {

@@ -1,4 +1,6 @@
-use super::widest_value::{widest_of_free_field, widest_of_variable};
+use super::widest_value::{
+    WIDEST_DOCUMENT_WITH_LETTERS, is_document, widest_of_free_field, widest_of_variable,
+};
 use crate::enterprise::value_objects::designed_tree::{
     DesignedBlock, DesignedTable, DesignedTree, DocumentTree, WidestValue,
 };
@@ -183,13 +185,18 @@ impl Builder<'_> {
                         }
                         Inline::Text { .. } | Inline::LineBreak => continue,
                     };
-                    widest.extend(text.map(|text| WidestValue {
+                    let value = |text: String, refused: bool| WidestValue {
                         path: format!("body.{index}.rows.{r}.{c}.content.{j}"),
                         column: c,
                         text,
                         bold: marks.bold || (table.header_row && r == 0),
                         italic: marks.italic,
-                    }));
+                        refused,
+                    };
+                    widest.extend(text.map(|text| value(text, true)));
+                    if matches!(node, Inline::Variable { key, .. } if is_document(*key)) {
+                        widest.push(value(WIDEST_DOCUMENT_WITH_LETTERS.to_string(), false));
+                    }
                 }
             }
         }
@@ -622,13 +629,16 @@ mod tests {
                     };
                     2
                 ],
-                widest: vec![WidestValue {
-                    path: "body.1.rows.1.1.content.0".to_string(),
-                    column: 1,
-                    text: "WW.WWW.WWW/WWWW-00".to_string(),
-                    bold: false,
-                    italic: false,
-                }],
+                widest: [("00.000.000/0000-00", true), ("WW.WWW.WWW/WWWW-00", false)]
+                    .map(|(text, refused)| WidestValue {
+                        path: "body.1.rows.1.1.content.0".to_string(),
+                        column: 1,
+                        text: text.to_string(),
+                        bold: false,
+                        italic: false,
+                        refused,
+                    })
+                    .to_vec(),
                 rows: vec![
                     vec![
                         vec![plain("Vendedor", false)],

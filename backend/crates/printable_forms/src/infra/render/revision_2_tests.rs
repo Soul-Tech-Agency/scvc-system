@@ -351,6 +351,78 @@ async fn a_box_continues_on_the_next_page_and_leaves_the_signatures_whole() {
     }
 }
 
+fn dated(count: usize, design: DocumentDesign) -> DocumentDefinition {
+    let mut body = vec![title("CLÁUSULA")];
+    body.extend(fillers(count));
+    body.push(BodyBlock::Paragraph {
+        align: Align::Right,
+        content: vec![text("Rio Verde, 21 de dezembro de 2026.")],
+    });
+    DocumentDefinition {
+        body,
+        signatures: Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("VENDEDOR".to_string())],
+            caption: Vec::new(),
+        }]),
+        design: Some(design),
+        ..DocumentDefinition::empty()
+    }
+}
+
+#[tokio::test]
+async fn the_place_and_date_stay_with_the_signatures_in_every_style() {
+    for preset in StylePreset::ALL {
+        let design = DocumentDesign {
+            style: preset.style(),
+            ..DocumentDesign::CLASSICO
+        };
+        let mut moved = false;
+        for count in 20..50 {
+            let rendered = rendered(&tree(&dated(count, design.clone()))).await;
+            let date = page_of(&rendered, json!(count + 1));
+            assert_eq!(
+                date,
+                page_of(&rendered, json!("signatures")),
+                "{preset:?} {count}"
+            );
+            moved |= date == 2 && page_of(&rendered, json!(count)) == 1;
+        }
+        assert!(moved, "{preset:?}");
+    }
+}
+
+#[test]
+fn the_box_ends_before_the_place_and_date() {
+    let design = DocumentDesign {
+        style: StylePreset::Campo.style(),
+        ..DocumentDesign::CLASSICO
+    };
+    let DocumentTree::Designed(tree) = tree(&dated(2, design)) else {
+        panic!("the first layout");
+    };
+    let json = designed_tree_json(&tree);
+    let blocks = json["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["type"], "section");
+    assert_eq!(blocks[0]["blocks"].as_array().unwrap().len(), 3);
+    assert_eq!(blocks[1]["index"], 3);
+    assert_eq!(blocks[1]["closing"], true);
+}
+
+#[test]
+fn punctuation_never_passes_the_right_margin() {
+    for font in DocumentFont::ALL {
+        for align in [Align::Right, Align::Justify] {
+            let content = vec![text(&"um, dois. três, quatro; ".repeat(60))];
+            let body = vec![BodyBlock::Paragraph { align, content }];
+            let definition = styled(body, |design| design.style.font = *font);
+            for span in spans(&definition).iter().flatten() {
+                assert!(span.right < RIGHT_EDGE + 0.1, "{font:?} {align:?} {span:?}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_spacing_changes_how_much_fits_on_a_page() {
     let mut last = 0;
@@ -587,15 +659,18 @@ async fn the_preview_names_the_fields_whose_widest_value_does_not_fit_the_column
         )
     };
     let renderer = DocumentRenderer::new(typesetter());
-    let cases: [(&'static [u32], &[&str]); 3] = [
-        (&[2, 1, 1], &[]),
-        (&[1, 1, 1, 1, 1], &["body.1.rows.1.0.content.0"]),
+    const DOCUMENT: &str = "body.1.rows.1.0.content.0";
+    let cases: [(&'static [u32], &[&str], &[&str]); 4] = [
+        (&[2, 1, 1], &[], &[]),
+        (&[1, 1, 1], &[], &[DOCUMENT]),
+        (&[1, 1, 1, 1, 1], &[DOCUMENT], &[DOCUMENT]),
         (
             &[1, 1, 1, 1, 1, 12],
-            &["body.1.rows.1.0.content.0", "body.1.rows.1.1.content.0"],
+            &[DOCUMENT, "body.1.rows.1.1.content.0"],
+            &[DOCUMENT],
         ),
     ];
-    for (widths, expected) in cases {
+    for (widths, narrow_columns, tight_columns) in cases {
         let permit = renderer
             .permit(Uuid::now_v7(), RenderWait::Preview)
             .await
@@ -604,7 +679,8 @@ async fn the_preview_names_the_fields_whose_widest_value_does_not_fit_the_column
             .preview(permit, &tree(&narrow(widths)), "Nº ____")
             .await
             .unwrap();
-        assert_eq!(preview.narrow_columns, expected, "{widths:?}");
+        assert_eq!(preview.narrow_columns, narrow_columns, "{widths:?}");
+        assert_eq!(preview.tight_columns, tight_columns, "{widths:?}");
     }
 }
 

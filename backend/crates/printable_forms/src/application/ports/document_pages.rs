@@ -9,6 +9,7 @@ pub struct PreviewPages {
     pub page_count: usize,
     pub page_starts: Vec<Option<String>>,
     pub narrow_columns: Vec<String>,
+    pub tight_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

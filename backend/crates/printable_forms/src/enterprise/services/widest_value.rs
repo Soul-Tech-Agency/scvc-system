@@ -5,7 +5,8 @@ use crate::enterprise::value_objects::document_definition::FreeFieldType;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
 use crate::enterprise::value_objects::variable_key::VariableKey;
 
-const WIDEST_DOCUMENT: &str = "WW.WWW.WWW/WWWW-00";
+const WIDEST_DOCUMENT: &str = "00.000.000/0000-00";
+pub const WIDEST_DOCUMENT_WITH_LETTERS: &str = "WW.WWW.WWW/WWWW-00";
 const WIDEST_DATE: &str = "00/00/0000";
 
 fn widest_money() -> String {
@@ -19,9 +20,7 @@ fn widest_number(decimals: u32) -> String {
 
 pub fn widest_of_variable(key: VariableKey) -> Option<String> {
     match key {
-        VariableKey::CompanyDocument | VariableKey::PartnerDocument => {
-            Some(WIDEST_DOCUMENT.to_string())
-        }
+        key if is_document(key) => Some(WIDEST_DOCUMENT.to_string()),
         VariableKey::ContractPricePerSack
         | VariableKey::ContractTotal
         | VariableKey::ContractPremiumPerSack
@@ -37,6 +36,13 @@ pub fn widest_of_variable(key: VariableKey) -> Option<String> {
         | VariableKey::DateToday => Some(WIDEST_DATE.to_string()),
         _ => None,
     }
+}
+
+pub fn is_document(key: VariableKey) -> bool {
+    matches!(
+        key,
+        VariableKey::CompanyDocument | VariableKey::PartnerDocument
+    )
 }
 
 pub fn widest_of_free_field(field_type: FreeFieldType) -> Option<String> {
@@ -55,7 +61,7 @@ mod tests {
     #[test]
     fn documents_numbers_money_and_dates_have_a_widest_value_and_texts_have_none() {
         let variable = |key| widest_of_variable(key).unwrap_or_default();
-        assert_eq!(variable(VariableKey::PartnerDocument), "WW.WWW.WWW/WWWW-00");
+        assert_eq!(variable(VariableKey::PartnerDocument), "00.000.000/0000-00");
         assert_eq!(
             variable(VariableKey::ContractTotal),
             "R$ 100.000.000.000,00"

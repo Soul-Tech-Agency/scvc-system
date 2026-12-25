@@ -12,6 +12,7 @@ pub struct FakeDocumentPages {
     page_count: Mutex<Option<usize>>,
     failure: Mutex<Option<PagesFailure>>,
     narrow_columns: Vec<String>,
+    tight_columns: Vec<String>,
     rendered: Mutex<Vec<DocumentTree>>,
 }
 
@@ -22,9 +23,11 @@ impl FakeDocumentPages {
         pages
     }
 
-    pub fn with_narrow_columns(paths: &[&str]) -> Self {
+    pub fn with_columns(narrow: &[&str], tight: &[&str]) -> Self {
+        let owned = |paths: &[&str]| paths.iter().map(ToString::to_string).collect();
         FakeDocumentPages {
-            narrow_columns: paths.iter().map(ToString::to_string).collect(),
+            narrow_columns: owned(narrow),
+            tight_columns: owned(tight),
             ..FakeDocumentPages::default()
         }
     }
@@ -67,6 +70,7 @@ impl DocumentPages for FakeDocumentPages {
             page_count,
             page_starts: vec![None; page_count],
             narrow_columns: self.narrow_columns.clone(),
+            tight_columns: self.tight_columns.clone(),
         })
     }
 }

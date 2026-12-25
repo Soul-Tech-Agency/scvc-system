@@ -33,6 +33,7 @@ impl DocumentPages for DocumentRenderer {
             page_count: pages.page_count,
             page_starts: pages.page_starts,
             narrow_columns: pages.narrow_columns,
+            tight_columns: pages.tight_columns,
         })
     }
 }

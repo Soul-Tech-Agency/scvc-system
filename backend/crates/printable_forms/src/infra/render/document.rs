@@ -92,6 +92,7 @@ pub struct PreviewPages {
     pub page_count: usize,
     pub page_starts: Vec<Option<String>>,
     pub narrow_columns: Vec<String>,
+    pub tight_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +159,15 @@ pub(crate) fn job_with_markers(
         )
 }
 
+fn columns(metadata: &[Value], refused: bool) -> Vec<String> {
+    metadata
+        .iter()
+        .filter(|entry| entry["refused"] == refused)
+        .filter_map(|entry| entry["narrow"].as_str())
+        .map(str::to_string)
+        .collect()
+}
+
 fn page_starts(metadata: &[Value], page_count: usize) -> Vec<Option<String>> {
     let mut starts = vec![None; page_count];
     let mut seen = HashSet::new();
@@ -210,12 +220,8 @@ impl DocumentRenderer {
             pages: rendered.svg_pages,
             page_count: rendered.page_count,
             page_starts: page_starts(&rendered.metadata, rendered.page_count),
-            narrow_columns: rendered
-                .metadata
-                .iter()
-                .filter_map(|entry| entry["narrow"].as_str())
-                .map(str::to_string)
-                .collect(),
+            narrow_columns: columns(&rendered.metadata, true),
+            tight_columns: columns(&rendered.metadata, false),
         })
     }
 

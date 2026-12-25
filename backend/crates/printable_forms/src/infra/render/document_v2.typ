@@ -34,6 +34,7 @@
   font: families.at(tree.style.font),
   size: 10.5pt,
   fill: ink,
+  overhang: false,
 )
 #set par(leading: space.leading, spacing: gap(6pt))
 
@@ -161,7 +162,13 @@
 
 #let paragraph(data, width) = {
   set par(justify: data.align == "justify")
-  block(above: gap(6pt), below: gap(6pt), width: 100%, align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)])
+  block(
+    sticky: data.at("closing", default: false),
+    above: gap(6pt),
+    below: gap(6pt),
+    width: 100%,
+    align(alignment(data.align))[#marker(data.index)#line-runs(data.runs, width: width)],
+  )
 }
 
 #let heading-block(data, width) = {
@@ -214,7 +221,7 @@
   for value in data.widest {
     let needed = measure(marked(value.flags, false, value.text)).width
     if needed > widths.at(value.column) - padding * 2 {
-      [#metadata((narrow: value.path)) <block>]
+      [#metadata((narrow: value.path, refused: value.refused)) <block>]
     }
   }
 }

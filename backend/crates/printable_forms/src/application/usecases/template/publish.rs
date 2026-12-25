@@ -234,7 +234,7 @@ mod tests {
         );
         let (usecase, _) = usecase(
             &repository,
-            FakeDocumentPages::with_narrow_columns(&["body.3.content.1"]),
+            FakeDocumentPages::with_columns(&["body.3.content.1"], &[]),
             CompanyKind::Farm,
         );
         let details = refusal(

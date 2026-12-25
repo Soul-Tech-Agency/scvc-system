@@ -1,3 +1,4 @@
+use super::document_definition::Align;
 use super::document_design::{
     DocumentDesign, DocumentHeader, DocumentStyle, HeaderLogo, TableColumn, TableLook,
 };
@@ -31,6 +32,15 @@ pub struct WidestValue {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
+    pub refused: bool,
+}
+
+fn is_blank(runs: &[Run]) -> bool {
+    runs.iter().all(|run| match run {
+        Run::Text { text, .. } => text.trim().is_empty(),
+        Run::Blank { .. } => false,
+        Run::Break => true,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +191,24 @@ impl DesignedTree {
         &self.blocks
     }
 
+    pub fn closing_start(&self) -> usize {
+        let mut start = self.blocks.len();
+        if self.signatures.is_none() {
+            return start;
+        }
+        for (index, block) in self.blocks.iter().enumerate().rev() {
+            match block {
+                DesignedBlock::Text(RenderBlock::Paragraph {
+                    align: Align::Right,
+                    ..
+                }) => start = index,
+                DesignedBlock::Text(RenderBlock::Paragraph { runs, .. }) if is_blank(runs) => {}
+                _ => break,
+            }
+        }
+        start
+    }
+
     pub fn signatures(&self) -> Option<&[RenderSignature]> {
         self.signatures.as_deref()
     }
@@ -190,7 +218,6 @@ impl DesignedTree {
 mod tests {
     use super::*;
     use crate::enterprise::services::fixtures::designed;
-    use crate::enterprise::value_objects::document_definition::Align;
 
     const BUDGET: usize = 60_000;
 
@@ -282,6 +309,35 @@ mod tests {
         let over = bound((0..10).map(|_| page_break()).collect());
         assert_eq!(over.cut_reason(), Some(CutReason::PageBreaks));
         assert_eq!(over.tree().blocks().len(), 9);
+    }
+
+    #[test]
+    fn the_right_aligned_paragraphs_before_the_signatures_are_the_closing() {
+        let aligned = |align: Align, characters: usize| {
+            DesignedBlock::Text(RenderBlock::Paragraph {
+                align,
+                runs: vec![text(characters)],
+            })
+        };
+        let (left, right) = (aligned(Align::Left, 3), aligned(Align::Right, 3));
+        let empty = aligned(Align::Left, 0);
+        let lines = || {
+            Some(vec![RenderSignature {
+                label: vec![text(3)],
+                caption: Vec::new(),
+            }])
+        };
+        let start = |blocks: &[DesignedBlock], signatures| {
+            DesignedTree::bound(&DocumentDesign::CLASSICO, blocks.to_vec(), signatures)
+                .tree()
+                .closing_start()
+        };
+        let dated = [&left, &empty, &right, &empty, &right, &empty].map(Clone::clone);
+        assert_eq!(start(&dated, lines()), 2);
+        assert_eq!(start(&dated, None), dated.len());
+        for body in [[&right, &left], [&left, &empty]] {
+            assert_eq!(start(&body.map(Clone::clone), lines()), 2);
+        }
     }
 
     #[test]
