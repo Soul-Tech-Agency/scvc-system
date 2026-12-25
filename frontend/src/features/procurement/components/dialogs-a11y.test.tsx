@@ -63,8 +63,8 @@ describe("procurement dialogs, accessibility", () => {
   });
 
   it("face Marcar compra (not the cheapest) has no serious axe violation and focuses the reason", async () => {
-    await openOnPage(quoting(), false, "Marcar compra na Loja C");
-    const dialog = await expectDialogClean("Marcar compra na Loja C?");
+    await openOnPage(quoting(), false, "Marcar compra (Loja C)");
+    const dialog = await expectDialogClean("Marcar compra (Loja C)?");
     expect(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveFocus();
     expect(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveAccessibleDescription(
       /Esta não é a loja de menor preço/,
@@ -72,15 +72,15 @@ describe("procurement dialogs, accessibility", () => {
   });
 
   it("face Escolher loja (cheapest) has no serious axe violation and focuses the confirm button", async () => {
-    await openOnPage(quoting(), true, "Escolher a Loja B");
-    const dialog = await expectDialogClean("Escolher a Loja B?");
+    await openOnPage(quoting(), true, "Escolher Loja B");
+    const dialog = await expectDialogClean("Escolher Loja B?");
     expect(within(dialog).getByRole("button", { name: "Escolher loja" })).toHaveFocus();
     expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("face Marcar compra, loja aprovada has no serious axe violation", async () => {
     await openOnPage(quoting({ status: "approved", choice: aChoice(), approval: anApproval() }), true, "Marcar compra");
-    const dialog = await expectDialogClean("Marcar compra na Loja C?");
+    const dialog = await expectDialogClean("Marcar compra (Loja C)?");
     expect(within(dialog).getByText(/Aprovada por Marco em/)).toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox", { name: /menor preço/ })).not.toBeInTheDocument();
   });
@@ -102,10 +102,10 @@ describe("procurement dialogs, accessibility", () => {
   });
 
   it("returns focus to the opening button when the dialog closes", async () => {
-    const user = await openOnPage(quoting(), false, "Marcar compra na Loja B");
+    const user = await openOnPage(quoting(), false, "Marcar compra (Loja B)");
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Voltar" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar compra na Loja B" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Marcar compra (Loja B)" })).toHaveFocus());
   });
 
   it("quote dialog has no serious axe violation", async () => {
@@ -182,7 +182,7 @@ describe("procurement dialogs, accessibility", () => {
 
   it("shows a removed quote (404) with Atualizar inside the dialog", async () => {
     servePost("buy", { status: 404, body: errorJson("not_found", "Cotação não encontrada.") });
-    const user = await openOnPage(quoting(), false, "Marcar compra na Loja B");
+    const user = await openOnPage(quoting(), false, "Marcar compra (Loja B)");
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Marcar compra" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Cotação não encontrada.");
@@ -205,8 +205,8 @@ describe("procurement dialogs, accessibility", () => {
   it("chooses a store with its reason and no purchase fields (AC-9)", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     const recorded = servePost("choose", quoting({ status: "awaiting_approval", choice: aChoice() }));
-    const user = await openOnPage(quoting(), true, "Escolher a Loja C");
-    const dialog = await screen.findByRole("dialog", { name: "Escolher a Loja C?" });
+    const user = await openOnPage(quoting(), true, "Escolher Loja C");
+    const dialog = await screen.findByRole("dialog", { name: "Escolher Loja C?" });
     await user.type(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" }), "Entrega no mesmo dia");
     await user.click(within(dialog).getByRole("button", { name: "Escolher loja" }));
     await waitFor(() => expect(recorded.bodies[0]).toEqual({ quote_id: "quote-c", reason: "Entrega no mesmo dia", version: 3 }));

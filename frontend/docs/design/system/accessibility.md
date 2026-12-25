@@ -103,8 +103,8 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | **Procurement** (`screens/procurement/`): the menu of a request in the list | "Ações do pedido 012/2026" | `MoreHorizontal` button |
 | The link to a request | name "Pedido 012/2026" (hidden prefix "Pedido ") | a list of links is not a list of bare numbers |
 | The menu of the request's page; the menu of a quote | "Mais ações do pedido 012/2026"; "Ações da cotação {loja}" | |
-| The row buttons of the quotes | "Marcar compra na {loja}", "Escolher a {loja}" | the visible word starts the name |
-| The prices of a quote | "Preço do produto, por saco", "Preço da mão de obra, por saco" | the addon "por saco" is part of the name |
+| The row buttons of the quotes | "Marcar compra ({loja})", "Escolher {loja}" | the visible word starts the name |
+| The prices of a quote | "Preço por unidade, por saco", "Preço da mão de obra, por saco" | the addon "por saco" is part of the name |
 | The change of the cheapest store | polite "Menor preço: Loja B." · "Menor preço: Loja A e Loja B." | said only with two quotes or more |
 | The filter "Solicitado por" | search label "Buscar quem pediu"; the count "1 nome" · "{n} nomes" | |
 | The product that fills the item | polite "Item preenchido com o nome do produto." | |

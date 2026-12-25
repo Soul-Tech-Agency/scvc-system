@@ -10,6 +10,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::entities::task_event::TaskEvent;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::task_status::TaskStatus;
 
@@ -74,6 +75,7 @@ impl ChangeTaskStatusUseCase {
             self.unit_of_work
                 .commit(Changes {
                     tasks: vec![task.clone()],
+                    task_events: vec![TaskEvent::changed(before.status(), &task, actor.user_id())],
                     actions: vec![action],
                     ..Changes::default()
                 })

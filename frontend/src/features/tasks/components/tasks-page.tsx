@@ -46,6 +46,7 @@ import {
   TaskStatusDialogs,
   statusAnnouncement,
   useStatusActions,
+  type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
 import { TasksFilters, statusParams, taskFilters, taskListParams, type TaskFilterValues } from "./tasks-filters";
@@ -116,7 +117,7 @@ function useTaskEntries() {
   };
 }
 
-function TasksList() {
+function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurchaseNotice }) {
   const canCreate = useCan("task:create");
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(taskFilters);
@@ -345,6 +346,7 @@ function TasksList() {
       <FoundAnnouncement text={announcement} />
       <TaskStatusDialogs
         task={target?.task ?? null}
+        purchaseNotice={target ? renderPurchaseNotice?.(target.task) : null}
         dialog={target?.dialog ?? null}
         onClose={() => setTarget((current) => (current ? { ...current, dialog: null } : null))}
         onChanged={(task, action) => {
@@ -367,7 +369,7 @@ function TasksList() {
   );
 }
 
-export function TasksPage() {
+export function TasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurchaseNotice } = {}) {
   const canRead = useCan("task:read");
-  return canRead ? <TasksList /> : <ForbiddenState />;
+  return canRead ? <TasksList renderPurchaseNotice={renderPurchaseNotice} /> : <ForbiddenState />;
 }

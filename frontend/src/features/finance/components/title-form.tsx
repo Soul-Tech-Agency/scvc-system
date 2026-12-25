@@ -30,6 +30,14 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
+  REQUEST_REFUSALS,
+  rereadIfChanged,
+  SEE_REQUEST,
+  launchedHref,
+  supplierHint,
+  type ExpensePreset,
+} from "@/lib/expense-preset";
+import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   isFirstAnswerLost,
@@ -73,6 +81,7 @@ import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../s
 import { TITLE_TEXTS } from "../shared-accounts/texts";
 import { CategorySelect } from "./category-select";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
 
@@ -125,6 +134,8 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     title_total_fixed: "none",
     title_has_settlements: "none",
     period_closed: "alert",
+    purchase_request_not_bought: "none",
+    purchase_request_has_expense: "none",
     ...REGISTER_KEY_ERRORS,
   },
   fields: {
@@ -136,17 +147,18 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
 };
 
 type Mode =
-  | { kind: "create" }
+  | { kind: "create"; preset?: ExpensePreset | null }
   | { kind: "edit"; title: TitleDetail };
 
 function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFormInput {
   if (mode.kind === "create") {
+    const preset = mode.preset;
     return {
-      description: "",
+      description: preset?.description ?? "",
       partner,
       category: null,
-      total: null,
-      installments: [{ due_on: today, amount: null }],
+      total: preset?.amount ?? null,
+      installments: [{ due_on: preset?.boughtOn || today, amount: preset?.amount ?? null }],
       planting: null,
     };
   }
@@ -195,6 +207,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
+  const preset = mode.kind === "create" ? (mode.preset ?? null) : null;
   const kindTexts = TITLE_KIND_TEXTS[kind];
   const formTexts = KIND_FORM_TEXTS[kind];
   const [url] = useQueryStates({ parceiro: parseAsString });
@@ -204,16 +217,18 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const generated = current !== null && current.origin !== "manual";
   const fromBrokerage = current?.origin === BROKERAGE_ORIGIN;
   const locked = current?.has_settlements === true || fromBrokerage;
-  const { optional: optionalPartner, clearable: clearablePartner, locked: partnerLocked } = payeeRule(kind, current);
+  const { optional: optionalPartner, clearable: clearablePartner, locked: partnerLocked } = preset
+    ? { optional: false, clearable: false, locked: false }
+    : payeeRule(kind, current);
   const fixedTotal = generated && current ? current.amount : null;
   const schema = useMemo(
     () =>
       titleFormSchema({
-        requirePartner: kind === "receivable" && !editing,
+        requirePartner: (kind === "receivable" && !editing) || preset !== null,
         withInstallments: !locked,
         fixedTotal,
       }),
-    [kind, editing, locked, fixedTotal],
+    [kind, editing, locked, fixedTotal, preset],
   );
   const form = useForm<TitleFormInput, unknown, TitleFormValues>({
     resolver: zodResolver(schema),
@@ -243,7 +258,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const { isSubmitting } = form.formState;
 
   const blockers = [
-    ...(!editing && kind === "receivable" && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+    ...(!editing && (kind === "receivable" || preset) && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
     ...(!canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
   ];
 
@@ -282,6 +297,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       void queryClient.invalidateQueries({ queryKey: titleKeys.detail(current.id) });
     }
     if (error.code === "title_has_settlements") form.resetField("partner");
+    if (REQUEST_REFUSALS.has(error.code)) setBlocking({ message: error.message, conflict: false });
     if (error.code === "title_total_fixed" || error.code === "title_has_settlements") {
       setBlocking({ message: error.message, conflict: false });
     }
@@ -318,11 +334,13 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         category_id: values.category,
         installments: values.installments ?? [],
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
+        ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       handleError(error);
       if (outcome.refusedAfterLeaving(error)) return;
+      await rereadIfChanged(error, preset);
       throw error;
     }
     answerLost.current = false;
@@ -332,6 +350,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(titleListPath(kind));
+      return;
+    }
+    if (preset) {
+      router.push(launchedHref(preset));
       return;
     }
     if (!again) {
@@ -363,12 +385,25 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     }
   };
 
-  const cancelPath = current ? titleHref(current.id, kind) : titleListPath(kind);
+  const change = preset?.change ?? null;
+  const [taken, setTaken] = useState(false);
+
+  const takeChange = (next: ExpensePreset) => {
+    if (!preset) return;
+    const typed = { shouldDirty: true };
+    if (form.getValues("description") === preset.description) form.setValue("description", next.description, typed);
+    if (next.storeName !== preset.storeName) form.setValue("partner", null, typed);
+    form.setValue("total", next.amount, typed);
+    setTaken(true);
+    form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
+  };
+
+  const cancelPath = preset ? preset.requestHref : current ? titleHref(current.id, kind) : titleListPath(kind);
   const expectedTotal = fixedTotal ?? typedTotal;
 
   return (
     <div onClickCapture={resetIntent} className="flex flex-col gap-4">
-      {!editing ? (
+      {!editing && !preset ? (
         <Button
           type="button"
           variant="outline"
@@ -390,6 +425,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         errorSummary={manyFields}
         className="gap-4"
       >
+        {change ? (
+          <ExpenseChangeAlert change={change} onTake={takeChange} onDecided={() => form.setFocus("total")} />
+        ) : null}
         {blocking ? (
           blocking.conflict ? (
             <RefreshAlert
@@ -405,6 +443,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                   <Link href={titleHref(current.id, kind)} className="font-medium">
                     {TITLE_FORM_TEXTS.seeTitle}
                   </Link>
+                ) : preset ? (
+                  <Button asChild variant="outline" className="mt-2 text-foreground no-underline! max-md:h-11">
+                    <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
+                  </Button>
                 ) : null}
               </AlertDescription>
             </Alert>
@@ -450,7 +492,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
               name="partner"
               label={kindTexts.partnerLabel}
               optional={optionalPartner}
-              description={optionalPartner ? TITLE_FORM_TEXTS.payeeHelp : undefined}
+              description={
+                preset?.storeName ? supplierHint(preset.storeName) : optionalPartner ? TITLE_FORM_TEXTS.payeeHelp : undefined
+              }
               render={({ field, controlProps }) => (
                 <PartnerCombobox
                   {...controlProps}
@@ -461,6 +505,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                     field.onChange(next);
                   }}
                   onBlur={field.onBlur}
+                  {...(preset ? { typeFirst: "supplier" as const, initialSearch: preset.storeName ?? undefined } : {})}
                   {...(optionalPartner
                     ? {
                         placeholder: NO_PAYEE_LABEL,
@@ -560,8 +605,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             <InstallmentsField
               key={fieldsKey}
               expectedTotal={expectedTotal}
-              defaultDueOn={today}
+              defaultDueOn={preset?.boughtOn || today}
               initialAutomatic={!editing}
+              showMismatch={taken}
             />
           </>
         )}
@@ -569,9 +615,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           submitLabel={editing ? "Salvar" : formTexts.submit}
           pendingLabel={editing ? "Salvando…" : "Registrando…"}
           onCancel={() => router.push(cancelPath)}
-          submitDisabled={blockers.length > 0}
+          submitDisabled={blockers.length > 0 || change?.kept === false}
           secondaryAction={
-            editing ? undefined : (
+            editing || preset ? undefined : (
               <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
                 {formTexts.another}
               </Button>
@@ -665,7 +711,7 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
   );
 }
 
-export function TitleCreatePage({ kind }: { kind: TitleKind }) {
+export function TitleCreatePage({ kind, preset = null }: { kind: TitleKind; preset?: ExpensePreset | null }) {
   const canCreate = useCan("title:create");
   const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
@@ -678,7 +724,8 @@ export function TitleCreatePage({ kind }: { kind: TitleKind }) {
           <PageBreadcrumb trail={[{ label: TITLE_KIND_TEXTS[kind].list, href: titleListPath(kind) }]} current={texts.newTitle} />
         }
       />
-      <TitleFormBody key={companyId} mode={{ kind: "create" }} kind={kind} />
+      {preset?.notice}
+      <TitleFormBody key={companyId} mode={{ kind: "create", preset }} kind={kind} />
     </div>
   );
 }

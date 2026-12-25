@@ -8977,6 +8977,7 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
                 number: number.to_string(),
                 status: status.to_string(),
                 item: "Cimento".to_string(),
+                version: 3,
             },
         );
         id
@@ -9026,6 +9027,10 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
 
     let income = api.category("Outras receitas").await;
     let receivable = title("receivable", &income, requests[0]);
+    let stale = |mut body: serde_json::Value| {
+        body["purchase_request_version"] = json!(2);
+        body
+    };
     for (path, body, status, code) in [
         ("/titles", receivable, 422, "invalid"),
         (
@@ -9051,6 +9056,18 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
             supplies(requests[2]),
             422,
             "purchase_request_not_bought",
+        ),
+        (
+            "/titles",
+            stale(title("payable", &energy, requests[0])),
+            422,
+            "purchase_request_changed",
+        ),
+        (
+            "/input-purchases",
+            stale(supplies(requests[1])),
+            422,
+            "purchase_request_changed",
         ),
         (
             "/titles",
@@ -9096,6 +9113,7 @@ async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_cate
             number: "012/2026".to_string(),
             status: "bought".to_string(),
             item: "Cimento".to_string(),
+            version: 3,
         },
     );
     let energy = api.category("Energia").await;
