@@ -200,7 +200,7 @@ function RemovedAccountsList() {
               <RestoreButton
                 account={account}
                 onSelect={() => ask(account)}
-                className="w-full"
+                className="h-11 w-full"
               />
             </div>
           )}

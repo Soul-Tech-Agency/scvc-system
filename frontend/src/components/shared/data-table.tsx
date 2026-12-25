@@ -200,9 +200,8 @@ export function DataTable<TData extends RowData>({
         tabIndex={scrolls ? 0 : undefined}
         className={cn(
           "surface",
-          scrolls
-            ? "relative overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&_tr>:first-child]:sticky [&_tr>:first-child]:left-0 [&_tr>:first-child]:z-10 [&_td:first-child]:bg-card"
-            : "overflow-clip",
+          scrolls &&
+            "relative overflow-x-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&_tr>:first-child]:sticky [&_tr>:first-child]:left-0 [&_tr>:first-child]:z-10 [&_td:first-child]:bg-card",
           busy && "opacity-60",
         )}
       >
@@ -222,7 +221,7 @@ export function DataTable<TData extends RowData>({
                       key={header.id}
                       scope="col"
                       className={cn(
-                        "bg-card px-3 text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
+                        "bg-card px-3 text-muted-foreground first:rounded-tl-xl last:rounded-tr-xl shadow-[inset_0_-1px_0_var(--border)]",
                         !scrolls && "sticky top-14 z-10",
                         alignClass(meta),
                         meta?.className,
@@ -243,7 +242,10 @@ export function DataTable<TData extends RowData>({
           </TableHeader>
           <TableBody>
             {tableRows.map((row) => (
-              <TableRow key={row.id} className="h-10 hover:bg-accent">
+              <TableRow
+                key={row.id}
+                className="h-10 hover:bg-accent last:hover:bg-transparent last:hover:*:bg-accent last:*:first:rounded-bl-xl last:*:last:rounded-br-xl"
+              >
                 {row.getAllCells().map((cell) => {
                   const meta = cell.column.columnDef.meta;
                   return (
