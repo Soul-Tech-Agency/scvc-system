@@ -39,7 +39,7 @@ impl GetTaskTimelineUseCase {
             .await?;
         let more = entries.len() > request.limit;
         entries.truncate(request.limit);
-        if actor.assistant_connection_id().is_some() {
+        if actor.caller().assistant_connection_id().is_some() {
             for entry in &mut entries {
                 if let TimelineItem::FileAdded { name, .. } = &mut entry.item {
                     *name = None;
