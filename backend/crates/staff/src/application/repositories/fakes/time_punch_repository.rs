@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -193,6 +194,41 @@ impl TimePunchRepository for FakeStore {
         }
         self.record(action);
         Ok(())
+    }
+
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        if self.find_attempt(attempt).await?.is_some() {
+            return Err(conflict(CLAIMED));
+        }
+        TimePunchRepository::register(self, punch, adjustment, closed_months, action).await?;
+        self.attempts
+            .lock()
+            .unwrap()
+            .push((attempt.clone(), punch.id()));
+        Ok(())
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
     }
 
     async fn save(

@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -70,6 +71,18 @@ pub trait TimePunchRepository: Send + Sync {
         closed_months: Option<&[Month]>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
+
+    /// `register`, claiming the attempt first.
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     async fn save(
         &self,

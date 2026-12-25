@@ -113,7 +113,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Usecases | Routes |
 |---|---|
-| register_own | `POST /time-punches` (201; the answer is below) |
+| register_own | `POST /time-punches` (201, or 200 for a retry; the answer is below) |
 | list_own, time_sheet get_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
 | add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
@@ -127,6 +127,14 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 - **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete" }`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
 - **Names:** each adjustment carries `adjusted_by_name`, and a closing `closed_by_name` and `reopened_by_name`, the users' names (`MembershipDirectory.user_names`); `null` for a user no longer found.
 - **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`. The two documents (a farm's document can be its owner's CPF) go only to the employee himself, the owners, and members with `employee:read`; to anyone else (`time_punch:read` alone) they are `null`.
+
+## Retries of a register
+
+`POST /time-punches` and `POST /employees/{id}/time-punches` take an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `staff.write_idempotency` for 7 days. The same key again answers 200 with the punch the first request saved, and saves nothing. The key is of one punch: two punches on purpose, even minutes apart, are two keys.
+
+- **The time of an own punch:** a retry of a saved punch, however late, answers that punch at its own time, never the retry's. When the first request saved nothing, the retry is the punch, and takes the server's time when it arrives, like any own punch; the manager adjusts it if needed.
+- **register_own** reads no body, so any body sent is ignored. The employee gets his punch as it is now, a manager's change of the time included. A punch disregarded since answers 422 `idempotency_record_removed`. If his account was linked to another employee since, the key answers 422 `idempotency_key_reused`. Who isn't a current employee anymore gets `not_an_employee`.
+- **add:** a caller with `time_punch:read` gets the punch as it is now, a disregarded one included. Without it, a punch adjusted since answers 422 `idempotency_key_reused`. A closed month doesn't stop a replay.
 
 ## The day view
 
@@ -158,4 +166,5 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 |---|---|
 | `staff.time_punches` | punches; with `version`; index on `(company_id, employee_id, punched_at)` |
 | `staff.time_punch_adjustments` | each punch's adjustments; index on `punch_id` |
+| `staff.write_idempotency` | the `Idempotency-Key`s of the punches' registers (see Retries of a register) |
 | `staff.time_sheet_closings` | closed months; a partial unique index on `(employee_id, month)` among those not reopened; `CHECK` that `reopened_at`, `reopened_by`, and `reopen_reason` are set together |

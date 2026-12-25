@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::time_punch_repository::{
     PunchFilter, TimePunchRepository, ValidSpan,
@@ -128,6 +130,45 @@ pub struct PgTimePunchRepository {
 impl PgTimePunchRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn insert(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+        attempt: Option<&Attempt>,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, punch.id()).await?;
+        }
+        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        if let Some(months) = closed_months {
+            check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
+        }
+        sqlx::query(
+            "INSERT INTO staff.time_punches
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(punch.id())
+        .bind(punch.company_id())
+        .bind(punch.employee_id())
+        .bind(punch.punched_at())
+        .bind(punch.origin().as_str())
+        .bind(punch.disregarded())
+        .bind(punch.version())
+        .bind(punch.created_at())
+        .execute(&mut *tx)
+        .await?;
+        if let Some(adjustment) = adjustment {
+            insert_adjustment(&mut tx, adjustment).await?;
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }
 
@@ -290,32 +331,24 @@ impl TimePunchRepository for PgTimePunchRepository {
         closed_months: Option<&[Month]>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
-        if let Some(months) = closed_months {
-            check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
-        }
-        sqlx::query(
-            "INSERT INTO staff.time_punches
-               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(punch.id())
-        .bind(punch.company_id())
-        .bind(punch.employee_id())
-        .bind(punch.punched_at())
-        .bind(punch.origin().as_str())
-        .bind(punch.disregarded())
-        .bind(punch.version())
-        .bind(punch.created_at())
-        .execute(&mut *tx)
-        .await?;
-        if let Some(adjustment) = adjustment {
-            insert_adjustment(&mut tx, adjustment).await?;
-        }
-        outbox::enqueue(&mut tx, action, &[]).await?;
-        tx.commit().await?;
-        Ok(())
+        self.insert(punch, adjustment, closed_months, action, None)
+            .await
+    }
+
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        self.insert(punch, adjustment, closed_months, action, Some(attempt))
+            .await
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
     }
 
     async fn save(
@@ -810,8 +843,8 @@ mod tests {
         let actor = pg.world.jose_actor();
 
         let (first, second) = tokio::join!(
-            usecase.handle(&actor, RegisterOwnPunchRequest),
-            usecase.handle(&actor, RegisterOwnPunchRequest)
+            usecase.handle(&actor, RegisterOwnPunchRequest::default()),
+            usecase.handle(&actor, RegisterOwnPunchRequest::default())
         );
 
         let (first, second) = (first.unwrap(), second.unwrap());
@@ -924,7 +957,7 @@ mod tests {
             closings.clone(),
             Arc::new(FixedClock(at(date("2025-11-01"), "06:00"))),
         )
-        .handle(&pg.world.jose_actor(), RegisterOwnPunchRequest)
+        .handle(&pg.world.jose_actor(), RegisterOwnPunchRequest::default())
         .await
         .unwrap();
         let sheet = |month: &str| {

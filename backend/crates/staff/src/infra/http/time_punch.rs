@@ -3,7 +3,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{
+    ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson, IdempotentRequest,
+};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -260,25 +262,33 @@ pub struct OwnTimePunchListQuery {
     operation_id = "staff_time_punch_register_own",
     tag = "staff",
     security(("session" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per punch, sent again with every retry of the same punch; another punch takes another key. For 7 days, the same key answers the punch the first request saved, at its time, and saves nothing")),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` again: the punch the first request saved, with its own time; nothing is saved", body = RegisteredPunchBody),
         (status = 201, description = "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed", body = RegisteredPunchBody),
-        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 409, description = "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again", body = ErrorBody),
-        (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`)", body = ErrorBody),
+        (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`); the `Idempotency-Key` was already used in another request, or its punch is of another employee the account was linked to (`idempotency_key_reused`), or the punch was disregarded since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register_own(
     State(usecases): StaffState,
     actor: Actor,
+    IdempotentRequest(retry): IdempotentRequest,
 ) -> Result<(StatusCode, Json<RegisteredPunchBody>), UseCaseError> {
     let response = usecases
         .register_own_punch
-        .handle(&actor, RegisterOwnPunchRequest)
+        .handle(&actor, RegisterOwnPunchRequest { retry })
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(RegisteredPunchBody {
             data: RegisteredPunchData {
                 id: response.data.id(),
@@ -378,16 +388,20 @@ pub async fn list_own(
     operation_id = "staff_time_punch_add",
     tag = "staff",
     security(("session" = [])),
-    params(("id" = Uuid, Path, description = "The employee's id")),
+    params(
+        ("id" = Uuid, Path, description = "The employee's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per punch, sent again with every retry of the same request. For 7 days, the same key and body answer the punch the first request saved, and save nothing"),
+    ),
     request_body = AddPunchBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the punch the first request saved, as it is now; nothing is saved", body = TimePunchBody),
         (status = 201, description = "The punch added by the manager, to the minute, with its `add` adjustment", body = TimePunchBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A month was closed or the employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`)", body = ErrorBody),
+        (status = 422, description = "It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`); the `Idempotency-Key` already saved a punch with another body, or one adjusted since for a caller without `time_punch:read` (`idempotency_key_reused`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -395,7 +409,7 @@ pub async fn add(
     State(usecases): StaffState,
     actor: Actor,
     ApiPath(employee_id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<AddPunchBody>,
+    IdempotentJson(body, retry): IdempotentJson<AddPunchBody>,
 ) -> Result<(StatusCode, Json<TimePunchBody>), UseCaseError> {
     let response = usecases
         .add_punch
@@ -405,11 +419,17 @@ pub async fn add(
                 employee_id,
                 punched_at: body.punched_at,
                 reason: body.reason,
+                retry,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TimePunchBody::new(&response.data, &response.labels)),
     ))
 }
