@@ -312,3 +312,8 @@ All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are
 | Comparison | {valor} a mais que no fim de {mês} · {valor} a menos que no fim de {mês} · Igual ao fim de {mês} · Sem valor no mês passado. |
 | Missing choice | Falta escolher o {campo} em {card}. |
 | Formula | Conta · Ir para o erro · não encontrado · sem permissão |
+| Place or size refused (proposed, ADR 0030 D14.9) | O card {título} não cabe nesse lugar ou nesse tamanho. Mude o lugar ou o tamanho e salve de novo. |
+| Another card pushed over 12 numbers by this edit (proposed, D14.9) | Com esta mudança, a conta do card {título} passa de 12 números. Use menos números neste card ou no card {título}. |
+| A formula uses a card that can't be used in this version (proposed, D14.9) | Esta conta usa um card que não funciona nesta versão do sistema. Escolha outro card na conta ou tente mais tarde. |
+| A name the member can't see, inside a figure (proposed, D14.9); the same for an account, a product or a harvest, removed or not | In the figure: nome oculto. Explanation: Você não tem permissão para ver este nome. Peça a um dono da companhia para liberar o acesso. |
+| Too many levels (proposed, D14.9) | A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar. |
