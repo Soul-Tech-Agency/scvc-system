@@ -252,7 +252,7 @@ describe("EmployeeEditPage", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ notes: null, version: 3 }]));
-    expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`));
   });
 
   it("shows the conflict with a refresh", async () => {
