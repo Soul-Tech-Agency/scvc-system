@@ -79,6 +79,8 @@ Approved by the user with the design. What is not here already exists in the sys
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
+| Editar comentário · Detalhes · Mostrar mais · Fotos e vídeos ({n}) | Tarefa | the dialog's title, the block's title, the button for older items, the files of an observation |
+| Escreva o comentário. · O comentário tem caracteres inválidos. · O comentário deve ter no máximo 2.000 caracteres. | Comentar | the refusals of the API |
 | Tarefa criada · Tarefa concluída · Integração | Histórico | Tarefa antiga, sem o nome de quem fez; mudança feita por uma integração |
 | criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
 | Completar a tarefa | Tarefa criada só com o título | Abre a edição |

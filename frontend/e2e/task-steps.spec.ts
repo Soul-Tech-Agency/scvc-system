@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { JOAO, ME_ID, aStep, aTask } from "@/features/tasks/test/factories";
+import { JOAO, ME_ID, aStep, anEntry, aTask } from "@/features/tasks/test/factories";
 import { aUser, pageOf } from "@/test/factories";
 
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
@@ -16,7 +16,7 @@ test("adds, ticks and puts the steps of a task in order by keyboard, at every wi
     ...signedIn({ user: aUser({ id: ME_ID, name: "Ana Souza" }) }),
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => answer(),
-    "GET /observations": () => ({ status: 200, body: pageOf([]) }),
+    "GET /tasks/*/timeline": () => ({ status: 200, body: { data: [anEntry()], next_cursor: null } }),
     "GET /purchase-requests": () => ({ status: 200, body: pageOf([]) }),
     "POST /tasks/*/steps": (request) => {
       steps = [...steps, aStep((request.postDataJSON() as { text: string }).text)];

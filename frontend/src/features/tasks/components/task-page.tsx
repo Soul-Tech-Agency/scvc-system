@@ -1,8 +1,8 @@
 "use client";
 
-import { MoreHorizontal, Plus } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { LinkedText } from "@/components/shared/external-link";
@@ -23,25 +23,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate, formatDateTimeText, toCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 
-import { useObservations, type Observation } from "../api/observations";
 import { useTask, type Task } from "../api/tasks";
 import {
   MY_TASKS_PATH,
   NEW_OBSERVATION_PATH,
-  OBSERVATIONS_PATH,
-  OBSERVATION_SITUATION_LABELS,
   TASKS_PATH,
-  TASK_STATUS_LABELS,
   auditHref,
   editTaskHref,
   observationHref,
   personName,
-  taskHref,
 } from "../lib/labels";
-import { ObservationSituationBadge, PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
+import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import {
   STATUS_ACTION_LABELS,
@@ -53,17 +48,15 @@ import {
   type StatusAction,
 } from "./task-status-dialogs";
 import { TaskSteps } from "./task-steps";
+import { TIMELINE_TEXTS, TaskTimeline } from "./task-timeline";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGE_TEXTS = {
-  observations: "Observações da tarefa",
+  details: "Detalhes",
   record: "Registrar observação",
   more: "Mais ações",
   noDeadline: "Sem prazo",
   origin: "Aberta por uma observação da vistoria",
-  empty: "Nenhuma observação ainda. Registre o que foi visto ou feito, com fotos e vídeos.",
-  seeAll: "Ver todas",
-  see: "Ver",
   actionsGroup: "Ações da tarefa",
 };
 
@@ -72,105 +65,14 @@ export type RenderPurchases = (task: Task, onChange: (purchases: TaskPurchases) 
 
 const NO_PURCHASES: TaskPurchases = { nextStep: false };
 
-const OBSERVATIONS_PAGE = 20;
-
 function newObservationHref(id: string): string {
   return `${NEW_OBSERVATION_PATH}?tarefa=${id}`;
-}
-
-function when(observation: Observation): string {
-  const created = toCalendarDate(new Date(observation.created_at));
-  return created === observation.date
-    ? formatDateTimeText(observation.created_at)
-    : formatCalendarDate(observation.date);
-}
-
-function authorName(observation: Observation): string {
-  return observation.author.name ?? personName(observation.author);
 }
 
 function primaryOf(actions: readonly StatusAction[], task: Task): StatusAction | null {
   if (task.status === "to_do" && actions.includes("start")) return "start";
   if (task.status === "in_progress" && actions.includes("conclude")) return "conclude";
   return null;
-}
-
-function ObservationRow({ observation }: { observation: Observation }) {
-  const author = authorName(observation);
-  const opened = observation.opened_task;
-  return (
-    <li
-      aria-label={`Observação de ${author} em ${formatCalendarDate(observation.date)}, situação ${OBSERVATION_SITUATION_LABELS[observation.situation]}`}
-      className="flex flex-col gap-2 py-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <ObservationSituationBadge situation={observation.situation} />
-        <span className="text-sm text-muted-foreground tabular-nums">{`${when(observation)} · ${author}`}</span>
-      </div>
-      <p className="line-clamp-3">
-        <LinkedText text={observation.text} />
-      </p>
-      {opened ? (
-        <TextLink href={taskHref(opened.id)} className="self-start text-sm">
-          {`Abriu a tarefa nº ${opened.number} · ${TASK_STATUS_LABELS[opened.status]}`}
-        </TextLink>
-      ) : null}
-      <TextLink href={observationHref(observation.id)} className="self-start text-sm">
-        {TASK_PAGE_TEXTS.see}
-      </TextLink>
-    </li>
-  );
-}
-
-function TaskObservations({ task, canRecord }: { task: Task; canRecord: boolean }) {
-  const headingId = useId();
-  const canReadAll = useCan("observation:read");
-  const observations = useObservations({ task_id: task.id, per_page: OBSERVATIONS_PAGE });
-  const rows = observations.data?.data ?? [];
-  const total = observations.data?.meta.total;
-  const record = canRecord ? (
-    <Button asChild variant="outline" className="max-md:hidden">
-      <Link href={newObservationHref(task.id)}>
-        <Plus aria-hidden="true" data-icon="inline-start" />
-        {TASK_PAGE_TEXTS.record}
-      </Link>
-    </Button>
-  ) : null;
-
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={headingId} className="text-lg font-semibold">
-          {total === undefined ? TASK_PAGE_TEXTS.observations : `${TASK_PAGE_TEXTS.observations} (${total})`}
-        </h2>
-        {record}
-      </div>
-      {observations.isPending ? (
-        <div role="status" aria-busy="true" className="flex flex-col gap-3">
-          <span className="sr-only">Carregando…</span>
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
-        </div>
-      ) : observations.isError ? (
-        <ErrorAlert message={errorMessage(observations.error)} onRetry={() => void observations.refetch()} />
-      ) : rows.length === 0 ? (
-        <p className="text-muted-foreground">{TASK_PAGE_TEXTS.empty}</p>
-      ) : (
-        <>
-          <ul className="flex flex-col divide-y">
-            {rows.map((observation) => (
-              <ObservationRow key={observation.id} observation={observation} />
-            ))}
-          </ul>
-          {canReadAll && (total ?? 0) > OBSERVATIONS_PAGE ? (
-            <Button asChild variant="link" className="self-start px-0">
-              <Link href={`${OBSERVATIONS_PATH}?tarefa=${task.id}`}>{TASK_PAGE_TEXTS.seeAll}</Link>
-            </Button>
-          ) : null}
-        </>
-      )}
-    </section>
-  );
 }
 
 type MenuItem = { label: string; href?: string; onSelect?: () => void; destructive?: boolean };
@@ -208,44 +110,49 @@ function MoreActions({ items }: { items: readonly MenuItem[] }) {
   );
 }
 
-function TaskDetails({ task }: { task: Task }) {
-  const canReadObservations = useCan("observation:read");
-  const fromObservation = task.origin.kind === "observation" && task.origin.observation_id;
+function TaskHeadline({ task }: { task: Task }) {
   return (
-    <LabeledValueList className="md:grid md:grid-cols-2 md:gap-x-8">
+    <LabeledValueList>
       <LabeledValue label="Prazo" value={task.deadline ? formatCalendarDate(task.deadline) : TASK_PAGE_TEXTS.noDeadline} />
       {task.status === "done" ? <LabeledValue label="Concluída em" value={formatCalendarDate(task.concluded_on)} /> : null}
       {task.status === "canceled" ? (
         <LabeledValue label="Motivo do cancelamento" value={<span className="whitespace-pre-line">{task.cancel_reason}</span>} />
       ) : null}
-      <LabeledValue label="Área" value={task.area.name} />
-      <LabeledValue label="Setor" value={task.sector?.name ?? null} />
-      <LabeledValue label="Quem pediu" value={task.requester.name === null ? null : personName(task.requester)} />
       <LabeledValue label="Responsáveis" value={responsiblesText(task.responsibles)} />
-      <LabeledValue label="Criada em" value={formatDateTimeText(task.created_at)} />
-      {fromObservation ? (
-        <LabeledValue
-          label="Origem"
-          value={
-            canReadObservations ? (
-              <TextLink href={observationHref(fromObservation)}>{TASK_PAGE_TEXTS.origin}</TextLink>
-            ) : (
-              TASK_PAGE_TEXTS.origin
-            )
-          }
-        />
-      ) : null}
-      <LabeledValue
-        label="Descrição"
-        className="md:col-span-2"
-        value={task.description ? <LinkedText text={task.description} /> : null}
-      />
-      <LabeledValue
-        label="Anotações"
-        className="md:col-span-2"
-        value={task.notes ? <LinkedText text={task.notes} /> : null}
-      />
+      <LabeledValue label="Descrição" value={task.description ? <LinkedText text={task.description} /> : null} />
     </LabeledValueList>
+  );
+}
+
+function TaskDetails({ task }: { task: Task }) {
+  const headingId = useId();
+  const canReadObservations = useCan("observation:read");
+  const fromObservation = task.origin.kind === "observation" && task.origin.observation_id;
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 id={headingId} className="text-lg font-semibold">
+        {TASK_PAGE_TEXTS.details}
+      </h2>
+      <LabeledValueList>
+        <LabeledValue label="Área" value={task.area.name} />
+        <LabeledValue label="Setor" value={task.sector?.name ?? null} />
+        <LabeledValue label="Quem pediu" value={task.requester.name === null ? null : personName(task.requester)} />
+        <LabeledValue label="Criada em" value={formatDateTimeText(task.created_at)} />
+        {fromObservation ? (
+          <LabeledValue
+            label="Origem"
+            value={
+              canReadObservations ? (
+                <TextLink href={observationHref(fromObservation)}>{TASK_PAGE_TEXTS.origin}</TextLink>
+              ) : (
+                TASK_PAGE_TEXTS.origin
+              )
+            }
+          />
+        ) : null}
+        <LabeledValue label="Anotações" value={task.notes ? <LinkedText text={task.notes} /> : null} />
+      </LabeledValueList>
+    </section>
   );
 }
 
@@ -269,9 +176,11 @@ function TaskView({
   const [changed, setChanged] = useState(false);
   const [status, setStatus] = useState("");
   const [purchases, setPurchases] = useState(NO_PURCHASES);
+  const commentField = useRef<HTMLTextAreaElement>(null);
 
   const actions = statusActionsFor(task, { canUpdate });
   const primary = primaryOf(actions, task);
+  const canWork = canUpdate || isResponsible(task);
   const canRecord = canCreateObservation || isResponsible(task);
   const open = (action: StatusAction) => {
     setChanged(false);
@@ -281,18 +190,13 @@ function TaskView({
   const menu: MenuItem[] = [
     ...(actions.includes("conclude") && primary !== "conclude" ? [{ label: STATUS_ACTION_LABELS.conclude, onSelect: () => open("conclude") }] : []),
     ...(actions.includes("back_to_do") ? [{ label: STATUS_ACTION_LABELS.back_to_do, onSelect: () => open("back_to_do") }] : []),
+    ...(canRecord ? [{ label: TASK_PAGE_TEXTS.record, href: newObservationHref(task.id) }] : []),
     ...(canUpdate ? [{ label: "Editar", href: editTaskHref(task.id) }] : []),
     ...(actions.includes("cancel") ? [{ label: STATUS_ACTION_LABELS.cancel, onSelect: () => open("cancel"), destructive: true }] : []),
     ...(actions.includes("reopen") ? [{ label: STATUS_ACTION_LABELS.reopen, onSelect: () => open("reopen") }] : []),
     ...(canSeeHistory ? [{ label: "Ver histórico", href: auditHref("task", task.id) }] : []),
   ];
 
-  const recordButton = (className: string) =>
-    canRecord ? (
-      <Button asChild variant="outline" className={className}>
-        <Link href={newObservationHref(task.id)}>{TASK_PAGE_TEXTS.record}</Link>
-      </Button>
-    ) : null;
   const primaryButton = (className: string) =>
     primary ? (
       <Button
@@ -307,10 +211,10 @@ function TaskView({
   const trail = canRead
     ? ([{ label: "Tarefas", href: TASKS_PATH }] as const)
     : ([{ label: "Minhas tarefas", href: MY_TASKS_PATH }] as const);
-  const hasBar = canRecord || primary !== null;
+  const hasBar = canWork || primary !== null;
 
   return (
-    <div className={hasBar ? "mx-auto w-full max-w-3xl max-md:pb-24" : "mx-auto w-full max-w-3xl"}>
+    <div className={hasBar ? "mx-auto w-full max-w-5xl max-md:pb-24" : "mx-auto w-full max-w-5xl"}>
       <DocumentTitle title={task.title} />
       <PageHeader
         title={task.title}
@@ -329,10 +233,7 @@ function TaskView({
         }
         actions={
           <>
-            <div className="flex gap-2 max-md:hidden">
-              {recordButton("")}
-              {primaryButton("")}
-            </div>
+            {primaryButton("max-md:hidden")}
             <MoreActions items={menu} />
           </>
         }
@@ -341,14 +242,23 @@ function TaskView({
         {status}
       </p>
       <div className="flex flex-col gap-8 scroll-mb-24">
-        <TaskDetails task={task} />
+        <TaskHeadline task={task} />
         {renderPurchases?.(task, setPurchases)}
-        <TaskSteps
-          taskId={task.id}
-          canWork={canUpdate || isResponsible(task)}
-          canManage={canUpdate || me.data?.id === task.requester.user_id}
-        />
-        <TaskObservations task={task} canRecord={canRecord} />
+        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr]">
+          <div className="min-w-0 empty:hidden xl:col-start-2">
+            <TaskSteps
+              taskId={task.id}
+              canWork={canWork}
+              canManage={canUpdate || me.data?.id === task.requester.user_id}
+            />
+          </div>
+          <div className="min-w-0 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+            <TaskTimeline taskId={task.id} canWork={canWork} fieldRef={commentField} />
+          </div>
+          <div className="min-w-0 xl:col-start-2">
+            <TaskDetails task={task} />
+          </div>
+        </div>
       </div>
       {hasBar ? (
         <div
@@ -356,7 +266,11 @@ function TaskView({
           aria-label={TASK_PAGE_TEXTS.actionsGroup}
           className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden"
         >
-          {recordButton("h-11 flex-1")}
+          {canWork ? (
+            <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => commentField.current?.focus()}>
+              {TIMELINE_TEXTS.comment}
+            </Button>
+          ) : null}
           {primaryButton("h-11 flex-1")}
         </div>
       ) : null}
@@ -383,7 +297,7 @@ function TaskView({
 
 function TaskSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div role="status" aria-busy="true" className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <span className="sr-only">Carregando…</span>
       <PageBreadcrumb trail={[{ label: "Tarefas", href: TASKS_PATH }]} current="Tarefa" />
       <Skeleton className="h-8 w-2/3" />
@@ -410,7 +324,7 @@ export function TaskPage({
   if (isApiError(task.error) && (task.error.status === 403 || task.error.status === 404)) return <ForbiddenState />;
   if (!task.data) {
     return (
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="mx-auto w-full max-w-5xl">
         <ErrorAlert message={errorMessage(task.error)} onRetry={() => void task.refetch()} />
       </div>
     );

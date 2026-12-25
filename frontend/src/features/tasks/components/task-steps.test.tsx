@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import { ANA, JOAO, ME_ID, TASK_ID, aStep, aTask } from "../test/factories";
 import { errorJson, serveMe } from "../test/helpers";
-import { renderPage, serveTask, serveTaskObservations } from "../test/render-page";
+import { renderPage, serveTask } from "../test/render-page";
 import { TaskPage } from "./task-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -74,7 +74,6 @@ type Who = { task?: Parameters<typeof aTask>[0]; permissions?: Parameters<typeof
 async function open(steps: Step[], { task = { caller_is_responsible: true, requester: JOAO }, permissions = [] }: Who = {}) {
   serveMe(ME_ID);
   serveTask(aTask({ status: "in_progress", ...task }));
-  serveTaskObservations([]);
   const state = serveSteps(steps);
   renderPage(<TaskPage id={TASK_ID} />, restrictedTo(...permissions));
   await screen.findByRole("heading", { level: 1 });
@@ -253,7 +252,6 @@ describe("the steps of a task (AC-25, AC-26)", () => {
   it("fails on its own and tries again", async () => {
     serveMe(ME_ID);
     serveTask(aTask({ caller_is_responsible: true }));
-    serveTaskObservations([]);
     const state = serveSteps([aStep("Medir")]);
     state.refuse = () => HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
     renderPage(<TaskPage id={TASK_ID} />, restrictedTo());
@@ -266,7 +264,6 @@ describe("the steps of a task (AC-25, AC-26)", () => {
   it("says when the steps could not be read while concluding, and allows it", async () => {
     serveMe(ME_ID);
     serveTask(aTask({ status: "in_progress", caller_is_responsible: true }));
-    serveTaskObservations([]);
     const state = serveSteps([aStep("Medir")]);
     const failed = () => HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
     state.refuse = failed;

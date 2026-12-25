@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aMark, cameras } from "@/features/procurement/test/factories";
-import { aStep, aTask } from "@/features/tasks/test/factories";
+import { aStep, anEntry, aTask } from "@/features/tasks/test/factories";
 import { aPartner, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -56,7 +56,7 @@ test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ p
   await open(page, "/tarefas/task-1", () => request, {
     "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
     "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
-    "GET /observations": () => ({ status: 200, body: pageOf([]) }),
+    "GET /tasks/*/timeline": () => ({ status: 200, body: { data: [anEntry()], next_cursor: null } }),
     "POST /purchase-requests/*/mark": (sent) => {
       body = sent.postDataJSON();
       request = cameras({ mark: aMark(), version: 4 });

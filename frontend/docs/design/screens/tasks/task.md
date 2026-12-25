@@ -12,62 +12,7 @@ The page changes nothing by itself: every change is a button with its dialog (`t
 
 ## Layout
 
-Phone (360 px), a task Atrasada and A fazer, seen by its responsible:
-
-```
-+--------------------------------+
-| (=)  Cerealista Boa Safra  (JD)|
-|--------------------------------|
-| < Minhas tarefas               |  ghost link (breadcrumb on a phone)
-| Tarefa nº 1                    |  text-sm, muted
-| Trocar lâmpada da moega    [⋯] |  h1, menu
-| [A fazer] [Atrasada · 2 dias]  |
-| [Alta]                         |
-|                                |
-| Prazo         15/10/2026       |
-| Área          Silos e Armaz... |
-| Setor         Moega 2          |
-| Quem pediu    Ana Souza        |
-| Responsáveis  João Silva,      |
-|               Pedro Lima       |
-| Criada em     10/10/2026 09:12 |
-|                                |
-| Descrição                      |
-| A lâmpada de cima da moega...  |
-| Anotações                      |
-| Pedir a escada ao Pedro.       |
-|                                |
-| Observações da tarefa (1)      |  h2
-| +----------------------------+ |
-| | [Média] 17/10/2026 08:32   | |
-| | Ana · Moega 2 · telhado    | |
-| | Troquei a lâmpada, ...     | |
-| | [img][img] +1     Ver      | |
-| +----------------------------+ |
-|--------------------------------|
-| [ Registrar observação ][Iniciar]| sticky bar
-+--------------------------------+
-```
-
-Desktop (`max-w-3xl`, template Detail of 3.5):
-
-```
-+------------------------------------------------------------------------------+
-| Tarefas / Tarefa nº 1                                                        |
-| Trocar lâmpada da moega                  [ Registrar observação ] [ Iniciar ] [⋯] |
-| [A fazer] [Atrasada · 2 dias] [Alta]                                         |
-|                                                                              |
-| Prazo           15/10/2026            Quem pediu     Ana Souza               |
-| Área            Silos e Armazenagem   Responsáveis   João Silva, Pedro Lima  |
-| Setor           Moega 2               Criada em      10/10/2026 09:12        |
-|                                                                              |
-| Descrição ...                                                                |
-| Anotações ...                                                                |
-|                                                                              |
-| Observações da tarefa (1)                                                    |
-| ...                                                                          |
-+------------------------------------------------------------------------------+
-```
+The order of the blocks is the one of [task-with-quotes.md](task-with-quotes.md) ("Order on the page"): the title with its badges; Prazo, Responsáveis and Descrição; Cotações; Passos; Histórico; Detalhes (Área, Setor, Quem pediu, Criada em, Origem, Anotações). `max-w-5xl`; from 1280 px Histórico is on the left and Passos over Detalhes on the right, and below that everything is in one column. "Concluída em" and "Motivo do cancelamento" go after Prazo. Arquivos and the camera come with the files.
 
 The menu `⋯` (named "Mais ações"):
 
@@ -78,21 +23,22 @@ The menu `⋯` (named "Mais ações"):
 | Editar | owner or `task:update` | goes to `/tarefas/{id}/editar` |
 | Cancelar tarefa | open, owner or `task:update`; after a `Separator`, `text-destructive` | the cancel dialog |
 | Reabrir | Concluída or Cancelada, owner or `task:update` | the reopen confirm |
+| Registrar observação | a responsible, or `observation:create` | goes to `/tarefas/observacoes/nova?tarefa={id}` |
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=task&registro={id}` |
 
-The primary button of the page (and the right button of the phone's sticky bar) is the next step by status:
+The primary button of the page (and the right button of the phone's sticky bar, whose left one is "Comentar", for who may comment, and goes to the field) is the next step by status:
 
-| Status | Primary | Secondary (left of it, `outline`) |
-|---|---|---|
-| A fazer | Iniciar | Registrar observação |
-| Em andamento | Concluir | Registrar observação |
-| Concluída, Cancelada | none | Registrar observação |
+| Status | Primary |
+|---|---|
+| A fazer | Iniciar |
+| Em andamento | Concluir |
+| Concluída, Cancelada | none |
 
 The person who is only a responsible sees only what the menu lets him: Concluir, Voltar para A fazer. He never sees Editar, Cancelar tarefa, Reabrir, or Ver histórico (AC-7).
 
 ## Components
 
-`PageHeader` (an eyebrow "Tarefa nº 12", the title as `h1`, badges, actions, `Breadcrumb`), `StatusBadge` (status, situation, priority; 6.9), `LabeledValue` in a `dl`, `DropdownMenu`, `Button`, the observation rows (below), `AttachmentGallery` previews, the dialogs of `task-status-dialogs.md`, `ConfirmDialog`, `Alert`, `Skeleton`, `Empty`, `ForbiddenState`, `RequirePermission`.
+`PageHeader` (an eyebrow "Tarefa nº 12", the title as `h1`, badges, actions, `Breadcrumb`), `StatusBadge` (status, situation, priority; 6.9), `LabeledValue` in a `dl`, `DropdownMenu`, `Button`, the rows of Histórico (below), the dialogs of `task-status-dialogs.md`, `ConfirmDialog`, `Alert`, `Skeleton`, `Empty`, `ForbiddenState`, `RequirePermission`.
 
 ## What the page shows
 
@@ -113,19 +59,22 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 | Descrição | text with line breaks kept; "—" when empty | `description` |
 | Anotações | the task's notes, same; this is the sheet's column "Observações", renamed on screen so it is not mixed with the observations of the inspection (decided, Q134, 14.1) | `notes` |
 
-## Observações da tarefa
+## Histórico
 
-A section under the data: the observations recorded on this task (`GET /observations?task_id={id}&per_page=20`, `tasks_observation_list`; whoever can read the task can read these). Newest first. The heading shows the count; the button "Registrar observação" (`outline`, `Plus`) is also here on desktop; on a phone it is in the sticky bar.
+The task's comments, observations and changes of status together, newest first (`GET /tasks/{id}/timeline`, `tasks_task_timeline_list`; whoever can read the task can read it). 30 at a time; "Mostrar mais" (`outline`) reads the next ones and moves the focus to the first of them.
 
-Each item is a row (not a card in a card): the situation badge (6.9), "17/10/2026 às 08:32 · Ana", the text (3 lines, then "Ver"), the previews of its photos (up to 4 tiles of 56 px and "+2"), and the link "Ver" to `/tarefas/observacoes/{id}`. A removed file does not count. Past 20 items a `link` button "Ver todas" goes to `/tarefas/observacoes?tarefa={id}` for who has `observation:read`; the others see the first 20.
-
-An observation that opened a task shows, as a line under its text, "Abriu a tarefa nº 12 · A fazer" (link). Empty: "Nenhuma observação ainda. Registre o que foi visto ou feito, com fotos e vídeos." and, for who may, the same button.
+- **The field "Escreva um comentário"** with "Comentar" (`outline`) is on top, for a responsible or `task:update`. After sending, the field is empty and the toast says "Comentário adicionado."; a refused text stays typed.
+- **Each item** has who and when: "Ana criou a tarefa", "Ana mudou de A fazer para Em andamento", "Ana concluiu a tarefa", "Ana registrou uma observação"; a comment has the name over its text, line breaks kept and links clickable. "Integração" stands for an integration key.
+- **A comment** has "Editado" after its time once corrected. Only its author sees "Editar", which opens a dialog with the text. When it changed meanwhile, the API's message shows, the list is read again and what was typed stays.
+- **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)", "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
+- **A task from before the history:** "Tarefa criada" and "Tarefa concluída" with the date, no name.
+- Loading: two skeletons. An error stays inside the block, with "Tentar de novo"; one on "Mostrar mais" keeps what was read.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | reads the task, then its observations | `GET /tasks/{id}` (`tasks_task_get`) and `GET /observations?task_id={id}` |
+| Open the page | reads the task, its steps and its history | `GET /tasks/{id}` (`tasks_task_get`), `GET /tasks/{id}/steps` and `GET /tasks/{id}/timeline` |
 | Iniciar, Concluir, Voltar para A fazer, Cancelar tarefa, Reabrir | dialogs in `task-status-dialogs.md` | `POST /tasks/{id}/status` |
 | Editar | `/tarefas/{id}/editar` | none |
 | Registrar observação | goes to `/tarefas/observacoes/nova?tarefa={id}` (opens the form on the task) | none |
@@ -135,7 +84,7 @@ An observation that opened a task shows, as a line under its text, "Abriu a tare
 
 | State | What the user sees |
 |---|---|
-| Loading | the breadcrumb; skeleton lines for the data block and 2 skeleton observation rows |
+| Loading | the breadcrumb; skeleton lines for the data block and 2 skeleton rows in each block |
 | A Concluída task | the badges "Concluída" and "No prazo" or "Com atraso · 1 dia"; "Concluída em 16/10/2026"; the primary slot empty; the menu offers "Reabrir" to who may |
 | A Cancelada task | the badge "Cancelada"; "Motivo do cancelamento"; no situation; the menu offers "Reabrir" |
 | A task of a removed area or sector | the names still show |
@@ -146,11 +95,11 @@ An observation that opened a task shows, as a line under its text, "Abriu a tare
 
 ## Responsive
 
-360 px is the design: the data as a stacked `dl` (label above value), the badges wrapping, the sticky bar at the bottom with two buttons `flex-1 h-11`, safe-area padding, and `scroll-margin-bottom` on the content so nothing hides under it. The menu `⋯` is a 44 px icon button at the title's right. Below 640 px the breadcrumb is the single link of the parent ("Minhas tarefas" for who cannot read the list, "Tarefas" otherwise). From 768 px the data is a two-column `dl`, the actions go to the header, and there is no sticky bar.
+360 px is the design: the data as a stacked `dl` (label above value), the badges wrapping, the sticky bar at the bottom with two buttons `flex-1 h-11`, safe-area padding, and `scroll-margin-bottom` on the content so nothing hides under it. The menu `⋯` is a 44 px icon button at the title's right. Below 640 px the breadcrumb is the single link of the parent ("Minhas tarefas" for who cannot read the list, "Tarefas" otherwise). From 768 px the actions go to the header, and there is no sticky bar.
 
 ## Accessibility
 
-- One `h1` (the title); the eyebrow is a `p`. "Observações da tarefa" is an `h2`; each observation is a list item with its own accessible name ("Observação de Ana em 17/10/2026, situação Média").
+- One `h1` (the title); the eyebrow is a `p`. "Histórico" and "Detalhes" are `h2`; each item of the history is a list item. "Editar" and "Ver" are named with their date ("Editar o comentário de 17/10/2026 às 08:32", "Ver a observação de 17/10/2026").
 - Badges are words with icons. "(não é mais membro)" is text.
 - The menu button is named "Mais ações"; the sticky bar is a `div` with `role="group"` and `aria-label` "Ações da tarefa". Buttons' names carry their visible words.
 - After a status change focus goes to the page heading (the dialogs' rule) and a polite status says the result.

@@ -8,7 +8,7 @@ import { CHECKING_TEXT, UNKNOWN_TEXT } from "@/features/procurement/components/t
 import { cameras } from "@/features/procurement/test/factories";
 import { aSummary, aTask } from "@/features/tasks/test/factories";
 import { errorJson, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, wire } from "@/features/tasks/test/helpers";
-import { renderPage, serveTask, serveTaskObservations } from "@/features/tasks/test/render-page";
+import { renderPage, serveTask } from "@/features/tasks/test/render-page";
 import { seriousAxeViolations } from "@/test/axe";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -36,7 +36,6 @@ const failing: Answer = () => HttpResponse.json(errorJson("internal", "Erro inte
 function serve(answer: Answer, shown = task) {
   const asked: string[] = [];
   serveTask(shown);
-  serveTaskObservations([]);
   server.use(
     http.get("/tasks", ({ request, response }) =>
       response(200).json(wire({ data: [shown], meta: pageMeta(new URL(request.url).searchParams, 1) })),

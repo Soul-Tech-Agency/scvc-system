@@ -1,6 +1,7 @@
 import type { Responsible } from "../api/people";
 import type { Observation } from "../api/observations";
 import type { Task, TaskSummary } from "../api/tasks";
+import type { TimelineEntry } from "../api/timeline";
 import type { Sector } from "../api/wire";
 import type { components } from "@/lib/api/schema";
 
@@ -106,6 +107,25 @@ export function aStep(text: string, done = false): TaskStepData {
     done_at: done ? "2026-10-17T11:32:00Z" : null,
     created_at: "2026-10-17T11:00:00Z",
   };
+}
+
+export function anEntry(overrides: Partial<TimelineEntry> = {}): TimelineEntry {
+  return {
+    kind: "created",
+    id: TASK_ID,
+    at: "2026-10-17T11:00:00Z",
+    author: null,
+    integration: false,
+    comment: null,
+    observation: null,
+    status: null,
+    concluded_on: null,
+    ...overrides,
+  };
+}
+
+export function aComment(id: string, text: string, overrides: Partial<TimelineEntry> = {}, editable = false): TimelineEntry {
+  return anEntry({ kind: "comment", id, author: aResponsible(), comment: { text, edited_at: null, editable }, ...overrides });
 }
 
 export function anObservation(overrides: Partial<ObservationData> = {}): ObservationData {

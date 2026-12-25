@@ -31,7 +31,7 @@ import {
   someFigures,
 } from "../test/factories";
 import { PICKER_PEOPLE, errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
-import { renderPage as renderTaskPage, serveTask, serveTaskObservations } from "../test/render-page";
+import { renderPage as renderTaskPage, serveTask } from "../test/render-page";
 import { NewObservationPage } from "./observation-form";
 import { MonthSummaryPage } from "./month-summary-page";
 import { TaskPage } from "./task-page";
@@ -69,7 +69,6 @@ describe("QA #77: person marks on the task (AC-4, AC-7, AC-9; design marks table
         responsibles: [EMPLOYEE_JOAO, PEDRO_NO_LOGIN, { ...PEDRO_TERMINATED, id: "emp-t", name: "Rui Costa" }, PURGED_EMPLOYEE],
       }),
     );
-    serveTaskObservations([]);
     renderTaskPage(<TaskPage id={TASK_ID} />, restrictedTo("task:read"));
 
     await screen.findByRole("heading", { level: 1, name: "Trocar lâmpada da moega" });
@@ -80,7 +79,6 @@ describe("QA #77: person marks on the task (AC-4, AC-7, AC-9; design marks table
 
   it("never leaks an id or name for the defensive hidden shape", async () => {
     serveTask(aTask({ responsibles: [EMPLOYEE_JOAO, HIDDEN] }));
-    serveTaskObservations([]);
     const { container } = renderTaskPage(<TaskPage id={TASK_ID} />, restrictedTo("task:read"));
 
     await screen.findByRole("heading", { level: 1, name: "Trocar lâmpada da moega" });
@@ -98,7 +96,6 @@ describe("QA #77: who moves the status (AC-5, Q-1 a)", () => {
 
   it("an employee with a linked login (user_id null on the wire) moves the task through caller_is_responsible", async () => {
     serveTask(aTask({ caller_is_responsible: true, responsibles: [{ ...EMPLOYEE_JOAO, kind: "employee", id: "emp-joao", user_id: null }] }));
-    serveTaskObservations([]);
     renderTaskPage(<TaskPage id={TASK_ID} />, restrictedTo());
 
     const bar = await screen.findByRole("group", { name: "Ações da tarefa" });
@@ -107,18 +104,16 @@ describe("QA #77: who moves the status (AC-5, Q-1 a)", () => {
 
   it("offers no status action to a caller without permission who is not a responsible (employees without login do not count)", async () => {
     serveTask(aTask({ caller_is_responsible: false, responsibles: [PEDRO_NO_LOGIN] }));
-    serveTaskObservations([]);
     renderTaskPage(<TaskPage id={TASK_ID} />, restrictedTo("task:read"));
 
     await screen.findByRole("heading", { level: 1, name: "Trocar lâmpada da moega" });
-    await screen.findByText(/Nenhuma observação ainda/);
+    await screen.findByText("Tarefa criada");
     expect(screen.queryByRole("button", { name: "Iniciar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Concluir" })).not.toBeInTheDocument();
   });
 
   it("task:update moves a task whose only responsible has no login", async () => {
     serveTask(aTask({ caller_is_responsible: false, responsibles: [PEDRO_NO_LOGIN] }));
-    serveTaskObservations([]);
     renderTaskPage(<TaskPage id={TASK_ID} />, restrictedTo("task:read", "task:update"));
 
     const bar = await screen.findByRole("group", { name: "Ações da tarefa" });

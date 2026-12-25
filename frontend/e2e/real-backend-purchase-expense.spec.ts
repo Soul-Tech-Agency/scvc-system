@@ -108,6 +108,16 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await waitForHydration(page);
   await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Pedir os preços");
   await expect(page.getByRole("checkbox", { name: "Medir o muro" })).toBeChecked();
+  await page.getByRole("textbox", { name: "Escreva um comentário" }).fill("Entrega na terça");
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const history = page.getByRole("region", { name: "Histórico" });
+  await expect(history.getByRole("listitem").first()).toContainText("Entrega na terça");
+  await expect(history.getByRole("listitem").last()).toContainText("criou a tarefa");
+  await history.getByRole("button", { name: /^Editar o comentário/ }).click();
+  await page.getByRole("dialog").getByRole("textbox", { name: "Comentário" }).fill("Entrega na quarta");
+  await page.getByRole("dialog").getByRole("button", { name: "Salvar" }).click();
+  await expect(history.getByRole("listitem").first()).toContainText("Entrega na quarta");
+  await expect(history.getByText(/ · Editado$/)).toBeVisible();
   await addQuote(page, { store: "Loja Um", model: "Modelo 1", price: "250,00", freight: "80,00", link: "https://loja-um.example/modelo-1" });
   await addQuote(page, { store: "Loja Dois", model: "Modelo 1", price: "270,00" });
   await expect(page.getByText("R$ 2.080,00").first()).toBeVisible();
@@ -139,7 +149,7 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await marking.getByRole("button", { name: "Escolher esta" }).click();
   await expect(page.getByText("Cotação escolhida.")).toBeVisible();
   await page.getByRole("button", { name: "Transformar em compra" }).click();
-  const buy = page.getByRole("dialog", { name: "Marcar compra na Loja Um?" });
+  const buy = page.getByRole("dialog", { name: "Marcar compra (Loja Um)?" });
   await expect(buy.getByRole("combobox", { name: "Quem comprou" })).not.toHaveValue("");
   await buy.getByRole("button", { name: "Marcar compra" }).click();
   await expect(page.getByText("Compra marcada.")).toBeVisible();
