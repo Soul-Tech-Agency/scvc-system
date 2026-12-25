@@ -166,6 +166,42 @@ describe("while credit cards are offered", () => {
     expect(sent).toEqual([]);
   });
 
+  it("asks again after the confirmation is cancelled", async () => {
+    const sent = captureCards();
+    renderPage(<CardCreatePage />);
+    await fillCredit();
+    await submit();
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await submit();
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it("sends the same card with the same key when the answer is lost", async () => {
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post("/cards", ({ request, response }) => {
+        keys.push(request.headers.get("Idempotency-Key"));
+        if (keys.length === 1) return response.untyped(new Response(null, { status: 502 }));
+        return response.untyped(Response.json({ data: aCreditCard() }, { status: 200 }));
+      }),
+    );
+    renderPage(<CardCreatePage />);
+    await fillCredit();
+    const register = async () => {
+      await submit();
+      const dialog = within(await screen.findByRole("alertdialog"));
+      await userEvent.click(dialog.getByRole("button", { name: "Cadastrar cartão" }));
+    };
+    await register();
+    expect(await screen.findByText(/Não recebemos a resposta do servidor/)).toBeInTheDocument();
+    await register();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
+  });
+
   it("closes the confirmation and puts a taken name on its field", async () => {
     const taken = "Já existe uma conta ou um cartão com este nome nesta companhia.";
     server.use(http.post("/cards", ({ response }) => response(409).json(errorBody("account_name_in_use", taken))));

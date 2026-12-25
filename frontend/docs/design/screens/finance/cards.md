@@ -66,6 +66,8 @@ A credit card's bank account is labelled "Conta que paga a fatura" ("Escolha a c
 
 The form stays on one page, though a new credit card asks more than 5 questions: a step form keeps a draft in the browser (6.20), and nothing typed about a card is kept there.
 
+Registering carries the company of the page and an `Idempotency-Key`; after a lost answer the same card is sent with the same key, with the texts of the other registrations and the link "Ver os cartões".
+
 "Cadastrar cartão" and "Salvar" go back to Contas e caixa with the toast "Cartão cadastrado." or "Alterações salvas.". A `PATCH` sends only what changed, with `version`. A 409 `conflict` shows "Este cartão foi alterado por outra pessoa. Atualize e tente de novo." with "Atualizar". Without `account:update` the page shows the same values as text. A 404 on saving reads the accounts again: when it is the account that is gone, the field is emptied and shows "Escolha a conta do débito."; otherwise the API's message is a toast. There is no field for the full number, the security code or the expiry date.
 
 ## Remover

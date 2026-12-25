@@ -1,8 +1,8 @@
 # Faturas do cartão
 
-**Route:** `/financeiro/contas/cartoes/{id}/faturas` (a card's bills), `/financeiro/contas-a-pagar/faturas/{id}` (one bill) · **Layout:** App · **Users:** the owner and the financial clerk · **Permission:** `title:read`; `account:read` only adds the card's own link · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/contas/cartoes/{id}/faturas` (a card's bills), `/financeiro/contas-a-pagar/faturas/{id}` (one bill) · **Layout:** App · **Users:** the owner and the financial clerk · **Permission:** `title:read`; `settlement:create` to pay and `settlement:delete` to undo; `account:read` adds the card's own link, and paying needs it to choose the account · **Company kinds:** farm and grain merchant
 
-Rules: `docs/product/features/credit-and-debit-cards.md` (AC-8, 9, 15 to 18) and `backend/crates/finance/docs/card-bills.md`. Contract: `GET /cards/{id}/bills`, `GET /card-bills/{id}`. Patterns: `design-system.md` 6.1, 6.6, 6.9, 7.1.
+Rules: `docs/product/features/credit-and-debit-cards.md` (AC-8, 9, 15 to 18) and `backend/crates/finance/docs/card-bills.md`. Contract: `GET /cards/{id}/bills`, `GET /card-bills/{id}`, `POST /card-bills/{id}/payments`, `DELETE /card-bill-payments/{id}`. Patterns: `design-system.md` 6.1, 6.6, 6.9, 7.1.
 
 ## Purpose
 
@@ -38,6 +38,28 @@ h1 "Fatura {cartão}, vence {dd/mm/aaaa}", with the badge. It works with `title:
 - **O que está na fatura:** Data ("—" for what was already owed), Descrição (link to the conta when there is one; "2 de 3" when there is more than one installment), Valor. A reversed line stays, struck through and marked "Estornada", with "O que foi estornado continua na lista e não entra no total." under the table. Empty: "Nada foi lançado nesta fatura.". With `lines: null`: "Os lançamentos desta fatura não podem ser mostrados aqui.".
 - **Pagamentos:** Data, Conta, Valor, Juros e multa. An undone payment is struck through and marked "Estornado"; one without a document is marked "Sem comprovante". Empty: "Nenhum pagamento nesta fatura.".
 - "Ver faturas" goes to the card's bills.
+
+## Pagar fatura
+
+"Pagar fatura" is in the header with `settlement:create` while something is open; an open bill may be paid early. It opens a `Dialog` "Pagar fatura", described by the bill's title, that starts with "Falta pagar {valor}.":
+
+| Label | Type | Required | Validation message | API field |
+|---|---|---|---|---|
+| Pagar com | `AccountSelect`, bank and cash accounts only; starts with the card's bank account | yes | "Escolha a conta." | `account_id` |
+| Valor do pagamento | `MoneyInput`, starts with what is open; below it, "Continua em aberto: {valor}." | yes | "Informe o valor." · "O valor passa do que falta pagar desta fatura." (also 422 `card_bill_overpaid`) | `amount` |
+| Data do pagamento | `DateInput`, today | yes | "Informe a data do pagamento." · from the API (422 `card_before_start`) | `paid_on` |
+| Juros e multa (opcional) | `MoneyInput`; helper "Os juros são uma despesa e não mudam o total da fatura." | no | the money messages | `interest` |
+| Categoria dos juros | `CategorySelect`, expense; shown while there is interest | with interest | "Escolha a categoria dos juros." | `interest_category_id` |
+
+The last line is "Sai de {conta}: {valor com juros}". Buttons "Cancelar" and "Pagar fatura" ("Pagando…"). Toast "Pagamento da fatura registrado."; the focus goes to "Pagamentos".
+
+- The payment sends the open amount the dialog shows (`expected_open_amount`). A 409 `conflict` shows the API's message with "Atualizar", which reads the bill again and starts from the new open amount. When nothing is open any more, the dialog closes with "Esta fatura já foi paga.".
+- It carries the company of the page and an `Idempotency-Key`, kept until there is an answer: after a lost answer the same payment is sent with the same key. The texts and "Registrar outro" are those of the other registrations; the link is "Ver a fatura".
+- Without `account:read` the dialog says who to ask and does not send.
+
+## Estornar um pagamento
+
+"Estornar" on each standing payment, with `settlement:delete`. `ConfirmDialog` "Estornar o pagamento de {data}?" · "{valor com juros} voltam para {conta}. A fatura volta a dever {valor}. O pagamento continua na lista, como estornado."; with interest, "voltam para {conta} e a despesa dos juros é desfeita". A refusal (422 `card_credit_in_closed_bill`, `period_closed`, 409 `conflict`) shows the API's message in the dialog. Toast "Pagamento estornado."; when someone else undid it, "Este pagamento já foi estornado.".
 
 ## Accessibility
 

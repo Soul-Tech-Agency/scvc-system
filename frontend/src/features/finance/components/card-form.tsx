@@ -10,6 +10,7 @@ import { useForm, useWatch } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
@@ -25,10 +26,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError, type ApiError } from "@/lib/api/api-error";
-import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
+import { errorMessage, ApiError, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost } from "@/lib/api/register-key";
+import { type ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { accountQueryOptions } from "../api/accounts";
 import {
@@ -72,8 +75,10 @@ const KIND_OPTIONS = [
   { value: "credit", label: CARD_TEXTS.credit, description: CARD_TEXTS.creditDescription },
 ] as const;
 
+const NOT_CONFIRMED = "not_confirmed";
+
 const API_ERRORS: ApiErrorOptions<CardFormInput> = {
-  codes: { account_name_in_use: "name", conflict: "none", not_found: "none" },
+  codes: { account_name_in_use: "name", conflict: "none", not_found: "none", [NOT_CONFIRMED]: "none", ...REGISTER_KEY_ERRORS },
   fields: {
     name: "name",
     brand: "brand",
@@ -155,10 +160,13 @@ function CardForm({ card }: { card: Card | null }) {
   const update = useUpdateCard(card?.id ?? "");
   const [current, setCurrent] = useState(card);
   const [conflict, setConflict] = useState(false);
+  const answerLost = useRef(false);
+  const outcome = useRegisterOutcome();
   const conflictRef = useRef<HTMLDivElement>(null);
   const editing = current !== null;
   const [toRegister, setToRegister] = useState<CreditCardFormValues | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const answer = useRef<{ registered: () => void; refused: (error: unknown) => void } | null>(null);
   const form = useForm<CardFormInput, unknown, CardFormValues>({
     resolver: zodResolver(cardFormSchema),
     mode: "onTouched",
@@ -207,23 +215,34 @@ function CardForm({ card }: { card: Card | null }) {
 
   const create = async (values: CardFormValues) => {
     try {
-      await register.mutateAsync(registerBody(values));
+      const { alreadySaved } = await register.mutateAsync({
+        body: registerBody(values),
+        answerLost: answerLost.current,
+      });
+      outcome.saved(alreadySaved, CARD_TEXTS.created);
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error) && isNotFound(error)) await showNotFound(error, values.bank_account_id);
       throw error;
     }
-    notify.success(CARD_TEXTS.created);
-    router.push(LIST_PATH);
+    if (!outcome.hasLeft()) router.push(LIST_PATH);
   };
 
   const confirmCreate = async () => {
     if (!toRegister) return;
     try {
       await create(toRegister);
+      answer.current?.registered();
     } catch (error) {
       setConfirming(false);
-      applyApiError(form, error, API_ERRORS);
+      answer.current?.refused(error);
     }
+  };
+
+  const changeConfirming = (open: boolean) => {
+    setConfirming(open);
+    if (!open) answer.current?.refused(new ApiError({ status: 0, code: NOT_CONFIRMED, message: "" }));
   };
 
   const onSubmit = async (values: CardFormValues) => {
@@ -232,7 +251,9 @@ function CardForm({ card }: { card: Card | null }) {
       if (values.kind === "debit") return create(values);
       setToRegister(values);
       setConfirming(true);
-      return;
+      return new Promise<void>((registered, refused) => {
+        answer.current = { registered, refused };
+      });
     }
     const body = changesOf(current, values);
     if (Object.keys(body).length > 0) {
@@ -253,6 +274,14 @@ function CardForm({ card }: { card: Card | null }) {
       {conflict ? (
         <RefreshAlert alertRef={conflictRef} message={CARD_TEXTS.conflict} onRefresh={() => void refresh()} />
       ) : null}
+      <EarlierRecordActions
+        href={LIST_PATH}
+        label={CARD_TEXTS.seeCards}
+        onRegisterAsNew={() => {
+          register.renewKey();
+          answerLost.current = false;
+        }}
+      />
       {CREDIT_CARDS_OFFERED && !editing ? (
         <RadioField
           control={form.control}
@@ -320,7 +349,7 @@ function CardForm({ card }: { card: Card | null }) {
       {credit && !editing ? <CreditStartFields control={form.control} /> : null}
       <ConfirmDialog
         open={confirming}
-        onOpenChange={setConfirming}
+        onOpenChange={changeConfirming}
         title={registerCardTitle(toRegister?.name ?? "")}
         description={toRegister ? <RegisterSummary values={toRegister} /> : null}
         confirmLabel={CARD_TEXTS.register}
@@ -330,7 +359,7 @@ function CardForm({ card }: { card: Card | null }) {
       />
       <FormActions
         submitLabel={editing ? "Salvar" : CARD_TEXTS.register}
-        pendingLabel={editing ? "Salvando…" : CARD_TEXTS.registering}
+        pendingLabel={editing ? "Salvando…" : confirming ? CARD_TEXTS.register : CARD_TEXTS.registering}
         onCancel={() => router.push(LIST_PATH)}
       />
     </Form>

@@ -31,7 +31,7 @@ export type AccountSelectProps = PickerAriaProps & {
   label?: string;
   exclude?: string | null;
   offered?: boolean;
-  kind?: string;
+  kind?: string | readonly string[];
   cards?: boolean;
   savedCard?: { id: string; name: string } | null;
   companyId?: string;
@@ -99,7 +99,7 @@ export function AccountSelect({
     value !== null && name === null && (list.isPending || detail.isPending || cardsLoading || (wantsOffered && offeredList.isPending));
   const shownValue = name === null && !loadingName ? null : value;
   const items = accounts
-    .filter((account) => account.id !== exclude && (kind === undefined || account.kind === kind))
+    .filter((account) => account.id !== exclude && (kind === undefined || [kind].flat().includes(account.kind)))
     .map((account) => ({
       value: account.id,
       label: account.name,

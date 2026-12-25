@@ -3,6 +3,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { cardKeys, financeKeys, inCompany, type CardListParams } from "./keys";
@@ -29,8 +30,15 @@ export async function fetchCard(id: string, signal?: AbortSignal, companyId?: st
   ).data;
 }
 
-export async function registerCard(body: RegisterCardBody, companyId?: string): Promise<Card> {
-  return dataOf(await api.POST("/cards", { body, headers: companyHeaders(companyId) })).data;
+export const REGISTER_CARD_PATH = "/cards";
+
+export async function registerCard(body: RegisterCardBody, key: string, companyId?: string) {
+  const result = await api.POST(REGISTER_CARD_PATH, {
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  const status: number = result.response.status;
+  return { card: dataOf(result).data, alreadySaved: status === 200 };
 }
 
 export async function updateCard(id: string, body: UpdateCardBody, companyId?: string): Promise<Card> {
@@ -69,11 +77,17 @@ export function useCard(id: string, { enabled = true, companyId }: { enabled?: b
 export function useRegisterCard() {
   const queryClient = useQueryClient();
   const companyId = useCompanyWhileOpen(true) ?? undefined;
-  return useMutation({
-    mutationFn: (body: RegisterCardBody) => registerCard(body, companyId),
+  const key = useRegisterKeys(REGISTER_CARD_PATH)(undefined, companyId);
+  const mutation = useMutation({
+    mutationFn: ({ body, answerLost }: { body: RegisterCardBody; answerLost: boolean }) =>
+      key.send(async (value) => refuseUnexpectedRepeat(await registerCard(body, value, companyId), answerLost)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (isLostAnswer(error)) void queryClient.invalidateQueries({ queryKey: financeKeys.all });
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
+  return { ...mutation, renewKey: key.renew };
 }
 
 export function useUpdateCard(id: string) {

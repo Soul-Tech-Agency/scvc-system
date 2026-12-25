@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert, Undo2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -14,6 +14,7 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
+import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
@@ -28,18 +29,34 @@ import {
   type CardBillPayment,
 } from "../api/card-bills";
 import { DOCUMENT_TEXTS } from "../documents/lib/labels";
-import { CARD_BILL_TEXTS, billTitle, installmentText, paidOfText } from "../lib/card-bill-texts";
+import { CARD_BILL_TEXTS, billTitle, installmentText, paidOfText, undoPaymentLabel } from "../lib/card-bill-texts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, titlePath } from "../lib/paths";
 import { CardBillStateBadge } from "./card-bill-parts";
+import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 
 const TRAIL = [{ label: "Contas a pagar", href: FINANCE_PATHS.payables }] as const;
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  headingRef,
+  children,
+}: {
+  id: string;
+  title: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-lg font-semibold">
+      <h2
+        id={id}
+        ref={headingRef}
+        tabIndex={-1}
+        className="rounded-sm text-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      >
         {title}
       </h2>
       {children}
@@ -166,8 +183,27 @@ function PaymentState({ payment }: { payment: CardBillPayment }) {
   return <StatusBadge variant="warning" icon={TriangleAlert} label={DOCUMENT_TEXTS.noReceipt} />;
 }
 
-function Payments({ payments }: { payments: CardBillPayment[] }) {
+function Payments({
+  payments,
+  onUndo,
+}: {
+  payments: CardBillPayment[];
+  onUndo: ((payment: CardBillPayment) => void) | null;
+}) {
   if (payments.length === 0) return <p className="text-sm text-muted-foreground">{CARD_BILL_TEXTS.noPayments}</p>;
+  const undoButton = (payment: CardBillPayment) =>
+    onUndo && !payment.reversed ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={undoPaymentLabel(payment.paid_on)}
+        className="max-md:h-11"
+        onClick={() => onUndo(payment)}
+      >
+        {CARD_BILL_TEXTS.undo}
+      </Button>
+    ) : null;
   const helper = createDataTableColumnHelper<CardBillPayment>();
   const columns = helper.columns([
     helper.display({
@@ -198,6 +234,16 @@ function Payments({ payments }: { payments: CardBillPayment[] }) {
       meta: { align: "right" },
       cell: (info) => <ListedMoney value={info.row.original.interest} reversed={info.row.original.reversed} />,
     }),
+    ...(onUndo
+      ? [
+          helper.display({
+            id: "actions",
+            header: "Ações",
+            meta: { align: "right" as const, hiddenHeader: true },
+            cell: (info) => undoButton(info.row.original),
+          }),
+        ]
+      : []),
   ]);
   return (
     <DataTable<CardBillPayment>
@@ -222,6 +268,7 @@ function Payments({ payments }: { payments: CardBillPayment[] }) {
                 <Money value={payment.interest} />
               </span>
             ) : null}
+            {undoButton(payment)}
           </span>
         </div>
       )}
@@ -229,8 +276,24 @@ function Payments({ payments }: { payments: CardBillPayment[] }) {
   );
 }
 
-function BillView({ detail }: { detail: CardBillDetail }) {
+function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: string | undefined }) {
   const { bill, lines, payments } = detail;
+  const canPay = useCan("settlement:create");
+  const canUndo = useCan("settlement:delete");
+  const [paying, setPaying] = useState(false);
+  const [undoing, setUndoing] = useState<CardBillPayment | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const paymentsHeading = useRef<HTMLHeadingElement>(null);
+  const changed = useRef(false);
+  const markChanged = () => {
+    changed.current = true;
+  };
+  const focusPayments = (event: Event) => {
+    if (!changed.current) return;
+    changed.current = false;
+    event.preventDefault();
+    paymentsHeading.current?.focus();
+  };
   const title = billTitle(bill.card_name, bill.due_on);
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
@@ -240,17 +303,50 @@ function BillView({ detail }: { detail: CardBillDetail }) {
         title={title}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={CARD_BILL_TEXTS.single} />}
         badges={<CardBillStateBadge state={bill.state} />}
+        actions={
+          canPay && bill.open_amount > 0 ? (
+            <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setPaying(true)}>
+              {CARD_BILL_TEXTS.pay}
+            </Button>
+          ) : null
+        }
       />
       <About bill={bill} />
       <Section id="lancamentos" title={CARD_BILL_TEXTS.lines}>
         <Lines lines={lines} />
       </Section>
-      <Section id="pagamentos" title={CARD_BILL_TEXTS.payments}>
-        <Payments payments={payments} />
+      <Section id="pagamentos" title={CARD_BILL_TEXTS.payments} headingRef={paymentsHeading}>
+        <Payments
+          payments={payments}
+          onUndo={
+            canUndo
+              ? (payment) => {
+                  setUndoing(payment);
+                  setConfirming(true);
+                }
+              : null
+          }
+        />
       </Section>
       <TextLink href={cardBillsPath(bill.card_id)} className="self-start">
         {CARD_BILL_TEXTS.see}
       </TextLink>
+      <CardBillPaymentDialog
+        bill={bill}
+        companyId={companyId}
+        open={paying}
+        onOpenChange={setPaying}
+        onPaid={markChanged}
+        onCloseAutoFocus={focusPayments}
+      />
+      <UndoCardBillPaymentDialog
+        payment={undoing}
+        companyId={companyId}
+        open={confirming}
+        onOpenChange={setConfirming}
+        onUndone={markChanged}
+        onCloseAutoFocus={focusPayments}
+      />
     </div>
   );
 }
@@ -284,7 +380,7 @@ function BillLoader({ id }: { id: string }) {
       </div>
     );
   }
-  return <BillView detail={bill.data} />;
+  return <BillView detail={bill.data} companyId={companyId} />;
 }
 
 export function CardBillPage({ id }: { id: string }) {

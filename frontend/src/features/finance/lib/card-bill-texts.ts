@@ -33,6 +33,22 @@ export const CARD_BILL_TEXTS = {
   account: "Conta",
   interest: "Juros e multa",
   reversedPayment: "Estornado",
+  pay: "Pagar fatura",
+  paying: "Pagando…",
+  payingAccount: "Pagar com",
+  payingAmount: "Valor do pagamento",
+  payingDate: "Data do pagamento",
+  interestCategory: "Categoria dos juros",
+  interestHelp: "Os juros são uma despesa e não mudam o total da fatura.",
+  leaves: "Sai de",
+  leavesAccount: "Sai da conta",
+  paidDone: "Pagamento da fatura registrado.",
+  alreadyPaid: "Esta fatura já foi paga.",
+  seeBill: "Ver a fatura",
+  undo: "Estornar",
+  undoing: "Estornando…",
+  undone: "Pagamento estornado.",
+  undoGone: "Este pagamento já foi estornado.",
 } as const;
 
 const STATES: Readonly<Record<string, string>> = {
@@ -65,4 +81,22 @@ export function installmentText(number: number, total: number): string {
 
 export function billCountText(total: number): string {
   return total === 1 ? "1 fatura" : `${total} faturas`;
+}
+
+export function openOfBillText(open: number): string {
+  return `Falta pagar ${formatMoney(open)}.`;
+}
+
+export function leftOpenText(left: number): string {
+  return `Continua em aberto: ${formatMoney(left)}.`;
+}
+
+export function undoPaymentLabel(paidOn: string): string {
+  return `Estornar o pagamento de ${formatCalendarDate(paidOn)}`;
+}
+
+export function undoPaymentText(payment: { account_name: string; amount: number; interest: number }): string {
+  const back = `${formatMoney(payment.amount + payment.interest)} voltam para ${payment.account_name}`;
+  const interest = payment.interest > 0 ? " e a despesa dos juros é desfeita" : "";
+  return `${back}${interest}. A fatura volta a dever ${formatMoney(payment.amount)}. O pagamento continua na lista, como estornado.`;
 }

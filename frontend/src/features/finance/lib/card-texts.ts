@@ -17,6 +17,7 @@ export const CARD_TEXTS = {
   chooseAccountOrCard: "Escolha a conta ou o cartão",
   noBankAccount: "Nenhuma conta do tipo Banco encontrada.",
   loadError: "Não foi possível carregar os cartões.",
+  seeCards: "Ver os cartões",
   created: "Cartão cadastrado.",
   saved: "Alterações salvas.",
   removed: "Cartão removido.",

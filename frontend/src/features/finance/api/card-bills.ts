@@ -1,14 +1,19 @@
-import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
-import { cardBillKeys, inCompany, type CardBillListParams } from "./keys";
+import { cardBillKeys, financeKeys, inCompany, type CardBillListParams } from "./keys";
 
 export type CardBill = components["schemas"]["CardBillData"];
 export type CardBillDetail = components["schemas"]["CardBillDetailData"];
 export type CardBillLine = components["schemas"]["CardBillLineData"];
+export type PayCardBillBody = components["schemas"]["PayCardBillBody"];
 export type CardBillPayment = components["schemas"]["CardBillPaymentData"];
+
+export const PAY_CARD_BILL_PATH = "/card-bills/{id}/payments";
 
 export async function fetchCardBills(
   cardId: string,
@@ -52,4 +57,55 @@ export function useCardBill(id: string, companyId?: string) {
 
 export function printedTotal(bill: CardBill): number {
   return bill.total - bill.credit_in;
+}
+
+export async function payCardBill(id: string, body: PayCardBillBody, key: string, companyId?: string) {
+  const result = await api.POST(PAY_CARD_BILL_PATH, {
+    params: { path: { id } },
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  const status: number = result.response.status;
+  return { payment: dataOf(result).data, alreadySaved: status === 200 };
+}
+
+export async function undoCardBillPayment(id: string, companyId?: string): Promise<void> {
+  await api.DELETE("/card-bill-payments/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
+}
+
+export function usePayCardBill() {
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(PAY_CARD_BILL_PATH);
+  return useMutation({
+    mutationFn: ({
+      billId,
+      companyId,
+      answerLost,
+      body,
+    }: {
+      billId: string;
+      companyId?: string;
+      answerLost: boolean;
+      body: PayCardBillBody;
+    }) => {
+      const key = keyOf(billId, companyId);
+      return key.send(async (value) =>
+        refuseUnexpectedRepeat(await payCardBill(billId, body, value, key.companyId), answerLost),
+      );
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
+    onError: (error) => {
+      if (isLostAnswer(error)) void queryClient.invalidateQueries({ queryKey: financeKeys.all });
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
+  });
+}
+
+export function useUndoCardBillPayment(companyId?: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => undoCardBillPayment(id, companyId),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: financeKeys.all }),
+  });
 }
