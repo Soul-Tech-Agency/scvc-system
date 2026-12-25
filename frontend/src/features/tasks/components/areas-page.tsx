@@ -111,7 +111,7 @@ function AreaSection({
           ) : null}
         </div>
       ) : isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <TableCaption className="sr-only">{`Setores de ${area.name}`}</TableCaption>
             <TableHeader>
@@ -147,7 +147,7 @@ function AreaSection({
           </Table>
         </div>
       ) : (
-        <ul aria-label={`Setores de ${area.name}`} className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label={`Setores de ${area.name}`} className="flex flex-col divide-y surface">
           {sectors.map((sector) => (
             <li key={sector.id} className="flex items-start justify-between gap-3 p-3">
               <div className="flex min-w-0 flex-col gap-1">
@@ -213,14 +213,14 @@ export function AreasPage() {
   };
 
   const newArea = canCreate && loaded ? (
-    <Button type="button" variant={hasAreas ? "outline" : "default"} onClick={() => setAreaDialog({ kind: "new" })} className="max-sm:h-11 max-sm:w-full">
+    <Button type="button" variant={hasAreas ? "outline" : "default"} onClick={() => setAreaDialog({ kind: "new" })} className="max-sm:w-full">
       {hasAreas ? null : <Plus aria-hidden="true" data-icon="inline-start" />}
       Nova área
     </Button>
   ) : null;
   const newSector =
     canCreate && hasAreas ? (
-      <Button asChild className="max-sm:h-11 max-sm:w-full">
+      <Button asChild className="max-sm:w-full">
         <Link href={NEW_SECTOR_PATH}>
           <Plus aria-hidden="true" data-icon="inline-start" />
           Novo setor

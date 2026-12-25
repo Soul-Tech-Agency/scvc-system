@@ -123,7 +123,7 @@ function AccessSection({
   open: (next: Open) => void;
 }) {
   const permissions = usePermissions();
-  const button = "max-sm:h-11 max-sm:w-full";
+  const button = "max-sm:w-full";
   if (employee.user_id === null) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -231,7 +231,7 @@ function MoreActions({ employee, open }: { employee: Employee; open: (next: Open
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full">
+        <Button type="button" variant="outline" className="max-sm:w-full">
           Mais ações
           <ChevronDown aria-hidden="true" data-icon="inline-end" />
         </Button>
@@ -296,12 +296,12 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
           actions={
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
               {permissions.canReadTime ? (
-                <Button asChild variant="outline" className="max-sm:h-11">
+                <Button asChild variant="outline">
                   <Link href={employeeTimeHref(employee.id)}>Ver ponto</Link>
                 </Button>
               ) : null}
               {permissions.canUpdate ? (
-                <Button asChild variant="outline" className="max-sm:h-11">
+                <Button asChild variant="outline">
                   <Link href={editEmployeeHref(employee.id)}>Editar</Link>
                 </Button>
               ) : null}

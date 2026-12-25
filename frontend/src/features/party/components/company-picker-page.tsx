@@ -93,7 +93,7 @@ export function CompanyPickerPage({ returnPath }: { returnPath: string | null })
   } else if (list.length === 0) {
     content = (
       <div className="flex flex-col gap-4">
-        <div className="rounded-lg border">
+        <div className="surface">
           <EmptyState
             icon={Building2}
             title={WAITING_TITLE}

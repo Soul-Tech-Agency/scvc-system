@@ -175,7 +175,7 @@ function PurgeSection({ company }: { company: Company }) {
               <Button
                 type="button"
                 variant="outline"
-                className="max-sm:h-11 max-sm:w-full"
+                className="max-sm:w-full"
                 onClick={() => setCanceling(true)}
               >
                 {CANCEL_REQUEST_LABEL}
@@ -186,7 +186,7 @@ function PurgeSection({ company }: { company: Company }) {
           <>
             <p className="text-sm">{PURGE_SECTION_TEXT}</p>
             <div className="flex justify-end">
-              <Button asChild variant="destructive" className="max-sm:h-11 max-sm:w-full">
+              <Button asChild variant="destructive" className="max-sm:w-full">
                 <Link href={COMPANY_PURGE_PATH}>{PURGE_SECTION_TITLE}</Link>
               </Button>
             </div>
@@ -262,7 +262,7 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
             <Button
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={() => setConfirmingLeave(true)}
             >
               Deixar a companhia
@@ -292,7 +292,7 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
                 <Button
                   type="button"
                   variant="destructive"
-                  className="max-sm:h-11 max-sm:w-full"
+                  className="max-sm:w-full"
                   onClick={() => setConfirmingRemove(true)}
                 >
                   Remover companhia
