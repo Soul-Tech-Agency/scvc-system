@@ -202,6 +202,38 @@ describe("removing and starting over", () => {
     await waitFor(() => expect(button("Ações do card A pagar")).toHaveFocus());
   });
 
+  it("shows a card with a function and one that uses another card, with their menu", async () => {
+    fakeDashboard([
+      aCard(1, { title: "Caixa" }),
+      aCard(2, { title: "Maior", formula: { fn: "max", args: [BALANCE, RECEIVABLE] } }),
+      aCard(3, { title: "Metade", formula: { op: "div", args: [{ card: cardId(1) }, { const: "2" }] } }),
+    ]);
+    const user = open();
+    expect(await within(await findCard("Maior")).findByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(card("Maior")).toHaveTextContent("=MÁXIMO([Saldo das contas];[A receber em aberto])");
+    expect(card("Metade")).toHaveTextContent("=[Card: Caixa]/2");
+    await user.click(button("Ações do card Metade"));
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Editar", "Remover"]);
+  });
+
+  it.each([
+    ["a card", aCard(1, { title: "Caixa" })],
+    ["a card of a newer version", { ...anUnsupportedCard(1), title: "Caixa" }],
+  ])("names who uses %s before removing it, and calculates them again", async (_, used) => {
+    const half = aCard(2, { title: "Metade", formula: { op: "div", args: [{ card: cardId(1) }, { const: "2" }] } });
+    const fake = fakeDashboard([used, half, aCard(3, { title: "Outro" })]);
+    const user = open();
+    expect(await within(await findCard("Metade")).findByText("R$ 182.340,55")).toBeInTheDocument();
+    await choose(user, "Ações do card Caixa", "Remover");
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Caixa?" });
+    expect(dialog).toHaveAccessibleDescription(/1 conta usa este card e vai parar de mostrar o valor: Metade\./);
+    fake.values = { [cardId(2)]: { state: "unavailable", value: null, unit: null, reason: { code: "card_removed" } } };
+    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(await within(card("Metade")).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(fake.dashboard.cards.map(({ id }) => id)).toEqual([cardId(2), cardId(3)]);
+    expect(fake.callsTo("values")).toHaveLength(2);
+  });
+
   it("goes to the button that adds when the last card in order is removed", async () => {
     fakeDashboard(THREE());
     const user = open();
@@ -737,8 +769,7 @@ describe("a card of a newer version", () => {
   it.each<[string, object]>([
     ["of an unknown kind", { kind: "chart", series: [{ label: "Soja" }] }],
     ["with a chart", { ...aChartCard("money_in_and_out"), id: cardId(2), title: "Novo", formula: undefined, format: undefined }],
-    ["with a function", { formula: { fn: "sum", args: [BALANCE, RECEIVABLE] } }],
-    ["that uses another card", { formula: { card: cardId(1) } }],
+    ["with a function it does not know", { formula: { fn: "median", args: [BALANCE, RECEIVABLE] } }],
     ["without a formula", { formula: undefined }],
     ["with an unknown form", { formula: { op: "add" } }],
     ["with an unknown field", { note: "x" }],

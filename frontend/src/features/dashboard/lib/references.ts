@@ -1,6 +1,6 @@
 import type { Card, CardValue, Catalog, Formula, LayoutCard } from "../api/types";
 import { plainName } from "./formula-text/tokens";
-import { cardName } from "./known-card";
+import { cardName, isKnownCard } from "./known-card";
 import { answersByHarvest, depthOf, isCardLeaf, isMetric, leavesOf } from "./leaves";
 import { MAX_DEPTH, MAX_NUMBERS } from "./limits";
 import { UNTITLED } from "./texts";
@@ -23,8 +23,8 @@ function worst(known: Problem | null, found: Problem | null): Problem | null {
   return FROM_MILDEST.indexOf(found.kind) > FROM_MILDEST.indexOf(known.kind) ? found : known;
 }
 
-export function isNumberCard(card: LayoutCard | undefined): card is Card {
-  return card?.kind === "number";
+function isNumberCard(card: LayoutCard | undefined): card is Card {
+  return card !== undefined && isKnownCard(card);
 }
 
 export function blocksSaving(problem: Problem | null): problem is Problem {
@@ -47,7 +47,7 @@ export function measuresOf(cards: readonly LayoutCard[], catalog: Catalog | unde
     if (open.has(id)) return broken("circle");
     const card = cards.find((item) => item.id === id);
     if (!card) return broken("removed");
-    if (!isNumberCard(card)) return broken((card.kind as string) === "unsupported" ? "unsupported" : "several");
+    if (!isNumberCard(card)) return broken(card.kind === "chart" ? "several" : "unsupported");
     open.add(id);
     const inside = new Map(usedIn(card.formula).map((used) => [used, measureUsed(used)]));
     open.delete(id);
@@ -85,6 +85,12 @@ export function reachedFrom(formula: Formula, cards: readonly LayoutCard[]): Car
     next.push(...usedIn(card.formula));
   }
   return reached;
+}
+
+export function usesRemovedCard(formula: Formula, cards: readonly LayoutCard[]): boolean {
+  return [{ formula }, ...reachedFrom(formula, cards)].some((card) =>
+    usedIn(card.formula).some((id) => !cards.some((item) => item.id === id)),
+  );
 }
 
 export function cardsUsing(id: string, cards: readonly LayoutCard[]): Card[] {

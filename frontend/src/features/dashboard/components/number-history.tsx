@@ -25,11 +25,9 @@ function chartOf({ id, title, width }: Card): ChartCard {
 
 export function drawnMonths(chart: ColumnsChart, isSameToday: boolean): ColumnsChart {
   if (isSameToday) return chart;
-  return {
-    ...chart,
-    columns: chart.columns.slice(0, -1),
-    series: chart.series.map((series) => ({ ...series, points: series.points.slice(0, -1) })),
-  };
+  const series = chart.series.map((one) => ({ ...one, points: one.points.slice(0, -1) }));
+  const hasNothing = series.every(({ points }) => points.every(({ value, reason }) => value === null && reason !== "too_large"));
+  return { ...chart, columns: chart.columns.slice(0, -1), series, empty: chart.empty || hasNothing };
 }
 
 function DatedAhead({ chart, className }: { chart: ColumnsChart; className?: string }) {
@@ -93,7 +91,9 @@ export function HistoryLines({
   if (!failed && answer?.state === "ok" && answer.chart) {
     if (!isChart) return <ComparisonLines value={value} chart={answer.chart} answer={answer} />;
     const chart = drawnMonths(answer.chart, answer.value === value.value);
-    if (chart.empty) return <ChartLine>{EMPTY_CHARTS.account_balance_by_month}</ChartLine>;
+    if (chart.empty) {
+      return <ChartLine>{answer.chart.empty ? EMPTY_CHARTS.account_balance_by_month : HISTORY.noMonths}</ChartLine>;
+    }
     return (
       <>
         <ChartLine>{CHART.months(chart.columns.length)}</ChartLine>

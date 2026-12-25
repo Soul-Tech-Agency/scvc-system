@@ -36,6 +36,7 @@ export function DashboardGridSkeleton() {
 
 function GridCard({
   card,
+  cards,
   place,
   value,
   catalog,
@@ -46,6 +47,7 @@ function GridCard({
   onRemove,
 }: {
   card: Card;
+  cards: readonly LayoutCard[];
   place: Place;
   value: CardValue | undefined;
   catalog: Catalog | undefined;
@@ -68,6 +70,7 @@ function GridCard({
       card={card}
       value={value}
       catalog={catalog}
+      cards={cards}
       loading={loading}
       dimmed={dimmed}
       canEdit
@@ -129,6 +132,7 @@ export function DashboardGrid({
           <GridCard
             key={card.id}
             card={card}
+            cards={cards}
             place={place}
             value={value}
             catalog={catalog}

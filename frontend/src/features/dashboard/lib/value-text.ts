@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { formatFigure, productUnitOf } from "./figure";
 import { isKnownValue } from "./known-value";
 import { isFormulaCard } from "./leaves";
@@ -50,9 +50,10 @@ export function spokenValue(
   card: Pick<Card, "formula" | "format">,
   value: CardValue,
   catalog: Catalog | undefined,
+  cards?: readonly LayoutCard[],
 ): string {
   if (!isKnownValue(value)) return CARD.unsupported;
-  const productUnit = productUnitOf(card, catalog);
+  const productUnit = productUnitOf(card, catalog, cards);
   if (value.lines) {
     return value.lines
       .map((line) => `${line.harvest.name}, ${formatFigure(line.value, line.unit, card.format, productUnit).text}`)

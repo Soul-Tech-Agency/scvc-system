@@ -78,7 +78,7 @@ export function CardPreview({
         <h2 className="font-medium">{EDITOR.preview}</h2>
         {body()}
         <p role="status" className="sr-only">
-          {isReady ? EDITOR.previewAnnounce(spokenValue(card, value, catalog)) : ""}
+          {isReady ? EDITOR.previewAnnounce(spokenValue(card, value, catalog, cards)) : ""}
         </p>
       </div>
     </section>

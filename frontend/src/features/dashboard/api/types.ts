@@ -12,7 +12,6 @@ export type PlainFormula =
   | Schemas["DashboardConstantFormulaData"]
   | { op: Schemas["DashboardOperatorData"]; args: PlainFormula[] };
 export type Card = Schemas["DashboardCardData"];
-export type PlainCard = Omit<Card, "formula"> & { formula: PlainFormula };
 export type LayoutCard = Schemas["DashboardLayoutCardData"];
 export type LayoutInput = Schemas["DashboardInput"];
 export type CardFormat = Card["format"];

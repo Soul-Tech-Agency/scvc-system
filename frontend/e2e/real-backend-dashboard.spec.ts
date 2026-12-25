@@ -109,7 +109,9 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const session = await ownerWithAccount(page);
     await open(page, "/painel/novo");
 
-    await page.getByRole("combobox", { name: "Número" }).click();
+    const formula = page.getByRole("textbox", { name: "Conta" });
+    await formula.click();
+    await page.keyboard.type("saldo");
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
     const preview = page.getByRole("region", { name: "Prévia do card" });
     await expect(preview.getByText("R$ 1.234,56", { exact: true })).toBeVisible();
@@ -122,11 +124,9 @@ test.describe("#80 the custom dashboard against the real API", () => {
     const title = page.getByRole("textbox", { name: "Título" });
     await expect(title).toHaveValue("Saldo das contas");
     await title.fill("Metade do saldo");
-    await page.getByRole("button", { name: "Combinar com…" }).click();
-    await page.getByRole("menuitem", { name: "Valor fixo" }).click();
-    await page.getByRole("combobox", { name: "Operação antes do número 2" }).click();
-    await page.getByRole("option", { name: "× vezes" }).click();
-    await page.getByRole("textbox", { name: "Valor fixo" }).fill("0,5");
+    await formula.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("*0,5");
     await expect(preview.getByText("R$ 617,28", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Salvar card" }).click();
     await expect(page).toHaveURL(/\/painel$/);
@@ -150,6 +150,83 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await open(page, "/painel");
     await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
     expect(await stored(session)).toEqual(filled);
+  });
+
+  test("saves a ready-made card from the editor without changing its formula", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    await open(page, "/painel");
+    await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
+    const { cards } = await stored(session);
+    for (const { id } of cards) {
+      await open(page, `/painel/${id}`);
+      await page.getByRole("textbox", { name: "Título" }).fill(`Meu ${id.slice(0, 8)}`);
+      await page.getByRole("button", { name: "Salvar card" }).click();
+      await expect(page).toHaveURL(/\/painel$/);
+    }
+    expect((await stored(session)).cards).toEqual(cards.map((one) => ({ ...one, title: `Meu ${one.id.slice(0, 8)}` })));
+  });
+
+  test("writes a function over another card, refuses a circle, and says when the card used is removed", async ({ page }) => {
+    test.setTimeout(120_000);
+    const session = await ownerWithAccount(page);
+    const cash = card("Caixa", BALANCE);
+    await store(session, [cash]);
+    await open(page, "/painel/novo");
+    const formula = page.getByRole("textbox", { name: "Conta" });
+    const preview = page.getByRole("region", { name: "Prévia do card" });
+    await formula.click();
+    await page.keyboard.type("arred(caixa");
+    await page.getByRole("option", { name: /^Card: Caixa/ }).click();
+    await page.keyboard.type("/5;0)");
+    await expect(preview.getByText("R$ 247,00", { exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Título" }).fill("Um quinto");
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await expect(page.getByText("R$ 247,00", { exact: true }).filter({ visible: true })).toBeVisible();
+    const [, fifth] = (await stored(session)).cards;
+    expect(fifth).toMatchObject({
+      formula: { fn: "round", args: [{ op: "div", args: [{ card: cash.id }, { const: "5" }] }, { const: "0" }] },
+    });
+
+    await open(page, `/painel/${cash.id}`);
+    await formula.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("=[Card: Um quinto]");
+    await expect(page.getByText("Este card já depende de Um quinto. A conta ficaria dando voltas.")).toBeVisible();
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(page).toHaveURL(new RegExp(cash.id));
+    const { version, cards } = await stored(session);
+    const circle = cards.map((one) => (one.id === cash.id ? { ...one, formula: { card: fifth.id } } : one));
+    const refused = await call(session, "put", "/dashboard", { version, cards: circle });
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ error: { field: "cards/0/formula" } });
+    expect((await stored(session)).cards).toEqual(cards);
+
+    await open(page, "/painel");
+    await page.getByRole("button", { name: "Ações do card Caixa" }).click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Remover o card Caixa?" });
+    await expect(confirm).toContainText("1 conta usa este card e vai parar de mostrar o valor: Um quinto.");
+    await confirm.getByRole("button", { name: "Remover" }).click();
+    await expect(page.getByText("O card usado nesta conta foi removido.")).toBeVisible();
+    expect(await titles(session)).toEqual(["Um quinto"]);
+  });
+
+  test("shows at the formula what the server refuses when a card changed in another tab", async ({ page }) => {
+    test.setTimeout(90_000);
+    const session = await ownerWithAccount(page);
+    const first = card("Primeiro", BALANCE);
+    const second = card("Segundo", PAYABLE);
+    await store(session, [first, second]);
+    await open(page, `/painel/${first.id}`);
+    const formula = page.getByRole("textbox", { name: "Conta" });
+    await store(session, [first, { ...second, formula: { card: first.id } }]);
+    await formula.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("=[Card: Segundo]");
+    await expect(page.getByRole("alert").filter({ hasText: "dando voltas" })).toBeVisible();
+    await expect(formula).toHaveAttribute("aria-invalid", "true");
   });
 
   test("fills the dashboard once when two tabs open it at the same time", async ({ page, context }) => {

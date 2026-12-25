@@ -1,4 +1,5 @@
-import type { LayoutCard, MetricParam, PlainCard } from "../api/types";
+import type { Card, LayoutCard, MetricParam } from "../api/types";
+import { COMPARISON_SYMBOLS, FUNCTIONS } from "./formula-text/functions";
 import { isObject } from "./known-value";
 import { FORMATS, OPERATIONS, SIZES, UNTITLED } from "./texts";
 
@@ -19,6 +20,25 @@ export function hasOnly(value: Fields, names: readonly string[]): boolean {
   return Object.keys(value).every((name) => names.includes(name));
 }
 
+function isKnownComparison(part: unknown): boolean {
+  return (
+    isObject(part) &&
+    hasOnly(part, ["cmp", "args"]) &&
+    typeof part.cmp === "string" &&
+    Object.hasOwn(COMPARISON_SYMBOLS, part.cmp) &&
+    Array.isArray(part.args) &&
+    part.args.length === 2 &&
+    part.args.every(isKnownFormula)
+  );
+}
+
+function isKnownFunction({ fn, args }: Fields): boolean {
+  const info = FUNCTIONS.find((item) => item.fn === fn);
+  if (!info || !Array.isArray(args)) return false;
+  const hasItsArgs = info.repeats ? args.length >= info.args.length : args.length === info.args.length;
+  return hasItsArgs && args.every((arg, index) => (fn === "if" && index === 0 ? isKnownComparison(arg) : isKnownFormula(arg)));
+}
+
 function isKnownFormula(formula: unknown): boolean {
   if (!isObject(formula)) return false;
   if ("metric" in formula) {
@@ -32,6 +52,8 @@ function isKnownFormula(formula: unknown): boolean {
     );
   }
   if ("const" in formula) return hasOnly(formula, ["const"]) && typeof formula.const === "string";
+  if ("card" in formula) return hasOnly(formula, ["card"]) && typeof formula.card === "string";
+  if ("fn" in formula) return hasOnly(formula, ["fn", "args"]) && isKnownFunction(formula);
   const { op, args } = formula;
   return (
     hasOnly(formula, ["op", "args"]) &&
@@ -42,7 +64,7 @@ function isKnownFormula(formula: unknown): boolean {
   );
 }
 
-export function isKnownCard(card: LayoutCard): card is PlainCard {
+export function isKnownCard(card: LayoutCard): card is Card {
   const fields: Fields = card;
   return (
     hasOnly(fields, CARD_FIELDS) &&

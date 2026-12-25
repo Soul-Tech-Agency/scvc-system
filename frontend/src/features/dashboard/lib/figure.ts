@@ -1,9 +1,10 @@
 import { MINUS_SIGN } from "@/lib/formatters";
 
-import type { Card, CardFormat, CardValue, Catalog, FigureUnit } from "../api/types";
+import type { Card, CardFormat, CardValue, Catalog, FigureUnit, LayoutCard, MetricLeaf } from "../api/types";
 import { groupDigits } from "./fixed-number";
 import { metricLeavesOf } from "./leaves";
 import { findProduct } from "./metrics";
+import { reachedFrom } from "./references";
 
 const REAL = "R$";
 const SPACE = "\u00a0";
@@ -72,8 +73,16 @@ export function formatFigure(
   return { text: textOf(digits), short: textOf(shorten(whole) ?? digits), negative, money, isTooLarge };
 }
 
-export function productUnitOf(card: Pick<Card, "formula">, catalog: Catalog | undefined): string | null {
-  const labels = metricLeavesOf(card.formula)
+function figuresOf({ formula }: Pick<Card, "formula">, cards: readonly LayoutCard[]): MetricLeaf[] {
+  return [{ formula }, ...reachedFrom(formula, cards)].flatMap((card) => metricLeavesOf(card.formula));
+}
+
+export function productUnitOf(
+  card: Pick<Card, "formula">,
+  catalog: Catalog | undefined,
+  cards: readonly LayoutCard[] = [],
+): string | null {
+  const labels = figuresOf(card, cards)
     .map((leaf) => findProduct(catalog, leaf.params?.product_id))
     .filter((product) => product !== null && !product.grain)
     .map((product) => product?.unit_label ?? "");
@@ -84,12 +93,13 @@ export function mixedUnitsText(
   value: Pick<CardValue, "warnings">,
   card: Pick<Card, "formula">,
   catalog: Catalog | undefined,
+  cards: readonly LayoutCard[] = [],
 ): string | null {
   const warning = value.warnings.find((item) => item.code === "mixed_units");
   if (!warning) return null;
   const ownUnits = [
     ...new Set(
-      metricLeavesOf(card.formula)
+      figuresOf(card, cards)
         .map((leaf) => findProduct(catalog, leaf.params?.product_id))
         .flatMap((product) => (product && !product.grain ? [product.unit_label] : [])),
     ),

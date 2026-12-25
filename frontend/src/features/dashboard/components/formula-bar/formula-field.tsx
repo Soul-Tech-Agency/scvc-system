@@ -35,6 +35,7 @@ export type FormulaFieldHandle = {
 
 type FieldProps = {
   document: PmNode;
+  disabled: boolean;
   infoOf: (leaf: FigureLeaf) => FigureInfo;
   figures: readonly NamedFigure[];
   error: Place | null;
@@ -186,6 +187,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
       attributes: () => {
         const attributes: Record<string, string> = {
           class: "min-h-7 whitespace-pre-wrap break-words outline-none [&_.ProseMirror-separator]:inline!",
+          tabindex: "0",
           autocapitalize: "off",
           autocorrect: "off",
           spellcheck: "false",
@@ -193,6 +195,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
         for (const [name, value] of Object.entries(props.current.attributes)) if (value) attributes[name] = value;
         return attributes;
       },
+      editable: () => !props.current.disabled,
       handleKeyDown: (_, event) => props.current.onKey(event.key) || event.key === "Enter",
       handlePaste: (_, event) => {
         const text = cleanText(event.clipboardData?.getData("text/plain") ?? "");

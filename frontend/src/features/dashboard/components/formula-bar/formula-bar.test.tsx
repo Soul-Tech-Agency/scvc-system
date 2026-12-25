@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
@@ -8,10 +9,13 @@ import { renderInCompany } from "@/test/render";
 
 import type { Card, Catalog, Formula, MetricLeaf } from "../../api/types";
 import type { Board } from "../../lib/references";
+import { isApiError } from "@/lib/api/api-error";
+import { useLiveResult } from "../../lib/use-live-result";
 import type { Readable } from "../../lib/validation";
 import { aCard, aCatalog, BALANCE, cardId, IDS, PAYABLE, RECEIVABLE } from "../../test/dashboard-factories";
 import { fakeDashboard } from "../../test/dashboard-server";
-import { FormulaBar } from "./formula-bar";
+import { CardPreview } from "../card-preview";
+import { FormulaBar, type FormulaBarProps } from "./formula-bar";
 
 const CASH: Formula = { op: "sub", args: [{ op: "add", args: [BALANCE, RECEIVABLE] }, PAYABLE] };
 const ALL: Readable = { accounts: true, products: true, harvests: true };
@@ -25,20 +29,45 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => new DOMRect();
 });
 
+function BarWithResult({ onChange, ...props }: FormulaBarProps) {
+  const [read, setRead] = useState(props.formula);
+  const live = useLiveResult(read, "auto", props.board);
+  return (
+    <>
+      <FormulaBar
+        {...props}
+        refusal={isApiError(live.error) ? live.error.message : null}
+        onChange={(next, text) => {
+          setRead(next);
+          live.ask(next);
+          onChange(next, text);
+        }}
+      />
+      <CardPreview
+        card={live.formula && aCard(1, { formula: live.formula })}
+        value={live.value}
+        catalog={props.catalog}
+        cards={props.board?.cards}
+        updating={live.updating}
+        problem={null}
+        onRetry={live.retry}
+      />
+    </>
+  );
+}
+
 function open(formula: Formula | null = null, props: { catalog?: Catalog; readable?: Readable; submitted?: boolean; board?: Board } = {}) {
   const fake = fakeDashboard();
   const onChange = vi.fn<(formula: Formula | null) => void>();
   const user = userEvent.setup();
   const bar = (submitted: boolean, board = props.board) => (
-    <FormulaBar
+    <BarWithResult
       formula={formula}
-      title="Caixa projetado"
-      format="auto"
       catalog={props.catalog ?? aCatalog()}
       readable={props.readable ?? ALL}
       board={board}
       submitted={submitted}
-      onChange={onChange}
+      onChange={(next) => onChange(next)}
     />
   );
   const view = renderInCompany(bar(props.submitted ?? false));
@@ -461,7 +490,6 @@ describe("FormulaBar", () => {
   it("says that the card used was removed", async () => {
     const { fake } = open({ card: cardId(3) }, { board: { cardId: cardId(9), cards: [] } });
     expect(figure("Card: não encontrado")).toHaveAttribute("data-problem", "gone");
-    fake.preview = () => ({ state: "unavailable", value: null, unit: null, reason: { code: "card_removed" } });
     paste("+1");
     expect(await within(result()).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
   });

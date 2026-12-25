@@ -4,15 +4,14 @@ import { formatCalendarPeriod } from "@/lib/formatters";
 import { normalizeSearch } from "@/lib/normalize-search";
 
 import type { Catalog, FigureLeaf, FunctionName, MetricLeaf } from "../../api/types";
-import { isMetric } from "../leaves";
 import { findProduct, groupedMetrics, metricUnitText, requiresProduct, takesOnlyGrain } from "../metrics";
 import {
   changeMetric,
   changeProduct,
   CURRENT_HARVEST,
-  firstRows,
+  leafOfTerm,
+  newMeasure,
   readsHarvest,
-  rowsToFormula,
   type MeasureTerm,
 } from "../rows";
 import { cardLabel, unsavedFor, usableCards, type Board } from "../references";
@@ -31,18 +30,11 @@ export const STEP_TEXTS: Record<Step["kind"], { label: string; empty: string; co
   harvest: { label: BUILDER.chooseHarvest, empty: "", count: FORMULA_BAR.optionCount },
 };
 
-export function leafOfTerm(term: MeasureTerm, catalog: Catalog): MetricLeaf {
-  const formula = rowsToFormula([{ key: "", op: "add", term }], catalog);
-  if (!isMetric(formula)) throw new TypeError("A measure is one figure");
-  return formula;
-}
-
 function metricSuggestions(catalog: Catalog): Suggestion[] {
-  const newTerm = firstRows()[0].term as MeasureTerm;
   return groupedMetrics(catalog.metrics)
     .flatMap((group) => group.metrics)
     .map((metric): Suggestion => {
-      const term = changeMetric(newTerm, metric.id, catalog);
+      const term = changeMetric(newMeasure(), metric.id, catalog);
       return {
         id: metric.id,
         label: metric.name,
@@ -104,7 +96,7 @@ function cardSuggestions(board: Board, catalog: Catalog): Suggestion[] {
     return {
       id: card.id,
       label: FIGURE_WORDS.card(cardLabel(card.id, board.cards) ?? ""),
-      detail: value && spokenValue(card, value, catalog),
+      detail: value && spokenValue(card, value, catalog, board.cards),
       next: { card: card.id },
     };
   });

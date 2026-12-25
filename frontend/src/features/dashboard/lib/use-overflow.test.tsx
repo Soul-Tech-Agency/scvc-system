@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 import { useWidth } from "./use-overflow";
@@ -39,7 +39,7 @@ function Number({ id }: { id: string }) {
 }
 
 const resize = (elements: Element[]) =>
-  act(() => created[0](elements.map((target) => ({ target }) as unknown as ResizeObserverEntry), {} as ResizeObserver));
+  created[0](elements.map((target) => ({ target }) as unknown as ResizeObserverEntry), {} as ResizeObserver);
 
 it("measures every number with one observer, and before the callback returns", () => {
   render(

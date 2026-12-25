@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
@@ -17,35 +17,30 @@ import { Input } from "@/components/ui/input";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage, isApiError, isHandledByTheShell, type ApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
-import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 
 import {
   isBusy,
   isConflict,
   useDashboardCache,
-  usePreview,
+  useDashboardValues,
   useSaveDashboard,
 } from "../api/dashboard";
-import type { Catalog, Dashboard } from "../api/types";
+import type { Catalog, Dashboard, Formula } from "../api/types";
 import type { CardDraft } from "../lib/card-draft";
-import { mixedUnitsText } from "../lib/figure";
 import { requestCardFocus } from "../lib/focus-card";
-import { cardFormSchema, formToCard, type CardForm } from "../lib/form-values";
-import { isKnownValue } from "../lib/known-value";
+import { cardFormSchema, formToCard, type CardForm, type TypedFormula } from "../lib/form-values";
 import { MAX_CARDS, MAX_TITLE } from "../lib/limits";
 import { DASHBOARD_PATH } from "../lib/paths";
-import type { Row } from "../lib/rows";
+import { cardLabel, cardsUsing, titleOf, type Board } from "../lib/references";
 import { BACK_TO_PANEL, EDITOR, FORMATS, FULL_PANEL, SIZES } from "../lib/texts";
 import { suggestedTitle, titleLength } from "../lib/title";
-import { validateRows, type Readable } from "../lib/validation";
-import { termControlId } from "./builder-context";
+import { useLiveResult } from "../lib/use-live-result";
+import type { Readable } from "../lib/validation";
 import { OptionSelect } from "./builder-field";
 import { CardPreview, type PreviewProblem } from "./card-preview";
 import { ConflictDialog } from "./conflict-dialog";
 import { EditorActions, useDiscard } from "./editor-actions";
-import { FormulaBuilder } from "./formula-builder";
-
-export const PREVIEW_DELAY_MS = 600;
+import { FormulaBar } from "./formula-bar/formula-bar";
 
 const TITLE_ID = "titulo-do-card";
 const LINE_BREAKS = /[\p{Cc}\u2028\u2029]+/gu;
@@ -77,8 +72,23 @@ function previewProblemOf(error: unknown): PreviewProblem | null {
   return isInvalid(error) ? "refused" : "failed";
 }
 
-function refusalAt(error: unknown, suffix: string): string | null {
-  return isInvalid(error) && error.field?.endsWith(suffix) ? error.message : null;
+function previewRefusal(error: unknown, place: "cards" | "format" | "formula"): string | null {
+  if (!isInvalid(error)) return null;
+  const last = error.field?.split("/").at(-1);
+  return place === (last === "cards" || last === "format" ? last : "formula") ? error.message : null;
+}
+
+function refusedFields(cards: number, own: number) {
+  const fields: Partial<Record<string, "title" | "format" | "formula">> = {
+    [`cards/${own}/title`]: "title",
+    [`cards/${own}/format`]: "format",
+    [`cards/${own}/formula`]: "formula",
+  };
+  for (let index = 0; index < cards; index += 1) {
+    fields[`cards/${index}/format`] ??= "formula";
+    fields[`cards/${index}/formula`] ??= "formula";
+  }
+  return fields;
 }
 
 export function CardEditorForm({
@@ -100,58 +110,45 @@ export function CardEditorForm({
   const cache = useDashboardCache();
   const save = useSaveDashboard();
   const opening = start.draft ?? start.saved;
-  const schema = useMemo(
-    () => cardFormSchema((rows) => validateRows(rows, catalog, readable)),
-    [catalog, readable],
-  );
   const form = useForm<CardForm>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(cardFormSchema),
     defaultValues: start.saved,
     mode: "onTouched",
     shouldFocusError: false,
   });
   const { control, reset, setValue, setFocus, formState } = form;
   const { isDirty, submitCount, errors: formErrors } = formState;
-  const [title, width, format, rows] = useWatch({ control, name: ["title", "width", "format", "rows"] });
+  const [title, width, format, formula] = useWatch({ control, name: ["title", "width", "format", "formula"] });
+  const { tree } = formula;
 
-  const suggestion = suggestedTitle(rows, catalog);
-  const [followsRows, setFollowsRows] = useState(() => {
-    const suggested = suggestedTitle(opening.rows, catalog);
-    return opening.title === suggested || (start.isNew && opening.title === "");
+  const suggestion = tree ? suggestedTitle(tree, catalog) : "";
+  const [followsFormula, setFollowsFormula] = useState(() => {
+    const { tree: opened } = opening.formula;
+    return (start.isNew && opening.title === "") || (opened !== null && opening.title === suggestedTitle(opened, catalog));
   });
-  const errors = validateRows(rows, catalog, readable);
-  const card = errors.size === 0 ? formToCard(start.cardId, { title, width, format, rows }, catalog) : null;
 
-  const formulaOf = (from: CardForm) =>
-    validateRows(from.rows, catalog, readable).size === 0
-      ? formToCard(start.cardId, from, catalog).formula
-      : null;
-  const [asked, setAsked] = useState(() => formulaOf(opening));
-  const askLater = useDebouncedCallback(setAsked, PREVIEW_DELAY_MS);
-  const preview = usePreview(card ? asked : null, format);
-  const isWaiting = card !== null && JSON.stringify(card.formula) !== JSON.stringify(asked);
-  const isUpdating = isWaiting || preview.isFetching;
-  const previewError = isUpdating ? null : preview.error;
-  const value = preview.data;
+  const { cards } = layout;
+  const values = useDashboardValues(cards.some((item) => cardLabel(item.id, cards) !== titleOf(item)));
+  const board: Board = { cardId: start.cardId, cards, values: values.data?.cards };
+  const live = useLiveResult(tree, format, board, opening.formula.tree);
 
   const [notice, setNotice] = useState<Notice | null>(start.draft ? "restored" : null);
   const [isFull, setIsFull] = useState(false);
   const [tooHeavy, setTooHeavy] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const noticeAlert = useRef<HTMLDivElement>(null);
-  const heavyText = tooHeavy ?? refusalAt(previewError, "cards");
+  const heavyText = tooHeavy ?? previewRefusal(live.error, "cards");
 
   const openForm = useEffectEvent(() => {
     if (start.draft) reset(start.draft, { keepDefaultValues: true });
-    if (start.isNew) document.getElementById(termControlId(opening.rows[0].key))?.focus();
-    else setFocus("title");
+    setFocus(start.isNew ? "formula" : "title");
   });
   useEffect(() => openForm(), []);
 
   useEffect(() => {
-    if (isDirty) draft.write({ title, width, format, rows });
+    if (isDirty) draft.write({ title, width, format, formula });
     else draft.remove();
-  }, [draft, isDirty, title, width, format, rows]);
+  }, [draft, isDirty, title, width, format, formula]);
 
   const leave = () => {
     draft.remove();
@@ -159,54 +156,53 @@ export function CardEditorForm({
   };
   const discard = useDiscard(isDirty, leave);
 
-  const changeRows = (next: Row[], commit: (rows: Row[]) => void) => {
+  const changeFormula = (next: TypedFormula, commit: (next: TypedFormula) => void) => {
     commit(next);
     setTooHeavy(null);
-    if (followsRows) {
-      setValue("title", suggestedTitle(next, catalog), {
+    live.ask(next.tree);
+    if (followsFormula && next.tree) {
+      setValue("title", suggestedTitle(next.tree, catalog), {
         shouldDirty: true,
         shouldValidate: submitCount > 0 || Boolean(formErrors.title),
       });
     }
-    const formula = formulaOf({ title, width, format, rows: next });
-    if (formula) askLater.run(formula);
-    else askLater.cancel();
   };
 
-  const position = layout.cards.findIndex((item) => item.id === start.cardId);
-  const index = position < 0 ? layout.cards.length : position;
+  const position = cards.findIndex((item) => item.id === start.cardId);
+  const index = position < 0 ? cards.length : position;
+  const fields = refusedFields(cards.length, index);
 
   const saveCard = async (values: CardForm) => {
     setIsFull(false);
     setTooHeavy(null);
-    if (position < 0 && layout.cards.length >= MAX_CARDS) {
+    if (position < 0 && cards.length >= MAX_CARDS) {
       setIsFull(true);
       throw new HandledError();
     }
-    const saved = formToCard(start.cardId, values, catalog);
-    const cards =
-      position < 0 ? [...layout.cards, saved] : layout.cards.map((item) => (item.id === saved.id ? saved : item));
+    const saved = formToCard(start.cardId, values, values.formula.tree as Formula);
+    const next = position < 0 ? [...cards, saved] : cards.map((item) => (item.id === saved.id ? saved : item));
     try {
-      await save.mutateAsync({ version: layout.version, cards });
+      await save.mutateAsync({ version: layout.version, cards: next });
     } catch (error) {
       if (isConflict(error)) setConflict(errorMessage(error));
       else if (isForbidden(error)) onForbidden();
       else if (isInvalid(error)) {
-        if (error.field !== "cards") throw error;
+        if (error.field && fields[error.field]) throw error;
         setTooHeavy(error.message);
       } else if (!isHandledByTheShell(error)) notify.error(EDITOR.saveFailed);
       throw new HandledError();
     }
-    cache.storeValue(saved.id, isUpdating || !value ? null : value);
+    cache.storeValue(saved.id, live.updating || !live.value ? null : live.value);
+    for (const user of cardsUsing(saved.id, next)) cache.storeValue(user.id, null);
     draft.remove();
     requestCardFocus(saved.id);
     notify.success(EDITOR.saved);
     router.push(DASHBOARD_PATH);
   };
 
-  const rowsApiError =
-    (formErrors.rows?.type === "invalid" ? formErrors.rows.message : null) ?? refusalAt(previewError, "/formula");
-  const hasErrors = submitCount > 0 && (Boolean(formErrors.title) || errors.size > 0);
+  const refusal =
+    (formErrors.formula?.type === "invalid" ? formErrors.formula.message : null) ?? previewRefusal(live.error, "formula");
+  const hasErrors = submitCount > 0 && (Boolean(formErrors.title) || tree === null);
 
   return (
     <div
@@ -218,14 +214,7 @@ export function CardEditorForm({
       <Form
         form={form}
         onSubmit={saveCard}
-        apiErrors={{
-          fields: {
-            [`cards/${index}/title`]: "title",
-            [`cards/${index}/format`]: "format",
-            [`cards/${index}/formula`]: "rows",
-          },
-          fallback: "none",
-        }}
+        apiErrors={{ fields, fallback: "none" }}
       >
         {heavyText ? (
           <Alert variant="destructive" role="alert">
@@ -271,7 +260,7 @@ export function CardEditorForm({
                       .join(" ")}
                     autoComplete="off"
                     onChange={(event) => {
-                      setFollowsRows(false);
+                      setFollowsFormula(false);
                       field.onChange(event.target.value.replace(LINE_BREAKS, " "));
                     }}
                   />
@@ -279,14 +268,14 @@ export function CardEditorForm({
                     <p id={`${TITLE_ID}-contador`} className="text-sm text-muted-foreground tabular-nums">
                       {`${titleLength(title.trim())}/${MAX_TITLE}`}
                     </p>
-                    {!followsRows && suggestion !== "" && title !== suggestion ? (
+                    {!followsFormula && suggestion !== "" && title !== suggestion ? (
                       <Button
                         type="button"
                         variant="link"
                         size="sm"
                         className="h-auto p-0 max-md:min-h-11"
                         onClick={() => {
-                          setFollowsRows(true);
+                          setFollowsFormula(true);
                           setValue("title", suggestion, { shouldDirty: true, shouldValidate: true });
                           setFocus("title");
                         }}
@@ -300,34 +289,37 @@ export function CardEditorForm({
             />
             <Controller
               control={control}
-              name="rows"
+              name="formula"
               render={({ field }) => (
-                <FormulaBuilder
+                <FormulaBar
+                  key={start.cardId}
                   ref={field.ref}
-                  rows={field.value}
-                  errors={errors}
+                  formula={start.saved.formula.tree}
+                  text={opening.formula.text}
+                  refusal={refusal}
+                  disabled={formState.isSubmitting}
                   submitted={submitCount > 0}
-                  apiError={rowsApiError ?? null}
-                  mixedUnits={value && isKnownValue(value) && card && !isUpdating ? mixedUnitsText(value, card, catalog) : null}
                   catalog={catalog}
                   readable={readable}
-                  onChange={(next) => changeRows(next, field.onChange)}
+                  board={board}
+                  onChange={(next, text) => changeFormula({ text, tree: next }, field.onChange)}
                 />
               )}
             />
           </div>
           <CardPreview
-            card={card}
-            value={value}
+            card={live.formula && formToCard(start.cardId, { title, width, format }, live.formula)}
+            value={live.value}
             catalog={catalog}
-            updating={isUpdating}
-            problem={previewProblemOf(previewError)}
-            onRetry={() => void preview.refetch()}
+            cards={cards}
+            updating={live.updating}
+            problem={previewProblemOf(live.error)}
+            onRetry={live.retry}
             className="min-w-0 lg:row-span-2 lg:h-full"
           />
           <FieldSet className="min-w-0 lg:col-span-2 lg:max-w-2xl">
             <FieldLegend>{EDITOR.look}</FieldLegend>
-            {layout.cards[position]?.grid ? null : (
+            {cards[position]?.grid ? null : (
               <RadioField
                 control={control}
                 name="width"
@@ -342,7 +334,7 @@ export function CardEditorForm({
               name="format"
               label={EDITOR.format}
               description={format === "percent" ? EDITOR.percentHelp : undefined}
-              note={refusalAt(previewError, "/format") ?? undefined}
+              note={previewRefusal(live.error, "format") ?? undefined}
               render={({ field, controlProps }) => (
                 <OptionSelect
                   {...controlProps}

@@ -5,7 +5,9 @@ import { useState } from "react";
 
 import type { Formula } from "@/features/dashboard/api/types";
 import { FormulaBar } from "@/features/dashboard/components/formula-bar/formula-bar";
+import { CardPreview } from "@/features/dashboard/components/card-preview";
 import type { Board } from "@/features/dashboard/lib/references";
+import { useLiveResult } from "@/features/dashboard/lib/use-live-result";
 import { aCard, aCatalog, cardId } from "@/features/dashboard/test/dashboard-factories";
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { aCompany } from "@/test/factories";
@@ -35,17 +37,28 @@ const COMPANY = {
 
 function Example() {
   const [formula, setFormula] = useState<Formula | null>(INITIAL);
+  const live = useLiveResult(formula, "auto", BOARD);
   return (
     <>
       <h1>Componentes</h1>
       <FormulaBar
         formula={INITIAL}
-        title="Total"
-        format="auto"
         catalog={CATALOG}
         readable={READABLE}
         board={BOARD}
-        onChange={setFormula}
+        onChange={(next) => {
+          setFormula(next);
+          live.ask(next);
+        }}
+      />
+      <CardPreview
+        card={live.formula && aCard(9, { title: "Total", formula: live.formula })}
+        value={live.value}
+        catalog={CATALOG}
+        cards={BOARD.cards}
+        updating={live.updating}
+        problem={null}
+        onRetry={live.retry}
       />
       <output data-testid="formula" className="sr-only">
         {JSON.stringify(formula)}

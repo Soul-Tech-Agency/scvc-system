@@ -3,21 +3,11 @@
 import { FieldDescription } from "@/components/ui/field";
 
 import type { Catalog, MetricLeaf } from "../../api/types";
-import { leafOfTerm } from "../../lib/formula-text/suggestions";
 import { catalogMetric } from "../../lib/metrics";
-import { formulaToRows, type MeasureTerm } from "../../lib/rows";
+import { leafOfTerm, termOfLeaf } from "../../lib/rows";
 import { BUILDER } from "../../lib/texts";
-import { fieldPath, validateRows, type Readable } from "../../lib/validation";
-import { BuilderContext, type Builder } from "../builder-context";
+import { filterErrors, type Readable } from "../../lib/validation";
 import { MeasureFilters } from "../measure-filters";
-
-const KEY = "figure";
-const nothing = () => {};
-
-function termOf(leaf: MetricLeaf, alone: boolean): MeasureTerm {
-  const term = formulaToRows(leaf)[0].term as MeasureTerm;
-  return alone || term.filters.season !== "all" ? term : { ...term, filters: { ...term.filters, season: null } };
-}
 
 export function FigureFilters({
   leaf,
@@ -36,29 +26,16 @@ export function FigureFilters({
 }) {
   if (catalogMetric(catalog, leaf.metric) === null) return <FieldDescription>{BUILDER.measureLocked}</FieldDescription>;
 
-  const term = termOf(leaf, alone);
-  const errors = validateRows([{ key: KEY, op: "add", term }], catalog, readable);
-  const builder: Builder = {
-    catalog,
-    readable,
-    alone,
-    isFull: false,
-    isTooDeep: () => false,
-    errorAt: (_, field) => (field === "due" && !isSettled ? undefined : errors.get(fieldPath(KEY, field))),
-    levelError: () => undefined,
-    touch: nothing,
-    changeTerm: (_, next) => {
-      if (next.kind === "metric") onChange(leafOfTerm(next, catalog));
-    },
-    changeOperation: nothing,
-    add: nothing,
-    move: nothing,
-    remove: nothing,
-    onMenuClosed: nothing,
-  };
+  const term = termOfLeaf(leaf, alone);
+  const errors = filterErrors(term, alone, catalog, readable);
   return (
-    <BuilderContext value={builder}>
-      <MeasureFilters rowKey={KEY} term={term} />
-    </BuilderContext>
+    <MeasureFilters
+      term={term}
+      alone={alone}
+      errorAt={(field) => (field === "due" && !isSettled ? undefined : errors.get(field))}
+      catalog={catalog}
+      readable={readable}
+      onChange={(next) => onChange(leafOfTerm(next, catalog))}
+    />
   );
 }

@@ -166,22 +166,43 @@ test.describe("#80 the custom dashboard", () => {
 
   test("builds a new card from one choice", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel/novo");
-    const measure = page.getByRole("combobox", { name: "Número" });
-    await expect(measure).toBeFocused();
-    await measure.click();
+    await expect(page.getByRole("textbox", { name: "Conta" })).toBeFocused();
+    await page.keyboard.type("saldo");
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
     await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Saldo das contas");
     await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("R$ 182.340,55", { exact: true })).toBeVisible();
     await expectClean(page);
   });
 
-  test("puts a group in a stored formula", { tag: "@visual" }, async ({ page }) => {
+  test("writes a function over another card in a stored formula", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/painel/${cardId(4)}`);
     await expect(page.getByRole("textbox", { name: "Título" })).toBeFocused();
-    await page.getByRole("button", { name: "Combinar com…" }).click();
-    await page.getByRole("menuitem", { name: "Grupo entre parênteses" }).click();
-    const inside = page.getByRole("listitem", { name: "Grupo 3, número 1" });
-    await expect(inside.getByRole("combobox", { name: "Número" })).toBeFocused();
+    const formula = page.getByRole("textbox", { name: "Conta" });
+    await expect(formula).toHaveText("=Saldo das contas+Estoque · Soja · safra atual, 1ª safra");
+    await formula.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("=maximo(relaç");
+    await page.getByRole("option", { name: /^Card: Relação/ }).click();
+    await page.keyboard.type(";0)");
+    await expect(formula.getByRole("img", { name: "Card: Relação" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Prévia do card" })).toContainText("=MÁXIMO([Card: Relação];0)");
+    await expectClean(page);
+
+    await page.keyboard.type("+");
+    await expect(page.getByText("Falta um número depois de +.")).toBeVisible();
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(formula).toBeFocused();
+    await expectClean(page);
+  });
+
+  test("names who uses a card before removing it", { tag: "@visual" }, async ({ page }) => {
+    const half = aCard(9, { title: "Metade", formula: { op: "div", args: [{ card: cardId(1) }, { const: "2" }] } });
+    await open(page, "/painel", [CARDS[0], half]);
+    await page.getByRole("button", { name: "Ações do card Saldo das contas" }).click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    await expect(page.getByRole("alertdialog", { name: "Remover o card Saldo das contas?" })).toContainText(
+      "1 conta usa este card e vai parar de mostrar o valor: Metade.",
+    );
     await expectClean(page);
   });
 });

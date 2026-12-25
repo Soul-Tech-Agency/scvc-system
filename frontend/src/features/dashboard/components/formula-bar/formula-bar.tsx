@@ -1,16 +1,14 @@
 "use client";
 
 import { Plus, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
-import { isApiError } from "@/lib/api/api-error";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { isBusy, usePreview } from "../../api/dashboard";
-import type { CardFormat, Catalog, FigureLeaf, Formula, MetricLeaf } from "../../api/types";
+import type { Catalog, FigureLeaf, Formula, MetricLeaf } from "../../api/types";
 import { leafOfNode, toDocument, toPieces } from "../../lib/formula-text/document";
 import { figureInfo, leafKey, namedFigures } from "../../lib/formula-text/figure-words";
 import { callAt, functionName, spokenArgument } from "../../lib/formula-text/functions";
@@ -18,43 +16,51 @@ import { parseFormula, type ParsedFormula } from "../../lib/formula-text/parse";
 import { printFormula } from "../../lib/formula-text/print";
 import { STEP_TEXTS, suggestionsFor, type Step, type Suggestion } from "../../lib/formula-text/suggestions";
 import { FORMULA_BAR } from "../../lib/formula-text/texts";
-import { FIGURE_CHARACTER, tokenize, type Place } from "../../lib/formula-text/tokens";
+import { FIGURE_CHARACTER, tokenize, type FormulaPiece, type Place } from "../../lib/formula-text/tokens";
 import { typingAt } from "../../lib/formula-text/typing";
-import { metricLeavesOf } from "../../lib/leaves";
-import { unsavedFor, type Board } from "../../lib/references";
+import type { Board } from "../../lib/references";
 import { BUILDER } from "../../lib/texts";
+import { LIVE_RESULT_DELAY_MS } from "../../lib/use-live-result";
 import type { Readable } from "../../lib/validation";
-import { CardPreview, type PreviewProblem } from "../card-preview";
 import { FigureFilters } from "./figure-filters";
 import { FormulaField, type FieldState, type FormulaFieldHandle } from "./formula-field";
 import { FunctionHint } from "./function-hint";
 import { optionId, SuggestionList } from "./suggestion-list";
 
-export const LIVE_RESULT_DELAY_MS = 500;
-
 const METRIC_STEP: Step = { kind: "metric" };
 const NOT_A_NUMBER = ["start", "open", "close"];
+
+function isMetricPiece(piece: FormulaPiece): piece is MetricLeaf {
+  return typeof piece !== "string" && "metric" in piece;
+}
 
 type Menu = { step: Step; from: number | null };
 
 export type FormulaBarProps = {
+  ref?: Ref<{ focus: () => void }>;
   formula: Formula | null;
-  title: string;
-  format: CardFormat;
+  text?: readonly FormulaPiece[];
+  refusal?: string | null;
+  disabled?: boolean;
   catalog: Catalog;
   readable: Readable;
   board?: Board;
   submitted?: boolean;
-  onChange: (formula: Formula | null) => void;
+  onChange: (formula: Formula | null, text: FormulaPiece[]) => void;
 };
 
-function problemOf(error: unknown): PreviewProblem | null {
-  if (!error) return null;
-  if (isBusy(error)) return "busy";
-  return isApiError(error) && error.status === 422 ? "refused" : "failed";
-}
-
-export function FormulaBar({ formula, title, format, catalog, readable, board, submitted = false, onChange }: FormulaBarProps) {
+export function FormulaBar({
+  ref,
+  formula,
+  text,
+  refusal = null,
+  disabled = false,
+  catalog,
+  readable,
+  board,
+  submitted = false,
+  onChange,
+}: FormulaBarProps) {
   const id = useId();
   const labelId = `${id}-label`;
   const listId = `${id}-list`;
@@ -66,14 +72,16 @@ export function FormulaBar({ formula, title, format, catalog, readable, board, s
   const isTouch = useMediaQuery("(pointer: coarse)");
 
   const [original] = useState(() => ({ formula, doc: toDocument(formula ? printFormula(formula) : ["="]) }));
+  const [opening] = useState(() => (text ? toDocument(text) : original.doc));
   const [state, setState] = useState<FieldState>(() => {
-    const cursor = original.doc.content.size;
+    const cursor = opening.content.size;
     const selection = { start: cursor, end: cursor };
-    return { doc: original.doc, cursor, selection, figureAt: leafOfNode(original.doc.lastChild) ? cursor - 1 : null };
+    return { doc: opening, cursor, selection, figureAt: leafOfNode(opening.lastChild) ? cursor - 1 : null };
   });
-  const [used, setUsed] = useState<readonly MetricLeaf[]>(() => (formula ? metricLeavesOf(formula) : []));
-  const [settled, setSettled] = useState(formula ? original.doc : null);
-  const [asked, setAsked] = useState(formula);
+  const [used, setUsed] = useState<readonly MetricLeaf[]>(() =>
+    [original.doc, opening].flatMap((doc) => toPieces(doc).filter(isMetricPiece)),
+  );
+  const [settled, setSettled] = useState(() => (opening.eq(toDocument(["="])) ? null : opening));
   const [menu, setMenu] = useState<Menu | null>(null);
   const [active, setActive] = useState(0);
   const [showsFilters, setShowsFilters] = useState(false);
@@ -95,15 +103,8 @@ export function FormulaBar({ formula, title, format, catalog, readable, board, s
   const pieces = toPieces(state.doc);
   const read = readDocument(state.doc);
 
-  const settle = useDebouncedCallback((doc: FieldState["doc"], next: Formula | null) => {
-    setSettled(doc);
-    if (next) setAsked(next);
-  }, LIVE_RESULT_DELAY_MS);
-  const preview = usePreview(asked, format, asked && board ? unsavedFor(asked, board) : [], board?.cardId);
-  const isWaiting = !read.ok || JSON.stringify(read.formula) !== JSON.stringify(asked);
-  const isUpdating = isWaiting || preview.isFetching;
-  const previewError = isUpdating ? null : preview.error;
-  const problem = problemOf(previewError);
+  const settle = useDebouncedCallback(setSettled, LIVE_RESULT_DELAY_MS);
+  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
 
   const typing = (): Place & { query: string } => {
     const { start, end } = state.selection;
@@ -126,7 +127,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, board, s
   const isSettled = submitted || settled === state.doc;
   const isErrorShown = !read.ok && isSettled && (submitted || !(menu && hasOptions));
   const error = isErrorShown ? read.error : null;
-  const message = error?.message ?? (problem === "refused" && isApiError(previewError) ? previewError.message : null);
+  const message = error?.message ?? refusal;
   const leafAt = state.figureAt === null ? null : leafOfNode(state.doc.nodeAt(state.figureAt));
   const figure = leafAt && "metric" in leafAt ? leafAt : null;
 
@@ -149,15 +150,13 @@ export function FormulaBar({ formula, title, format, catalog, readable, board, s
       return;
     }
     const nextPieces = toPieces(next.doc);
-    const added = nextPieces.filter(
-      (piece): piece is MetricLeaf =>
-        typeof piece !== "string" && "metric" in piece && !used.some((leaf) => leafKey(leaf) === leafKey(piece)),
-    );
+    const added = nextPieces
+      .filter(isMetricPiece)
+      .filter((piece) => !used.some((leaf) => leafKey(leaf) === leafKey(piece)));
     if (added.length > 0) setUsed([...used, ...added]);
     const nextRead = readDocument(next.doc);
-    const nextFormula = nextRead.ok ? nextRead.formula : null;
-    onChange(nextFormula);
-    settle.run(next.doc, nextFormula);
+    onChange(nextRead.ok ? nextRead.formula : null, nextPieces);
+    settle.run(next.doc);
     setActive(0);
     setStatus("");
     if (menu?.from != null && next.cursor !== null && next.cursor >= menu.from) return;
@@ -206,133 +205,119 @@ export function FormulaBar({ formula, title, format, catalog, readable, board, s
     setMenu({ step: METRIC_STEP, from: null });
   };
 
-  const card = asked
-    ? { id, kind: "number" as const, title, width: 1 as const, format, formula: asked }
-    : null;
-
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-col gap-2">
-        <p id={labelId} className="text-sm font-medium">
-          {FORMULA_BAR.label}
-        </p>
+    <div className="flex min-w-0 flex-col gap-2">
+      <p id={labelId} className="text-sm font-medium">
+        {FORMULA_BAR.label}
+      </p>
+      <div
+        ref={fieldBox}
+        className="relative min-w-0"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null);
+        }}
+      >
         <div
-          ref={fieldBox}
-          className="relative min-w-0"
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null);
-          }}
+          data-invalid={message ? true : undefined}
+          className="min-h-11 w-full min-w-0 rounded-md border border-input px-2.5 py-2 text-base shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background data-invalid:border-destructive md:min-h-10 md:text-sm dark:bg-input/30"
         >
-          <div
-            data-invalid={message ? true : undefined}
-            className="min-h-11 w-full min-w-0 rounded-md border border-input px-2.5 py-2 text-base shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background data-invalid:border-destructive md:min-h-10 md:text-sm dark:bg-input/30"
-          >
-            <FormulaField
-              ref={field}
-              document={original.doc}
-              infoOf={infoOf}
-              figures={figures}
-              error={error}
-              attributes={{
-                role: "textbox",
-                "aria-labelledby": labelId,
-                "aria-autocomplete": "list",
-                "aria-haspopup": "listbox",
-                "aria-controls": menu ? listId : undefined,
-                "aria-activedescendant": menu && hasOptions ? optionId(listId, active) : undefined,
-                "aria-invalid": message ? "true" : undefined,
-                "aria-describedby": message ? errorId : undefined,
-              }}
-              onState={changeState}
-              onKey={onKey}
-            />
-          </div>
-          {call ? <FunctionHint call={call} /> : null}
-          {message ? (
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <FieldErrorMessage id={errorId} message={message} />
-              {error ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0 max-md:min-h-11"
-                  onClick={() => field.current?.goTo(error.end)}
-                >
-                  {FORMULA_BAR.goToError}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {menu ? (
-            <SuggestionList
-              id={listId}
-              label={texts.label}
-              emptyText={emptyText}
-              options={options}
-              active={active}
-              onPick={pick}
-            />
-          ) : null}
+          <FormulaField
+            ref={field}
+            document={opening}
+            disabled={disabled}
+            infoOf={infoOf}
+            figures={figures}
+            error={error}
+            attributes={{
+              role: "textbox",
+              "aria-labelledby": labelId,
+              "aria-autocomplete": "list",
+              "aria-haspopup": "listbox",
+              "aria-controls": menu ? listId : undefined,
+              "aria-activedescendant": menu && hasOptions ? optionId(listId, active) : undefined,
+              "aria-invalid": message ? "true" : undefined,
+              "aria-describedby": message ? errorId : undefined,
+            }}
+            onState={changeState}
+            onKey={onKey}
+          />
         </div>
-        <div className="flex flex-wrap gap-2">
+        {call ? <FunctionHint call={call} /> : null}
+        {message ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <FieldErrorMessage id={errorId} message={message} />
+            {error ? (
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto p-0 max-md:min-h-11"
+                onClick={() => field.current?.goTo(error.end)}
+              >
+                {FORMULA_BAR.goToError}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {menu ? (
+          <SuggestionList
+            id={listId}
+            label={texts.label}
+            emptyText={emptyText}
+            options={options}
+            active={active}
+            onPick={pick}
+          />
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          ref={listButton}
+          type="button"
+          variant="outline"
+          className="max-md:h-11"
+          aria-haspopup="listbox"
+          aria-expanded={isListOpen}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleList}
+        >
+          <Plus aria-hidden="true" />
+          {BUILDER.measure}
+        </Button>
+        {figure ? (
           <Button
-            ref={listButton}
             type="button"
             variant="outline"
             className="max-md:h-11"
-            aria-haspopup="listbox"
-            aria-expanded={isListOpen}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={toggleList}
+            aria-expanded={showsFilters}
+            aria-controls={showsFilters ? filtersId : undefined}
+            onClick={() => setShowsFilters(!showsFilters)}
           >
-            <Plus aria-hidden="true" />
-            {BUILDER.measure}
+            <SlidersHorizontal aria-hidden="true" />
+            {FORMULA_BAR.filters}
           </Button>
-          {figure ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="max-md:h-11"
-              aria-expanded={showsFilters}
-              aria-controls={showsFilters ? filtersId : undefined}
-              onClick={() => setShowsFilters(!showsFilters)}
-            >
-              <SlidersHorizontal aria-hidden="true" />
-              {FORMULA_BAR.filters}
-            </Button>
-          ) : null}
-        </div>
-        {figure && showsFilters && state.figureAt !== null ? (
-          <div
-            id={filtersId}
-            role="group"
-            aria-label={`${FORMULA_BAR.filters}: ${infoOf(figure).text}`}
-            className="flex flex-col gap-3 rounded-md border p-3"
-          >
-            <FigureFilters
-              key={state.figureAt}
-              leaf={figure}
-              alone={isAlone}
-              isSettled={isSettled}
-              catalog={catalog}
-              readable={readable}
-              onChange={(leaf) => state.figureAt !== null && field.current?.changeFigure(state.figureAt, leaf)}
-            />
-          </div>
         ) : null}
-        <p role="status" className="sr-only">
-          {menu ? `${texts.label}. ${hasOptions ? texts.count(options.length) : emptyText}` : status || spokenCall}
-        </p>
       </div>
-      <CardPreview
-        card={card}
-        value={preview.data}
-        catalog={catalog}
-        cards={cards}
-        updating={isUpdating}
-        problem={problem}
-        onRetry={() => void preview.refetch()}
-      />
+      {figure && showsFilters && state.figureAt !== null ? (
+        <div
+          id={filtersId}
+          role="group"
+          aria-label={`${FORMULA_BAR.filters}: ${infoOf(figure).text}`}
+          className="flex flex-col gap-3 rounded-md border p-3"
+        >
+          <FigureFilters
+            key={state.figureAt}
+            leaf={figure}
+            alone={isAlone}
+            isSettled={isSettled}
+            catalog={catalog}
+            readable={readable}
+            onChange={(leaf) => state.figureAt !== null && field.current?.changeFigure(state.figureAt, leaf)}
+          />
+        </div>
+      ) : null}
+      <p role="status" className="sr-only">
+        {menu ? `${texts.label}. ${hasOptions ? texts.count(options.length) : emptyText}` : status || spokenCall}
+      </p>
     </div>
   );
 }

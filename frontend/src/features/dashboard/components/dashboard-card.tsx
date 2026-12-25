@@ -188,7 +188,7 @@ export function DashboardCard({
         reason: null,
       });
   const isUnsupported = shown !== null && !isKnownValue(shown);
-  const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog) : null;
+  const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog, cards) : null;
   const model = place && history ? numberModel(place, hasPastValues(card, catalog, cards), card.model) : null;
   const hasHistory = !isUnsupported && showsHistory(model, shown);
   const answer = history?.answer;
@@ -207,8 +207,8 @@ export function DashboardCard({
   };
   const today = (
     <>
-      {shown?.state === "ok" ? <CardFigure card={card} value={shown} catalog={catalog} /> : null}
-      <Words card={card} value={value} catalog={catalog} />
+      {shown?.state === "ok" ? <CardFigure card={card} value={shown} catalog={catalog} cards={cards} /> : null}
+      <Words card={card} value={value} catalog={catalog} cards={cards} />
     </>
   );
 
@@ -240,7 +240,7 @@ export function DashboardCard({
       ) : isUnsupported ? (
         <UnsupportedBody />
       ) : shown.state === "ok" ? (
-        <CardFigure card={card} value={shown} catalog={catalog} />
+        <CardFigure card={card} value={shown} catalog={catalog} cards={cards} />
       ) : (
         <StateBody card={card} value={shown} catalog={catalog} />
       )}

@@ -181,6 +181,22 @@ describe("Número e gráfico", () => {
     expect(text(region)).not.toContain("R$ 69.000,00");
   });
 
+  it("says that the past months have no value when the account is of this month and today's number is another", () => {
+    const { chart, ...answer } = aHistory("69000.00", null);
+    const isNew = chart && {
+      ...chart,
+      series: chart.series.map((series) => ({
+        ...series,
+        points: series.points.map((point, index) => (index < series.points.length - 1 ? { value: null, reason: "no_account" as const } : point)),
+      })),
+    };
+    const region = show({ ...answer, chart: isNew }, { place: CHART });
+    expect(region).toHaveTextContent("Sem valor nos meses passados.");
+    expect(region).not.toHaveTextContent(EMPTY_CHARTS.account_balance_by_month);
+    expect(within(region).queryByText("—")).not.toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^Ver tudo/ })).not.toBeInTheDocument();
+  });
+
   it("follows the cards used in the formula", () => {
     const used = aCard(2, { title: "Outro" });
     const card = { formula: { op: "add", args: [BALANCE, { card: used.id }] } } satisfies Partial<Card>;

@@ -29,8 +29,9 @@ import type { Dashboard, LayoutCard } from "../api/types";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
 import { cardsInPlace } from "../lib/grid/placed-cards";
-import { cardName, isKnownCard } from "../lib/known-card";
+import { isKnownCard } from "../lib/known-card";
 import { isKnownValue } from "../lib/known-value";
+import { cardsUsing } from "../lib/references";
 import {
   BUSY,
   CONFLICT,
@@ -42,16 +43,15 @@ import {
   RESTORE,
   RETRY,
 } from "../lib/texts";
-import { cutText } from "../lib/title";
 import { focusElement, useNextFocus, type FindTarget } from "../lib/use-next-focus";
 import { ConflictDialog } from "./conflict-dialog";
 import { DashboardGrid, DashboardGridSkeleton } from "./dashboard-grid";
 import { ADD_CARD_ID, DashboardToolbar } from "./dashboard-toolbar";
 import { EmptyPanel, type EmptyPanelState } from "./empty-panel";
 import { OrganizePanel } from "./organize-panel";
+import { RemoveCardDialog } from "./remove-card-dialog";
 
 const HEADING_ID = "cards-do-dashboard";
-const DIALOG_TITLE_LIMIT = 40;
 
 function findCardMenu(cardId: string): HTMLElement | null {
   const card = document.getElementById(cardTitleId(cardId))?.closest("section");
@@ -87,7 +87,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const [organizing, setOrganizing] = useState<Dashboard | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<{ card: LayoutCard; isLast: boolean; open: boolean } | null>(null);
+  const [removing, setRemoving] = useState<{ card: LayoutCard; cards: readonly LayoutCard[]; open: boolean } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [keepsOld, setKeepsOld] = useState(false);
@@ -171,6 +171,9 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       afterDialog.current = stayPut;
       return;
     }
+    const users = cardsUsing(card.id, cards);
+    for (const user of users) cache.storeValue(user.id, null);
+    if (users.length > 0) void values.refetch();
     const next = rest.at(index);
     if (rest.length === 0) {
       setFillFrom(null);
@@ -320,7 +323,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           fetching={values.isFetching}
           failed={valuesFailed}
           onGone={() => void reload().catch(() => notify.error(LAYOUT_FAILED))}
-          onRemove={(card) => setRemoving({ card, isLast: cards.length === 1, open: true })}
+          onRemove={(card) => setRemoving({ card, cards, open: true })}
         />
       </>
     );
@@ -359,16 +362,17 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         </Alert>
       ) : null}
       {body()}
-      <ConfirmDialog
-        open={removing?.open ?? false}
-        onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
-        title={REMOVE.title(cutText(removing ? cardName(removing.card, cards) : "", DIALOG_TITLE_LIMIT))}
-        description={canRead && removing?.isLast ? REMOVE.lastDescription : REMOVE.description}
-        confirmLabel={REMOVE.confirm}
-        pendingLabel={REMOVE.pending}
-        onConfirm={() => (removing ? removeCard(removing.card) : undefined)}
-        onCloseAutoFocus={focusAfterDialog}
-      />
+      {removing ? (
+        <RemoveCardDialog
+          open={removing.open}
+          onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
+          card={removing.card}
+          cards={removing.cards}
+          description={canRead && removing.cards.length === 1 ? REMOVE.lastDescription : undefined}
+          onConfirm={() => removeCard(removing.card)}
+          onCloseAutoFocus={focusAfterDialog}
+        />
+      ) : null}
       <ConfirmDialog
         open={restoring}
         onOpenChange={setRestoring}

@@ -6,7 +6,7 @@ import { TooLargeValue } from "@/components/shared/too-large-value";
 import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
-import type { Card, CardValue, Catalog } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { formatFigure, productUnitOf, type Figure } from "../lib/figure";
 import { CARD } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
@@ -71,8 +71,18 @@ export function FigureLine({ name, figure }: { name: ReactNode; figure: Figure }
   );
 }
 
-export function CardFigure({ card, value, catalog }: { card: Card; value: CardValue; catalog?: Catalog }) {
-  const productUnit = productUnitOf(card, catalog);
+export function CardFigure({
+  card,
+  value,
+  catalog,
+  cards,
+}: {
+  card: Card;
+  value: CardValue;
+  catalog?: Catalog;
+  cards?: readonly LayoutCard[];
+}) {
+  const productUnit = productUnitOf(card, catalog, cards);
   if (value.lines) {
     return (
       <ul className="contents">

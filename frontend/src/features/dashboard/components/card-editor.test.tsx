@@ -1,14 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast, Toaster } from "sonner";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import type { Card, Formula } from "../api/types";
+import type { Card, Formula, MetricLeaf } from "../api/types";
 import { takeCardFocus } from "../lib/focus-card";
 import {
   aCard,
@@ -22,6 +21,7 @@ import {
   UNKNOWN_VALUES,
 } from "../test/dashboard-factories";
 import { CONFLICT_TEXT, fakeDashboard, HEAVY_TEXT } from "../test/dashboard-server";
+import { randomTrees } from "../test/random-trees";
 import { CardEditor } from "./card-editor";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -47,26 +47,28 @@ function open(id: string | null = null, options: Parameters<typeof renderInCompa
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const row = (name: string) => screen.getByRole("listitem", { name });
 const title = () => screen.getByRole("textbox", { name: "Título" });
-const builder = () => within(screen.getByRole("group", { name: "O que mostrar" }));
+const formula = () => screen.getByRole("textbox", { name: "Conta" });
+const findFormula = () => screen.findByRole("textbox", { name: "Conta" });
 const preview = () => screen.getByRole("region", { name: "Prévia do card" });
-const measure = (scope: HTMLElement = document.body) =>
-  within(scope).getByRole("combobox", { name: "Número" });
+const paste = (text: string) =>
+  fireEvent.paste(formula(), {
+    clipboardData: { getData: (type: string) => (type === "text/plain" ? text : ""), types: ["text/plain"], files: [], items: [] },
+  });
+const undo = () => fireEvent.keyDown(formula(), { key: "z", ctrlKey: true });
 
 async function pick(user: User, control: HTMLElement, option: string | RegExp) {
   await user.click(control);
   await user.click(await screen.findByRole("option", { name: option }));
 }
 
-async function combine(user: User, item: string, scope: HTMLElement = document.body) {
-  const buttons = within(scope).getAllByRole("button", { name: "Combinar com…" });
-  await user.click(buttons[buttons.length - 1]);
-  await user.click(await screen.findByRole("menuitem", { name: item }));
-}
-
 const savedCards = (fake: ReturnType<typeof fakeDashboard>, call = 0) =>
   (fake.callsTo("save")[call].body as { version: number; cards: Card[] }).cards;
+
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 
 beforeEach(() => {
   toast.dismiss();
@@ -78,249 +80,163 @@ describe("a new card", () => {
   it("is made with one choice, previewed and saved at the end", async () => {
     const fake = fakeDashboard([aCard(1)]);
     const { user } = open();
-    await waitFor(() => expect(measure()).toHaveFocus());
+    await waitFor(() => expect(formula()).toHaveFocus());
     expect(preview()).toHaveTextContent("Preencha o que falta para ver o resultado.");
-    expect(screen.queryByText("Como a conta é lida")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
 
-    await user.click(measure());
-    const money = await screen.findByRole("group", { name: "Dinheiro" });
-    expect(within(money).getAllByRole("option")).toHaveLength(4);
-    expect(screen.getByRole("option", { name: "Estoque sc" })).toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: /Saldo das contas/ }));
-
+    await pick(user, button("Número"), "Saldo das contas R$");
     expect(title()).toHaveValue("Saldo das contas");
     expect(await within(preview()).findByText("R$ 182.340,55")).toBeInTheDocument();
     expect(await screen.findByText("Prévia: R$ 182.340,55")).toHaveAttribute("role", "status");
     expect(screen.getByText("Há alterações não salvas")).toBeInTheDocument();
     expect(fake.callsTo("preview")).toHaveLength(1);
+    expect(fake.callsTo("values")).toHaveLength(0);
 
     await user.click(screen.getByRole("radio", { name: "Médio" }));
     await user.click(button("Salvar card"));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
     const cards = savedCards(fake);
     expect(cards).toHaveLength(2);
-    expect(cards[1]).toMatchObject({
-      kind: "number",
-      title: "Saldo das contas",
-      width: 2,
-      format: "auto",
-      formula: BALANCE,
-    });
+    expect(cards[1]).toMatchObject({ kind: "number", title: "Saldo das contas", width: 2, format: "auto", formula: BALANCE });
     expect(takeCardFocus()).toBe(cards[1].id);
     expect(await screen.findByText("Card salvo.")).toBeInTheDocument();
     expect(window.sessionStorage).toHaveLength(0);
   });
 
-  it("asks for the product and shows what the current harvest is today", async () => {
-    const fake = fakeDashboard();
-    const { user } = open();
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /^Estoque/);
-    expect(screen.queryByRole("combobox", { name: "Safra" })).not.toBeInTheDocument();
-
-    await user.click(button("Salvar card"));
-    expect(await screen.findByText("Escolha o produto.")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus();
-    expect(screen.getByText("Corrija os campos marcados.")).toHaveAttribute("role", "status");
-    expect(fake.callsTo("save")).toHaveLength(0);
-
-    await pick(user, screen.getByRole("combobox", { name: "Produto" }), "Milho");
-    expect(title()).toHaveValue("Estoque · Milho");
-    expect(screen.getByRole("combobox", { name: "Tipo da safra" })).toHaveTextContent(
-      "Todas as safras em andamento",
-    );
-    expect(screen.getByText("Hoje: Milho 2026/27 e Milho safrinha 2027.")).toBeInTheDocument();
-
-    await pick(user, screen.getByRole("combobox", { name: "Tipo da safra" }), "1ª safra (verão)");
-    expect(screen.getByText("Hoje: nenhuma safra em andamento.")).toBeInTheDocument();
-    await pick(user, screen.getByRole("combobox", { name: "Safra" }), /Milho 2026\/27/);
-    expect(screen.queryByRole("combobox", { name: "Tipo da safra" })).not.toBeInTheDocument();
-    expect(title()).toHaveValue("Estoque · Milho · Milho 2026/27");
-
-    await pick(user, screen.getByRole("combobox", { name: "Produto" }), "Diesel");
-    expect(screen.queryByRole("combobox", { name: "Safra" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Unidade" })).not.toBeInTheDocument();
-    expect(screen.getByText("Em L.")).toBeInTheDocument();
-  });
-
-  it("offers only grains to a measure that reads only grains", async () => {
+  it("asks for the product and the harvest, and names the card after them", async () => {
     fakeDashboard();
     const { user } = open();
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /a entregar/);
-    await user.click(screen.getByRole("combobox", { name: "Produto" }));
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Soja", "Milho"]);
+    await findFormula();
+    await pick(user, button("Número"), /^Estoque/);
+    await user.click(await screen.findByRole("option", { name: /^Milho/ }));
+    await user.click(await screen.findByRole("option", { name: /^Milho 2026\/27/ }));
+    expect(title()).toHaveValue("Estoque · Milho · Milho 2026/27");
   });
 
-  it("does not choose a product for a member who may not read products", async () => {
-    fakeDashboard().catalog = aCatalog({ products: [], harvests: [] });
-    const { user } = open(null, { membership: restrictedTo("stock:read") });
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /^Estoque/);
-    expect(screen.getByRole("combobox", { name: "Produto" })).toBeDisabled();
-    expect(screen.getByText("Você não tem permissão para escolher produtos.")).toBeInTheDocument();
+  it("is not saved without a formula, and says so at the bar", async () => {
+    const fake = fakeDashboard();
+    const { user } = open();
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), "Caixa");
+    await user.click(button("Salvar card"));
+    expect(await screen.findByText("Falta um número depois de =.")).toBeInTheDocument();
+    await waitFor(() => expect(formula()).toHaveFocus());
+    expect(screen.getByText("Corrija os campos marcados.")).toHaveAttribute("role", "status");
+    expect(fake.callsTo("save")).toHaveLength(0);
   });
 
   it("does not pass the limit of cards", async () => {
     const fake = fakeDashboard(Array.from({ length: 24 }, (_, index) => aCard(index + 1)));
     const { user } = open();
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
+    await findFormula();
+    await pick(user, button("Número"), "Saldo das contas R$");
     await user.click(button("Salvar card"));
     expect(await screen.findByText(/O painel tem o máximo de 24 cards/)).toBeInTheDocument();
     expect(fake.callsTo("save")).toHaveLength(0);
   });
 });
 
-describe("a formula", () => {
-  it("is built row by row and read back in words", async () => {
-    const fake = fakeDashboard();
-    const { user } = open();
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
+const stockOf = (product_id: string): MetricLeaf => ({
+  metric: "inventory.stock",
+  params: { product_id, harvest: "current", owner: "company", unit: "sc" },
+});
+const byHarvest = (metric: string): MetricLeaf => ({ metric, params: { product_id: IDS.soy, harvest: "current" } });
+const READY_MADE: [string, Formula][] = [
+  ["Saldo das contas", BALANCE],
+  ["A receber em aberto", RECEIVABLE],
+  ["A pagar em aberto", PAYABLE],
+  ["Caixa projetado", { op: "sub", args: [{ op: "add", args: [BALANCE, RECEIVABLE] }, PAYABLE] }],
+  ["Estoque", stockOf(IDS.corn)],
+  ["Contratos: a entregar", byHarvest("finance.contracts_to_deliver")],
+  ["Contratos: a receber", byHarvest("finance.contracts_to_receive")],
+  ["Capacidade de recebimento", { metric: "finance.receiving_capacity", params: { product_id: IDS.soy } }],
+  ["Preço médio de compra", byHarvest("finance.average_purchase_price")],
+  ["Saldos negativos", { metric: "inventory.negative_count" }],
+];
+const FIGURES: Formula[] = [BALANCE, RECEIVABLE, PAYABLE, { ...stockOf(IDS.gone), params: { product_id: IDS.gone, season: "none" } }];
 
-    await combine(user, "Outro número do sistema");
-    await waitFor(() => expect(measure(row("Número 2"))).toHaveFocus());
-    expect(title()).toHaveValue("");
-    expect(builder().getByText("Saldo das contas + …")).toBeInTheDocument();
-    await pick(user, measure(row("Número 2")), /A receber em aberto/);
-
-    await combine(user, "Valor fixo");
-    const fixed = await screen.findByRole("textbox", { name: "Valor fixo" });
-    await waitFor(() => expect(fixed).toHaveFocus());
-    await user.type(fixed, "0,10");
-    await pick(
-      user,
-      screen.getByRole("combobox", { name: "Operação antes do número 3" }),
-      "× vezes",
-    );
-    expect(builder().getByText("Saldo das contas + (A receber em aberto × 0,10)")).toBeInTheDocument();
-    expect(screen.getByText("3 de 12 números")).toBeInTheDocument();
-    expect(await seriousAxeViolations()).toEqual([]);
-
-    await user.click(button("Salvar card"));
-    expect(await screen.findByText("Dê um título ao card.")).toBeInTheDocument();
-    expect(title()).toHaveFocus();
-    await user.type(title(), "Caixa projetado");
-    await user.click(button("Salvar card"));
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
-    expect(savedCards(fake)[0]).toMatchObject({
-      title: "Caixa projetado",
-      formula: { op: "add", args: [BALANCE, { op: "mul", args: [RECEIVABLE, { const: "0.10" }] }] },
-    });
-  });
-
-  it("asks for the type of harvest as soon as the second number arrives", async () => {
-    fakeDashboard([aCard(1, { formula: STOCK, title: "Estoque · Soja" })]);
-    const { user } = open(cardId(1));
-    await screen.findByRole("combobox", { name: "Tipo da safra" });
-
-    await combine(user, "Valor fixo");
-    expect(await screen.findByText("Escolha o tipo de safra para Soja.")).toBeInTheDocument();
-    const season = screen.getByRole("combobox", { name: "Tipo da safra" });
-    expect(season).toBeInvalid();
-    await user.click(season);
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
-      "1ª safra (verão)",
-      "2ª safra (safrinha)",
-      "3ª safra",
-      "Sem tipo",
-    ]);
-    await user.click(screen.getByRole("option", { name: "Sem tipo" }));
-    expect(screen.queryByText("Escolha o tipo de safra para Soja.")).not.toBeInTheDocument();
-    expect(screen.getByText(/Para a safra cadastrada sem tipo\./)).toBeInTheDocument();
-
-    await user.click(button("Remover o número 2"));
-    expect(screen.getByRole("combobox", { name: "Tipo da safra" })).toHaveTextContent("Sem tipo");
-  });
-
-  it("moves and removes rows, keeping the focus near", async () => {
-    const formula: Formula = { op: "add", args: [BALANCE, RECEIVABLE, PAYABLE] };
-    fakeDashboard([aCard(1, { formula })]);
-    const { user } = open(cardId(1));
-    await screen.findByRole("group", { name: "O que mostrar" });
-
-    await user.click(button("Subir o número 3"));
-    expect(builder().getByText("Saldo das contas + A pagar em aberto + A receber em aberto")).toBeInTheDocument();
-    expect(screen.getByText("Número 3 movido para a posição 2 de 3.")).toHaveAttribute("role", "status");
-    expect(button("Subir o número 2")).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(button("Descer o número 1")).toHaveFocus();
-
-    await user.click(button("Remover o número 1"));
-    expect(measure(row("Número 1"))).toHaveFocus();
-    await user.click(button("Remover o número 2"));
-    expect(button("Combinar com…")).toHaveFocus();
-    expect(measure()).toHaveTextContent("Saldo das contas");
-  });
-
-  it("puts rows inside a group", async () => {
-    const fake = fakeDashboard([aCard(1)]);
-    const { user } = open(cardId(1));
-    await screen.findByRole("combobox", { name: "Número" });
-    await combine(user, "Grupo entre parênteses");
-    const inside = await screen.findByRole("listitem", { name: "Grupo 2, número 1" });
-    await waitFor(() => expect(measure(inside)).toHaveFocus());
-    await pick(user, measure(inside), /A receber em aberto/);
-    await combine(user, "Outro número do sistema", row("Número 2"));
-    await pick(user, measure(await screen.findByRole("listitem", { name: "Grupo 2, número 2" })), /A pagar em aberto/);
-    expect(
-      builder().getByText("Saldo das contas + (A receber em aberto + A pagar em aberto)"),
-    ).toBeInTheDocument();
+describe("a formula saved before", () => {
+  async function saveAgain(stored: Formula, change: () => void) {
+    const fake = fakeDashboard([aCard(1, { title: "Caixa", formula: stored })]);
+    const { user, unmount } = open(cardId(1));
+    await findFormula();
+    change();
+    fireEvent.change(title(), { target: { value: "Caixa novo" } });
     await user.click(button("Salvar card"));
     await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
-    expect(savedCards(fake)[0].formula).toEqual({
-      op: "add",
-      args: [BALANCE, { op: "add", args: [RECEIVABLE, PAYABLE] }],
-    });
+    const [saved] = savedCards(fake);
+    unmount();
+    return saved;
+  }
+
+  it.each(READY_MADE)("opens in the bar and is saved as it was: %s", async (_, stored) => {
+    const expected = { ...aCard(1, { title: "Caixa novo" }), formula: stored };
+    expect(await saveAgain(stored, () => {})).toEqual(expected);
+    const changedAndBack = () => {
+      paste("+1");
+      undo();
+    };
+    expect(await saveAgain(stored, changedAndBack)).toEqual(expected);
   });
 
-  it.each(["0.10", "1.000", "1.234,56"])("refuses the fixed number %s, typed or pasted", async (text) => {
-    const fake = fakeDashboard([aCard(1, { formula: { op: "mul", args: [BALANCE, { const: "2" }] } })]);
-    const { user } = open(cardId(1));
-    const fixed = await screen.findByRole("textbox", { name: "Valor fixo" });
-    for (const enter of [() => user.type(fixed, text), () => user.paste(text)]) {
-      await user.clear(fixed);
-      await enter();
-      expect(fixed).toHaveValue(text);
-      await user.tab();
-      expect(await screen.findByText("Use vírgula para as casas decimais.")).toBeInTheDocument();
-      expect(fixed).toBeInvalid();
-    }
+  it.each(randomTrees(80, 25, FIGURES).map((tree, index) => [index + 1, tree] as const))(
+    "is saved as it was: generated formula %i",
+    async (_, stored) => {
+      expect((await saveAgain(stored, () => {})).formula).toEqual(stored);
+    },
+  );
+});
+
+describe("a formula with functions and other cards", () => {
+  const CASH = aCard(1, { title: "Caixa" });
+  const half: Formula = { op: "div", args: [{ card: CASH.id }, { const: "2" }] };
+
+  it("is written, previewed and saved", async () => {
+    const fake = fakeDashboard([CASH]);
+    const { user } = open();
+    await findFormula();
+    paste("MÁXIMO([Card: Caixa];0)");
+    expect(title()).toHaveValue("");
+    expect(await within(preview()).findByText("R$ 182.340,55")).toBeInTheDocument();
+    expect(preview()).toHaveTextContent("=MÁXIMO([Card: Caixa];0)");
+    await user.type(title(), "Caixa ou zero");
     await user.click(button("Salvar card"));
-    await waitFor(() => expect(fixed).toHaveFocus());
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(savedCards(fake)).toEqual([CASH, expect.objectContaining({ formula: { fn: "max", args: [{ card: CASH.id }, { const: "0" }] } })]);
+  });
+
+  it("does not leave the bar while the account would go in circles", async () => {
+    const fake = fakeDashboard([CASH, aCard(2, { title: "Metade", formula: half })]);
+    const { user } = open(cardId(1));
+    await findFormula();
+    paste("+[Card: Metade]");
+    await user.click(button("Salvar card"));
+    expect(await screen.findByText("Este card já depende de Metade. A conta ficaria dando voltas.")).toBeInTheDocument();
+    await waitFor(() => expect(formula()).toHaveFocus());
     expect(fake.callsTo("save")).toHaveLength(0);
   });
 
-  it("opens a stored fixed number without grouping it, and saves the same number", async () => {
-    const formula: Formula = { op: "mul", args: [BALANCE, { const: "-1234567.50" }] };
-    const fake = fakeDashboard([aCard(1, { formula })]);
-    const { user } = open(cardId(1));
-    expect(await screen.findByRole("textbox", { name: "Valor fixo" })).toHaveValue("-1234567,50");
-    expect(builder().getByText("Saldo das contas × −1.234.567,50")).toBeInTheDocument();
+  it("tells two cards of the same title apart by their value", async () => {
+    fakeDashboard([CASH, aCard(2, { title: "Caixa", formula: PAYABLE })], { [cardId(2)]: { value: "10.00" } });
+    const { user } = open();
+    await findFormula();
+    await user.click(button("Número"));
+    expect(await screen.findByRole("option", { name: /^Card: Caixa \(posição 2\) R\$\s10,00$/ })).toBeInTheDocument();
+  });
+
+  it("says that the card used was removed, also when it was removed while the form was open", async () => {
+    const fake = fakeDashboard([CASH, aCard(2, { title: "Metade", formula: half })]);
+    const { user } = open(cardId(2));
+    expect(await within(await screen.findByRole("region", { name: "Prévia do card" })).findByText("R$ 182.340,55")).toBeInTheDocument();
+    fake.dashboard = { version: 9, cards: [fake.dashboard.cards[1]] };
     await user.type(title(), " novo");
     await user.click(button("Salvar card"));
-    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
-    expect(savedCards(fake)[0].formula).toEqual(formula);
-  });
-
-  it("stops at twelve numbers", async () => {
-    const formula: Formula = {
-      op: "add",
-      args: [
-        { op: "mul", args: Array.from({ length: 6 }, () => ({ const: "1" })) },
-        { op: "mul", args: Array.from({ length: 6 }, () => ({ const: "2" })) },
-      ],
-    };
-    fakeDashboard([aCard(1, { formula })]);
-    open(cardId(1));
-    expect(await screen.findByText("A conta chegou ao máximo de 12 números.")).toBeInTheDocument();
-    expect(button("Combinar com…")).toBeDisabled();
-  });
-
-  it("warns about mixed units in the form too", async () => {
-    const fake = fakeDashboard([aCard(1, { formula: { op: "add", args: [BALANCE, { const: "1" }] } })]);
-    fake.preview = () => ({ unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "sc"] }] });
-    open(cardId(1));
-    expect(
-      await screen.findAllByText("Atenção: este card combina unidades diferentes (R$ e sc)."),
-    ).toHaveLength(2);
+    await user.click(await screen.findByRole("button", { name: "Recarregar painel" }));
+    expect(await within(preview()).findByText("O card usado nesta conta foi removido.")).toBeInTheDocument();
+    expect(within(formula()).getByRole("img", { name: "Card: não encontrado" })).toBeInTheDocument();
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/painel"));
+    expect(savedCards(fake, 1)[0]).toMatchObject({ title: "Metade novo", formula: half });
   });
 });
 
@@ -328,12 +244,13 @@ describe("the preview", () => {
   it("ignores an answer that arrives after a newer question", async () => {
     const fake = fakeDashboard();
     fake.preview = (card) => ({ value: JSON.stringify(card?.formula) === JSON.stringify(BALANCE) ? "1.00" : "2.00" });
-    const { user } = open();
+    open();
+    await findFormula();
     const releaseFirst = fake.hold("preview");
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
+    paste("[Saldo das contas]");
     await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(1));
     const releaseSecond = fake.hold("preview");
-    await pick(user, measure(), /A pagar em aberto/);
+    paste("*2");
     await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(2));
     releaseSecond();
     expect(await within(preview()).findByText("R$ 2,00")).toBeInTheDocument();
@@ -348,25 +265,29 @@ describe("the title", () => {
   it("stops following the card once it is typed, and can follow again", async () => {
     fakeDashboard();
     const { user } = open();
-    await pick(user, await screen.findByRole("combobox", { name: "Número" }), /Saldo das contas/);
+    await findFormula();
+    paste("[Saldo das contas]");
     await user.clear(title());
     await user.type(title(), "Meu caixa");
     expect(screen.getByText("9/60")).toBeInTheDocument();
-    await pick(user, measure(), /A pagar em aberto/);
+    undo();
+    paste("[A pagar em aberto]");
     expect(title()).toHaveValue("Meu caixa");
     await user.click(button("Usar o título sugerido"));
     expect(title()).toHaveValue("A pagar em aberto");
-    await pick(user, measure(), /Saldo das contas/);
-    expect(title()).toHaveValue("Saldo das contas");
+    paste("+");
+    expect(title()).toHaveValue("A pagar em aberto");
+    paste("1");
+    expect(title()).toHaveValue("");
   });
 
   it("loses its error when the suggestion fills it", async () => {
     fakeDashboard();
     const { user } = open();
-    await screen.findByRole("combobox", { name: "Número" });
+    await findFormula();
     await user.click(button("Salvar card"));
     expect(await screen.findByText("Dê um título ao card.")).toBeInTheDocument();
-    await pick(user, measure(), /Saldo das contas/);
+    paste("[Saldo das contas]");
     expect(title()).toHaveValue("Saldo das contas");
     await waitFor(() => expect(screen.queryByText("Dê um título ao card.")).not.toBeInTheDocument());
     expect(title()).toBeValid();
@@ -451,16 +372,14 @@ describe("editing a card", () => {
     expect(button("Salvar card")).toBeEnabled();
   });
 
-  it("keeps a measure the member lost, and points at a product that is gone", async () => {
+  it("keeps a measure the member lost and a product that is gone, marked in the bar", async () => {
     const lost: Formula = { metric: "finance.position_bought", params: { product_id: IDS.soy, harvest: "current" } };
-    const gone: Formula = { metric: "inventory.stock", params: { product_id: IDS.gone, harvest: "current" } };
-    fakeDashboard([aCard(1, { formula: lost }), aCard(2, { formula: gone })]);
+    fakeDashboard([aCard(1, { formula: lost }), aCard(2, { formula: stockOf(IDS.gone) })]);
     const first = open(cardId(1));
-    expect(await screen.findByRole("combobox", { name: "Número" })).toHaveTextContent("Comprado");
-    expect(screen.getByText("Você não pode ver este dado agora.")).toBeInTheDocument();
+    expect(within(await findFormula()).getByRole("img", { name: /^Comprado .* sem permissão$/ })).toBeInTheDocument();
     first.unmount();
     open(cardId(2));
-    expect(await screen.findByText("Este produto não existe mais. Escolha outro.")).toBeInTheDocument();
+    expect(within(await findFormula()).getByRole("img", { name: /^Estoque · não encontrado/ })).toBeInTheDocument();
   });
 
   it("asks before it throws away what was typed", async () => {
@@ -487,6 +406,24 @@ describe("editing a card", () => {
     expect(await screen.findByText("Recuperamos o que você digitou.")).toBeInTheDocument();
     expect(title()).toHaveValue("Caixa novo");
     expect(screen.getByText("Há alterações não salvas")).toBeInTheDocument();
+  });
+
+  it("gives back a formula that was not finished", async () => {
+    const fake = fakeDashboard(cards());
+    const first = open(cardId(1));
+    await findFormula();
+    paste("+[A receber em aberto]*");
+    first.unmount();
+    const { user } = open(cardId(1));
+    expect(await screen.findByText("Recuperamos o que você digitou.")).toBeInTheDocument();
+    expect(formula()).toHaveTextContent("=Saldo das contas+A receber em aberto*");
+    await user.click(button("Salvar card"));
+    expect(await screen.findByText("Falta um número depois de *.")).toBeInTheDocument();
+    paste("2");
+    expect(await within(preview()).findByText("R$ 182.340,55")).toBeInTheDocument();
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(savedCards(fake)[0].formula).toEqual({ op: "add", args: [BALANCE, { op: "mul", args: [RECEIVABLE, { const: "2" }] }] });
   });
 
   it("keeps what was typed over a change made elsewhere", async () => {
@@ -557,12 +494,29 @@ describe("what the API refuses", () => {
     expect(screen.getByText("Há alterações não salvas")).toBeInTheDocument();
   });
 
-  it("shows a refused formula in the builder", async () => {
-    await saveWith({ status: 422, code: "invalid", message: "Este produto não tem safra.", field: "cards/1/formula" });
+  it.each([
+    ["of this card", "cards/1/formula"],
+    ["of a card that uses it", "cards/0/formula"],
+    ["of a card that uses it, by its format", "cards/0/format"],
+  ])("shows a refused formula %s at the bar", async (_, field) => {
+    await saveWith({ status: 422, code: "invalid", message: "Este produto não tem safra.", field });
     expect(await screen.findByText("Este produto não tem safra.")).toBeInTheDocument();
-    const account = screen.getByRole("group", { name: "O que mostrar" });
-    await waitFor(() => expect(account).toHaveFocus());
-    expect(account).toHaveAccessibleDescription("Este produto não tem safra.");
+    await waitFor(() => expect(formula()).toHaveFocus());
+    expect(formula()).toHaveAccessibleDescription("Este produto não tem safra.");
+    paste("+1");
+    await waitFor(() => expect(screen.queryByText("Este produto não tem safra.")).not.toBeInTheDocument());
+  });
+
+  it("shows a refused format at the format", async () => {
+    await saveWith({ status: 422, code: "invalid", message: "Use porcentagem só em divisão.", field: "cards/1/format" });
+    expect(await screen.findByText("Use porcentagem só em divisão.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Formato" })).toBeInvalid();
+    expect(formula()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("never hides a refusal without a place in the form", async () => {
+    await saveWith({ status: 422, code: "invalid", message: "Tamanho recusado.", field: "cards/1/width" });
+    expect(await screen.findByText("Tamanho recusado.")).toBeInTheDocument();
   });
 
   it("sends the member back to the panel when it is too heavy", async () => {
@@ -587,7 +541,7 @@ describe("what the API refuses", () => {
     const fake = fakeDashboard([aCard(1)]);
     const { user } = open(cardId(1));
     await within(await screen.findByRole("region", { name: "Prévia do card" })).findByText("R$ 182.340,55");
-    fake.fail("preview", { status: 422, code: "invalid", message: "Use porcentagem só em divisão.", field: "cards/0/format" });
+    fake.fail("preview", { status: 422, code: "invalid", message: "Use porcentagem só em divisão.", field: "card/format" });
     await pick(user, screen.getByRole("combobox", { name: "Formato" }), "Porcentagem");
     expect(await screen.findByText("Use porcentagem só em divisão.")).toBeInTheDocument();
   });
@@ -611,7 +565,7 @@ describe("before the form", () => {
     const { user } = open();
     expect(await screen.findByText("Não foi possível carregar os dados do painel.")).toBeInTheDocument();
     await user.click(button("Tentar de novo"));
-    expect(await screen.findByRole("combobox", { name: "Número" })).toBeInTheDocument();
+    expect(await findFormula()).toBeInTheDocument();
   });
 
   it("sends back a member who may read nothing", async () => {
@@ -619,16 +573,5 @@ describe("before the form", () => {
     open();
     expect(await screen.findByText("Você ainda não pode ver dados no dashboard.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao painel" })).toBeInTheDocument();
-  });
-
-  it("opens the measures in a sheet on a phone", async () => {
-    setViewportWidth(360);
-    fakeDashboard();
-    const { user } = open();
-    await user.click(await screen.findByRole("combobox", { name: "Número" }));
-    const sheet = await screen.findByRole("dialog", { name: "Número" });
-    expect(sheet).toHaveAccessibleDescription("Digite para buscar e escolha uma opção.");
-    await user.click(within(sheet).getByRole("option", { name: /Saldo das contas/ }));
-    expect(measure()).toHaveTextContent("Saldo das contas");
   });
 });

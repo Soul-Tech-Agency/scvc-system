@@ -1,5 +1,5 @@
 import type { CategoryKind, ChartId, ChartNote, SeriesKey } from "../api/chart-types";
-import { MAX_CARDS, MAX_GROUP_LEVELS, MAX_JOINED, MAX_NUMBERS, MAX_TITLE } from "./limits";
+import { MAX_CARDS, MAX_NUMBERS, MAX_TITLE } from "./limits";
 
 export const RETRY = "Tentar de novo";
 export const ADD_CARD = "Adicionar card";
@@ -195,6 +195,7 @@ export const HISTORY = {
   failed: "Não foi possível calcular os meses passados.",
   noPermission: "Sem permissão para ver os meses passados.",
   nothing: "Sem valor no mês passado.",
+  noMonths: "Sem valor nos meses passados.",
   past: (month: string) => `Fim de ${month}:`,
   more: (month: string) => `a mais que no fim de ${month}`,
   less: (month: string) => `a menos que no fim de ${month}`,
@@ -311,32 +312,11 @@ export const SIZES = [
 ] as const;
 
 export const BUILDER = {
-  legend: "O que mostrar",
   measure: "Número",
-  chooseMeasure: "Escolha o número",
-  measureRequired: "Escolha o número que o card mostra.",
-  searchMeasure: "Buscar número",
   noMeasure: "Nenhum número encontrado.",
-  measureCount: (count: number) => (count === 1 ? "1 número" : `${count} números`),
   measureLocked: "Você não pode ver este dado agora.",
   noFilters: "Sem filtros.",
-  combine: "Combinar com…",
-  addMeasure: "Outro número do sistema",
-  addFixed: "Valor fixo",
-  addGroup: "Grupo entre parênteses",
-  groupLimit: "A conta chegou ao máximo de níveis de grupo.",
-  group: "Grupo",
-  readout: "Como a conta é lida",
-  counter: (count: number) => `${count} de ${MAX_NUMBERS} números`,
-  counterFull: `A conta chegou ao máximo de ${MAX_NUMBERS} números.`,
   tooManyNumbers: `A conta tem números demais. O máximo é ${MAX_NUMBERS}.`,
-  tooManyLevels: `A conta tem grupos demais dentro de grupos. O máximo é ${MAX_GROUP_LEVELS} níveis.`,
-  tooManySums: `Não dá para somar mais de ${MAX_JOINED} números de uma vez. Use um grupo.`,
-  tooManyProducts: `Não dá para multiplicar mais de ${MAX_JOINED} números de uma vez. Use um grupo.`,
-  missingAfter: (symbol: string) => `Fórmula incompleta: falta um número depois de ${symbol}.`,
-  emptyGroup: "Fórmula incompleta: o grupo está vazio.",
-  fixed: "Valor fixo",
-  fixedHelp: "Por exemplo 0,10 para dez por cento, ou 2 para dobrar.",
   fixedRequired: "Digite o valor fixo.",
   fixedInvalid: "Digite um número, por exemplo 0,10.",
   fixedWithDot: "Use vírgula para as casas decimais.",
@@ -391,23 +371,8 @@ export const GRAIN_UNITS = [
 ] as const;
 
 export const OPERATIONS = [
-  { value: "add", symbol: "+", label: "+ mais" },
-  { value: "sub", symbol: "−", label: "− menos" },
-  { value: "mul", symbol: "×", label: "× vezes" },
-  { value: "div", symbol: "÷", label: "÷ dividido por" },
+  { value: "add", symbol: "+" },
+  { value: "sub", symbol: "−" },
+  { value: "mul", symbol: "×" },
+  { value: "div", symbol: "÷" },
 ] as const;
-
-export function rowName(position: number, group: number | null): string {
-  return group === null ? `o número ${position}` : `o número ${position} do grupo ${group}`;
-}
-
-export const ROW = {
-  label: (position: number, group: number | null) =>
-    group === null ? `Número ${position}` : `Grupo ${group}, número ${position}`,
-  operation: (position: number, group: number | null) =>
-    group === null ? `Operação antes do número ${position}` : `Operação antes do número ${position} do grupo ${group}`,
-  up: (position: number, group: number | null) => `Subir ${rowName(position, group)}`,
-  down: (position: number, group: number | null) => `Descer ${rowName(position, group)}`,
-  remove: (position: number, group: number | null) => `Remover ${rowName(position, group)}`,
-  moved: (from: number, to: number, total: number) => `Número ${from} movido para a posição ${to} de ${total}.`,
-};
