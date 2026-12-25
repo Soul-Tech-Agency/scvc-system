@@ -279,7 +279,7 @@ test.describe("The page always follows the company", () => {
     await page.locator("header").getByRole("button", { name: new RegExp(owner.name) }).click();
     await page.getByRole("button", { name: new RegExp(`^${farm.name}`) }).click();
     await letTheAddressLand();
-    await expect(page.getByText("Você mudou de companhia. O cadastro não foi salvo.")).toBeVisible();
+    await expect(page.getByText("Você mudou de companhia. O cadastro não foi salvo. Volte à companhia anterior e cadastre de novo.")).toBeVisible();
     await expect(page.locator("header").getByRole("button", { name: new RegExp(farm.name) })).toBeVisible();
     expect(saves).toBe(0);
     expect(await draftQuantities(page)).toEqual([]);

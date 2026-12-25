@@ -117,7 +117,7 @@ export const SETTLEMENT_TEXTS = {
   reversePending: "Estornando…",
   reversed: "Baixa estornada.",
   gone: "Essa baixa não existe mais.",
-  seeTitle: "Ver a conta",
+  seeTitle: { payable: "Ver a conta a pagar", receivable: "Ver a conta a receber" },
   afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
   reverseOffsetConfirm: "Estornar compensação",
   offsetReversed: "Compensação estornada.",
@@ -525,7 +525,7 @@ function SettlementForm({
           {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
           <EarlierRecordActions
             href={titleHref(title.id, kind)}
-            label={SETTLEMENT_TEXTS.seeTitle}
+            label={SETTLEMENT_TEXTS.seeTitle[kind]}
             onRegisterAsNew={() => {
               keyOf(title.id, upload.companyId).renew();
               answerLost.current = false;

@@ -20,7 +20,7 @@ import { checkTheCompanyLater } from "./support/session-ends";
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const TITLE_SAVED = "Conta a pagar registrada.";
 const NEW_TITLE = `/financeiro/contas-a-pagar/nova?parceiro=${PARTNER_ID}`;
 const TITLE = `/financeiro/contas-a-pagar/${TITLE_ID}`;

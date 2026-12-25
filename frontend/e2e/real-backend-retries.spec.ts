@@ -25,7 +25,7 @@ const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3188";
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const ROUNDS = [
   { reload: false, saved: 1 },
   { reload: true, saved: 2 },
@@ -148,7 +148,7 @@ async function sendTwice(
   await expect(page.getByText(reload ? afterReload : ALREADY_SAVED)).toBeVisible();
 }
 
-const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registrar como novo" }).click();
+const registerAsNew = (page: Page) => page.getByRole("button", { name: "Registrar outro" }).click();
 
 async function fillSettlement(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();

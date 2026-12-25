@@ -10,7 +10,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar conta a pagar";
 
 const sessionEnded = () => ({
@@ -102,7 +102,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
     await expectFocusedAlert(page, ALREADY_SAVED);
     expect(saved.size).toBe(1);
 
-    await page.getByRole("button", { name: "Registrar como novo" }).click();
+    await page.getByRole("button", { name: "Registrar outro" }).click();
     await expect(page.getByText("Conta a pagar registrada.")).toBeVisible();
     await page.waitForURL(`**/financeiro/contas-a-pagar/${TITLE_ID}`);
     expect(saved.size).toBe(2);
@@ -149,7 +149,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
     expect(saved.size).toBe(2);
   });
 
-  test("registers other data only after 'Registrar como novo'", async ({ page }) => {
+  test("registers other data only after 'Registrar outro'", async ({ page }) => {
     const saved = await openForm(page);
     await fill(page, "Energia de setembro");
     await page.getByRole("button", { name: SUBMIT }).click();
@@ -163,7 +163,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Ver contas a pagar (abre em outra aba)" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Registrar como novo" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Registrar outro" })).toBeFocused();
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Conta a pagar registrada.")).toBeVisible();

@@ -564,7 +564,7 @@ async fn the_key_of_a_title_removed_since_is_refused(pool: PgPool) {
     assert_eq!(body["error"]["code"], "idempotency_record_removed");
     assert_eq!(
         body["error"]["message"],
-        "Este registro já tinha sido salvo e depois foi removido."
+        "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro."
     );
     assert_eq!((http.titles().await, http.audits().await), (1, 1));
 }

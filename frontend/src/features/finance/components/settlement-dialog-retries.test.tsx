@@ -26,7 +26,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
 const CONFLICT = "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.";
 const TOTAL = 184_000;
 const OFFERED_ID = "01960000-0000-7000-8000-0000000000c9";
@@ -226,7 +226,7 @@ describe("SettlementDialog: sending again", () => {
     expect(world.paid).toBe(100_000);
   });
 
-  it("offers the conta and 'Registrar como novo' for another value, also in a list that keeps the old conta", async () => {
+  it("offers the conta and 'Registrar outro' for another value, also in a list that keeps the old conta", async () => {
     const world = serveSettlements();
     const success = vi.spyOn(notify, "success");
     renderPage(<Row title={world.title()} />);
@@ -237,12 +237,12 @@ describe("SettlementDialog: sending again", () => {
     await give(dialog);
 
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
-    expect(within(dialog).getByRole("link", { name: "Ver a conta (abre em outra aba)" })).toHaveAttribute(
+    expect(within(dialog).getByRole("link", { name: "Ver a conta a pagar (abre em outra aba)" })).toHaveAttribute(
       "href",
       `/financeiro/contas-a-pagar/${TITLE_ID}`,
     );
     await waitFor(() => expect(within(dialog).getByText(/falta R\$\s1\.340,00/)).toBeInTheDocument());
-    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Baixa registrada."));
     expect(world.sent[2].key).not.toBe(world.sent[0].key);
@@ -460,7 +460,7 @@ describe("SettlementDialog: sending again", () => {
     await give(dialog);
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(message));
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveFocus());
-    expect(within(dialog).getByRole("link", { name: "Ver a conta (abre em outra aba)" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver a conta a pagar (abre em outra aba)" })).toBeInTheDocument();
     expect(await within(dialog).findByText(/falta R\$\s1\.340,00/)).toBeInTheDocument();
     await give(dialog);
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
@@ -470,7 +470,7 @@ describe("SettlementDialog: sending again", () => {
     expect(success).not.toHaveBeenCalled();
     expect(world.paid).toBe(50_000);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
     await closed();
     expect(world.paid).toBe(100_000);
     expect(uploads).toHaveLength(receipt ? 1 : 0);
@@ -516,7 +516,7 @@ describe("SettlementDialog: sending again", () => {
     expect(world.saved.size).toBe(1);
   });
 
-  it("forgets the lost answer after 'Registrar como novo'", async () => {
+  it("forgets the lost answer after 'Registrar outro'", async () => {
     const world = serveSettlements();
     const info = vi.spyOn(notify, "info");
     renderPage(<Row title={world.title()} />);
@@ -527,12 +527,12 @@ describe("SettlementDialog: sending again", () => {
     await give(dialog);
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
     world.resent = true;
-    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
     expect(info).not.toHaveBeenCalled();
   });
 
-  it("answers a conflict to 'Registrar como novo' while the conta was not read again", async () => {
+  it("answers a conflict to 'Registrar outro' while the conta was not read again", async () => {
     const world = serveSettlements();
     renderPage(<Row title={world.title()} />);
     const dialog = await openDialog();
@@ -549,7 +549,7 @@ describe("SettlementDialog: sending again", () => {
     await typeAmount(dialog, "60000");
     await give(dialog);
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar como novo" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
     expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
     expect(world.paid).toBe(50_000);
 

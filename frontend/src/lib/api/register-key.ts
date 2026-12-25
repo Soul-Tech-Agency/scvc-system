@@ -8,7 +8,7 @@ export const RENEWED_CODE = "lost_answer_of_renewed_key";
 export const LOST_ANSWER_MESSAGE =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 export const ALREADY_SAVED_MESSAGE = "Este registro já tinha sido salvo. Nada foi duplicado.";
-export const REGISTER_AS_NEW_LABEL = "Registrar como novo";
+export const REGISTER_AS_NEW_LABEL = "Registrar outro";
 
 export const REGISTER_KEY_ERRORS = {
   [LOST_ANSWER_CODE]: "alert",

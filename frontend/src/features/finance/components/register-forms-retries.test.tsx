@@ -74,8 +74,8 @@ configure({ asyncUtilTimeout: 8_000 });
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
-const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
-const REMOVED = "Este registro já tinha sido salvo e depois foi removido.";
+const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+const REMOVED = "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro.";
 const NEGATIVE = "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
 const OTHER_HARVEST = "01960000-0000-7000-8000-0000000000f9";
 
@@ -370,7 +370,7 @@ describe.each(each)("sending %s again", (_path, form) => {
 
     await waitFor(() => expect(formAlert()).toHaveFocus());
     for (const queryKey of form.refreshed) expect(invalidate).toHaveBeenCalledWith({ queryKey });
-    expect(screen.queryByRole("button", { name: "Registrar como novo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar outro" })).not.toBeInTheDocument();
     expect(world.sent[0].company).toBe("c1");
 
     await press(form.submit);
@@ -404,7 +404,7 @@ describe.each(each)("sending %s again", (_path, form) => {
     await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await finished(form);
     expect(success).toHaveBeenCalledWith(form.done);
     expect(world.saved.size).toBe(2);
@@ -421,7 +421,7 @@ describe.each(each)("sending %s again", (_path, form) => {
     expect(world.sent[1].key).toBe(world.sent[0].key);
 
     world.resent = true;
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
     expect(world.sent[2].key).not.toBe(world.sent[0].key);
     expect(router.push).not.toHaveBeenCalled();
@@ -435,7 +435,7 @@ describe.each(each)("sending %s again", (_path, form) => {
     world.removed = true;
     await press(form.submit);
     await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
-    expect(screen.getByRole("button", { name: "Registrar como novo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
   });
 
   it("tells the outcome in a toast when the form was left", async () => {
@@ -486,7 +486,7 @@ describe.each(withAnother)("sending %s again and starting another", (_path, form
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("keeps the choice of another in Registrar como novo", async () => {
+  it("keeps the choice of another in Registrar outro", async () => {
     form.serve();
     const world = serveRegister(form.path, form.data);
     open(form.page);
@@ -495,7 +495,7 @@ describe.each(withAnother)("sending %s again and starting another", (_path, form
     await form.edit();
     await press(form.another ?? "");
     await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect((await screen.findAllByText(new RegExp(`^${form.done} Formulário limpo\\.`))).length).toBeGreaterThan(0);
     expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(2);
@@ -622,7 +622,7 @@ describe("a purchase that leaves the balance negative", () => {
     expect(world.sent[2].key).toBe(world.sent[1].key);
     expect(world.saved.size).toBe(1);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     await confirm();
     await finished(purchase);
     expect(world.saved.size).toBe(2);
@@ -641,7 +641,7 @@ describe("a purchase that leaves the balance negative", () => {
     expect(world.saved.size).toBe(1);
   });
 
-  it("asks again when Registrar como novo sends it", async () => {
+  it("asks again when Registrar outro sends it", async () => {
     purchase.serve();
     const world = serveRegister(purchase.path, purchase.data);
     world.needsConfirmation = true;
@@ -655,7 +655,7 @@ describe("a purchase that leaves the balance negative", () => {
     world.removed = true;
     await press(purchase.submit);
     await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(world.saved.size).toBe(1);
   });
@@ -700,7 +700,7 @@ describe("values read again after a lost answer", () => {
     await waitFor(() => expect(formAlert()).toHaveTextContent(REMOVED));
     expect(world.sent[1]).toEqual(world.sent[0]);
 
-    await press("Registrar como novo");
+    await press("Registrar outro");
     expect(await screen.findByText(/^Passa do que falta fixar/)).toBeInTheDocument();
     expect(world.sent).toHaveLength(2);
   });

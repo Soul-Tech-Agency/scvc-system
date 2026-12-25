@@ -198,7 +198,7 @@ pub fn attempt_of(
 pub fn record_removed() -> UseCaseError {
     rule(
         "idempotency_record_removed",
-        "Este registro já tinha sido salvo e depois foi removido.",
+        "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro.",
     )
 }
 

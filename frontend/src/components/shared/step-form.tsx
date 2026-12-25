@@ -75,7 +75,7 @@ import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_STEP_LINE = "Estes dados são opcionais. Continue se não tiver agora.";
-export const COMPANY_CHANGED_MESSAGE = "Você mudou de companhia. O cadastro não foi salvo.";
+export const COMPANY_CHANGED_MESSAGE = "Você mudou de companhia. O cadastro não foi salvo. Volte à companhia anterior e cadastre de novo.";
 export const DRAFT_RESTORED_TITLE = "Recuperamos o que você digitou.";
 export const RESTART_LABEL = "Começar de novo";
 export const RESTART_DIALOG = {

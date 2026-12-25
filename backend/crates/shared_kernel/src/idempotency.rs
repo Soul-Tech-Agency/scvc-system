@@ -58,7 +58,7 @@ impl Attempt {
 pub fn key_reused() -> UseCaseError {
     DomainError::Rule {
         code: "idempotency_key_reused",
-        message: "A tentativa anterior já foi salva. \
+        message: "O registro anterior já foi salvo. \
                   Confira na lista antes de registrar outro."
             .to_string(),
     }
@@ -163,7 +163,7 @@ mod tests {
         matches!(
             result,
             Err(UseCaseError::Domain(DomainError::Rule { code: "idempotency_key_reused", message }))
-                if message == "A tentativa anterior já foi salva. Confira na lista antes de registrar outro."
+                if message == "O registro anterior já foi salvo. Confira na lista antes de registrar outro."
         )
     }
 
