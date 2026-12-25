@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot, too_many_cards};
+use crate::enterprise::entities::card::{Card, LATER_FIELDS, Layout, NUMBER, Slot, too_many_cards};
 use crate::enterprise::entities::sent_layout::{SentCard, SentLayout};
 use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::amount::Constant;
@@ -82,11 +82,16 @@ pub fn stored_layout(value: Value) -> Result<Layout, LayoutError> {
 }
 
 fn stored_card(value: Value) -> Result<Slot, LayoutError> {
-    let read = CardJson::deserialize(&value)
+    let mut known = value.clone();
+    let later_fields = LATER_FIELDS
+        .iter()
+        .filter_map(|name| known.as_object_mut()?.remove_entry(*name))
+        .collect();
+    let read = CardJson::deserialize(known)
         .ok()
         .and_then(|json| card(json, PREVIEW).ok());
     if let Some(card) = read {
-        return Ok(Slot::Readable(card));
+        return Ok(Slot::Readable(card.with_later_fields(later_fields)));
     }
     let id = value
         .get("id")

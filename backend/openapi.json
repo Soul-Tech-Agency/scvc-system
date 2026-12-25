@@ -10649,7 +10649,7 @@
             }
           },
           "400": {
-            "description": "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10923,7 +10923,7 @@
             }
           },
           "400": {
-            "description": "Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11015,7 +11015,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DashboardVersionInput"
+                "$ref": "#/components/schemas/DashboardSuggestionsInput"
               }
             }
           },
@@ -11023,7 +11023,7 @@
         },
         "responses": {
           "200": {
-            "description": "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies",
+            "description": "An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11063,7 +11063,7 @@
             }
           },
           "409": {
-            "description": "A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`)",
+            "description": "A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74951,6 +74951,25 @@
             "$ref": "#/components/schemas/DashboardSuggestionsMeta"
           }
         }
+      },
+      "DashboardSuggestionsInput": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "replace": {
+            "type": "boolean",
+            "description": "Whether the suggestions take the place of every stored card, the `unsupported` ones\nincluded. Without it, a dashboard with cards is refused."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version read; 0 without a stored dashboard.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardSuggestionsMeta": {
         "type": "object",

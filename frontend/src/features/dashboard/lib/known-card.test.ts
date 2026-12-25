@@ -17,6 +17,14 @@ describe("isKnownCard", () => {
   });
 
   it.each<[string, object]>([
+    ["a place, a model and an order", { grid: { x: 0, y: 0, w: 4, h: 2 }, model: "comparison", phone: 1 }],
+    ["malformed ones", { grid: "x", model: null, phone: { order: [] } }],
+  ])("knows a number card with a later version's fields: %s", (_, change) => {
+    expect(isKnownCard(changed(change))).toBe(true);
+    expect(isKnownCard(changed({ ...change, note: "x" }))).toBe(false);
+  });
+
+  it.each<[string, object]>([
     ["the unsupported kind", anUnsupportedCard(1)],
     ["another kind", { kind: "chart" }],
     ["no formula", { formula: undefined }],
