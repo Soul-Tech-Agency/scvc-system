@@ -497,7 +497,9 @@ async fn an_exit_that_emptied_the_stock_is_replayed(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_key_of_a_movement_reversed_since_is_refused(pool: PgPool) {
     let http = Http::new(&pool).await;
-    let case = http.cases().await.remove(0);
+    let mut cases = http.cases().await;
+    http.saved(&cases[0], &http.clerk(&cases[0]), None).await;
+    let case = cases.remove(1);
     let (clerk, key) = (http.clerk(&case), Uuid::now_v7());
     let saved = http.saved(&case, &clerk, Some(key)).await;
     let uri = format!(
