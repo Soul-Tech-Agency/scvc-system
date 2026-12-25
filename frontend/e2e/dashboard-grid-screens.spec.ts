@@ -106,7 +106,10 @@ function readCards(page: Page) {
         bottom: Math.round(bottom),
         halfShown: cutItems.filter((item) => !item.isInside && !item.isOutside).length,
         tooWide: cutItems.filter((item) => item.isWide).length,
-        hides: lineCut || cutItems.some((item) => item.isOutside),
+        smallest: Math.min(
+          ...[...section.querySelectorAll("p, li span")].map((text) => Number.parseFloat(getComputedStyle(text).fontSize)),
+        ),
+        hides: lineCut || section.querySelector("[data-card-needs] [aria-hidden]") !== null || cutItems.some((item) => item.isOutside),
         offersAll: [...section.querySelectorAll("button")].some((button) => button.textContent === "Ver tudo"),
       };
     }),
@@ -120,6 +123,7 @@ function expectSound(cards: Seen, width: number) {
     expect(card.halfShown, `${card.title}: a line shown by half`).toBe(0);
     expect(card.tooWide, `${card.title}: a text wider than the card`).toBe(0);
     expect(card.offersAll, `${card.title}: what is hidden is announced`).toBe(card.hides);
+    expect(card.smallest, `${card.title}: a text too small`).toBeGreaterThanOrEqual(12);
     if (width < 1024) expect(card.hides, `${card.title}: nothing hidden`).toBe(false);
     for (const other of cards.slice(index + 1)) {
       const overlap =

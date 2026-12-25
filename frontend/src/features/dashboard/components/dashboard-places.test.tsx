@@ -183,6 +183,16 @@ describe("what doesn't fit", () => {
     expect(screen.getByRole("button", { name: "Ver tudo: Conta" })).toBeInTheDocument();
   });
 
+  it("shortens a number that would be too small to read, and keeps it whole for screen readers", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(90);
+    render(<DashboardCard card={aCard(1, { title: "Caixa" })} value={aValue()} place={{ x: 0, y: 0, w: 3, h: 2 }} />);
+    measure();
+    measure();
+    expect(screen.getByText("R$ 182,3 mil")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("R$ 182.340,55")).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: "Ver tudo: Caixa" })).toBeInTheDocument();
+  });
+
   it("is never needed outside the grid", () => {
     height = 10;
     show();

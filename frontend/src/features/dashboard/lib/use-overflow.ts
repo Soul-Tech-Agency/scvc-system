@@ -1,5 +1,22 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+function isNarrow(number: HTMLElement): boolean {
+  return number.clientWidth > 0 && number.clientWidth < Number(number.dataset.cardNeeds);
+}
+
+export function useIsNarrow<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const number = ref.current;
+    if (!number) return;
+    const observer = new ResizeObserver(() => setNarrow(isNarrow(number)));
+    observer.observe(number);
+    return () => observer.disconnect();
+  });
+  return { ref, narrow };
+}
+
 function isCut(section: HTMLElement): boolean {
   const body = section.querySelector<HTMLElement>("[data-card-body]");
   if (!body) return false;
@@ -8,7 +25,9 @@ function isCut(section: HTMLElement): boolean {
   const needed = items.reduce((total, item) => total + item.offsetHeight, 0);
   const clamped = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")];
   return (
-    needed > body.clientHeight - action || clamped.some((text) => text.scrollHeight > text.clientHeight + 1)
+    needed > body.clientHeight - action ||
+    clamped.some((text) => text.scrollHeight > text.clientHeight + 1) ||
+    [...body.querySelectorAll<HTMLElement>("[data-card-needs]")].some(isNarrow)
   );
 }
 

@@ -30,6 +30,20 @@ describe("formatFigure", () => {
     expect(plain(formatFigure(value, unit, format, "L").text)).toBe(text);
   });
 
+  it.each<[string, FigureUnit | null, CardFormat, string]>([
+    ["1234567890123.45", "brl", "auto", "R$ 1,2 tri"],
+    ["-9876543210.99", "brl", "auto", "−R$ 9,9 bi"],
+    ["2000000.00", "sc", "auto", "2 mi sc"],
+    ["999949.00", "brl", "number", "999,9 mil"],
+    ["999950.00", "brl", "auto", "R$ 1 mi"],
+    ["1250", "brl_per_sc", "auto", "R$ 1,3 mil/sc"],
+    ["123456.78", "none", "percent", "123,5 mil %"],
+    ["999.99", "brl", "auto", "R$ 999,99"],
+    ["0.2534", "none", "auto", "0,2534"],
+  ])("shortens %s %s as %s to %s", (value, unit, format, text) => {
+    expect(plain(formatFigure(value, unit, format, "L").short)).toBe(text);
+  });
+
   it("marks only a number the browser does not keep exact", () => {
     expect(formatFigure("90071992547409.91", "brl", "auto").isTooLarge).toBe(false);
     expect(formatFigure("90071992547409.92", "brl", "auto").isTooLarge).toBe(true);

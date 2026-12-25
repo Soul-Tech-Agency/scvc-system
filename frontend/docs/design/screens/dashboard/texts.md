@@ -73,6 +73,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | The same card without a title · two or more of them | Card sem título · Card sem título (posição 2) | approve |
 | The names of a card without a title | Ações do card sem título · Remover o card sem título? · Subir o card sem título · Descer o card sem título | approve |
 | What does not fit in the card: button · its name | Ver tudo · Ver tudo: {título} | approve |
+| Shortened number | {n} mil · {n} mi · {n} bi · {n} tri (R$ 1,2 tri) | approve |
 | Value too large for the browser | Valor muito grande | system (7.12) |
 | Units warning | Atenção: este card combina unidades diferentes (R$ e sc). | spec (AC-11) |
 | Current harvest (one) | Safra atual: Soja 2026/27 | spec (AC-8) |
