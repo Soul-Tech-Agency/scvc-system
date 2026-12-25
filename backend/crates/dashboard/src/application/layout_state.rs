@@ -62,6 +62,34 @@ pub fn formula_state(formula: &Formula) -> Value {
             "op": operator.as_str(),
             "args": args.iter().map(formula_state).collect::<Vec<_>>(),
         }),
+        Formula::Aggregate { function, args } => json!({
+            "fn": function.as_str(),
+            "args": args.iter().map(formula_state).collect::<Vec<_>>(),
+        }),
+        Formula::If {
+            condition,
+            then,
+            otherwise,
+        } => json!({
+            "fn": "if",
+            "args": [
+                {
+                    "cmp": condition.comparator.as_str(),
+                    "args": [formula_state(&condition.left), formula_state(&condition.right)],
+                },
+                formula_state(then),
+                formula_state(otherwise),
+            ],
+        }),
+        Formula::IfError { value, fallback } => json!({
+            "fn": "if_error",
+            "args": [formula_state(value), formula_state(fallback)],
+        }),
+        Formula::Absolute(value) => json!({ "fn": "abs", "args": [formula_state(value)] }),
+        Formula::Round { value, places } => json!({
+            "fn": "round",
+            "args": [formula_state(value), { "const": places.get().to_string() }],
+        }),
     }
 }
 

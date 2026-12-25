@@ -2,7 +2,12 @@ import type { components } from "@/lib/api/schema";
 
 type Schemas = components["schemas"];
 
-export type Card = Schemas["DashboardCardData"];
+/** The formulas this screen reads; a card with another one is not a `Card` (`isKnownCard`). */
+export type Formula =
+  | Schemas["DashboardMetricFormulaData"]
+  | Schemas["DashboardConstantFormulaData"]
+  | { op: Schemas["DashboardOperatorData"]; args: Formula[] };
+export type Card = Omit<Schemas["DashboardCardData"], "formula"> & { formula: Formula };
 export type LayoutCard = Schemas["DashboardLayoutCardData"];
 export type LayoutInput = Schemas["DashboardInput"];
 export type CardFormat = Card["format"];
@@ -14,7 +19,6 @@ export type CatalogProduct = Catalog["products"][number];
 export type CatalogHarvest = Catalog["harvests"][number];
 export type Dashboard = Schemas["DashboardData"];
 export type DashboardValues = Schemas["DashboardValuesData"];
-export type Formula = Schemas["DashboardFormulaData"];
 export type FigureUnit = Schemas["DashboardUnitData"];
 export type MetricLeaf = Extract<Formula, { metric: string }>;
 export type MetricParams = NonNullable<MetricLeaf["params"]>;

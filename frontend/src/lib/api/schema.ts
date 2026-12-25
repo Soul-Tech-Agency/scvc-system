@@ -8885,6 +8885,12 @@ export interface components {
         };
         /** @enum {string} */
         DashboardCatalogUnitData: "brl" | "quantity" | "count" | "brl_per_sc" | "brl_or_quantity";
+        /** @enum {string} */
+        DashboardComparatorData: "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+        DashboardComparisonData: {
+            args: components["schemas"]["DashboardFormulaData"][];
+            cmp: components["schemas"]["DashboardComparatorData"];
+        };
         DashboardConstantFormulaData: {
             /** @example 0.10 */
             const: string;
@@ -8897,10 +8903,23 @@ export interface components {
         /** @enum {string} */
         DashboardFormatData: "auto" | "number" | "percent" | "integer";
         /**
-         * @description A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,
-         *     counting the leaf.
+         * @description A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant
+         *     included, and a depth of at most 24, counting the leaf.
          */
-        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"];
+        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"] | components["schemas"]["DashboardFunctionFormulaData"];
+        /** @description A formula, or the comparison that is the first argument of `if`, and only there. */
+        DashboardFunctionArgData: components["schemas"]["DashboardFormulaData"] | components["schemas"]["DashboardComparisonData"];
+        /** @enum {string} */
+        DashboardFunctionData: "sum" | "avg" | "min" | "max" | "if" | "if_error" | "abs" | "round";
+        DashboardFunctionFormulaData: {
+            /**
+             * @description 2 to 12 for `sum`, `avg`, `min` and `max`; for `if`, a comparison and the two sides; 2 for
+             *     `if_error`, the second used only when the first is a division by zero; 1 for `abs`; for
+             *     `round`, the value and a `const` from 0 to 6, the decimal places.
+             */
+            args: components["schemas"]["DashboardFunctionArgData"][];
+            fn: components["schemas"]["DashboardFunctionData"];
+        };
         /**
          * @description A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
          *     from 3 to 12 and `h` from 2 to 6.

@@ -15,8 +15,8 @@ use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, PREVIEW
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{
-    Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params, QuantityUnit, SeasonChoice, StockOwner,
-    invalid, too_deep,
+    Aggregate, Comparator, Comparison, Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params,
+    Places, QuantityUnit, SeasonChoice, StockOwner, invalid, too_deep,
 };
 use crate::enterprise::value_objects::metric::Metric;
 use crate::enterprise::value_objects::presentation::{
@@ -234,20 +234,122 @@ fn formula(value: &Value, depth: usize, field: &'static str) -> Result<Formula, 
                 .into()
             });
     }
+    if object.contains_key("fn") {
+        only(object, &["fn", "args"])?;
+        return function(object, depth, field);
+    }
     only(object, &["op", "args"])?;
     let operator = object
         .get("op")
         .and_then(Value::as_str)
         .and_then(Operator::parse)
         .ok_or_else(|| unreadable(field))?;
-    let args = object
+    let args = formulas(args(object, field)?, depth, field)?;
+    Ok(Formula::operation(operator, args, field)?)
+}
+
+fn args<'a>(
+    object: &'a Map<String, Value>,
+    field: &'static str,
+) -> Result<&'a [Value], LayoutError> {
+    object
         .get("args")
         .and_then(Value::as_array)
-        .ok_or_else(|| unreadable(field))?
-        .iter()
+        .map(Vec::as_slice)
+        .ok_or_else(|| unreadable(field))
+}
+
+fn formulas(
+    args: &[Value],
+    depth: usize,
+    field: &'static str,
+) -> Result<Vec<Formula>, LayoutError> {
+    args.iter()
         .map(|arg| formula(arg, depth + 1, field))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Formula::operation(operator, args, field)?)
+        .collect()
+}
+
+fn function(
+    object: &Map<String, Value>,
+    depth: usize,
+    field: &'static str,
+) -> Result<Formula, LayoutError> {
+    let name = object
+        .get("fn")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unreadable(field))?;
+    let args = args(object, field)?;
+    if let Some(function) = Aggregate::parse(name) {
+        let args = formulas(args, depth, field)?;
+        return Ok(Formula::aggregate(function, args, field)?);
+    }
+    let inner = |arg: &Value| formula(arg, depth + 1, field).map(Box::new);
+    Ok(match (name, args) {
+        ("if", [condition, then, otherwise]) => Formula::If {
+            condition: Box::new(comparison(condition, depth + 1, field)?),
+            then: inner(then)?,
+            otherwise: inner(otherwise)?,
+        },
+        ("if_error", [value, fallback]) => Formula::IfError {
+            value: inner(value)?,
+            fallback: inner(fallback)?,
+        },
+        ("abs", [value]) => Formula::Absolute(inner(value)?),
+        ("round", [value, places]) => Formula::Round {
+            value: inner(value)?,
+            places: rounding_places(places, field)?,
+        },
+        ("if" | "if_error" | "abs" | "round", _) => {
+            return Err(invalid(
+                field,
+                "A conta tem uma função com a quantidade errada de números.",
+            )
+            .into());
+        }
+        _ => return Err(unreadable(field)),
+    })
+}
+
+fn comparison(value: &Value, depth: usize, field: &'static str) -> Result<Comparison, LayoutError> {
+    let object = value
+        .as_object()
+        .filter(|object| object.contains_key("cmp"))
+        .ok_or_else(|| {
+            invalid(
+                field,
+                "SE começa com uma comparação entre dois números, como 5>3.",
+            )
+        })?;
+    only(object, &["cmp", "args"])?;
+    let comparator = object
+        .get("cmp")
+        .and_then(Value::as_str)
+        .and_then(Comparator::parse)
+        .ok_or_else(|| unreadable(field))?;
+    let [left, right] = args(object, field)? else {
+        return Err(unreadable(field));
+    };
+    Ok(Comparison {
+        comparator,
+        left: formula(left, depth + 1, field)?,
+        right: formula(right, depth + 1, field)?,
+    })
+}
+
+fn rounding_places(value: &Value, field: &'static str) -> Result<Places, LayoutError> {
+    value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| object.get("const"))
+        .and_then(Value::as_str)
+        .and_then(Places::parse)
+        .ok_or_else(|| {
+            invalid(
+                field,
+                "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.",
+            )
+            .into()
+        })
 }
 
 fn only(object: &Map<String, Value>, names: &[&str]) -> Result<(), LayoutError> {
@@ -378,16 +480,92 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_deeper_than_12_is_refused_and_one_of_12_accepted() {
+    fn every_function_is_written_and_read_back_with_its_name() {
+        let one = json!({ "const": "1" });
+        let two = json!({ "const": "2.50" });
+        let compared = |cmp: &str| {
+            let condition = json!({ "cmp": cmp, "args": [one, two] });
+            json!({ "fn": "if", "args": [condition, two, one] })
+        };
+        let mut formulas: Vec<Value> = ["eq", "ne", "lt", "le", "gt", "ge"].map(compared).to_vec();
+        for name in ["sum", "avg", "min", "max"] {
+            formulas.push(json!({ "fn": name, "args": [one, two, one] }));
+        }
+        formulas.extend([
+            json!({ "fn": "if_error", "args": [one, two] }),
+            json!({ "fn": "abs", "args": [two] }),
+            json!({ "fn": "round", "args": [{ "fn": "abs", "args": [one] }, { "const": "6" }] }),
+        ]);
+        for formula in formulas {
+            let state = json!({ "cards": [card_json(formula.clone())] });
+
+            let layout = stored_layout(state.clone()).unwrap();
+
+            assert_eq!(layout.cards().len(), 1, "{formula}");
+            assert_eq!(layout_state(&layout), state);
+            assert!(read(formula).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_function_out_of_its_shape_is_refused_on_the_formula() {
+        let one = json!({ "const": "1" });
+        let equal = json!({ "cmp": "eq", "args": [one, one] });
+        for formula in [
+            json!({ "fn": "median", "args": [one, one] }),
+            json!({ "fn": "SUM", "args": [one, one] }),
+            json!({ "fn": 1, "args": [one, one] }),
+            json!({ "fn": "sum" }),
+            json!({ "fn": "sum", "args": [one] }),
+            json!({ "fn": "max", "args": vec![one.clone(); 13] }),
+            json!({ "fn": "if", "args": [equal, one] }),
+            json!({ "fn": "if", "args": [equal, one, one, one] }),
+            json!({ "fn": "if", "args": [one, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "like", "args": [one, one] }, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [one] }, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [one, one, one] }, one, one] }),
+            json!({ "fn": "if_error", "args": [one] }),
+            json!({ "fn": "abs", "args": [one, one] }),
+            json!({ "fn": "round", "args": [one] }),
+            json!({ "fn": "round", "args": [one, { "const": "7" }] }),
+            json!({ "fn": "round", "args": [one, { "const": "2.0" }] }),
+            json!({ "fn": "round", "args": [one, { "const": 2 }] }),
+            json!({ "fn": "round", "args": [one, { "metric": "inventory.negative_count" }] }),
+        ] {
+            assert!(refused(formula.clone()), "{formula}");
+        }
+    }
+
+    #[test]
+    fn a_comparison_outside_the_condition_is_malformed() {
+        let one = json!({ "const": "1" });
+        let equal = json!({ "cmp": "eq", "args": [one, one] });
+        for formula in [
+            equal.clone(),
+            json!({ "fn": "sum", "args": [equal, one] }),
+            json!({ "fn": "if", "args": [equal, equal, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [equal, one] }, one, one] }),
+            json!({ "op": "add", "args": [equal, one] }),
+            json!({ "fn": "abs", "args": [one], "label": "x" }),
+        ] {
+            assert!(
+                matches!(read(formula.clone()), Err(LayoutError::Malformed)),
+                "{formula}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tree_deeper_than_24_is_refused_and_one_of_24_accepted() {
         let nested = |levels: usize| {
             (1..levels).fold(
                 json!({ "const": "1" }),
-                |inner, _| json!({ "op": "add", "args": [inner, { "const": "1" }] }),
+                |inner, _| json!({ "fn": "abs", "args": [inner] }),
             )
         };
 
-        assert!(read(nested(12)).is_ok());
-        assert!(refused(nested(13)));
+        assert!(read(nested(24)).is_ok());
+        assert!(refused(nested(25)));
         assert!(refused(nested(100)));
     }
 
@@ -453,6 +631,10 @@ mod tests {
             with("color", json!("red")),
             with("width", json!(4)),
             with("formula", json!({ "metric": "payroll.total" })),
+            with(
+                "formula",
+                json!({ "fn": "median", "args": [{ "const": "1" }, { "const": "2" }] }),
+            ),
             with("title", json!("x".repeat(61))),
             json!({ "id": Uuid::now_v7(), "kind": "number", "title": "Caixa", "width": 1 }),
             json!({ "id": Uuid::now_v7() }),

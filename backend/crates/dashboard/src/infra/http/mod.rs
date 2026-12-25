@@ -413,6 +413,7 @@ async fn preview(
 #[derive(OpenApi)]
 #[openapi(
     paths(read, update, reset, suggest, catalog, values, preview),
+    components(schemas(data::DashboardFunctionArgData)),
     modifiers(&ActiveCompanyHeader)
 )]
 pub struct ApiDoc;

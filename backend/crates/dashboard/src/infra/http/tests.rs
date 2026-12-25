@@ -12,7 +12,7 @@ use utoipa::PartialSchema;
 use super::*;
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::usecases::fixtures::{
-    World, card, formatted, harvest, metric, op, product,
+    World, card, compared, formatted, function, harvest, metric, op, product,
 };
 use crate::infra::database::company_dashboards::find_company_dashboards;
 use crate::infra::database::testing::{actions, migrate};
@@ -1901,4 +1901,124 @@ fn the_document_has_the_seven_operations() {
             "{name}"
         );
     }
+}
+
+fn choice(world: &World) -> Value {
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    let balance = json!({ "metric": "finance.account_balance" });
+    let price = op("div", &[balance.clone(), json!({ "const": "0" })]);
+    function(
+        "if",
+        &[
+            compared("gt", &soy, &json!({ "const": "1000" })),
+            balance,
+            function("if_error", &[price, json!({ "const": "-1.50" })]),
+        ],
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_function_is_saved_answered_audited_and_exported_with_its_name(pool: PgPool) {
+    let api = api(&pool).await;
+    let cards = [card(choice(&api.world)), known()];
+
+    let (status, body) = api.put(0, &cards).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["cards"], json!(cards));
+
+    let (_, read) = api.owner(Method::GET, "/dashboard", None).await;
+    assert_eq!(read["data"]["cards"], json!(cards));
+    assert_eq!(api.stored().await, json!(cards));
+
+    let (_, values) = api.owner(Method::GET, "/dashboard/values", None).await;
+    let value = &values["data"]["cards"][0];
+    assert_eq!(value["state"], "ok", "{values}");
+    assert_eq!(value["value"], "-1.50");
+    assert_eq!(value["warnings"], json!([]));
+    let (_, preview) = api.preview(json!({ "card": cards[0] })).await;
+    assert_eq!(preview["data"]["value"], "-1.50");
+
+    let written = actions(&pool).await;
+    assert_eq!(
+        written[0].personal_fields,
+        ["/cards/0/title", "/cards/1/title"]
+    );
+    let action = serde_json::to_value(&written[0]).unwrap();
+    assert_eq!(action["after"]["cards"], json!(cards));
+    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+        .await
+        .unwrap();
+    assert_eq!(exported[0].layout, json!({ "cards": cards }));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_function_out_of_the_rules_is_refused_by_the_save_and_the_preview(pool: PgPool) {
+    let api = api(&pool).await;
+    let world = &api.world;
+    let one = json!({ "const": "1" });
+    let mut deep = one.clone();
+    for _ in 0..24 {
+        deep = function("abs", &[deep]);
+    }
+    let untyped = world.stock(world.corn, json!({}));
+    let count = "função com a quantidade errada";
+
+    for (formula, message) in [
+        (
+            function("sum", &[json!({ "const": "1.2" })]),
+            "SOMA precisa de pelo menos dois números, separados por ponto e vírgula.",
+        ),
+        (function("max", &vec![one.clone(); 13]), "números demais"),
+        (function("abs", &[one.clone(), one.clone()]), count),
+        (
+            function("if", &[one.clone(), one.clone(), one.clone()]),
+            "SE começa com uma comparação",
+        ),
+        (
+            function("round", &[one.clone(), json!({ "const": "7" })]),
+            "de 0 a 6",
+        ),
+        (
+            function("median", &[one.clone(), one.clone()]),
+            "ler a conta",
+        ),
+        (deep, "funções demais"),
+        (
+            function("abs", std::slice::from_ref(&untyped)),
+            "Escolha o tipo de safra para Milho.",
+        ),
+        (
+            function("if", &[compared("gt", &untyped, &one), one.clone(), one]),
+            "Escolha o tipo de safra para Milho.",
+        ),
+    ] {
+        let bad = card(formula);
+        for ((status, body), field) in [
+            (api.put(0, &[known(), bad.clone()]).await, "cards/1/formula"),
+            (api.preview(json!({ "card": bad })).await, "card/formula"),
+        ] {
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(error(&body, "field"), field);
+            assert!(error(&body, "message").contains(message), "{body}");
+        }
+    }
+
+    let in_money = function("max", &[cash(), json!({ "const": "0" })]);
+    let (status, body) = api.put(0, &[formatted("percent", in_money)]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "cards/0/format");
+    assert_eq!(api.rows().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_comparison_outside_a_condition_is_a_bad_request(pool: PgPool) {
+    let api = api(&pool).await;
+    let one = json!({ "const": "1" });
+    let equal = compared("eq", &one, &one);
+
+    for formula in [equal.clone(), function("sum", &[one, equal])] {
+        let (status, _) = api.put(0, &[card(formula)]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(api.rows().await, 0);
 }

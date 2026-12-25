@@ -34,6 +34,8 @@ describe("isKnownCard", () => {
     ["no title", { title: undefined }],
     ["another field", { note: "x" }],
     ["another operation", { formula: { op: "pow", args: [BALANCE, BALANCE] } }],
+    ["a function", { formula: { fn: "sum", args: [BALANCE, BALANCE] } }],
+    ["a function inside", { formula: { op: "add", args: [BALANCE, { fn: "abs", args: [BALANCE] }] } }],
     ["an operation without args", { formula: { op: "add" } }],
     ["another shape inside", { formula: { op: "add", args: [BALANCE, { series: [] }] } }],
     ["another filter", { formula: { metric: "finance.sold", params: { of: "month" } } }],

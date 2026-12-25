@@ -61,12 +61,33 @@ A stored card this build cannot read, by the rules of a save: another `kind`, no
 
 ## Formula
 
-A tree: `{ "metric", "params" }`, `{ "const" }`, or `{ "op", "args" }`.
+A tree: `{ "metric", "params" }`, `{ "const" }`, `{ "op", "args" }`, or `{ "fn", "args" }` (below).
 
 - `add` and `mul` take 2 to 8 args, `sub` and `div` exactly 2.
-- At most 12 leaves and a depth of 12, counting the leaf. The depth is checked while the tree is read.
+- At most 12 leaves, every constant included (the places of `round` too), and a depth of 24, counting the leaf and the comparison of an `if`. The depth is checked while the tree is read.
 - A constant is a string with up to 13 integer digits and 6 decimals.
 - A parameter the metric does not take is refused; `product_id` and the `owner` of `inventory.stock` are required where they apply; `season` goes only with the current harvest.
+
+### Functions
+
+The name is stored, so a formula reopens as it was written.
+
+| `fn` | `args` | Value | Unit |
+|---|---|---|---|
+| `sum` | 2 to 12 | as `add` | as `add` |
+| `avg` | 2 to 12 | the sum ÷ how many; the count is not a leaf | as `add` |
+| `min`, `max` | 2 to 12 | exact comparison | common |
+| `if` | `{ "cmp", "args": [a, b] }`, then, otherwise | the condition, then only the chosen side | common to the two sides; the comparison adds its own warning |
+| `if_error` | value, fallback | the fallback only when the value is `division_by_zero` | common |
+| `abs` | 1 | without the sign | kept |
+| `round` | value, `{ "const": "0" }` to `"6"` | half away from zero; the only rounding before the answer | kept |
+
+- `cmp` is `eq`, `ne`, `lt`, `le`, `gt` or `ge`, between exact values, only as the first argument of `if`.
+- **Common unit:** a side without any figure takes the unit of the others, with no warning; the rest follow `add`. A side with a figure only in the condition of an `if` is not a side of fixed numbers. All sides fixed: no unit. The unit and the warning come from the shape, never from the side chosen.
+- **A figure without permission, unavailable, failed or without harvest** gives the card that state wherever it is: in the condition, in the side not chosen or inside `if_error`. `Formula::metrics()` walks all of them, and every check uses it.
+- A division by zero or a value too large in the side not chosen does not matter; in the condition it does. With two problems, the first in the order of the args is the card's, and `if_error` looks only at that one.
+- A formula with a function never answers `lines`: a current-harvest leaf in it names its `season`, even alone.
+- A version without functions reads a card that uses one as unsupported and keeps it whole.
 
 ## Errors of a save
 
@@ -77,7 +98,7 @@ These need the product, read from the company:
 | Refused | Field |
 |---|---|
 | a harvest, a type, or a harvest-only metric on a product that is not grain ("Este produto não tem safra.") | formula |
-| a current-harvest leaf without `season` in a formula of two or more leaves | formula |
+| a current-harvest leaf without `season` in a formula with an operation or a function | formula |
 | `percent` on a result with a unit | format |
 | more than 48 source calls in the whole layout | `cards` |
 
@@ -85,7 +106,7 @@ None of them is raised for a product that is not found. The product's name appea
 
 ## Arithmetic
 
-`Amount` wraps `Ratio<i128>`. Any numerator or denominator above 10^36, or any overflow, is `too_large`. The divisor is tested before the division, and zero is `division_by_zero`. The answer is rounded once, half away from zero:
+`Amount` wraps `Ratio<i128>`. Any numerator or denominator above 10^36, or any overflow, is `too_large`. The divisor is tested before the division, and zero is `division_by_zero`. Except for `round`, a value is rounded once, in the answer, half away from zero:
 
 | Unit | Decimals |
 |---|---|

@@ -128,8 +128,64 @@ pub struct DashboardOperationFormulaData {
     args: Vec<DashboardFormulaData>,
 }
 
-/// A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,
-/// counting the leaf.
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub enum DashboardFunctionData {
+    Sum,
+    Avg,
+    Min,
+    Max,
+    If,
+    IfError,
+    Abs,
+    Round,
+}
+
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardFunctionFormulaData {
+    r#fn: DashboardFunctionData,
+    /// 2 to 12 for `sum`, `avg`, `min` and `max`; for `if`, a comparison and the two sides; 2 for
+    /// `if_error`, the second used only when the first is a division by zero; 1 for `abs`; for
+    /// `round`, the value and a `const` from 0 to 6, the decimal places.
+    #[schema(no_recursion, min_items = 1, max_items = 12)]
+    args: Vec<DashboardFunctionArgData>,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub enum DashboardComparatorData {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(ToSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct DashboardComparisonData {
+    cmp: DashboardComparatorData,
+    #[schema(no_recursion, min_items = 2, max_items = 2)]
+    args: Vec<DashboardFormulaData>,
+}
+
+/// A formula, or the comparison that is the first argument of `if`, and only there.
+#[derive(ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub enum DashboardFunctionArgData {
+    Formula(DashboardFormulaData),
+    Comparison(DashboardComparisonData),
+}
+
+/// A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant
+/// included, and a depth of at most 24, counting the leaf.
 #[derive(ToSchema)]
 #[serde(untagged)]
 #[allow(dead_code)]
@@ -137,6 +193,7 @@ pub enum DashboardFormulaData {
     Metric(DashboardMetricFormulaData),
     Constant(DashboardConstantFormulaData),
     Operation(DashboardOperationFormulaData),
+    Function(DashboardFunctionFormulaData),
 }
 
 /// A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`

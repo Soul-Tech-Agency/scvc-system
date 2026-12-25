@@ -10,7 +10,7 @@ use crate::application::evaluation::reader::CALL_LIMIT;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::ports::finance_figures::{OpenContracts, Position};
 use crate::application::usecases::fixtures::{
-    SACK, World, card, formatted, harvest, layout, metric, op, today,
+    SACK, World, card, compared, formatted, function, harvest, layout, metric, op, today,
 };
 
 const MERCHANT: CompanyKind = CompanyKind::GrainMerchant;
@@ -758,4 +758,260 @@ async fn a_percent_multiplies_a_ratio_by_100() {
 #[test]
 fn the_sack_is_60_kilograms() {
     assert_eq!(GRAMS_PER_SACK, SACK);
+}
+
+fn fixed(text: &str) -> Value {
+    json!({ "const": text })
+}
+
+#[tokio::test]
+async fn the_functions_answer_the_values_a_member_expects() {
+    let world = World::new();
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    let [zero, one, two] = ["0", "1", "2"].map(fixed);
+    let ratio = op("div", &[cash(), zero.clone()]);
+    for (formula, expected) in [
+        (
+            function("sum", &[one.clone(), two.clone(), fixed("3")]),
+            "6.0000",
+        ),
+        (function("avg", &[two.clone(), fixed("4")]), "3.0000"),
+        (
+            function(
+                "if",
+                &[
+                    compared("gt", &fixed("5"), &fixed("3")),
+                    fixed("10"),
+                    fixed("20"),
+                ],
+            ),
+            "10.0000",
+        ),
+        (function("round", &[fixed("2.345"), two]), "2.3500"),
+        (function("abs", &[fixed("-7")]), "7.0000"),
+        (function("max", &[cash(), zero.clone()]), "1000.00"),
+        (function("min", &[cash(), zero.clone()]), "0.00"),
+        (
+            function(
+                "if",
+                &[
+                    compared("gt", &soy, &fixed("1000")),
+                    one.clone(),
+                    zero.clone(),
+                ],
+            ),
+            "0.0000",
+        ),
+        (
+            function(
+                "if",
+                &[compared("ge", &soy, &fixed("100")), one, zero.clone()],
+            ),
+            "1.0000",
+        ),
+        (function("if_error", &[ratio, zero]), "0.00"),
+        (
+            op(
+                "mul",
+                &[
+                    function("round", &[op("div", &[cash(), fixed("3")]), fixed("0")]),
+                    fixed("3"),
+                ],
+            ),
+            "999.00",
+        ),
+    ] {
+        assert_eq!(value(&world, formula.clone()).await, expected, "{formula}");
+    }
+}
+
+#[tokio::test]
+async fn the_unit_of_a_function_comes_from_its_shape() {
+    let world = World::new();
+    let money = cash();
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    let count = metric("inventory.negative_count", json!({}));
+    let price = op("div", &[money.clone(), soy.clone()]);
+    let k = fixed("1");
+    let args = |values: &[&Value]| values.iter().copied().cloned().collect::<Vec<_>>();
+    let choice = |left: &Value, right: &Value, then: &Value, otherwise: &Value| {
+        function(
+            "if",
+            &args(&[&compared("gt", left, right), then, otherwise]),
+        )
+    };
+    let two_units = vec![Unit::Brl, Unit::Sack];
+    for (formula, unit, mixed) in [
+        (function("sum", &args(&[&money, &money])), Unit::Brl, vec![]),
+        (
+            function("sum", &args(&[&money, &soy])),
+            Unit::None,
+            two_units.clone(),
+        ),
+        (
+            function("sum", &args(&[&money, &k])),
+            Unit::None,
+            vec![Unit::Brl, Unit::None],
+        ),
+        (function("avg", &args(&[&soy, &soy])), Unit::Sack, vec![]),
+        (
+            function("avg", &args(&[&k, &soy])),
+            Unit::None,
+            vec![Unit::None, Unit::Sack],
+        ),
+        (function("min", &args(&[&money, &k])), Unit::Brl, vec![]),
+        (function("max", &args(&[&k, &soy, &k])), Unit::Sack, vec![]),
+        (function("max", &args(&[&k, &count])), Unit::Count, vec![]),
+        (function("max", &args(&[&k, &k])), Unit::None, vec![]),
+        (
+            function("max", &args(&[&money, &k, &soy])),
+            Unit::None,
+            two_units.clone(),
+        ),
+        (
+            function("min", &args(&[&money, &price])),
+            Unit::None,
+            vec![Unit::Brl, Unit::BrlPerSack],
+        ),
+        (choice(&soy, &k, &k, &k), Unit::None, vec![]),
+        (choice(&soy, &k, &money, &k), Unit::Brl, vec![]),
+        (choice(&k, &k, &k, &soy), Unit::Sack, vec![]),
+        (choice(&k, &k, &money, &soy), Unit::None, two_units.clone()),
+        (
+            choice(&money, &soy, &money, &money),
+            Unit::Brl,
+            two_units.clone(),
+        ),
+        (choice(&money, &soy, &k, &k), Unit::None, two_units.clone()),
+        (
+            function("max", &args(&[&money, &choice(&soy, &k, &k, &k)])),
+            Unit::None,
+            vec![Unit::Brl, Unit::None],
+        ),
+        (
+            function("if_error", &args(&[&price, &k])),
+            Unit::BrlPerSack,
+            vec![],
+        ),
+        (
+            function("if_error", &args(&[&money, &soy])),
+            Unit::None,
+            two_units.clone(),
+        ),
+        (function("abs", &args(&[&money])), Unit::Brl, vec![]),
+        (function("round", &args(&[&soy, &k])), Unit::Sack, vec![]),
+        (
+            function("abs", &args(&[&function("sum", &args(&[&money, &soy]))])),
+            Unit::None,
+            two_units,
+        ),
+    ] {
+        let CardState::Ok {
+            unit: answered,
+            mixed_units,
+            ..
+        } = state(&world, card(formula.clone())).await
+        else {
+            panic!("{formula}");
+        };
+        assert_eq!((answered, mixed_units), (unit, mixed), "{formula}");
+    }
+}
+
+#[tokio::test]
+async fn the_warning_of_a_choice_does_not_follow_the_side_chosen() {
+    let world = World::new();
+    let soy = world.stock(world.soy, json!({ "harvest": world.soy_harvest }));
+    for (left, right, expected) in [("1", "2", "1000"), ("2", "1", "100")] {
+        let condition = compared("lt", &fixed(left), &fixed(right));
+        let formula = function("if", &[condition, cash(), soy.clone()]);
+
+        let CardState::Ok {
+            shown: Shown::Value(value),
+            unit,
+            mixed_units,
+        } = state(&world, card(formula)).await
+        else {
+            panic!("not ok");
+        };
+
+        assert_eq!(value, format!("{expected}.0000"));
+        assert_eq!(unit, Unit::None);
+        assert_eq!(mixed_units, [Unit::Brl, Unit::Sack]);
+    }
+}
+
+fn with_the_figure_everywhere(figure: &Value) -> Vec<Value> {
+    let k = fixed("1");
+    let zero = fixed("0");
+    let always = compared("eq", &k, &k);
+    let never = compared("ne", &k, &k);
+    let mut formulas: Vec<Value> = ["sum", "avg", "min", "max"]
+        .into_iter()
+        .map(|name| function(name, &[k.clone(), figure.clone()]))
+        .collect();
+    formulas.extend([
+        function("if", &[compared("eq", figure, &k), k.clone(), k.clone()]),
+        function("if", &[compared("eq", &k, figure), k.clone(), k.clone()]),
+        function("if", &[always.clone(), figure.clone(), k.clone()]),
+        function("if", &[never.clone(), figure.clone(), k.clone()]),
+        function("if", &[always, k.clone(), figure.clone()]),
+        function("if", &[never, k.clone(), figure.clone()]),
+        function("if_error", &[figure.clone(), k.clone()]),
+        function("if_error", &[k.clone(), figure.clone()]),
+        function("if_error", &[op("div", &[figure.clone(), zero]), k.clone()]),
+        function("abs", std::slice::from_ref(figure)),
+        function("round", &[figure.clone(), k.clone()]),
+    ]);
+    let inside = function(
+        "if_error",
+        &[function("abs", std::slice::from_ref(figure)), k.clone()],
+    );
+    formulas.push(function("max", &[k, inside]));
+    formulas
+}
+
+#[tokio::test]
+async fn a_hidden_figure_anywhere_in_a_function_hides_the_card_and_calls_no_source() {
+    let world = World::new();
+    let actor = world.member(&["title:read"]);
+    let cards: Vec<Value> = with_the_figure_everywhere(&cash())
+        .into_iter()
+        .map(card)
+        .collect();
+
+    let answers = values_as(&world, &actor, MERCHANT, &cards).await;
+
+    for (answer, card) in answers.iter().zip(&cards) {
+        assert_eq!(answer.state, CardState::NoPermission, "{card}");
+        assert!(answer.harvests.is_empty());
+    }
+    assert!(world.sources.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_missing_figure_anywhere_in_a_function_gives_the_card_its_state() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.failing.insert("account_balance");
+    });
+    for (figure, expected) in [
+        (
+            world.stock(Uuid::now_v7(), json!({})),
+            CardState::Unavailable(Unavailable::NotFound),
+        ),
+        (cash(), CardState::Failed(Failure::Source)),
+        (
+            world.stock(world.corn, json!({ "season": "third" })),
+            CardState::NoCurrentHarvest,
+        ),
+    ] {
+        for formula in with_the_figure_everywhere(&figure) {
+            assert_eq!(
+                state(&world, card(formula.clone())).await,
+                expected,
+                "{formula}"
+            );
+        }
+    }
 }
