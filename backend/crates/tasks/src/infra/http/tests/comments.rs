@@ -562,3 +562,38 @@ async fn a_cursor_or_a_limit_that_is_not_ours_is_a_malformed_request(pool: PgPoo
         assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_comment_sent_again_with_its_key_is_saved_once(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+    let key = Uuid::now_v7().to_string();
+    let send = async |user_id: Uuid, text: &str| {
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(uri(&task, "comments"))
+            .header("content-type", "application/json")
+            .header("idempotency-key", &key)
+            .body(Body::from(json!({ "text": text }).to_string()))
+            .unwrap();
+        let response = api.raw(As::Member(user_id, NOBODY), request).await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+    };
+
+    let (first, second) = tokio::join!(send(api.joao, "Terça"), send(api.joao, "Terça"));
+    let (other_text, reused) = send(api.joao, "Quarta").await;
+    let (stranger, _) = send(api.pedro, "Terça").await;
+
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
+    assert_eq!(first.1, second.1);
+    assert_eq!(other_text, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+    assert_eq!(stranger, StatusCode::FORBIDDEN);
+    let shown = api.timeline(As::Owner, &task).await;
+    assert_eq!(kinds(&shown), ["comment", "created"]);
+}

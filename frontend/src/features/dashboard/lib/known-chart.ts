@@ -25,7 +25,6 @@ const POINT_REASONS: Record<NonNullable<ChartPoint["reason"]>, true> = {
   division_by_zero: true,
   too_large: true,
 };
-const HISTORY_UNITS = { brl: true, none: true };
 
 const CARD_FIELDS = ["id", "kind", "title", "width", "ready", "grid", "model", "phone"];
 const MONTHS: readonly unknown[] = [6, 12];
@@ -175,7 +174,7 @@ export function isKnownHistory(answer: ChartValue): answer is NumberHistory {
   if (!isKnownEnvelope(answer)) return false;
   if (state !== "ok") return true;
   if (
-    !isOneOf(HISTORY_UNITS, unit) ||
+    unit === null ||
     value === null ||
     !isObject(chart) ||
     chart.shape !== "columns" ||

@@ -24,6 +24,7 @@ import {
   withdrawalKeys,
   type TitleListParams,
 } from "./keys";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
 export type Title = components["schemas"]["TitleData"];
@@ -34,6 +35,8 @@ export type TitleWithPaymentAccount = TitleDetail & {
   shareholder_mark?: components["schemas"]["TitleShareholderMark"] | null;
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
+export type TitleRow = components["schemas"]["PayableData"];
+export type TitleRowPage = components["schemas"]["PayableListBody"];
 export type Installment = components["schemas"]["InstallmentData"];
 export type RegisterTitleBody = components["schemas"]["RegisterTitleBody"];
 export type UpdateTitleBody = components["schemas"]["UpdateTitleBody"];
@@ -41,6 +44,17 @@ export type InstallmentBody = components["schemas"]["InstallmentBody"];
 
 export async function fetchTitles(params: TitleListParams, signal?: AbortSignal, companyId?: string): Promise<TitlePage> {
   return dataOf(await api.GET("/titles", { params: { query: params }, signal, headers: companyHeaders(companyId) }));
+}
+
+export function listsCardBills(kind: string | undefined): boolean {
+  return CREDIT_CARDS_OFFERED && kind === "payable";
+}
+
+async function fetchTitleRows(params: TitleListParams, signal?: AbortSignal): Promise<TitleRowPage> {
+  const { kind, ...query } = params;
+  if (listsCardBills(kind)) return dataOf(await api.GET("/payables", { params: { query }, signal }));
+  const page = await fetchTitles(params, signal);
+  return { ...page, data: page.data.map((title) => ({ type: "title", title, bill: null })) };
 }
 
 export async function fetchTitle(id: string, signal?: AbortSignal, companyId?: string): Promise<TitleWithPaymentAccount> {
@@ -97,8 +111,19 @@ export function useTitles(
   return useQuery({ ...titleListQueryOptions(params, companyId), placeholderData: keepPreviousData, enabled });
 }
 
+function titleRowsQueryOptions(params: TitleListParams) {
+  return queryOptions({
+    queryKey: [...titleKeys.list(params), "rows", listsCardBills(params.kind)] as const,
+    queryFn: ({ signal }) => fetchTitleRows(params, signal),
+  });
+}
+
+export function useTitleRows(params: TitleListParams, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...titleRowsQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
 export function useOverdueTitles(kind: string, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...titleListQueryOptions(overdueTitleParams(kind)), enabled });
+  return useQuery({ ...titleRowsQueryOptions(overdueTitleParams(kind)), enabled });
 }
 
 export function useTitle(

@@ -78,7 +78,7 @@ describe("AccountShell", () => {
     ).toBeInTheDocument();
     const header = screen.getByRole("banner");
     expect(within(header).getByRole("button", { name: /Cerealista Boa Safra/ })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: "Luan" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Lauro" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Menu principal" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dados da companhia" })).toBeInTheDocument();
   });
@@ -140,7 +140,7 @@ describe("AccountShell", () => {
     visit("/companhias");
 
     expect(await screen.findByRole("heading", { name: "Página sem companhia" })).toBeInTheDocument();
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Lauro" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Menu principal" })).not.toBeInTheDocument();
   });
 
@@ -220,7 +220,7 @@ describe("AccountShell", () => {
     await screen.findByRole("heading", { name: "Página de Cerealista Boa Safra" });
     expect(window.sessionStorage.getItem("rascunho:u1:c1:parceiro")).toBe(draft);
 
-    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Lauro" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/entrar"));
@@ -243,7 +243,7 @@ describe("AccountShell", () => {
     const forget = askBeforeLeaving(ask);
     visit("/companhia");
     await screen.findByRole("heading", { name: "Página de Cerealista Boa Safra" });
-    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Luan" }));
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Lauro" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
     forget();
 

@@ -46,7 +46,7 @@ function visit(presence?: boolean) {
 }
 
 async function openUserMenu() {
-  await userEvent.click(await screen.findByRole("button", { name: "Luan" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Lauro" }));
   return screen.findByRole("menuitem", { name: "Meu perfil" });
 }
 

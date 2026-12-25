@@ -19,7 +19,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const me = aMember({ id: "m1", user_id: ME_ID, name: "Luan Dias", role: "owner", permissions: [] });
+const me = aMember({ id: "m1", user_id: ME_ID, name: "Lauro Tavares", role: "owner", permissions: [] });
 const ana = aMember({
   id: "m2",
   user_id: "01960000-0000-7000-8000-000000000002",
@@ -67,7 +67,7 @@ describe("ScaleCreatePage states", () => {
     expect(screen.getByTestId("responsible-skeleton")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Balança do porto");
     expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Balança do porto");
-    expect(await screen.findByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias (Você)");
+    expect(await screen.findByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares (Você)");
     expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Balança do porto");
   });
 
@@ -86,7 +86,7 @@ describe("ScaleCreatePage states", () => {
     );
     renderPage(<ScaleCreatePage />);
     await screen.findByRole("combobox", { name: "Responsável" });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança da matriz");
 
@@ -101,7 +101,7 @@ describe("ScaleCreatePage states", () => {
     const success = vi.spyOn(notify, "success");
     server.use(http.post("/scales", ({ response }) => response(201).json({ data: aScale({ id: "new-scale" }) })));
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança da matriz");
 
@@ -116,7 +116,7 @@ describe("ScaleCreatePage states", () => {
       ),
     );
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança");
 
@@ -140,7 +140,7 @@ describe("ScaleCreatePage states", () => {
       ),
     );
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança");
 
@@ -158,7 +158,7 @@ describe("ScaleCreatePage states", () => {
       ),
     );
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança");
 
@@ -173,7 +173,7 @@ describe("ScaleCreatePage states", () => {
       http.post("/scales", ({ response }) => response(500).json(errorBody("internal", "Erro interno. Tente novamente."))),
     );
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança da matriz");
 
@@ -186,7 +186,7 @@ describe("ScaleCreatePage states", () => {
     const error = vi.spyOn(notify, "error");
     server.use(rawHttp.post(`${API_URL}/scales`, () => HttpResponse.error()));
     renderPage(<ScaleCreatePage />);
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Luan Dias"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Responsável" })).toHaveTextContent("Lauro Tavares"));
 
     await submitNamed("Balança da matriz");
 
@@ -253,7 +253,7 @@ describe("ScaleCreatePage states", () => {
 
     await userEvent.click(await screen.findByRole("combobox", { name: "Responsável" }));
     const listbox = await screen.findByRole("listbox");
-    expect(within(listbox).getByRole("option", { name: /Luan Dias \(Você\)/ })).toHaveTextContent("Dono");
+    expect(within(listbox).getByRole("option", { name: /Lauro Tavares \(Você\)/ })).toHaveTextContent("Dono");
     expect(within(listbox).getByRole("option", { name: /Ana Souza/ })).toHaveTextContent("Restringido");
   });
 });
@@ -295,7 +295,7 @@ describe("ScaleEditPage states", () => {
     const responsible = await screen.findByRole("combobox", { name: "Responsável" });
     await waitFor(() => expect(responsible).toHaveTextContent("Ana Souza"));
     await userEvent.click(responsible);
-    await userEvent.click(await screen.findByRole("option", { name: /Luan Dias/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /Lauro Tavares/ }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ responsible_user_id: ME_ID }]));

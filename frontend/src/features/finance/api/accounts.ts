@@ -108,6 +108,12 @@ export function accountListQueryOptions(params: AccountListParams = ALL_ACCOUNTS
   });
 }
 
+export function payableFrom(page: AccountPage | undefined) {
+  const rows = (page?.data ?? []).filter((account) => !account.has_bills);
+  const count = page ? page.meta.total - (page.data.length - rows.length) : null;
+  return { rows, count, only: count === 1 ? (rows[0]?.id ?? null) : null };
+}
+
 export function accountQueryOptions(id: string, companyId?: string) {
   return queryOptions({
     queryKey: inCompany(financeAccountKeys.detail(id), companyId),

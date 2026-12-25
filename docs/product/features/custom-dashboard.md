@@ -206,8 +206,8 @@ Two shapes only (C-2): **columns by month**, with one to three series, and **hor
 | S2b, grain | 12 to 21 | built, not published |
 | S2d, the rest | 22 to 34 | built, not published |
 | S2c, [Monte o seu gráfico](#monte-o-seu-gráfico), and "Personalizar" (every **Σ** below) | — | **not built** |
-| Comparison with the past month, and small chart, in a number card | the accounts' balance | built, not published |
-| The same for the stock and the lousa | — | **not built** |
+| Comparison with the past month, and small chart, in a number card | the accounts' balance, the own stock (of one harvest, or of a product without harvests) and the lousa | built, not published |
+| The same for any other number | — | **not offered**: "Left out, and why" |
 
 A `GrainMerchant` is offered 30 of the 34 (not 21, 32, 33 and 34) and a `Farm` 25 (not 12, 15, 16, 17, 18, 20, 26, 28 and 29), each member only those of their permissions. The charts planned and given up are in "Left out, and why".
 
@@ -267,7 +267,8 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 | Chart | Why not |
 |---|---|
 | Contracts to deliver and to receive, uncovered position, receiving capacity, by month | only today's value exists; the past needs values stored daily ([table below](#what-todays-records-allow)) |
-| What was open or overdue at the end of a past month | only an approximation: it would be wrong without saying so |
+| What was open or overdue at the end of a past month, also as the comparison or the small chart of "A receber" and "A pagar" in a number | only an approximation: it would be wrong without saying so. A title keeps no date of its changes: its installments may be replaced and the title removed, and the past value would change with them |
+| The past months of the third parties' stock **in a number** | the list of sócios left out has no dates: making a partner a sócio today would change every past month. Chart 18 shows it with a note that says so |
 | "Lucro" or "Receitas e despesas por mês" side by side | it would be wrong: C-5 takes the grain purchases out of the expenses while the grain sales are in the income. "Sobra do mês" is money in less money out, and never called profit |
 | Custo da secagem por saca, by month | the energy and firewood bills fall due in the month after the grain was dried (`backend/crates/drying/docs/drying-cost.md:6`), so each month would pair one month's bills with another's grain |
 | Fretes by the month of the trip | a freight keeps only the date it was registered (`backend/crates/finance/docs/freights.md:19`); what was paid is in "Uma categoria por mês" with Frete |
@@ -304,7 +305,7 @@ A columns-by-month chart whose series the member writes with S1's formula builde
 | Kind | Read as | Figures |
 |---|---|---|
 | What happened **in the month** | "(no mês)" | Entradas · Saídas · Despesas sem pessoal · Despesas com pessoal · Uma categoria · Comprado (sc) · Vendido (sc) · Valor comprado · Valor vendido · Preço médio de compra · Preço médio de venda; with S2d: Retiradas · Entrada na balança · Saída na balança · Perdas · Compras de insumos · Colheita |
-| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros · Lousa |
+| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros (without the sócios of today's list in every month, and the chart says so with chart 18's note) · Lousa |
 
 Each has the permission, kinds and choices of its ready-made chart. "Despesas sem pessoal" and "Despesas com pessoal" are two figures, so the same formula never gives two members different numbers. Contracts, uncovered position, receiving capacity, open and overdue totals, and the counts have only today's value: they aren't offered, and the builder says why in one sentence.
 

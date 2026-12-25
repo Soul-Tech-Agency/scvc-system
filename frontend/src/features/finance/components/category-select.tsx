@@ -32,6 +32,7 @@ export type CategorySelectProps = PickerAriaProps & {
   value: string | null;
   onChange: (value: string | null, category: Category | null) => void;
   kind?: CategoryKind | null;
+  companyId?: string;
   variant?: "field" | "filter";
   label?: string;
   placeholder?: string;
@@ -59,6 +60,7 @@ export function CategorySelect({
   value,
   onChange,
   kind = null,
+  companyId,
   variant = "field",
   label = "Categoria",
   placeholder = CATEGORY_PLACEHOLDER,
@@ -73,11 +75,11 @@ export function CategorySelect({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [creating, setCreating] = useState(false);
   const params = { page: 1, per_page: CATEGORY_PAGE_SIZE, ...(kind ? { kind } : {}) };
-  const list = useQuery({ ...categoryListQueryOptions(params), enabled: canRead });
+  const list = useQuery({ ...categoryListQueryOptions(params, companyId), enabled: canRead });
   const categories = list.data?.data ?? [];
   const listed = value ? categories.find((category) => category.id === value) : undefined;
   const detail = useQuery({
-    ...categoryQueryOptions(value ?? ""),
+    ...categoryQueryOptions(value ?? "", companyId),
     enabled: canRead && value !== null && !listed && !list.isPending,
     retry: false,
   });
@@ -138,6 +140,7 @@ export function CategorySelect({
         <CategoryDialog
           open={creating}
           onOpenChange={setCreating}
+          companyId={companyId}
           defaultKind={kind}
           onSaved={(category) => {
             if (kind === null || category.kind === kind) onChange(category.id, category);

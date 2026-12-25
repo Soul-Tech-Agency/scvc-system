@@ -10,7 +10,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { AccountDetail as Account } from "../api/accounts";
-import { ACCOUNT_ID, anAccount } from "../test/factories";
+import { ACCOUNT_ID, ACCOUNT_TOTALS, anAccount } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { AccountEditPage } from "./account-form";
 
@@ -47,7 +47,10 @@ function serve(account: () => Account, patch?: (body: unknown) => Response | nul
       return response(200).json({ data: account() });
     }),
     http.get("/accounts", ({ response }) =>
-      response(200).json({ data: [listed(account())], meta: { page: 1, per_page: 100, total: 1 } }),
+      response(200).json({
+        data: [listed(account())],
+        meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS },
+      }),
     ),
     http.patch("/accounts/{id}", async ({ request, response }) => {
       const body = await request.json();

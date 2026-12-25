@@ -26,7 +26,7 @@ const SCHEDULED = {
   status: "scheduled" as const,
   purge_at: "2026-10-16T17:30:00Z",
   requested_by: "01960000-0000-7000-8000-000000000001",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 
 function aRequest(overrides: Partial<CompanyPurgeRequest> = {}): CompanyPurgeRequest {

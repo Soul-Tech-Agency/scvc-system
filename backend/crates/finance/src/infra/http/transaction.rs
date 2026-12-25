@@ -99,7 +99,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
-    /// `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
+    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -115,7 +115,7 @@ pub struct TransactionData {
     intercompany: Option<TransactionIntercompanyData>,
     #[schema(required = true)]
     counterpart_account_id: Option<Uuid>,
-    /// The other side's account name on a transfer side, also when that account was removed
+    /// The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed
     #[schema(required = true)]
     counterpart_account_name: Option<String>,
     #[schema(required = true, example = 68_000)]

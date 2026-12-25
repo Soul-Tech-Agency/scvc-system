@@ -96,7 +96,7 @@ describe("Posição do sócio (detail)", () => {
 
     const paid = screen.getByRole("table", { name: "Contas pagas em nome do sócio" });
     expect(plain(paid)).toContain("Copel");
-    expect(plain(paid)).toContain("Luan, 11/12/2026");
+    expect(plain(paid)).toContain("Lauro, 11/12/2026");
     expect(within(paid).queryByRole("button", { name: /Desmarcar/ })).not.toBeInTheDocument();
     expect(screen.getByText("Nenhuma conta a receber em aberto.")).toBeInTheDocument();
     expect(screen.getByText(/Grão devido: Milho safrinha 2026: 3\.006,33/)).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("Posição do sócio (detail)", () => {
             partner_id: PARTNER_ID,
             product_id: MILHO_ID,
             price_per_sack: 6000,
-            set_by_name: "Luan",
+            set_by_name: "Lauro",
             set_at: "2026-12-11T15:00:00Z",
           },
         });
@@ -240,7 +240,7 @@ describe("Posição do sócio (detail)", () => {
             partner_name: null,
             marked_by_name: null,
             marked_at: "2026-12-11T14:00:00Z",
-            unmarked_by_name: "Luan",
+            unmarked_by_name: "Lauro",
             unmarked_at: "2026-12-11T16:00:00Z",
             unmark_reason: "engano",
           },
@@ -308,7 +308,7 @@ describe("Posição do sócio (detail)", () => {
             amount: 12345,
             quantity_grams: null,
             reason: "Acordo entre sócios",
-            decided_by_name: "Luan",
+            decided_by_name: "Lauro",
             decided_at: "2026-12-10T12:00:00Z",
           },
         ],
@@ -317,7 +317,7 @@ describe("Posição do sócio (detail)", () => {
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />);
     expect(await screen.findByRole("heading", { level: 2, name: "Não cobrado (fora das somas)" })).toBeInTheDocument();
     expect(screen.getByText("Motivo: Acordo entre sócios")).toBeInTheDocument();
-    expect(screen.getByText("Decidido por Luan em 10/12/2026")).toBeInTheDocument();
+    expect(screen.getByText("Decidido por Lauro em 10/12/2026")).toBeInTheDocument();
   });
 
   it("downloads the CSV built in the browser and prints the page (AC-29a)", async () => {

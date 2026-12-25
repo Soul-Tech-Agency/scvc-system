@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
@@ -43,7 +44,7 @@ export function CloseMonthDialog({
   onRefresh,
   onCloseAutoFocus,
 }: CloseMonthDialogProps) {
-  const close = useCloseMonthAction();
+  const close = useCloseMonthAction(useCompanyWhileOpen(open) ?? undefined);
   const [openAccounts, setOpenAccounts] = useState<OpenAccount[]>([]);
   const [wasOpen, setWasOpen] = useState(open);
 

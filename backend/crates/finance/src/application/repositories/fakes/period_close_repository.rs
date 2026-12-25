@@ -149,6 +149,15 @@ impl FakeStatementState {
 
 #[async_trait]
 impl PeriodCloseRepository for FakeBankStatementRepository {
+    async fn bill_figure(
+        &self,
+        _company_id: Uuid,
+        _account_id: Uuid,
+        _month: NaiveDate,
+    ) -> Result<Option<i64>, RepositoryError> {
+        Ok(None)
+    }
+
     async fn close_settings(
         &self,
         company_id: Uuid,

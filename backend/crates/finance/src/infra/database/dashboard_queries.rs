@@ -6,6 +6,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_own_category,
 };
@@ -94,10 +95,16 @@ const CATEGORY_NAMES: &str = concat!(
     " ORDER BY c.name, c.id"
 );
 
-const TITLE_TOTALS_TAIL: &str =
+const TITLE_TOTALS_TAIL: &str = concat!(
+    company_bills!(),
     " SELECT t.kind, SUM(f.open_amount)::bigint, SUM(f.overdue_amount)::bigint
       FROM filtered f JOIN finance.titles t ON t.id = f.id
-      GROUP BY t.kind";
+      GROUP BY t.kind
+      UNION ALL
+      SELECT 'payable', COALESCE(SUM(open_amount), 0)::bigint,
+             COALESCE(SUM(open_amount) FILTER (WHERE due_on < $9), 0)::bigint
+      FROM bills WHERE $8::date IS NULL OR due_on <= $8"
+);
 
 const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
      WHERE c.company_id = $1 AND c.deleted_at IS NULL
@@ -149,12 +156,17 @@ const HARVEST_TRADE_TOTALS: &str = concat!(
 );
 
 const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
-       SELECT COALESCE(SUM(a.opening_balance + COALESCE((
-                SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-                FROM finance.transactions t
-                WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0) AS amount
-       FROM finance.accounts a
-       WHERE a.company_id = $1 AND a.deleted_at IS NULL
+       SELECT COALESCE(SUM(CASE WHEN has_bills THEN LEAST(balance, 0) ELSE balance END), 0)
+                AS amount
+       FROM (
+         SELECT k.card_id IS NOT NULL AS has_bills, a.opening_balance + COALESCE((
+                  SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                  FROM finance.transactions t
+                  WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0) AS balance
+         FROM finance.accounts a
+         LEFT JOIN finance.credit_cards k ON k.account_id = a.id
+         WHERE a.company_id = $1 AND a.deleted_at IS NULL
+       ) balances
      ), titles AS (
        SELECT COALESCE(SUM(CASE WHEN t.kind = 'receivable' THEN i.amount - i.settled
                                 ELSE i.settled - i.amount END), 0) AS amount
@@ -224,9 +236,10 @@ pub async fn find_account_names(
     company_id: Uuid,
 ) -> Result<Vec<AccountName>, RepositoryError> {
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM finance.accounts
-         WHERE company_id = $1 AND deleted_at IS NULL
-         ORDER BY name, id",
+        "SELECT a.id, a.name FROM finance.accounts a
+         WHERE a.company_id = $1 AND a.deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)
+         ORDER BY a.name, a.id",
     )
     .bind(company_id)
     .fetch_all(pool)
@@ -270,6 +283,25 @@ pub async fn find_account_balance_total(
     Ok((account_id.is_none() || accounts > 0).then_some(balance))
 }
 
+/// "Total devido nos cartões" (ADR 0053 D11): card by card, never below zero.
+pub async fn find_cards_owed_total(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(SUM(GREATEST(-(a.opening_balance + COALESCE((
+                  SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                  FROM finance.transactions t
+                  WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0)), 0)), 0)::bigint
+         FROM finance.credit_cards k JOIN finance.accounts a ON a.id = k.account_id
+         WHERE k.company_id = $1 AND a.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The payable side has the credit cards' bills too (ADR 0053 D6).
 pub async fn find_title_totals(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -300,14 +332,12 @@ pub async fn find_title_totals(
     .await?;
     let mut totals = DashboardTitleTotals::default();
     for (kind, open_amount, overdue_amount) in rows {
-        let amounts = TitleAmounts {
-            open_amount,
-            overdue_amount,
+        let amounts = match kind.parse::<TitleKind>().map_err(corrupt)? {
+            TitleKind::Receivable => &mut totals.receivable,
+            TitleKind::Payable => &mut totals.payable,
         };
-        match kind.parse::<TitleKind>().map_err(corrupt)? {
-            TitleKind::Receivable => totals.receivable = amounts,
-            TitleKind::Payable => totals.payable = amounts,
-        }
+        amounts.open_amount += open_amount;
+        amounts.overdue_amount += overdue_amount;
     }
     Ok(totals)
 }

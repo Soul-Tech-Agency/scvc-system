@@ -77,6 +77,7 @@ pub struct ListDocumentsRequest {
     pub to: Option<NaiveDate>,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    pub card_bill_payment_id: Option<Uuid>,
     pub q: Option<String>,
     pub duplicate: Option<bool>,
 }
@@ -119,6 +120,7 @@ impl ListDocumentsUseCase {
             to: request.to,
             title_id: request.title_id,
             settlement_id: request.settlement_id,
+            card_bill_payment_id: request.card_bill_payment_id,
             q: search_term(request.q.as_deref()),
             duplicate: request.duplicate,
         };

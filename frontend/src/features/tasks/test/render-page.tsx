@@ -20,6 +20,7 @@ export function renderPage(ui: ReactElement, membership?: ActiveCompany["members
 export function serveTask(task: Task | (() => Task)) {
   server.use(
     http.get("/tasks/{id}/timeline", ({ response }) => response(200).json(wire({ data: [anEntry()], next_cursor: null }))),
+    http.get("/tasks/{id}/files", ({ response }) => response(200).json({ data: [] })),
     http.get("/tasks/{id}/steps", ({ response }) => response(200).json({ data: [] })),
     http.get("/tasks/{id}", ({ params, response }) =>
       params.id === "people" ? (undefined as never) : response(200).json(wire({ data: typeof task === "function" ? task() : task })),

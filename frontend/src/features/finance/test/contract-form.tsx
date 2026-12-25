@@ -41,7 +41,7 @@ export function setupContractForm({
   servePartners([
     aPartner({ id: BUYER_ID, name: "Empresa B", types: ["customer"] }),
     aPartner({ id: PRODUCER_ID, name: "Produtor A" }),
-    aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] }),
+    aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
   ]);
   serveProducts([aProduct({ id: SOY_ID })]);
   serveHarvests(harvests);

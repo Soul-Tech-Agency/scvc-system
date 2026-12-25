@@ -18,7 +18,7 @@ describe("account queries", () => {
   it("reads the logged-in user", async () => {
     server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser() })));
 
-    await expect(fetchMe()).resolves.toMatchObject({ name: "Luan Vinicius Dias" });
+    await expect(fetchMe()).resolves.toMatchObject({ name: "Lauro Nunes Tavares" });
   });
 
   it("lists up to 100 of the user's companies", async () => {

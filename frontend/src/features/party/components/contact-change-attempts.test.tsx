@@ -24,7 +24,7 @@ function Harness() {
       </button>
       <ContactChangeDialog
         channel="email"
-        current="luan@fazenda.com.br"
+        current="lauro@fazenda.com.br"
         open={open}
         onOpenChange={setOpen}
         onConfirmed={vi.fn()}

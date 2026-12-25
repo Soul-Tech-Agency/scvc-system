@@ -159,6 +159,7 @@ impl Pg {
                 &self.owner,
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     retry: None,
                     title_id,
                     version: None,

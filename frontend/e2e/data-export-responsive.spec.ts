@@ -92,7 +92,7 @@ test.describe("company data exports, layout", () => {
 
       expect(await boxesOutsideTheScreen(page, "header")).toEqual([]);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-      await expect(page.getByRole("button", { name: "Luan" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Lauro" })).toBeInViewport({ ratio: 1 });
     });
   }
 

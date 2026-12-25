@@ -29,7 +29,7 @@ Not on this screen, on purpose: the records that have no company (sign-up, login
 | | Alteração de parceiro    Ana Souza       Parceiro                         | |
 | |                                          João da Silva  14/10/2026 14:30:07 | |
 | | Registro de movimento    Automação da balança  Movimento  14/10/2026 14:12:55 | |
-| | Cadastro de produto      Luan Dias (Você)  Produto                        | |
+| | Cadastro de produto      Lauro Tavares (Você)  Produto                    | |
 | |                                          Diesel S10     14/10/2026 09:02:41 | |
 | +--------------------------------------------------------------------------+ |
 | 1–20 de 1.248      Linhas por página [20 v]        < Anterior 1 2 3 Próxima > |

@@ -19,7 +19,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 type Profile = { email: string; phone: string };
 
-const PROFILE: Profile = { email: "luan@fazenda.com.br", phone: "+5514999991111" };
+const PROFILE: Profile = { email: "lauro@fazenda.com.br", phone: "+5514999991111" };
 
 function serveAccount(profile: Profile, onMe?: () => Response | undefined) {
   const reads = { me: 0 };
@@ -213,7 +213,7 @@ describe("ProfilePage, following a contact change", { timeout: 30_000 }, () => {
     await user.click(screen.getByRole("button", { name: "Receber código" }));
     await screen.findByRole("dialog", { name: "Confirme o novo e-mail" });
 
-    expect(screen.getAllByText("luan@fazenda.com.br").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("lauro@fazenda.com.br").length).toBeGreaterThan(0);
     expect(screen.queryByText("Código confirmado. Estamos atualizando seu e-mail.")).not.toBeInTheDocument();
   });
 

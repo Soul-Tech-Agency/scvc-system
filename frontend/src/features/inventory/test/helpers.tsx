@@ -175,7 +175,7 @@ export function aHarvestClosing(overrides: Partial<HarvestClosingData> = {}): Ha
     partial: false,
     closed_at: "2026-04-30T18:00:00Z",
     closed_by: "u1",
-    closed_by_name: "Luan Dias",
+    closed_by_name: "Lauro Tavares",
     reopened_at: null,
     reopened_by: null,
     reopened_by_name: null,
