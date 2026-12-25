@@ -69,7 +69,7 @@ macro_rules! open_titles_by_category {
     () => {
         "FROM finance.titles t
      JOIN finance.installments i ON i.title_id = t.id
-     JOIN finance.categories c ON c.id = t.category_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
      WHERE t.company_id = $1 AND t.deleted_at IS NULL"
     };
 }
@@ -78,7 +78,7 @@ macro_rules! settlements_by_category {
     () => {
         "FROM finance.settlements s
      JOIN finance.titles t ON t.id = s.title_id
-     JOIN finance.categories c ON c.id = t.category_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
      LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
      WHERE s.company_id = $1 AND s.deleted_at IS NULL
        AND t.company_id = $1 AND t.deleted_at IS NULL"
