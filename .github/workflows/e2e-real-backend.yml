@@ -2,7 +2,8 @@ name: E2E real backend
 
 # MANUAL ONLY: the specs of frontend/e2e/real-backend*.spec.ts (desktop project) against the real API and
 # Postgres, with the production build of the web. Each shard has its own Postgres and API: the API allows
-# 20 authentication requests a minute per address, so a shard runs one test at a time.
+# 20 authentication requests a minute per address, so a shard runs one test at a time. The employee-salary
+# specs are dated for November 2026: their job runs with the clock set to that month.
 # Uses no secret: the API's keys are made in the job and every person is invented. See docs/deploy/ci.md.
 
 on:
@@ -116,14 +117,20 @@ jobs:
           retention-days: 1
 
   playwright:
-    name: Playwright real backend (shard ${{ matrix.shard }}/4)
+    name: Playwright real backend (${{ matrix.part }})
     needs: [api, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        part: [shard-1, shard-2, shard-3, shard-4, employee-salary]
+        include:
+          - { part: shard-1, options: --shard 1/4 }
+          - { part: shard-2, options: --shard 2/4 }
+          - { part: shard-3, options: --shard 3/4 }
+          - { part: shard-4, options: --shard 4/4 }
+          - { part: employee-salary, clock: "2026-11-05 12:00:00" }
     env:
       DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
       WEB_ORIGIN: http://localhost:3100
@@ -166,6 +173,15 @@ jobs:
           path: ${{ runner.temp }}/built
           merge-multiple: true
 
+      - name: Set the clock to the day the specs are dated for
+        if: matrix.clock
+        env:
+          CLOCK: ${{ matrix.clock }}
+        run: |
+          awk -v now="$(date +%s)" '{ printf "%d\n", now - $1 }' /proc/uptime > "$RUNNER_TEMP/started-at"
+          sudo timedatectl set-ntp false
+          sudo date --utc --set "$CLOCK"
+
       - name: Start Postgres
         run: bash .github/scripts/start-postgres.sh scvc-ci-real-backend 5432
 
@@ -196,14 +212,22 @@ jobs:
       - name: Playwright (real-backend specs, desktop, this shard)
         working-directory: frontend
         env:
-          SHARD: ${{ matrix.shard }}
+          FILES: ${{ matrix.clock && 'e2e/real-backend-employee-salary' || 'e2e/real-backend(?!-employee-salary)' }}
+          OPTIONS: ${{ matrix.options }}
           E2E_PORT: "3100"
           E2E_ORIGIN: ${{ env.WEB_ORIGIN }}
           E2E_PSQL: ${{ env.DATABASE_URL }}
         run: |
-          E2E_BACKEND_LOG="$RUNNER_TEMP/api.log" pnpm exec playwright test e2e/real-backend \
-            --config playwright.qa.config.ts --project desktop --workers 1 --shard "$SHARD/4" \
-            --reporter list,github,html
+          read -ra options <<< "$OPTIONS"
+          E2E_BACKEND_LOG="$RUNNER_TEMP/api.log" pnpm exec playwright test "$FILES" \
+            --config playwright.qa.config.ts --project desktop --workers 1 --reporter list,github,html \
+            "${options[@]}"
+
+      - name: Set the clock back
+        if: always() && matrix.clock
+        run: |
+          sudo date --set "@$(awk -v start="$(cat "$RUNNER_TEMP/started-at")" '{ printf "%d", start + $1 }' /proc/uptime)"
+          sudo timedatectl set-ntp true
 
       - name: Check that the API's keys are not in what is kept
         id: clean
@@ -225,7 +249,7 @@ jobs:
         if: failure() && steps.clean.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-real-backend-shard-${{ matrix.shard }}-${{ github.run_id }}
+          name: playwright-real-backend-${{ matrix.part }}-${{ github.run_id }}
           path: ${{ runner.temp }}/kept/
           if-no-files-found: ignore
           retention-days: 14
