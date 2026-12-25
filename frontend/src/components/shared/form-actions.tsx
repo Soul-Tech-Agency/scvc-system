@@ -87,7 +87,7 @@ export function FormActions({
         className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-0 md:flex-row md:items-center md:justify-between md:px-0"
       >
         <div className="min-w-0">{summary}</div>
-        <div className="flex gap-2">{buttons}</div>
+        <div className="flex flex-wrap gap-2">{buttons}</div>
       </div>
     );
   }
@@ -96,7 +96,7 @@ export function FormActions({
     <div
       data-slot="form-actions"
       className={cn(
-        "flex gap-2 md:justify-end",
+        "flex flex-wrap gap-2 md:justify-end",
         (!stickyWhenDirty || isDirty) &&
           "max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]",
       )}
