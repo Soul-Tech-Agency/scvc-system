@@ -669,7 +669,7 @@ function EmployeePaymentForm() {
     answerLost.current = false;
     setRepeatAnother(false);
     const { alreadySaved } = saved;
-    const duplicate = saved.salary_duplicate ?? null;
+    const duplicate = alreadySaved ? null : (saved.salary_duplicate ?? null);
     const doneText = salaryDuplicateDone(duplicate);
     if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
@@ -682,7 +682,7 @@ function EmployeePaymentForm() {
       return;
     }
     if (!context.another && !repeatAnother) {
-      router.push(employeePaymentPath(saved.data.id));
+      router.push(alreadySaved ? OPERATION_PATHS.employeePayments : employeePaymentPath(saved.data.id));
       return;
     }
     const kept = form.getValues();

@@ -144,7 +144,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - The pending key is of the path `/employee-payments`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
 - The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar como novo" after "Registrar e adicionar outro" clears the form for another, and otherwise goes to the payment.
 - After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
-- **Automatic salary:** when the repeated payment is taken as a success and the API still says there is one with baixa, the usual warning comes too, after the "already saved" toast.
+- **Automatic salary:** a repeated payment taken as a success says only that it was already saved, and goes to the list instead of the payment. The answer of a repeated one doesn't tell whether an automatic salary was canceled, so nothing is said about it; the list shows it.
 - **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
 
 ## Responsive

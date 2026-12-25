@@ -119,6 +119,7 @@ Registering sends the header `Idempotency-Key`, so the same conta sent again is 
 - **Two requests with the same key** (the member left while the first was going, came back and sent again): the key is renewed only when both are answered, so a lost one always keeps it. After "Registrar como novo", an older request still going changes nothing in the new key.
 - **The form was left** (the menu, Back, another company) before the answer: a refusal or a lost answer is told in an error toast, with the same text (except the ones the app shell handles: the end of the session and the choice of the company), and a success in its usual toast. The member stays on the screen where they are.
 - **Two tabs** have a key each. A request goes to the company on the screen; when another tab changes the company, the form starts clean in the new one, and a success that arrives before the screen changes takes the member to the list instead of the conta's page.
+- **Removed since** (`idempotency_record_removed`) also covers, in the other registers, a record canceled, rejected or reversed.
 - Without a connection the request fails at once, and is never sent later by itself.
 - **Known limits:**
   - The API keeps a key for 7 days. In a tab restored after that, sending a pending conta again registers it as a new one.

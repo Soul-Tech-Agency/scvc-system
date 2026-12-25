@@ -161,6 +161,8 @@ type Case = {
   done: string;
   link: { name: string; href: string };
   detail: string | null;
+  repeated?: string;
+  cached?: readonly unknown[];
   list: string | null;
   another: string | null;
   refreshed: readonly (readonly unknown[])[];
@@ -179,6 +181,7 @@ const purchase: Case = {
   done: "Compra registrada.",
   link: { name: "Ver compras de grão (abre em outra aba)", href: "/comercial/compras" },
   detail: `/comercial/compras/${PURCHASE_ID}`,
+  cached: purchaseKeys.detail(PURCHASE_ID),
   list: "/comercial/compras",
   another: "Registrar e adicionar outra",
   refreshed: [purchaseKeys.all, titleKeys.all, contractKeys.all, stockBalanceKeys.all],
@@ -217,6 +220,7 @@ const inputPurchase: Case = {
   done: "Compra de insumos registrada.",
   link: { name: "Ver compras de insumos (abre em outra aba)", href: "/financeiro/compras-de-insumos" },
   detail: `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`,
+  cached: inputPurchaseKeys.detail(INPUT_PURCHASE_ID),
   list: "/financeiro/compras-de-insumos",
   another: "Registrar e adicionar outra",
   refreshed: [inputPurchaseKeys.lists(), titleKeys.all, financeAccountKeys.all],
@@ -268,6 +272,8 @@ const employeePayment: Case = {
   done: "Pagamento registrado.",
   link: { name: "Ver pagamentos a funcionários (abre em outra aba)", href: "/financeiro/pagamentos-a-funcionarios" },
   detail: `/financeiro/pagamentos-a-funcionarios/${EMPLOYEE_PAYMENT_ID}`,
+  repeated: "/financeiro/pagamentos-a-funcionarios",
+  cached: employeePaymentKeys.detail(EMPLOYEE_PAYMENT_ID),
   list: "/financeiro/pagamentos-a-funcionarios",
   another: "Registrar e adicionar outro",
   refreshed: [employeePaymentKeys.all, titleKeys.all, financeAccountKeys.all],
@@ -328,8 +334,8 @@ async function lose(world: World, submit: string) {
   world.answers = true;
 }
 
-async function finished(form: Case) {
-  if (form.detail) await waitFor(() => expect(router.push).toHaveBeenCalledWith(form.detail));
+async function finished(form: Case, path = form.detail) {
+  if (path) await waitFor(() => expect(router.push).toHaveBeenCalledWith(path));
   else await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 }
 
@@ -368,7 +374,8 @@ describe.each(each)("sending %s again", (_path, form) => {
     expect(world.sent[0].company).toBe("c1");
 
     await press(form.submit);
-    await finished(form);
+    await finished(form, form.repeated ?? form.detail);
+    if (form.cached) expect(queryClient.getQueryData(form.cached)).toBeUndefined();
     expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
     expect(world.sent[1]).toEqual(world.sent[0]);
     expect(world.saved.size).toBe(1);
@@ -661,18 +668,20 @@ describe("values read again after a lost answer", () => {
 describe("a payment to an employee sent again", () => {
   const duplicate = { outcome: "warning", reference_month: "2026-11" };
 
-  it("still warns about the salary already launched", async () => {
+  it.each([null, duplicate])("goes to the list and says nothing about the automatic salary (%o)", async (answered) => {
     employeePayment.serve();
     const world = serveRegister(employeePayment.path, employeePayment.data);
-    world.replay = { salary_duplicate: duplicate };
+    world.replay = { salary_duplicate: answered };
     const info = vi.spyOn(notify, "info");
+    const success = vi.spyOn(notify, "success");
     open(employeePayment.page);
     await employeePayment.fill();
     await lose(world, employeePayment.submit);
     await press(employeePayment.submit);
-    await finished(employeePayment);
-    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
-    expect(info).toHaveBeenCalledWith(expect.stringContaining("Já existe um salário lançado"), expect.anything());
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/pagamentos-a-funcionarios"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls).toEqual([[ALREADY_SAVED]]);
+    expect(success).not.toHaveBeenCalled();
   });
 
   it("shows nothing of the payment to who can't read payroll", async () => {

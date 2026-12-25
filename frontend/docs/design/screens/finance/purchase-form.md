@@ -219,7 +219,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/purchases`, one for the form with and without a contract.
-- **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed purchase loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again.
+- **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed purchase loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. The repeated answer brings no negative balances, so nothing is said about the producer's balance.
 - After a lost answer or an earlier record the purchases, the contas a pagar, the contracts, the commissions and the stock balances are read again. "Disponível:" shows the new balance, but the harvest already in the form stays, also when it was the suggested one, so what goes again is the same purchase.
 - The stock and what is left in the contract are the API's to check: a purchase already saved is answered as such, also when its grain no longer fits.
 - The "Data da compra" suggested is the day the form was opened, also after midnight. A form opened again on another day suggests that day, and the API answers `idempotency_key_reused`.

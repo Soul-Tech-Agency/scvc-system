@@ -103,8 +103,8 @@ export function useRegisterPurchase() {
   return useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterPurchaseBody & { answerLost?: boolean }) =>
       send(async (key) => refuseUnexpectedRepeat(await registerPurchase(body, key, companyId), answerLost)),
-    onSuccess: ({ purchase }) => {
-      queryClient.setQueryData(purchaseKeys.detail(purchase.id), purchase);
+    onSuccess: ({ purchase, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(purchaseKeys.detail(purchase.id), purchase);
       return refreshAfterPurchase(queryClient);
     },
     onError: (error) => {

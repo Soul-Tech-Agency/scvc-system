@@ -156,8 +156,8 @@ export function useRegisterEmployeePayment() {
   return useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterEmployeePaymentBody & { answerLost?: boolean }) =>
       send(async (key) => refuseUnexpectedRepeat(await registerEmployeePayment(body, key, companyId), answerLost)),
-    onSuccess: ({ data: payment }) => {
-      queryClient.setQueryData(employeePaymentKeys.detail(payment.id), payment);
+    onSuccess: ({ data: payment, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(employeePaymentKeys.detail(payment.id), payment);
       return refreshAfterChange(queryClient);
     },
     onError: (error) => {
