@@ -290,6 +290,16 @@ body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [t
   display: none;
 }
 
+body:has([data-bottom-actions]) {
+  --bottom-bar-height: 0px;
+}
+
+@media (max-height: 479.98px) {
+  body {
+    --bottom-bar-height: 0px;
+  }
+}
+
 @media print {
   :root {
     color-scheme: light;

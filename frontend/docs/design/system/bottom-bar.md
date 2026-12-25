@@ -30,7 +30,7 @@ A destination appears only if the menu would show it to this person (`isNavItemV
 | last | Minhas tarefas | Minhas tarefas |
 
 - **Linked employee who cannot see Dashboard:** "Meu ponto" goes first, before the list.
-- **Still under 4:** fill from the menu in its order, skipping the groups "Companhia" and "Auditoria".
+- **Still under 4:** fill from the menu in its order, skipping the groups "Companhia" and "Auditoria", "Para revisar" (its count is on "Mais"), "Câmeras" (it depends on the permission catalog, which the bar does not wait for), and every label with a word wider than a place at 320 px (64 px, semibold): Comparação da safra, Movimentos, Lançamentos, Fechamento, Pagamentos a funcionários, Configurações, Observações, Formulários emitidos, Funcionários. The next one that fits takes the place; no label is shortened for this.
 - **A member without any permission:** "Início", "Meu ponto" (linked employee only), "Minhas tarefas". No "Mais": there is nothing else. This covers "only Minhas tarefas" (2 items) and "only the time clock" (3).
 - **"Mais"** is drawn when the menu has any item that is not in the bar.
 
@@ -58,7 +58,7 @@ body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [t
 | Forms and step forms (`FormActions`, `StepActions`), harvest closing, ticket correction, payroll run form, document issue, reconciliation selection bar, a task with its action bar, attach pages | hidden |
 | Início of an employee while "Registrar ponto" is fixed at the bottom | hidden; the page's links and the menu button move the person |
 | Document editor | hidden (its own bar) |
-| Dashboard in "Editar" | hidden: the edit mode carries `data-bottom-actions` |
+| Dashboard in "Editar", and while the cards are being put in order | hidden: both carry `data-bottom-actions` |
 | Settings once changed (`stickyWhenDirty`) | hidden while the save bar is stuck |
 
 Footers inside a `Sheet` or `Dialog` are not marked: the overlay already covers the bar.
@@ -68,13 +68,13 @@ Footers inside a `Sheet` or `Dialog` are not marked: the overlay already covers 
 - **Keyboard open:** the second selector above hides the bar while a text field has focus.
 - **Dialogs and sheets:** they sit above the bar (`z-50`); nothing to do.
 - **Toasts:** `Toaster` `mobileOffset.bottom` becomes `calc(80px + env(safe-area-inset-bottom))` (check that the installed sonner accepts a string).
-- **Focus never hidden (2.4.11):** under the same conditions that show the bar, `main` gets `padding-bottom` and `html` gets `scroll-padding-bottom` equal to the bar's height plus the safe area.
+- **Focus never hidden (2.4.11):** under the same conditions that show the bar, `main` gets `padding-bottom` and `html` gets `scroll-padding-bottom` equal to the bar's height plus the safe area. While a text field hides the bar they keep its last visible height, so the control that Tab reaches next is not behind the returning bar; with a page action bar or on a short screen the padding is 0.
 - **iPhone safe area:** `padding-bottom: env(safe-area-inset-bottom)` on the bar. The root layout must export `viewport = { viewportFit: "cover" }`; without it every `env(safe-area-inset-*)` in the app is 0 on iOS. Check landscape: header and page need the left and right insets.
 
 ## Text at 200%, 320 px, short screens
 
 - At 320 px and 100% the five fit (64 px each).
-- When the bar is narrower than 19rem (large text), it shows the first 2 destinations and "Mais" (container query; the rest are in the menu). Labels may take two lines with `overflow-wrap: anywhere`; the bar grows and the reserved padding follows it (CSS variable set from the bar's height). Never `vw` font sizes, never a cut label.
+- When the bar is narrower than 19rem (large text), it shows the first 2 destinations and "Mais" (container query; the rest are in the menu). Labels may take two lines, breaking between words: a place grows to its longest word (`overflow-wrap: break-word`); the bar grows and the reserved padding follows it (CSS variable set from the bar's height). Never `vw` font sizes, never a cut label.
 - At a viewport height under 480 px (landscape phone, 400% zoom) the bar is hidden.
 
 ## Company change and loading

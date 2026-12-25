@@ -423,6 +423,11 @@ describe("organizing", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
 
+  it("hides the phone's bottom bar, so a tap on it never loses the order", async () => {
+    await organize();
+    expect(screen.getByRole("region", { name: "Organizando os cards" }).querySelector("[data-bottom-actions]")).not.toBeNull();
+  });
+
   it("saves the new order once, at the end", async () => {
     const { fake, user } = await organize();
     expect(screen.queryByText("R$ 182.340,55")).not.toBeInTheDocument();

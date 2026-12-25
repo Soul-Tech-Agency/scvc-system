@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { anAccount } from "@/features/finance/test/factories";
+import { bottomBarItems } from "@/lib/bottom-bar";
+import { NAV_ITEMS } from "@/lib/navigation";
 import { aPartnerListItem, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -47,6 +49,65 @@ test.describe("the phone's bottom bar", () => {
       expect(y + height).toBeLessThanOrEqual((await box(bar(page))).y);
     });
   }
+
+  for (const width of [360, 320]) {
+    test(`breaks no label inside a word at ${width} px`, async ({ page }) => {
+      const permissions = [...new Set(NAV_ITEMS.flatMap((item) => item.requires ?? []))];
+      const members = [
+        { role: "owner" as const, permissions: [] },
+        ...permissions.map((permission) => ({ role: "restricted" as const, permissions: [permission] })),
+      ];
+      const labels = [
+        ...new Set(
+          members.flatMap((membership) =>
+            (["farm", "grain_merchant"] as const).flatMap((kind) =>
+              [true, false].flatMap((isEmployee) =>
+                bottomBarItems(kind, membership, { isEmployee }).destinations.map(({ label }) => label),
+              ),
+            ),
+          ),
+        ),
+      ];
+      expect(labels).toContain("Aplicações");
+      await open(page, "/financeiro/contas", width);
+      await expect(bar(page).getByRole("link")).toHaveCount(4);
+      const broken = await bar(page).evaluate((nav, words) => {
+        const rest = [...nav.querySelectorAll<HTMLElement>("a > span:last-child")];
+        nav.querySelectorAll<HTMLElement>("a, button").forEach((place) => (place.style.fontWeight = "600"));
+        const isBroken = (label: string) => {
+          rest.forEach((span) => (span.textContent = label));
+          const text = rest[0].firstChild as Text;
+          return [...label.matchAll(/\S+/g)].some((word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+          });
+        };
+        return words.filter((label) => isBroken(label) || nav.scrollWidth > nav.clientWidth);
+      }, labels);
+      expect(broken).toEqual([]);
+    });
+  }
+
+  test("keeps the next control in sight when Tab leaves a text field", async ({ page }) => {
+    await open(page, "/financeiro/contas");
+    await expect(bar(page).getByRole("link")).toHaveCount(4);
+    await page.locator("main").evaluate((main) => {
+      main.insertAdjacentHTML(
+        "beforeend",
+        '<div style="height:900px"></div><input aria-label="Campo"><div style="height:700px"></div><button type="button">No fim</button>',
+      );
+    });
+    await page.getByRole("textbox", { name: "Campo" }).focus();
+    await expect(bar(page)).toBeHidden();
+    await page.keyboard.press("Tab");
+    const last = page.getByRole("button", { name: "No fim" });
+    await expect(last).toBeFocused();
+    await expect(bar(page)).toBeVisible();
+    const { y, height } = await box(last);
+    expect(y + height).toBeLessThanOrEqual((await box(bar(page))).y);
+  });
 
   test("never hides the control that has the focus", async ({ page }) => {
     await open(page, "/financeiro/contas");

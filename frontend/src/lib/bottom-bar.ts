@@ -57,7 +57,28 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   [NEW_TICKET]: "Novo ticket",
 };
 
+const TOO_WIDE_LABELS: ReadonlySet<string> = new Set([
+  "Comparação da safra",
+  "Movimentos",
+  "Lançamentos",
+  "Fechamento",
+  "Pagamentos a funcionários",
+  "Configurações",
+  "Observações",
+  "Formulários emitidos",
+  "Funcionários",
+]);
+
 const NEVER_FILLED_GROUPS: readonly NavGroupId[] = ["company", "audit"];
+
+function mayFill(item: NavItem): boolean {
+  return (
+    !NEVER_FILLED_GROUPS.includes(item.group) &&
+    item.href !== SCALE_REVIEW_HREF &&
+    item.catalog === undefined &&
+    !TOO_WIDE_LABELS.has(item.label)
+  );
+}
 
 export function bottomBarItems(
   kind: CompanyKind,
@@ -74,9 +95,7 @@ export function bottomBarItems(
   if (hasAnyPermission(membership)) {
     if (options.isEmployee && !at(SUMMARY_HREF)) add(at(MY_TIME_HREF));
     ORDER[kind].forEach((href) => add(at(href)));
-    menu
-      .filter((item) => !NEVER_FILLED_GROUPS.includes(item.group) && item.href !== SCALE_REVIEW_HREF)
-      .forEach(add);
+    menu.filter(mayFill).forEach(add);
   } else {
     [EMPLOYEE_HOME_HREF, MY_TIME_HREF, MY_TASKS_HREF].forEach((href) => add(at(href)));
   }

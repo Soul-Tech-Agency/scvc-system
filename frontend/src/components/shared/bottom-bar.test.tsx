@@ -123,6 +123,39 @@ describe("BottomBar", () => {
     expect(links.map((link) => link.textContent)).toEqual(["Dashboard", "Aplicações", "Colheitas", "A pagar"]);
   });
 
+  it("does not wait for the permission catalog", async () => {
+    server.use(http.get("*/permissions", () => new Promise<never>(() => undefined)));
+    renderWithProviders(shell());
+
+    expect(await more()).toBeInTheDocument();
+  });
+
+  it("keeps the last visible height while a text field hides it", async () => {
+    const measures: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(measure: () => void) {
+        measures.push(measure);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(57);
+    const { unmount } = renderWithProviders(shell());
+    await more();
+    const reserved = () => document.documentElement.style.getPropertyValue("--bottom-bar-height");
+
+    measures.forEach((measure) => measure());
+    expect(reserved()).toBe("57px");
+    height.mockReturnValue(0);
+    measures.forEach((measure) => measure());
+    expect(reserved()).toBe("57px");
+    unmount();
+    expect(reserved()).toBe("");
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("tells on Mais how many records wait for review", async () => {
     server.use(http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 1, changes: 2 } })));
     renderWithProviders(shell());

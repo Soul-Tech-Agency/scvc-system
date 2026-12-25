@@ -26,5 +26,6 @@ describe("bars at the bottom of a page", () => {
 
     expect(found.length).toBeGreaterThan(10);
     expect(found.filter(({ element }) => !element.includes("data-bottom-actions")).map(({ file }) => file)).toEqual([]);
+    expect(found.filter(({ element }) => element.includes("max-sm:bottom-0")).map(({ file }) => file)).toEqual([]);
   });
 });

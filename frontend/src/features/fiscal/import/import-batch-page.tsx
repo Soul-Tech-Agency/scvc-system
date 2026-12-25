@@ -548,7 +548,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           </>
         )}
         <p className="text-sm text-muted-foreground">{IMPORT_TEXTS.nothingChanges}</p>
-        <div data-bottom-actions className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between max-sm:sticky max-sm:bottom-0 max-sm:bg-background max-sm:pt-2 max-sm:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div data-bottom-actions className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between max-md:sticky max-md:bottom-0 max-md:bg-background max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <Button
             type="button"
             variant="ghost"

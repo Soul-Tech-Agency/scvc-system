@@ -29,8 +29,8 @@ export function useShellNavigation(
   const companyId = useActiveCompany()?.company.id ?? null;
   const employeeLink = useEmployeeLink(companyId, needsEmployeeLink(items));
   const { isEmployee } = employeeLink;
-  const navCatalog = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
-  const options = { isEmployee, catalog: navCatalog.catalog };
+  const { catalog } = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
+  const options = { isEmployee, catalog };
   const sections = visibleNavigation(kind, membership, items, options);
   const menu = sections.flatMap((section) => section.items);
   const showsReviewEntry =
@@ -41,6 +41,6 @@ export function useShellNavigation(
     options,
     activeHref: activeNavHref(pathname, menu),
     reviewCount: showsReviewEntry ? scaleReviewCount(reviewSummary.data) : 0,
-    isSettled: employeeLink.isSettled && navCatalog.isSettled,
+    isSettled: employeeLink.isSettled,
   };
 }

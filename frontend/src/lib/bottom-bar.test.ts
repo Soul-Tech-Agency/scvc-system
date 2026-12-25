@@ -44,6 +44,18 @@ describe("bottomBarItems", () => {
     expect(destinations.map((each) => each.label)).toEqual(["Dashboard", "A pagar", "Contratos", "A receber"]);
   });
 
+  it("skips a label that does not fit, in favor of the next one", () => {
+    const { destinations } = bottomBarItems("farm", can("movement:read", "partner:read"));
+
+    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas", "Parceiros"]);
+  });
+
+  it("never fills with an item that waits for the permission catalog", () => {
+    const { destinations } = bottomBarItems("farm", can("camera:read"), { catalog: ["camera:read"] });
+
+    expect(destinations.map((each) => each.label)).toEqual(["Minhas tarefas"]);
+  });
+
   it("never shows what the menu hides, for any single permission", () => {
     const permissions = [...new Set(NAV_ITEMS.flatMap((item) => item.requires ?? []))];
     for (const kind of ["farm", "grain_merchant"] as const) {

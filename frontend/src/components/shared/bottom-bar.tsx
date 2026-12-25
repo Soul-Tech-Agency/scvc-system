@@ -23,7 +23,7 @@ const HEIGHT_VARIABLE = "--bottom-bar-height";
 const DESTINATIONS_WHEN_NARROW = 2;
 
 const PLACE_CLASSES =
-  "relative flex size-full min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-1 text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "relative flex size-full min-h-14 flex-col items-center justify-center gap-0.5 py-1 text-center text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 const ACTIVE_CLASSES =
   "font-semibold before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-sidebar-primary";
 
@@ -45,16 +45,18 @@ function Place({ icon: Icon, label, isActive, hasDot }: {
           />
         ) : null}
       </span>
-      <span className="max-w-full [overflow-wrap:anywhere]">{label}</span>
+      <span className="max-w-full wrap-break-word">{label}</span>
     </>
   );
 }
 
-function useReservedHeight() {
+function useLastVisibleHeight() {
   return useCallback((bar: HTMLElement | null) => {
     if (!bar) return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(() => root.style.setProperty(HEIGHT_VARIABLE, `${bar.offsetHeight}px`));
+    const observer = new ResizeObserver(() => {
+      if (bar.offsetHeight > 0) root.style.setProperty(HEIGHT_VARIABLE, `${bar.offsetHeight}px`);
+    });
     observer.observe(bar);
     return () => {
       observer.disconnect();
@@ -74,7 +76,7 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
   const { destinations, hasMore } = bottomBarItems(kind, membership, options);
   const more = useRef<HTMLButtonElement>(null);
   const openedHere = useRef(false);
-  const reserveHeight = useReservedHeight();
+  const reserveHeight = useLastVisibleHeight();
   useFocusBackWhenMenuCloses(() => {
     if (openedHere.current) more.current?.focus();
     openedHere.current = false;
@@ -95,7 +97,7 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
             <li
               key={item.href}
               className={cn(
-                "min-w-0 flex-1",
+                "flex-1",
                 hasMore && index >= DESTINATIONS_WHEN_NARROW && "@max-[19rem]/bar:hidden",
               )}
             >
@@ -111,7 +113,7 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
           );
         })}
         {isSettled && hasMore ? (
-          <li className="min-w-0 flex-1">
+          <li className="flex-1">
             <button
               ref={more}
               type="button"

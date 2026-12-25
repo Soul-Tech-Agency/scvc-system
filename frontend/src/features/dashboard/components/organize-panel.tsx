@@ -97,7 +97,7 @@ export function OrganizePanel({
 
   return (
     <>
-      <div ref={panel} className="flex flex-col gap-4">
+      <div ref={panel} data-bottom-actions className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <PendingButton
             type="button"
