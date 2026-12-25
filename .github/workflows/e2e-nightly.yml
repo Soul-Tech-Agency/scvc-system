@@ -80,7 +80,7 @@ jobs:
       - name: Playwright (all specs, all projects, this shard)
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm exec playwright test --config playwright.qa.config.ts formula-bar-pictures
+        run: pnpm exec playwright test --config playwright.qa.config.ts formula-bar
 
       - name: Upload the Playwright report
         if: always()
