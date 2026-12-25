@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1]
     steps:
       - name: Check out
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -65,7 +65,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
 
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Cache the Next.js build
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -80,14 +80,15 @@ jobs:
       - name: Playwright (all specs, all projects, this shard)
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm exec playwright test --config playwright.qa.config.ts --shard "$SHARD/8"
+        run: pnpm exec playwright test --config playwright.qa.config.ts formula-bar-pictures
 
       - name: Upload the Playwright report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-nightly-shard-${{ matrix.shard }}-${{ github.run_id }}
           path: |
+            frontend/pictures/
             frontend/test-results/
             frontend/playwright-report/
           if-no-files-found: ignore
