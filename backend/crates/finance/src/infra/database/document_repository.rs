@@ -816,6 +816,24 @@ struct TargetRow {
     visible_links: i64,
 }
 
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title (ADR 0053 D5,
+/// as `finance.restricted_documents`).
+macro_rules! bill_has_payroll {
+    ($bill:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
+                     JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = $1
+                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            ")"
+        )
+    };
+}
+pub(super) use bill_has_payroll;
+
 async fn target_rows(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -886,25 +904,18 @@ async fn target_rows(
         .filter_map(|t| t.card_bill_payment_id())
         .collect();
     if !payment_ids.is_empty() {
-        for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id,
-                    EXISTS (SELECT 1 FROM finance.card_installments i
-                            JOIN finance.card_entries e ON e.id = i.entry_id
-                            JOIN finance.transactions x
-                              ON x.id = e.transaction_id AND x.origin = 'settlement'
-                            JOIN finance.settlements s
-                              ON s.id = x.origin_id AND s.company_id = y.company_id
-                            JOIN finance.payroll_titles p
-                              ON p.title_id = s.title_id AND p.company_id = y.company_id
-                            WHERE i.bill_id = y.bill_id) AS payroll,
+        for row in sqlx::query_as::<_, TargetRow>(concat!(
+            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id, ",
+            bill_has_payroll!("y.bill_id"),
+            " AS payroll,
                     y.reversed_at IS NOT NULL AS reversed, false AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.card_bill_payment_id = y.id AND l.unlinked_at IS NULL)
                       AS visible_links
              FROM finance.card_bill_payments y
-             WHERE y.company_id = $1 AND y.id = ANY($2)",
-        )
+             WHERE y.company_id = $1 AND y.id = ANY($2)"
+        ))
         .bind(company_id)
         .bind(&payment_ids)
         .fetch_all(&mut *conn)
@@ -2579,7 +2590,7 @@ fn brief(
     }
 }
 
-async fn restricted_in(
+pub(super) async fn restricted_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_ids: &[Uuid],
@@ -2599,19 +2610,6 @@ async fn restricted_in(
     .collect())
 }
 
-/// The documents of the payments of the card bills that had a purchase of the title $2.
-macro_rules! bill_documents_of_title {
-    () => {
-        "SELECT l.document_id FROM finance.settlements s
-         JOIN finance.transactions x ON x.origin = 'settlement' AND x.origin_id = s.id
-         JOIN finance.card_entries e ON e.transaction_id = x.id
-         JOIN finance.card_installments i ON i.entry_id = e.id
-         JOIN finance.card_bill_payments y ON y.bill_id = i.bill_id
-         JOIN finance.document_links l ON l.card_bill_payment_id = y.id
-         WHERE s.company_id = $1 AND x.company_id = $1 AND s.title_id = $2"
-    };
-}
-
 /// Deletes the links of a title and of its settlements (reversed ones included) before the
 /// hard title purge, whose settlement cascade would otherwise violate the NO ACTION foreign
 /// keys (M2). The caller audits each link.
@@ -2622,16 +2620,14 @@ pub async fn delete_title_links(
     audited: &[Uuid],
 ) -> Result<(), RepositoryError> {
     // The lock order of `link`: the documents (ascending id), then the title (recheck L-C).
-    sqlx::query(concat!(
+    sqlx::query(
         "SELECT d.id FROM finance.documents d
          WHERE d.company_id = $1 AND d.id IN (
            SELECT l.document_id FROM finance.document_links l
            WHERE l.company_id = $1 AND (l.title_id = $2 OR l.settlement_id IN (
-             SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2))
-           UNION ALL ",
-        bill_documents_of_title!(),
-        ") ORDER BY d.id FOR UPDATE",
-    ))
+             SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)))
+         ORDER BY d.id FOR UPDATE",
+    )
     .bind(company_id)
     .bind(title_id)
     .execute(&mut *conn)
@@ -2668,20 +2664,6 @@ pub async fn delete_title_links(
            WHERE l.company_id = $1 AND (l.title_id = $2 OR l.settlement_id IN (
              SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)))",
     )
-    .bind(company_id)
-    .bind(title_id)
-    .execute(&mut *conn)
-    .await?;
-    // ADR 0053 D5: the documents of the bills' payments stay linked, and as restricted as they were.
-    sqlx::query(concat!(
-        "UPDATE finance.documents d SET restricted_sticky = true
-         WHERE d.company_id = $1 AND NOT d.restricted_sticky
-           AND EXISTS (
-             SELECT 1 FROM finance.payroll_titles p WHERE p.company_id = $1 AND p.title_id = $2)
-           AND d.id IN (",
-        bill_documents_of_title!(),
-        ")",
-    ))
     .bind(company_id)
     .bind(title_id)
     .execute(&mut *conn)

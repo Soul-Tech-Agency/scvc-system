@@ -220,7 +220,7 @@ paths:
       responses:
         "204": { description: Reversed }
         "404": { description: "not_found, or already reversed" }
-        "422": { description: "period_closed (the bank account's month), or card_credit_in_closed_bill (it would change the credit of a bill already checked)" }
+        "422": { description: "period_closed (the bank account's month), or card_credit_in_closed_bill (it would change the credit of a bill already checked), or card_removed" }
 components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -345,7 +345,7 @@ components:
         reversed: { type: boolean }
     BillPayment:
       type: object
-      required: [id, amount, interest, paid_on, account_id, account_name, reversed]
+      required: [id, amount, interest, paid_on, account_id, account_name, reversed, missing_receipt, documents_restricted]
       properties:
         id: { type: string, format: uuid }
         amount: { $ref: '#/components/schemas/Money' }
@@ -354,6 +354,8 @@ components:
         account_id: { type: string, format: uuid }
         account_name: { type: string }
         reversed: { type: boolean }
+        missing_receipt: { type: boolean, description: "a standing payment without a comprovante or recibo" }
+        documents_restricted: { type: boolean, description: "documents exist that this member may not see, or a new one would be restricted for them" }
     BillDetailBody:
       type: object
       required: [data]
@@ -405,13 +407,14 @@ components:
               type: array
               items:
                 type: object
-                required: [installment, month, closes_on, due_on, amount, paid, closed]
+                required: [installment, month, closes_on, due_on, amount, open_amount, paid, closed]
                 properties:
                   installment: { type: integer }
                   month: { type: string, example: "2026-01" }
                   closes_on: { type: string, format: date }
                   due_on: { type: string, format: date }
                   amount: { $ref: '#/components/schemas/Money' }
+                  open_amount: { type: integer, format: int64, description: "what the whole bill has open after the purchase, less the credit it receives" }
                   paid: { type: boolean, description: "it holds something and nothing of it is open" }
                   closed: { type: boolean, description: "its month was already checked against the printed bill" }
     PayBill:

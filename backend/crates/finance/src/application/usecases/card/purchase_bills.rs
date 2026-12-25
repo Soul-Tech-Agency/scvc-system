@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{before_start, bill_touches};
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, invalid, period_lock};
-use crate::enterprise::entities::credit_card::CardEntry;
+use crate::enterprise::entities::credit_card::{CardEntry, open_after};
 use crate::enterprise::value_objects::period_touch::{PeriodTouch, under_horizon};
 
 pub struct GetPurchaseBillsRequest {
@@ -25,6 +25,8 @@ pub struct PurchaseBill {
     pub closes_on: NaiveDate,
     pub due_on: NaiveDate,
     pub amount: i64,
+    /// What the bill has open after the purchase: a credit it receives leaves less.
+    pub open_amount: i64,
     /// The bill holds something and nothing of it is open.
     pub paid: bool,
     /// The month was already checked against the printed bill.
@@ -99,6 +101,7 @@ impl GetPurchaseBillsUseCase {
             .figures(company_id, card.card_id())
             .await?;
 
+        let open = open_after(&figures, &entry);
         let data = entry
             .installments
             .iter()
@@ -111,6 +114,7 @@ impl GetPurchaseBillsUseCase {
                     closes_on: bill.closes_on,
                     due_on: bill.due_on,
                     amount: part.amount,
+                    open_amount: open.get(&part.month).copied().unwrap_or_default(),
                     paid: saved.is_some_and(|bill| bill.total > 0 && bill.open_amount == 0),
                     closed: last_closed.is_some_and(|last| under_horizon(last, part.month)),
                 }

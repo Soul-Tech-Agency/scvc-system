@@ -232,12 +232,95 @@ async fn the_receipt_of_a_bill_with_a_payroll_purchase_is_restricted(pool: PgPoo
         .owner(Method::DELETE, &format!("/titles/{title}"), None)
         .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let (status, answer) = api
-        .owner(Method::POST, &format!("/titles/{title}/purge"), None)
-        .await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        api.error(Method::POST, &format!("/titles/{title}/purge"), None)
+            .await,
+        refused("title_has_card_history")
+    );
     assert_eq!(listed(&docs, docs.clerk(), &paid).await, 0);
     assert_eq!(listed(&docs, docs.owner(), &paid).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payroll_title_once_bought_by_card_keeps_the_bill_restricted(pool: PgPool) {
+    let api = api(&pool).await;
+    let docs = docs_of(&api).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let payroll = api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let ordinary = api.bought(&card, 700, "2026-01-20", 1).await;
+    api.bought(&card, 500, "2026-01-20", 1).await;
+    let title_id: Uuid = payroll["title_id"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "WITH folha AS (
+           INSERT INTO finance.categories (id, company_id, name, kind, is_payroll, created_at)
+           VALUES ($1, $2, 'Folha exemplo', 'expense', true, now()) RETURNING id)
+         UPDATE finance.titles SET category_id = folha.id FROM folha WHERE titles.id = $3",
+    )
+    .bind(Uuid::now_v7())
+    .bind(api.company_id)
+    .bind(title_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for bought in [&payroll, &ordinary] {
+        api.ok(Method::DELETE, &at("settlements", bought), None)
+            .await;
+    }
+    let purge = |bought: &Value| format!("/titles/{}/purge", bought["title_id"].as_str().unwrap());
+
+    assert_eq!(
+        api.error(Method::POST, &purge(&payroll), None).await,
+        refused("title_has_card_history")
+    );
+    let (status, answer) = api.owner(Method::POST, &purge(&ordinary), None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    let paid = api.pay(&bill, payment(&bank, 500, 500, "2026-02-05")).await;
+    let receipt = docs
+        .attach(form(DocType::Comprovante, &[target(&paid)]), pdf("depois"))
+        .await;
+    assert_eq!(listed(&docs, docs.clerk(), &paid).await, 0);
+    assert_eq!(listed(&docs, docs.owner(), &paid).await, 1);
+    let hidden = find_payroll_record_ids(&pool, api.company_id)
+        .await
+        .unwrap();
+    assert!(hidden.contains(&receipt.view.links[0].link.id));
+    assert!(hidden.contains(&id(&payroll).parse().unwrap()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_says_to_who_has_no_folha_that_its_documents_are_restricted(pool: PgPool) {
+    let api = api(&pool).await;
+    let docs = docs_of(&api).await;
+    let (bought, bill, paid) = paid_bill(&api).await;
+    const READS: &[&str] = &["title:read", "settlement:read"];
+    let restricted = async |granted: Option<&'static [&'static str]>| {
+        let (status, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["data"]["payments"][0]["documents_restricted"].clone()
+    };
+    assert_eq!(restricted(Some(READS)).await, false);
+
+    let title_id: Uuid = bought["title_id"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true WHERE id =
+           (SELECT t.category_id FROM finance.titles t WHERE t.id = $1)",
+    )
+    .bind(title_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(restricted(Some(READS)).await, true);
+    assert_eq!(restricted(None).await, false);
+    docs.attach(form(DocType::Comprovante, &[target(&paid)]), pdf("fatura"))
+        .await;
+    assert_eq!(restricted(Some(READS)).await, true);
+    assert_eq!(restricted(None).await, false);
 }
 
 #[sqlx::test(migrations = false)]

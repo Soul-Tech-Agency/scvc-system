@@ -26,22 +26,22 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | bills of a card, one bill | owner or `title:read` | `GET /cards/{id}/bills`, `GET /card-bills/{id}` with its lines and payments |
 | payables | owner or `title:read` | `GET /payables`: titles and bills in one list, with the filters of `GET /titles` |
 | pay a bill | owner or `settlement:create` | `POST /card-bills/{id}/payments`: all or part of what is open, from a bank or cash account; `expected_open_amount` is what the member saw |
-| undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself |
+| undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`).
 
 ## Before a purchase, and retries
 
-- `GET /cards/{id}/purchase-bills` answers the bill of each installment (month, closing, due date, amount) before the purchase is saved, with `paid` (it holds something and nothing is open; the purchase opens it again) and `closed` (checked against the printed bill). It builds the same `CardEntry::purchase` and asks the same `period_lock::first_closed` as `POST /settlements`, so `refused` is that register's `period_closed`. Permission `settlement:create`; it writes and holds nothing.
+- `GET /cards/{id}/purchase-bills` answers the bill of each installment (month, closing, due date, amount, and `open_amount`, what the whole bill has open after the purchase, less the credit it receives) before the purchase is saved, with `paid` (it holds something and nothing is open) and `closed` (checked against the printed bill). It builds the same `CardEntry::purchase` and asks the same `period_lock::first_closed` as `POST /settlements`, so `refused` is that register's `period_closed`. Permission `settlement:create`; it writes and holds nothing.
 - `POST /card-bills/{id}/payments` and `POST /cards` take an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again. A payment sent again answers the payment, whatever the bill has open now; one undone since answers `idempotency_record_removed`. Two equal parts of a bill are two payments, each with its own key. A card sent again is answered as it is now; without `account:read`, one changed or used since answers `idempotency_key_reused`.
 - The own account of a removed credit card isn't among the removed accounts and can't be restored.
 
 ## Documents
 
 - A payment takes comprovante, recibo and outro, as a settlement does: `target: card_bill_payment` in `POST /documents` and in linking, with `settlement:create`; read with `settlement:read`. An undone payment keeps its documents and takes no new one (422 `card_bill_payment_reversed`).
-- A document answers these links in `card_bill_payments`, apart from `links`, and `GET /documents` filters by `card_bill_payment_id`. The bill's payments say `missing_receipt`.
-- The document is restricted (Folha) when any purchase the bill ever had is of a payroll title. The assistant never shows it. **Proposed: it waits for the user.**
+- A document answers these links in `card_bill_payments`, apart from `links`, and `GET /documents` filters by `card_bill_payment_id`. The bill's payments say `missing_receipt`, and `documents_restricted` as a title does: a member without Folha has documents there they can't see, or wouldn't see a new one. The answer of a payment says it only to who has `title:read`.
+- The document is restricted (Folha) when any purchase the bill ever had is of a payroll title. The assistant never shows it. So that a document attached later is restricted too, a payroll title ever paid with a credit card can't be purged (422 `title_has_card_history`). Built as the safer behaviour; **awaiting the user's confirmation.**
 
 ## Closing the card's month
 
@@ -59,6 +59,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_bill_has_payment` | 422 | A fatura que vence em {data} já tem pagamento. Estorne o pagamento da fatura antes. |
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |
 | `card_credit_in_closed_bill` | 422 | Desfazer este pagamento muda a fatura já conferida em {mm/aaaa}. O dono precisa reabrir o cartão nesse mês antes. |
+| `card_removed` | 422 | O cartão desta fatura foi removido. O pagamento não pode ser desfeito. |
 | `transaction_of_card_bill` | 422 | Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover. |
 | `counted_balance_differs` | 422 | O total da fatura ({valor}) difere do sistema ({valor}). Acerte a fatura antes de fechar. |
 | `conflict` | 409 | O valor em aberto desta fatura mudou. Confira e tente de novo. |

@@ -7790,6 +7790,8 @@ export interface components {
              * @description Without the interest
              */
             amount: number;
+            /** @description Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title */
+            documents_restricted: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -7883,7 +7885,13 @@ export interface components {
             installment: number;
             /** @example 2026-01 */
             month: string;
-            /** @description The bill holds something and nothing of it is open: the purchase opens it again */
+            /**
+             * Format: int64
+             * @description What the whole bill has open after the purchase, less the credit it receives
+             * @example 40000
+             */
+            open_amount: number;
+            /** @description The bill holds something and nothing of it is open before the purchase */
             paid: boolean;
         };
         CardPurchaseBillsBody: {
@@ -19844,8 +19852,8 @@ export interface components {
              */
             size_bytes: number;
             /**
-             * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement", id }],
-             *     type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
+             * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement" |
+             *     "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
              *     attachments, and `{ run_id }` for `payroll_run_document`
              */
@@ -25081,7 +25089,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`) */
+            /** @description The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -69272,7 +69280,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
+            /** @description A generated title (`title_generated`), one with settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`), or a payroll one ever paid with a credit card (`title_has_card_history`) */
             422: {
                 headers: {
                     [name: string]: unknown;

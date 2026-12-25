@@ -85,6 +85,8 @@ pub struct CardBillPaymentData {
     reversed: bool,
     /// "Sem comprovante": a standing payment without a comprovante or recibo
     missing_receipt: bool,
+    /// Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title
+    documents_restricted: bool,
 }
 
 impl From<BillPaymentView> for CardBillPaymentData {
@@ -98,6 +100,7 @@ impl From<BillPaymentView> for CardBillPaymentData {
             account_name: payment.account_name,
             reversed: payment.reversed,
             missing_receipt: payment.missing_receipt,
+            documents_restricted: payment.documents_restricted,
         }
     }
 }
@@ -355,7 +358,7 @@ pub async fn pay(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The payment or the card changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`)", body = ErrorBody),
+        (status = 422, description = "The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -429,7 +432,10 @@ pub struct CardPurchaseBillData {
     due_on: NaiveDate,
     #[schema(example = 40_000)]
     amount: i64,
-    /// The bill holds something and nothing of it is open: the purchase opens it again
+    /// What the whole bill has open after the purchase, less the credit it receives
+    #[schema(example = 40_000)]
+    open_amount: i64,
+    /// The bill holds something and nothing of it is open before the purchase
     paid: bool,
     /// The month was already checked against the printed bill: the purchase is refused
     closed: bool,
@@ -461,6 +467,7 @@ impl From<GetPurchaseBillsResponse> for CardPurchaseBillsData {
                     closes_on: bill.closes_on,
                     due_on: bill.due_on,
                     amount: bill.amount,
+                    open_amount: bill.open_amount,
                     paid: bill.paid,
                     closed: bill.closed,
                 })

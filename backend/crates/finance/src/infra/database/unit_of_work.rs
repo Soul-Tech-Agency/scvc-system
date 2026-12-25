@@ -34,7 +34,8 @@ use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
     RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
-    TITLE_HAS_OFFSET_HISTORY, UnitOfWork, closed_period_of, period_closed_conflict,
+    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, closed_period_of,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -920,6 +921,23 @@ async fn purge_title(
     {
         return Err(RepositoryError::Conflict(
             TITLE_HAS_OFFSET_HISTORY.to_string(),
+        ));
+    }
+    let payroll_on_a_card: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.payroll_titles p
+           JOIN finance.settlements s ON s.title_id = p.title_id AND s.company_id = p.company_id
+           JOIN finance.transactions x ON x.origin = 'settlement' AND x.origin_id = s.id
+           JOIN finance.card_entries e ON e.transaction_id = x.id
+           WHERE p.company_id = $1 AND p.title_id = $2)",
+    )
+    .bind(title.company_id())
+    .bind(title.id())
+    .fetch_one(&mut *conn)
+    .await?;
+    if payroll_on_a_card {
+        return Err(RepositoryError::Conflict(
+            TITLE_HAS_CARD_HISTORY.to_string(),
         ));
     }
     // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE

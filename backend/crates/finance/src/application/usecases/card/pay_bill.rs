@@ -11,6 +11,7 @@ use crate::application::repositories::traits::credit_card_repository::{
     BILL_OPEN_CHANGED, BillPaymentView, PaymentChange,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{
@@ -51,6 +52,11 @@ fn open_changed() -> UseCaseError {
         "conflict",
         "O valor em aberto desta fatura mudou. Confira e tente de novo.",
     )
+}
+
+/// Only who reads the bill, without Folha, learns that its documents are restricted.
+fn warns_of_payroll(actor: &Actor) -> bool {
+    actor.has("title:read") && !sees_payroll(actor)
 }
 
 impl PayCardBillUseCase {
@@ -96,6 +102,7 @@ impl PayCardBillUseCase {
         if !actor.has("title:read") {
             view.missing_receipt = true;
         }
+        view.documents_restricted &= warns_of_payroll(actor);
         Ok(view)
     }
 
@@ -264,6 +271,7 @@ impl PayCardBillUseCase {
             account_name: account.name().to_string(),
             reversed: false,
             missing_receipt: true,
+            documents_restricted: detail.payroll && warns_of_payroll(actor),
         })
     }
 
