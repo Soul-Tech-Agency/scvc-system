@@ -241,7 +241,7 @@ Two shapes only (C-2): **columns by month**, with one to three series, and **hor
 | 27 | Vendas por comprador | bars | sacas sold | product; period | `finance_report:read` and `sale:read` | both | no |
 | 28 | Retiradas por mês | columns | sacas producers took out, by `withdrawn_on` | product; harvest; months | `withdrawal:read` | `GrainMerchant` | yes |
 | 29 | Movimento da balança por mês | columns, 2 series | sacas in and out by final weight, by the second weighing | product; months | `ticket:read` | `GrainMerchant` | yes |
-| 30 | Perdas de grão por mês | columns | sacas lost from the company's own stock (movements of kind `Loss`) | product; harvest; months | `movement:read` | every kind with `inventory` | yes |
+| 30 | Quebras de grão por mês | columns | sacas lost from the company's own stock (movements of kind `Loss`) | product; harvest; months | `movement:read` | every kind with `inventory` | yes |
 | 31 | Compras de insumos por mês | columns | R$ of the input purchases, by `purchased_on` | months | `input_purchase:read` | both | yes |
 | 32 | Colheita por mês | columns | sacas harvested, by `harvested_on` | crop; harvest; months | `field_harvest:read` | `Farm` | yes |
 | 33 | Produtividade por talhão | bars | sc/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
