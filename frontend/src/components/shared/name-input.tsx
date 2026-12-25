@@ -130,10 +130,10 @@ export function NameInput({
       <PopoverContent
         role="presentation"
         align="start"
-        className="w-(--radix-popover-trigger-width) min-w-60 p-1"
+        className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) min-w-60 overflow-y-auto p-1"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
-        onPointerDown={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
       >
         <ul id={listId} role="listbox" aria-busy={loading || undefined} className="flex flex-col">
           {loading ? (
