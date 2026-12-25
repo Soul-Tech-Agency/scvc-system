@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 
 import { Brand } from "@/components/shared/brand-mark";
+import { useShellNavigation } from "@/components/shared/use-shell-navigation";
 import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
@@ -18,26 +18,9 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useActiveCompany } from "@/lib/account/active-company-context";
-import { useEmployeeLink } from "@/lib/account/employee-link";
-import {
-  NAV_ITEMS,
-  activeNavHref,
-  catalogGatedItems,
-  needsEmployeeLink,
-  visibleNavigation,
-  type CompanyKind,
-  type NavItem,
-} from "@/lib/navigation";
-import { useNavCatalog } from "@/lib/permission-catalog";
+import { NAV_ITEMS, type CompanyKind, type NavItem } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
-import {
-  SCALE_REVIEW_HREF,
-  canSeeScaleReviewCounter,
-  scaleReviewCount,
-  scaleReviewCountLabel,
-  useScaleReviewSummaryQuery,
-} from "@/lib/records/scale-review-summary";
+import { SCALE_REVIEW_HREF, scaleReviewCountLabel } from "@/lib/records/scale-review-summary";
 
 const MENU_BUTTON_CLASSES =
   "relative max-md:h-11 [&_svg]:size-5 group-data-[collapsible=icon]:p-1.5! data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-1 data-active:before:bg-sidebar-primary data-[active=true]:font-semibold";
@@ -51,21 +34,8 @@ export function AppSidebar({
   membership: Membership;
   items?: readonly NavItem[];
 }) {
-  const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
-  const companyId = useActiveCompany()?.company.id ?? null;
-  const { isEmployee } = useEmployeeLink(companyId, needsEmployeeLink(items));
-  const { catalog } = useNavCatalog(catalogGatedItems(kind, membership, items, { isEmployee }));
-  const sections = visibleNavigation(kind, membership, items, { isEmployee, catalog });
-  const showsReviewEntry =
-    canSeeScaleReviewCounter(kind, membership) &&
-    sections.some((section) => section.items.some((item) => item.href === SCALE_REVIEW_HREF));
-  const reviewSummary = useScaleReviewSummaryQuery(showsReviewEntry);
-  const reviewCount = showsReviewEntry ? scaleReviewCount(reviewSummary.data) : 0;
-  const activeHref = activeNavHref(
-    pathname,
-    sections.flatMap((section) => section.items),
-  );
+  const { sections, activeHref, reviewCount } = useShellNavigation(kind, membership, items);
 
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);

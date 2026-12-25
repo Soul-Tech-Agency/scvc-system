@@ -280,7 +280,14 @@
     @apply font-sans;
     padding-right: env(safe-area-inset-right);
     padding-left: env(safe-area-inset-left);
+    scroll-padding-bottom: var(--bottom-bar-height, 0px);
   }
+}
+
+body:has([data-bottom-actions]) [data-slot="bottom-bar"],
+body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="file"])):focus)
+  [data-slot="bottom-bar"] {
+  display: none;
 }
 
 @media print {

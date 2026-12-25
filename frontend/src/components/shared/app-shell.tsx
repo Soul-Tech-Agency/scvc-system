@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { AppBanner } from "@/components/shared/app-banner";
 import { AppHeader } from "@/components/shared/app-header";
 import { AppSidebar } from "@/components/shared/app-sidebar";
+import { BottomBar } from "@/components/shared/bottom-bar";
 import { MAIN_CONTENT_ID, SkipLink } from "@/components/shared/skip-link";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import type { CompanyKind } from "@/lib/navigation";
@@ -46,9 +47,10 @@ export function AppShell({
       <div className="relative flex min-w-0 flex-1 flex-col bg-background">
         <AppHeader companySwitcher={companySwitcher} userMenu={userMenu} />
         <AppBanner>{banner}</AppBanner>
-        <main id={MAIN_CONTENT_ID} className="flex-1 p-4 md:p-6">
+        <main id={MAIN_CONTENT_ID} className="flex-1 p-4 pb-[calc(1rem+var(--bottom-bar-height,0px))] md:p-6">
           {children}
         </main>
+        <BottomBar kind={kind} membership={membership} />
       </div>
     </SidebarProvider>
   );
