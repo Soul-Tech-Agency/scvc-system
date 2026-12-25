@@ -114,7 +114,7 @@ fn accounts_note(account_id: Option<Uuid>) -> Note {
     }
 }
 
-async fn account_months(
+pub async fn account_months(
     reader: &mut SourceReader,
     months: Months,
     account_id: Option<Uuid>,

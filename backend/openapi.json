@@ -10913,7 +10913,7 @@
         },
         "responses": {
           "200": {
-            "description": "One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart",
+            "description": "One chart, or the past months of one number card whose figures are all `finance.account_balance`, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for a number), `no_permission` and no chart",
             "content": {
               "application/json": {
                 "schema": {
@@ -10963,7 +10963,7 @@
             }
           },
           "422": {
-            "description": "Both or neither of `card` and `card_id`, a number card, `uses` with a chart, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`)",
+            "description": "Both or neither of `card` and `card_id`, a number card with a figure that has no past months or with none (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75093,6 +75093,7 @@
         "type": "string",
         "enum": [
           "no_account",
+          "division_by_zero",
           "too_large"
         ]
       },
@@ -75225,18 +75226,28 @@
           }
         }
       },
+      "DashboardChartPreviewCardInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardChartCardInput"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardCardInput"
+          }
+        ]
+      },
       "DashboardChartPreviewInput": {
         "type": "object",
         "description": "Exactly one of the two.",
         "properties": {
           "card": {
-            "$ref": "#/components/schemas/DashboardChartCardInput",
-            "description": "An unsaved chart."
+            "$ref": "#/components/schemas/DashboardChartPreviewCardInput",
+            "description": "An unsaved chart, or a number card for its past months."
           },
           "card_id": {
             "type": "string",
             "format": "uuid",
-            "description": "A stored chart of the member's layout."
+            "description": "A stored chart or number card of the member's layout."
           },
           "uses": {
             "type": "array",
@@ -75310,7 +75321,8 @@
           "left",
           "expected",
           "expenses",
-          "category"
+          "category",
+          "value"
         ]
       },
       "DashboardChartShapeData": {
@@ -75365,7 +75377,8 @@
           {
             "type": "object",
             "required": [
-              "chart"
+              "chart",
+              "comparison"
             ],
             "properties": {
               "chart": {
@@ -75373,6 +75386,17 @@
                   {
                     "$ref": "#/components/schemas/DashboardChartData",
                     "description": "`null` in any state but `ok`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comparison": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardLastMonthData",
+                    "description": "Only of a number card; `null` when the end of last month has no value."
                   },
                   {
                     "type": "null"
@@ -75708,6 +75732,31 @@
         },
         "additionalProperties": false
       },
+      "DashboardLastMonthData": {
+        "type": "object",
+        "description": "The end of last month, in the card's format.",
+        "required": [
+          "month",
+          "value",
+          "difference"
+        ],
+        "properties": {
+          "difference": {
+            "type": "string",
+            "description": "Today's value less this one, subtracted exactly and rounded once.",
+            "example": "10000.00"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          },
+          "value": {
+            "type": "string",
+            "example": "110000.00"
+          }
+        }
+      },
       "DashboardLayoutCardData": {
         "oneOf": [
           {
@@ -75760,7 +75809,8 @@
           "id",
           "name",
           "unit",
-          "params"
+          "params",
+          "reads"
         ],
         "properties": {
           "id": {
@@ -75776,6 +75826,13 @@
             "items": {
               "$ref": "#/components/schemas/DashboardParamData"
             }
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardMetricReadData"
+            },
+            "description": "What it has a value of: `now`, and `month_end` when the member may read its past months."
           },
           "unit": {
             "$ref": "#/components/schemas/DashboardCatalogUnitData"
@@ -75832,6 +75889,13 @@
           }
         },
         "additionalProperties": false
+      },
+      "DashboardMetricReadData": {
+        "type": "string",
+        "enum": [
+          "now",
+          "month_end"
+        ]
       },
       "DashboardOperationFormulaData": {
         "type": "object",

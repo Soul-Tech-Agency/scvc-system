@@ -1148,3 +1148,70 @@ async fn payroll_in_an_inter_company_category_is_personnel_and_never_named(pool:
     );
     assert_eq!(without["chart"]["notes"][0], "payroll_hidden");
 }
+
+#[sqlx::test]
+async fn the_past_months_of_a_balance_are_those_of_the_accounts(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let kept = desk.account(500_000).await;
+    let removed = desk
+        .created(
+            "/accounts",
+            json!({
+                "name": "Antiga", "kind": "cash", "opening_balance": 90_000,
+                "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+    let income = desk.category("Vendas", "income", false, None).await;
+    let expense = desk.category("Frete", "expense", false, None).await;
+    desk.entry(&kept, income, "in", 100_001).await;
+    desk.entry(&removed, expense, "out", 90_000).await;
+    desk.entry(&kept, income, "in", 3_000).await;
+    sqlx::query("UPDATE finance.transactions SET occurred_on = $1 WHERE amount = 3000")
+        .bind(brasilia_today() + chrono::Days::new(40))
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let all = balance_card("Saldo");
+    let of_removed = card(
+        "Antiga",
+        "finance.account_balance",
+        json!({ "account_id": removed }),
+    );
+    desk.save(0, &[all.clone(), of_removed.clone()]).await;
+    let history = async |card: &Value| {
+        let body = Some(json!({ "card_id": card["id"] }));
+        let answer = desk.ok("POST", "/dashboard/charts/preview", body).await;
+        answer["data"].clone()
+    };
+    let before = history(&all).await;
+    desk.ok("DELETE", &format!("/accounts/{removed}"), None)
+        .await;
+
+    let found = history(&all).await;
+
+    assert_eq!(found, before);
+    assert_eq!(found["value"], "6030.01", "{found}");
+    assert_eq!(found["value"], desk.values().await[0]["value"]);
+    assert_eq!(found["comparison"]["value"], "5900.00");
+    assert_eq!(found["comparison"]["difference"], "130.01");
+    assert_eq!(found["chart"]["notes"], json!(["money_dated_ahead"]));
+    let by_month = chart("account_balance_by_month", json!({ "months": 6 }));
+    let by_month = desk.chart(&by_month).await;
+    assert_eq!(points_of(&found, "value"), points_of(&by_month, "balance"));
+    assert_eq!(points_of(&found, "value")[4..], ["5900.00", "6000.01"]);
+    let accounts = desk.ok("GET", "/accounts", None).await;
+    assert_eq!(accounts["data"][0]["balance"], 603_001, "{accounts}");
+    assert_eq!(history(&of_removed).await["state"], "unavailable");
+
+    sqlx::query("UPDATE finance.accounts SET deleted_at = NULL WHERE id = $1::uuid")
+        .bind(&removed)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let restored = history(&of_removed).await;
+    assert_eq!(points_of(&restored, "value")[4..], ["900.00", "0.00"]);
+    assert_eq!(restored["comparison"]["difference"], "-900.00");
+    assert_eq!(history(&all).await, found);
+}

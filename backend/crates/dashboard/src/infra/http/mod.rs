@@ -45,11 +45,12 @@ use crate::application::usecases::dashboard::values::{
     GetDashboardValuesRequest, GetDashboardValuesUseCase,
 };
 use crate::application::usecases::dashboard::wrong_kind;
+use crate::enterprise::entities::card::Card;
 use crate::enterprise::value_objects::card_field::{MAX_CARDS, PREVIEW, PREVIEW_USES, USES};
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
 use crate::infra::layout_json::{self, AnyCardJson, CardJson, LayoutError, SentCardJson};
-use chart_data::{DashboardChartCardInput, DashboardChartValueBody};
+use chart_data::{DashboardChartPreviewCardInput, DashboardChartValueBody};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
     DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardSuggestionsInput,
@@ -186,10 +187,10 @@ pub struct DashboardPreviewInput {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DashboardChartPreviewInput {
-    /// An unsaved chart.
-    #[schema(value_type = DashboardChartCardInput, required = false)]
+    /// An unsaved chart, or a number card for its past months.
+    #[schema(value_type = DashboardChartPreviewCardInput, required = false)]
     card: Option<AnyCardJson>,
-    /// A stored chart of the member's layout.
+    /// A stored chart or number card of the member's layout.
     #[schema(nullable = false)]
     card_id: Option<Uuid>,
     /// The unsaved cards a number card uses. A chart uses none: with one, it is refused.
@@ -419,21 +420,11 @@ async fn preview(
     ApiJson(body): ApiJson<DashboardPreviewInput>,
 ) -> Result<Json<DashboardCardValueBody>, Refusal> {
     actor.caller().require_user()?;
-    if body.uses.len() >= MAX_CARDS || (body.card_id.is_some() && !body.uses.is_empty()) {
-        return Err(UseCaseError::from(invalid(
-            USES,
-            "Informe no máximo 23 cards usados, só com um card novo.",
-        ))
-        .into());
-    }
+    check_uses(&body.uses, body.card_id)?;
     let card = match (body.card, body.card_id) {
         (Some(AnyCardJson::Number(card)), None) => PreviewedCard::Unsaved {
             card: Box::new(layout_json::card(card, PREVIEW)?),
-            uses: body
-                .uses
-                .into_iter()
-                .map(|card| layout_json::card(card, PREVIEW_USES))
-                .collect::<Result<_, _>>()?,
+            uses: used_cards(body.uses)?,
         },
         (Some(AnyCardJson::Chart(card)), None) => {
             layout_json::chart_card(card, PREVIEW)?;
@@ -448,6 +439,23 @@ async fn preview(
         .handle(&actor, PreviewCardRequest { company_kind, card })
         .await?;
     Ok(Json((&response.data).into()))
+}
+
+fn check_uses(uses: &[CardJson], card_id: Option<Uuid>) -> Result<(), UseCaseError> {
+    if uses.len() >= MAX_CARDS || (card_id.is_some() && !uses.is_empty()) {
+        return Err(invalid(
+            USES,
+            "Informe no máximo 23 cards usados, só com um card novo.",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn used_cards(uses: Vec<CardJson>) -> Result<Vec<Card>, LayoutError> {
+    uses.into_iter()
+        .map(|card| layout_json::card(card, PREVIEW_USES))
+        .collect()
 }
 
 fn one_card() -> UseCaseError {
@@ -466,12 +474,12 @@ fn one_card() -> UseCaseError {
     security(("session" = [])),
     request_body = DashboardChartPreviewInput,
     responses(
-        (status = 200, description = "One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart", body = DashboardChartValueBody),
+        (status = 200, description = "One chart, or the past months of one number card whose figures are all `finance.account_balance`, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for a number), `no_permission` and no chart", body = DashboardChartValueBody),
         (status = 400, description = "Malformed request, an unknown field or chart id, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Both or neither of `card` and `card_id`, a number card, `uses` with a chart, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, a number card with a figure that has no past months or with none (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many charts at once (`busy`)", body = ErrorBody),
     )
@@ -479,25 +487,37 @@ fn one_card() -> UseCaseError {
 async fn preview_chart(
     State(usecases): DashboardState,
     actor: Actor,
+    company_kind: ActiveKind,
     ApiJson(body): ApiJson<DashboardChartPreviewInput>,
 ) -> Result<Json<DashboardChartValueBody>, Refusal> {
     actor.caller().require_user()?;
+    check_uses(&body.uses, body.card_id)?;
     let chart = match (body.card, body.card_id) {
-        (Some(AnyCardJson::Chart(card)), None) => layout_json::chart_card(card, PREVIEW)
-            .map(|card| PreviewedChart::Unsaved(Box::new(card)))?,
-        (Some(AnyCardJson::Number(card)), None) => {
-            layout_json::card(card, PREVIEW)?;
-            return Err(UseCaseError::from(wrong_kind(PREVIEW.kind)).into());
+        (Some(AnyCardJson::Chart(card)), None) => {
+            let card = layout_json::chart_card(card, PREVIEW)?;
+            if !body.uses.is_empty() {
+                let refusal = invalid(USES, "Um gráfico não usa outros cards.");
+                return Err(UseCaseError::from(refusal).into());
+            }
+            PreviewedChart::Unsaved(Box::new(card))
         }
+        (Some(AnyCardJson::Number(card)), None) => PreviewedChart::UnsavedNumber {
+            card: Box::new(layout_json::card(card, PREVIEW)?),
+            uses: used_cards(body.uses)?,
+        },
         (None, Some(id)) => PreviewedChart::Stored(id),
         _ => return Err(one_card().into()),
     };
-    if !body.uses.is_empty() {
-        return Err(UseCaseError::from(invalid(USES, "Um gráfico não usa outros cards.")).into());
-    }
+    let company_kind = active_company_kind(company_kind)?;
     let response = usecases
         .preview_chart
-        .handle(&actor, PreviewChartRequest { chart })
+        .handle(
+            &actor,
+            PreviewChartRequest {
+                company_kind,
+                chart,
+            },
+        )
         .await?;
     Ok(Json((&response).into()))
 }

@@ -492,7 +492,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Empty | Nenhuma entrada ou saída neste período. · Nenhuma conta cadastrada. · Nada em aberto para receber ou pagar. · Nenhuma despesa paga neste período. · Nenhuma compra ou venda neste período. · Nenhum estoque neste período. · Nenhum grão em estoque. |
 | Month with no account yet | — (read as "sem conta neste mês") |
 | Sentence for the screen reader | {título}, de {mês} a {mês}. Os valores estão na tabela abaixo. |
-| Size hint | Gráficos ocupam 2 colunas ou a linha toda. |
+| Size hint | none: a chart takes the width of any other card, from 4 to 12 of the 12 columns ([custom-dashboard-grid](custom-dashboard-grid.md)) |
 | Limit | S1's limit of cards, no new text |
 
 ### Out of scope (S2)

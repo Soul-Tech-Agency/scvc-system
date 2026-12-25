@@ -718,6 +718,13 @@ pub enum DashboardParamData {
     Unit,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DashboardMetricReadData {
+    Now,
+    MonthEnd,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardMetricData {
     #[schema(example = "finance.account_balance")]
@@ -727,6 +734,8 @@ pub struct DashboardMetricData {
     unit: DashboardCatalogUnitData,
     #[schema(value_type = Vec<DashboardParamData>)]
     params: Vec<&'static str>,
+    /// What it has a value of: `now`, and `month_end` when the member may read its past months.
+    reads: Vec<DashboardMetricReadData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -803,13 +812,22 @@ impl From<DashboardCatalog> for DashboardCatalogBody {
                 metrics: catalog
                     .metrics
                     .into_iter()
-                    .map(|metric| {
+                    .map(|offered| {
+                        let metric = offered.metric;
                         let definition = metric.definition();
                         DashboardMetricData {
                             id: metric.as_str(),
                             name: definition.name,
                             unit: definition.unit.into(),
                             params: metric.params().iter().map(|param| param.as_str()).collect(),
+                            reads: [DashboardMetricReadData::Now]
+                                .into_iter()
+                                .chain(
+                                    offered
+                                        .reads_month_end
+                                        .then_some(DashboardMetricReadData::MonthEnd),
+                                )
+                                .collect(),
                         }
                     })
                     .collect(),

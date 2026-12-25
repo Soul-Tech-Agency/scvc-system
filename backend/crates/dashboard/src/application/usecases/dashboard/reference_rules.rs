@@ -97,8 +97,18 @@ pub fn check_one(
                 "Com esta mudança, a conta do card {title} passa de 12 números. Use menos números em uma das contas."
             )
         }
+        Err(Unusable::SeveralValues(used)) if !is_edited => format!(
+            "Com esta mudança, o card {} usa {}, que mostra mais de um valor. Escolha um card com um valor só.",
+            title(id),
+            title(used)
+        ),
         Err(Unusable::SeveralValues(used)) => format!(
             "{} mostra mais de um valor. Escolha um card com um valor só.",
+            title(used)
+        ),
+        Err(Unusable::Circle(used)) if !is_edited => format!(
+            "Com esta mudança, a conta do card {} ficaria dando voltas com {}.",
+            title(id),
             title(used)
         ),
         Err(Unusable::Circle(used)) => format!(
@@ -107,4 +117,39 @@ pub fn check_one(
         ),
     };
     Err(invalid(field.formula, &message))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{card, layout, used};
+    use crate::enterprise::value_objects::card_field::PREVIEW;
+
+    #[test]
+    fn a_circle_made_by_another_card_names_both() {
+        let (mut one, mut other) = (card(json!({ "const": "1" })), card(json!({ "const": "1" })));
+        one["title"] = json!("Caixa");
+        other["title"] = json!("Metade");
+        one["formula"] = used(&other);
+        other["formula"] = used(&one);
+        let layout = layout(&[one, other]);
+        let board = layout.board();
+        let references = References::new(&board, &|_| false);
+        let id = layout.cards()[0].id();
+
+        let refusal = |is_edited| {
+            check_one(&references, id, PREVIEW, &HashMap::new(), is_edited)
+                .unwrap_err()
+                .to_string()
+        };
+
+        assert!(refusal(true).contains("Este card já depende de Metade."));
+        assert!(
+            refusal(false).contains(
+                "Com esta mudança, a conta do card Caixa ficaria dando voltas com Metade."
+            )
+        );
+    }
 }

@@ -1,28 +1,53 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::{Actor, UseCaseError, now};
+use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{Actor, DomainError, UseCaseError, now};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{member, open_reader, wrong_kind};
+use super::preview::{add_unsaved, check_unsaved};
+use super::{member, open_reader};
 use crate::application::evaluation::card_value::CardState;
-use crate::application::evaluation::chart::ChartValue;
+use crate::application::evaluation::chart::{ChartValue, Drawn};
 use crate::application::evaluation::chart_evaluator::evaluate_chart;
+use crate::application::evaluation::history::evaluate_history;
 use crate::application::evaluation::timings::EvaluationTimings;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::repositories::traits::dashboard_repository::DashboardRepository;
-use crate::enterprise::entities::card::Slot;
+use crate::enterprise::entities::card::{Card, Slot};
 use crate::enterprise::entities::chart_card::ChartCard;
 use crate::enterprise::entities::dashboard::Dashboard;
+use crate::enterprise::entities::references::{Board, References};
+use crate::enterprise::value_objects::card_field::PREVIEW;
+use crate::enterprise::value_objects::formula::invalid;
+use crate::enterprise::value_objects::metric::Metric;
 
 pub enum PreviewedChart {
     Unsaved(Box<ChartCard>),
+    /// A number card, for its past months, and the unsaved cards its formula needs. They win over
+    /// the stored ones.
+    UnsavedNumber {
+        card: Box<Card>,
+        uses: Vec<Card>,
+    },
     Stored(Uuid),
 }
 
 pub struct PreviewChartRequest {
+    pub company_kind: CompanyKind,
     pub chart: PreviewedChart,
+}
+
+enum Previewed {
+    Chart(ChartCard),
+    Number {
+        id: Uuid,
+        field: &'static str,
+        unsaved: HashSet<Uuid>,
+        board: Board,
+    },
 }
 
 pub struct PreviewChartResponse {
@@ -60,12 +85,35 @@ impl PreviewChartUseCase {
             .dashboard_repository
             .find(actor.company_id(), user_id)
             .await?;
-        let card = match request.chart {
-            PreviewedChart::Unsaved(card) => *card,
+        let version = stored.as_ref().map_or(0, Dashboard::version);
+        let board = || {
+            stored
+                .as_ref()
+                .map(|stored| stored.layout().board())
+                .unwrap_or_default()
+        };
+        let previewed = match request.chart {
+            PreviewedChart::Unsaved(card) => Previewed::Chart(*card),
+            PreviewedChart::UnsavedNumber { card, uses } => {
+                let id = card.id();
+                let mut board = board();
+                let unsaved = add_unsaved(&mut board, *card, uses)?;
+                Previewed::Number {
+                    id,
+                    field: PREVIEW.formula,
+                    unsaved,
+                    board,
+                }
+            }
             PreviewedChart::Stored(id) => {
                 match stored.as_ref().and_then(|stored| stored.layout().slot(id)) {
-                    Some(Slot::Chart(card)) => card.clone(),
-                    Some(Slot::Readable(_)) => return Err(wrong_kind("card_id").into()),
+                    Some(Slot::Chart(card)) => Previewed::Chart(card.clone()),
+                    Some(Slot::Readable(_)) => Previewed::Number {
+                        id,
+                        field: "card_id",
+                        unsaved: HashSet::new(),
+                        board: board(),
+                    },
                     Some(Slot::Unsupported(_)) | None => {
                         return Err(UseCaseError::NotFound("dashboard_card"));
                     }
@@ -73,22 +121,87 @@ impl PreviewChartUseCase {
             }
         };
         let evaluated_at = now();
-        let chart = if card.ready().id().readable_by(actor) {
-            let started = Instant::now();
-            let mut reader = open_reader(&self.sources, actor, evaluated_at).await?;
-            let chart = evaluate_chart(&mut reader, actor, card.ready()).await;
-            self.timings.record_chart(started.elapsed());
-            chart
-        } else {
-            Err(CardState::NoPermission)
+        let data = match previewed {
+            Previewed::Chart(card) => ChartValue {
+                id: card.id(),
+                drawn: self.chart(actor, &card, evaluated_at).await?,
+            },
+            Previewed::Number {
+                id,
+                field,
+                unsaved,
+                board,
+            } => {
+                check_past(&board, id, field)?;
+                ChartValue {
+                    id,
+                    drawn: self
+                        .history(
+                            actor,
+                            request.company_kind,
+                            id,
+                            &unsaved,
+                            &board,
+                            evaluated_at,
+                        )
+                        .await?,
+                }
+            }
         };
         Ok(PreviewChartResponse {
-            data: ChartValue {
-                id: card.id(),
-                chart,
-            },
-            version: stored.as_ref().map_or(0, Dashboard::version),
+            data,
+            version,
             evaluated_at,
         })
     }
+
+    async fn chart(
+        &self,
+        actor: &Actor,
+        card: &ChartCard,
+        at: DateTime<Utc>,
+    ) -> Result<Result<Drawn, CardState>, UseCaseError> {
+        if !card.ready().id().readable_by(actor) {
+            return Ok(Err(CardState::NoPermission));
+        }
+        let started = Instant::now();
+        let mut reader = open_reader(&self.sources, actor, at).await?;
+        let chart = evaluate_chart(&mut reader, actor, card.ready()).await;
+        self.timings.record_chart(started.elapsed());
+        Ok(chart.map(Drawn::Chart))
+    }
+
+    async fn history(
+        &self,
+        actor: &Actor,
+        kind: CompanyKind,
+        id: Uuid,
+        unsaved: &HashSet<Uuid>,
+        board: &Board,
+        at: DateTime<Utc>,
+    ) -> Result<Result<Drawn, CardState>, UseCaseError> {
+        if !Metric::AccountBalance.month_end_readable_by(actor) {
+            return Ok(Err(CardState::NoPermission));
+        }
+        let started = Instant::now();
+        let mut reader = open_reader(&self.sources, actor, at).await?;
+        check_unsaved(&mut reader, actor, board, unsaved, id).await?;
+        let history = evaluate_history(&mut reader, actor, kind, id, board).await;
+        self.timings.record_chart(started.elapsed());
+        Ok(history.map(|history| Drawn::History(Box::new(history))))
+    }
+}
+
+/// A card that uses a removed or unusable one is not refused here: its state says so.
+fn check_past(board: &Board, id: Uuid, field: &'static str) -> Result<(), DomainError> {
+    let references = References::new(board, &|_| false);
+    let figures = references.metrics(id);
+    let has_no_figure = figures.is_empty() && references.resolve(id).is_ok();
+    if has_no_figure || figures.iter().any(|leaf| !leaf.metric().has_month_end()) {
+        return Err(invalid(
+            field,
+            "Só cards com o saldo das contas mostram os meses passados.",
+        ));
+    }
+    Ok(())
 }

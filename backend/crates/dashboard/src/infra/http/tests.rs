@@ -11,12 +11,15 @@ use utoipa::PartialSchema;
 
 use super::*;
 use crate::application::ports::catalog_options::CategoryOption;
-use crate::application::ports::finance_figures::{CategoryAmount, CategoryKind, CategoryMonths};
+use crate::application::ports::finance_figures::{
+    AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
+};
 use crate::application::ports::product_catalog::ProductMeasure;
 use crate::application::usecases::fixtures::{
     World, card, compared, formatted, function, harvest, metric, op, product, today, used,
 };
-use crate::enterprise::value_objects::month_window::month_of;
+use crate::enterprise::value_objects::month_window::{MonthWindow, month_of};
+use crate::enterprise::value_objects::ready_chart::Months;
 use crate::infra::database::company_dashboards::find_company_dashboards;
 use crate::infra::database::testing::{actions, migrate};
 use crate::infra::events::subscribers;
@@ -2025,18 +2028,12 @@ async fn a_chart_without_the_permission_opens_no_source_and_tells_nothing(pool: 
 }
 
 #[sqlx::test(migrations = false)]
-async fn each_preview_refuses_the_other_kind_of_card(pool: PgPool) {
+async fn the_preview_of_a_number_refuses_a_chart(pool: PgPool) {
     let api = api(&pool).await;
-    let (number, ready, series) = (known(), ready("expected_cash", json!({})), chart());
-    api.store(&[number.clone(), ready.clone(), series.clone()])
-        .await;
+    let (ready, series) = (ready("expected_cash", json!({})), chart());
+    api.store(&[ready.clone(), series.clone()]).await;
 
     for (answer, field) in [
-        (api.chart(json!({ "card": number })).await, "card/kind"),
-        (
-            api.chart(json!({ "card_id": number["id"] })).await,
-            "card_id",
-        ),
         (api.preview(json!({ "card": ready })).await, "card/kind"),
         (
             api.preview(json!({ "card_id": ready["id"] })).await,
@@ -2876,7 +2873,7 @@ async fn a_chart_that_takes_the_id_a_card_uses_is_refused(pool: PgPool) {
     refused(
         &api.put(1, &[user.clone(), chart]).await,
         "cards/0/formula",
-        "Contas da Maria mostra mais de um valor. Escolha um card com um valor só.",
+        "Com esta mudança, o card Metade usa Contas da Maria, que mostra mais de um valor. Escolha um card com um valor só.",
     );
     assert_eq!(api.stored().await, json!([user]));
 }
@@ -2893,11 +2890,6 @@ async fn the_preview_of_a_chart_takes_no_used_cards(pool: PgPool) {
         "uses",
         "Um gráfico não usa outros cards.",
     );
-    let (status, body) = api
-        .chart(json!({ "card": known(), "uses": [known()] }))
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(error(&body, "field"), "card/kind");
 }
 
 #[sqlx::test(migrations = false)]
@@ -2930,5 +2922,346 @@ async fn the_calls_of_a_used_card_count_once_and_those_of_a_side_not_chosen_coun
         &api.put(1, &cards).await,
         "cards",
         "O painel tem dados demais para calcular de uma vez. Remova alguns cards.",
+    );
+}
+
+const PAST: [Option<i128>; 6] = [
+    None,
+    Some(0),
+    Some(20_000),
+    Some(-50_000),
+    Some(99_999),
+    Some(100_000),
+];
+
+impl Api {
+    fn past(&self, balances: [Option<i128>; 6], dated_ahead: bool) {
+        let months = MonthWindow::ending(today(), Months::Six).months();
+        self.world.sources.change(|figures| {
+            figures.account_months = Some(AccountMonths {
+                months: months
+                    .zip(balances)
+                    .map(|(month, balance)| AccountMonth {
+                        month,
+                        balance,
+                        ..AccountMonth::default()
+                    })
+                    .collect(),
+                dated_ahead,
+            });
+        });
+    }
+
+    async fn history(&self, body: Value) -> Value {
+        let (status, answer) = self.chart(body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["data"].clone()
+    }
+}
+
+fn points(history: &Value) -> Vec<&str> {
+    history["chart"]["series"][0]["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| {
+            point["value"]
+                .as_str()
+                .unwrap_or_else(|| point["reason"].as_str().unwrap())
+        })
+        .collect()
+}
+
+fn fixed(text: &str) -> Value {
+    json!({ "const": text })
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_balance_answers_its_past_months_and_the_difference_from_the_last_one(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+    let card = known();
+
+    let history = api.history(json!({ "card": card })).await;
+
+    assert_eq!(
+        api.world.sources.calls(),
+        ["account_balance", "account_months"]
+    );
+    assert_eq!(api.rows().await, 0);
+    assert_eq!(history["state"], "ok");
+    assert_eq!(history["unit"], "brl");
+    assert_eq!(history["value"], "1000.00");
+    let columns = history["chart"]["columns"].as_array().unwrap();
+    let in_progress: Vec<&Value> = columns
+        .iter()
+        .map(|column| &column["in_progress"])
+        .collect();
+    assert_eq!(
+        json!(in_progress),
+        json!([false, false, false, false, false, true])
+    );
+    assert_eq!(
+        history["comparison"],
+        json!({ "month": columns[4]["month"], "value": "999.99", "difference": "0.01" })
+    );
+    assert_eq!(history["chart"]["series"][0]["key"], "value");
+    assert_eq!(history["chart"]["notes"], json!([]));
+    assert_eq!(history["chart"]["empty"], false);
+    assert_eq!(
+        points(&history),
+        [
+            "no_account",
+            "0.00",
+            "200.00",
+            "-500.00",
+            "999.99",
+            "1000.00"
+        ]
+    );
+    let chart = ready("account_balance_by_month", json!({ "months": 6 }));
+    let chart = api.history(json!({ "card": chart })).await;
+    assert_eq!(points(&chart), points(&history));
+    assert_eq!(chart["comparison"], Value::Null);
+
+    api.put(0, std::slice::from_ref(&card)).await;
+    assert_eq!(api.history(json!({ "card_id": card["id"] })).await, history);
+    assert_eq!(api.values().await[0]["value"], history["value"]);
+    assert_eq!(api.stored().await, json!([card]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_formula_is_applied_to_each_month(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+    let source = titled("Caixa", op("mul", &[balance(), fixed("3")]));
+    let double = op("mul", &[balance(), fixed("2")]);
+    let positive = compared("gt", &balance(), &fixed("0"));
+    let itself = op("div", &[balance(), balance()]);
+
+    for (formula, expected) in [
+        (
+            half(&source),
+            [
+                "no_account",
+                "0.00",
+                "300.00",
+                "-750.00",
+                "1499.99",
+                "1500.00",
+            ],
+        ),
+        (
+            op("div", &[fixed("100"), balance()]),
+            [
+                "no_account",
+                "division_by_zero",
+                "0.5000",
+                "-0.2000",
+                "0.1000",
+                "0.1000",
+            ],
+        ),
+        (
+            function("if_error", &[itself, fixed("7")]),
+            [
+                "no_account",
+                "7.0000",
+                "1.0000",
+                "1.0000",
+                "1.0000",
+                "1.0000",
+            ],
+        ),
+        (
+            function("if", &[positive, double, balance()]),
+            [
+                "no_account",
+                "0.00",
+                "400.00",
+                "-500.00",
+                "1999.98",
+                "2000.00",
+            ],
+        ),
+    ] {
+        let card = card(formula);
+        let history = api.history(json!({ "card": card, "uses": [source] })).await;
+        assert_eq!(points(&history), expected, "{history}");
+        assert_ne!(history["comparison"], Value::Null, "{history}");
+    }
+    assert_eq!(api.rows().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_difference_is_subtracted_before_it_is_rounded(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+
+    let halved = card(op("div", &[balance(), fixed("2")]));
+    let history = api.history(json!({ "card": halved })).await;
+
+    assert_eq!(history["value"], "500.00");
+    assert_eq!(history["comparison"]["value"], "500.00");
+    assert_eq!(history["comparison"]["difference"], "0.01");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_last_month_without_an_account_has_no_comparison(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past([None, None, None, None, None, Some(100_000)], true);
+
+    let history = api.history(json!({ "card": known() })).await;
+
+    assert_eq!(history["value"], "1000.00");
+    assert_eq!(history["comparison"], Value::Null);
+    assert_eq!(history["chart"]["notes"], json!(["money_dated_ahead"]));
+    assert_eq!(points(&history)[4..], ["no_account", "1000.00"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_account_of_a_card_is_read_once(pool: PgPool) {
+    let api = api(&pool).await;
+    let other = Uuid::now_v7();
+    api.past(PAST, true);
+    api.world.sources.change(|figures| {
+        figures.accounts.insert(other, 5_000);
+    });
+    let of = |id: Uuid| metric("finance.account_balance", json!({ "account_id": id }));
+    let (one, other) = (of(api.world.account), of(other));
+
+    let sum = card(op("add", &[one.clone(), other.clone(), one, other]));
+    let history = api.history(json!({ "card": sum })).await;
+
+    assert_eq!(history["value"], "2100.00");
+    assert_eq!(points(&history)[5], "4000.00");
+    assert_eq!(history["chart"]["notes"], json!(["money_dated_ahead"]));
+    let calls = api.world.sources.calls();
+    assert_eq!(calls.len(), 4, "{calls:?}");
+
+    let removed = card(of(Uuid::now_v7()));
+    let history = api.history(json!({ "card": removed })).await;
+    assert_eq!(history["state"], "unavailable");
+    assert_eq!(history["reason"]["code"], "not_found");
+    assert_eq!(history["chart"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+    let card = known();
+    api.store(std::slice::from_ref(&card)).await;
+    let kind = CompanyKind::GrainMerchant;
+
+    for body in [json!({ "card": card }), json!({ "card_id": card["id"] })] {
+        for permissions in [&["account:read"][..], &["transaction:read"]] {
+            let member = api.world.member(permissions);
+            let uri = "/dashboard/charts/preview";
+            let body = Some(body.clone());
+            let (status, answer) = api.send(member, kind, Method::POST, uri, body).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["data"]["state"], "no_permission");
+            for hidden in ["value", "unit", "chart", "comparison"] {
+                assert_eq!(answer["data"][hidden], Value::Null, "{hidden}");
+            }
+        }
+    }
+    assert!(api.world.sources.calls().is_empty());
+
+    let reads = async |permissions: &[&str]| {
+        let member = api.world.member(permissions);
+        let uri = "/dashboard/catalog";
+        let (_, body) = api.send(member, kind, Method::GET, uri, None).await;
+        let metrics = body["data"]["metrics"].as_array().unwrap().clone();
+        let reads: Vec<Value> = metrics
+            .iter()
+            .map(|metric| metric["reads"].clone())
+            .collect();
+        json!(reads)
+    };
+    assert_eq!(reads(&["account:read"]).await, json!([["now"]]));
+    assert_eq!(
+        reads(&["account:read", "transaction:read", "board_price:read"]).await,
+        json!([["now", "month_end"], ["now"]])
+    );
+    let member = api.world.member(&["account:read"]);
+    let uri = "/dashboard/values";
+    let (_, values) = api.send(member, kind, Method::GET, uri, None).await;
+    assert_eq!(values["data"]["cards"][0]["value"], "1000.00");
+}
+
+#[sqlx::test(migrations = false)]
+async fn past_months_that_cannot_be_read_leave_the_number_of_today(pool: PgPool) {
+    let api = api(&pool).await;
+    let card = known();
+    api.put(0, std::slice::from_ref(&card)).await;
+    api.world.sources.change(|figures| {
+        figures.failing.insert("account_months");
+    });
+
+    let history = api.history(json!({ "card_id": card["id"] })).await;
+
+    assert_eq!(history["state"], "failed");
+    assert_eq!(history["chart"], Value::Null);
+    assert_eq!(history["comparison"], Value::Null);
+    let values = api.values().await;
+    assert_eq!(values[0]["state"], "ok");
+    assert_eq!(values[0]["value"], "1000.00");
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
+    let api = api(&pool).await;
+    api.past(PAST, false);
+    let message = "Só cards com o saldo das contas mostram os meses passados.";
+    let other = titled("Vencidos", metric("finance.payable_overdue", json!({})));
+    let mixed = card(op("add", &[balance(), used(&other)]));
+    let removed = card(half(&known()));
+    let chart = ready("expected_cash", json!({}));
+    let of_chart = card(half(&chart));
+    let cards = [
+        other.clone(),
+        mixed.clone(),
+        removed.clone(),
+        of_chart.clone(),
+        chart,
+    ];
+    api.store(&cards).await;
+
+    for refusal in [other, mixed, card(numbers(2))] {
+        let answer = api.chart(json!({ "card": refusal })).await;
+        refused(&answer, "card/formula", message);
+    }
+    for id in [&cards[0]["id"], &cards[1]["id"]] {
+        refused(
+            &api.chart(json!({ "card_id": id })).await,
+            "card_id",
+            message,
+        );
+    }
+    for (body, code) in [
+        (json!({ "card_id": removed["id"] }), "card_removed"),
+        (json!({ "card": removed }), "card_removed"),
+        (json!({ "card_id": of_chart["id"] }), "card_not_usable"),
+    ] {
+        let history = api.history(body).await;
+        assert_eq!(history["state"], "unavailable");
+        assert_eq!(history["reason"]["code"], code);
+    }
+    refused(
+        &api.chart(json!({ "card": of_chart })).await,
+        "card/formula",
+        "Contas da Maria mostra mais de um valor. Escolha um card com um valor só.",
+    );
+    let percent = formatted("percent", balance());
+    let (status, body) = api.chart(json!({ "card": percent })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&body, "field"), "card/format");
+    refused(
+        &api.chart(json!({ "card_id": cards[0]["id"], "uses": [known()] }))
+            .await,
+        "uses",
+        "Informe no máximo 23 cards usados, só com um card novo.",
     );
 }

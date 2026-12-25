@@ -56,6 +56,7 @@ fn points(chart: &Chart, key: SeriesKey) -> Vec<&str> {
         .map(|point| match point {
             Ok(value) => value.as_str(),
             Err(Missing::NoAccount) => "no_account",
+            Err(Missing::DivisionByZero) => "division_by_zero",
             Err(Missing::TooLarge) => "too_large",
         })
         .collect()

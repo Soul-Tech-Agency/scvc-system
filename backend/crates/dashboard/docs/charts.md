@@ -44,11 +44,27 @@ Every chart serves both company kinds. `money_dated_ahead` goes on the first, se
 
 ## Answer
 
-- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, or `too_large`, which does not touch the other points.
+- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, or `too_large`, which does not touch the other points. In the history of a number, `division_by_zero` too.
 - Bars: ranked by size without the sign, ties by name. Up to 8; with more, the first 7 and `rest`. `rest` and `total` are summed exactly and rounded once.
 - `empty` when every point is zero or missing. A balance is a value even at zero: the two balance charts are empty only without an account.
 - Any other state than `ok` has no `chart` at all.
 
 ## Route
 
-`POST /dashboard/charts/preview` answers one chart, unsaved (`card`) or stored (`card_id`), with the `version` of the layout it was read from. A number there, or a chart in `POST /dashboard/preview`, is 422, and so is any card in `uses`: a chart uses none, and the field is for the history of a number (G10). Each chart is one evaluation, in its own read-only transaction, and without the permission no transaction is opened.
+`POST /dashboard/charts/preview` answers one chart, unsaved (`card`) or stored (`card_id`), with the `version` of the layout it was read from. A number card there answers its history (below). A chart in `POST /dashboard/preview` is 422, and so is any card in `uses` with a chart: it uses none. Each chart is one evaluation, in its own read-only transaction, and without the permission no transaction is opened.
+
+## History of a number
+
+ADR 0030 D14.5, slice G10, in `application/evaluation/history.rs`. `POST /dashboard/charts/preview` with a number card answers what `/dashboard/preview` does, plus:
+
+- `chart`: columns of the last 6 months, the current one `in_progress`, in one series with key `value`, and at most the note `money_dated_ahead`;
+- `comparison`: `{ month, value, difference }` with the end of last month, or `null` when it has no value. It is never taken as zero. `difference` is today less that month, subtracted exactly and rounded once, in the card's format.
+
+Rules:
+
+- **Which cards:** every figure, those of the cards it uses included, has a value at the end of a month, and there is at least one. Today only `finance.account_balance`; any other is 422 on `card/formula` or `card_id`. The catalog says it in `reads` (`now`, `month_end`). `model` is not checked against this: a save takes any, and the screen offers only those the card can answer.
+- **Permissions:** `account:read` and `transaction:read`, because the difference of two months tells what came in and went out. Without one, the state is `no_permission`, nothing is read and nothing is shown. `GET /dashboard/values` needs only `account:read` and keeps today's number; the same when the past cannot be read (`failed`).
+- **Each month** has the whole formula applied to its balances, with functions and used cards. A month without a balance in any figure, also of a side not chosen or inside `if_error`, is `no_account`. A division by zero or a value too large is of its month only.
+- **The same balance** as `account_balance_by_month`: it is the same query. The current month's point is the balance at its end, and `value` is today's, which counts everything dated ahead: they differ by what is dated after the month, and the note says so. A removed account keeps its balance in the past months of the card of every account; a card of that account is `unavailable`, and a restored one has its months back.
+- **Calls:** two per distinct account (today's and the months'), at most 24, in the charts' caps and log.
+- `uses` works as in `/dashboard/preview`. Nothing is stored.

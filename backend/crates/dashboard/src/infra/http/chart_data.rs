@@ -4,12 +4,13 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::data::{DashboardCardValueData, DashboardGridData};
+use super::data::{DashboardCardInput, DashboardCardValueData, DashboardGridData};
 use crate::application::evaluation::card_value::CardValue;
 use crate::application::evaluation::chart::{
-    Bar, BarName, Chart, ChartValue, Column, Dates, Delay, Drawing, Missing, Note, Rest, Series,
-    SeriesKey, Total,
+    Bar, BarName, Chart, ChartValue, Column, Dates, Delay, Drawing, Drawn, Missing, Note, Rest,
+    Series, SeriesKey, Total,
 };
+use crate::application::evaluation::history::Comparison;
 use crate::application::layout_state::options_state;
 use crate::application::usecases::dashboard::preview_chart::PreviewChartResponse;
 use crate::enterprise::entities::chart_card::{CHART, ChartCard};
@@ -265,7 +266,7 @@ impl From<&Column> for DashboardChartColumnData {
         };
         match *column {
             Column::Month { month, in_progress } => Self {
-                month: Some(format!("{:04}-{:02}", month.year(), month.month())),
+                month: Some(month_text(month)),
                 in_progress: Some(in_progress),
                 ..alone(DashboardChartColumnKindData::Month)
             },
@@ -284,6 +285,18 @@ impl From<&Column> for DashboardChartColumnData {
     }
 }
 
+fn month_text(month: NaiveDate) -> String {
+    format!("{:04}-{:02}", month.year(), month.month())
+}
+
+#[derive(ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub enum DashboardChartPreviewCardInput {
+    Chart(DashboardChartCardInput),
+    Card(DashboardCardInput),
+}
+
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DashboardChartSeriesKeyData {
@@ -296,6 +309,7 @@ pub enum DashboardChartSeriesKeyData {
     Expected,
     Expenses,
     Category,
+    Value,
 }
 
 impl From<SeriesKey> for DashboardChartSeriesKeyData {
@@ -310,6 +324,7 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
             SeriesKey::Expected => Self::Expected,
             SeriesKey::Expenses => Self::Expenses,
             SeriesKey::Category => Self::Category,
+            SeriesKey::Value => Self::Value,
         }
     }
 }
@@ -318,6 +333,7 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
 #[serde(rename_all = "snake_case")]
 pub enum DashboardChartMissingData {
     NoAccount,
+    DivisionByZero,
     TooLarge,
 }
 
@@ -353,6 +369,7 @@ impl From<&Series> for DashboardChartSeriesData {
                 value: None,
                 reason: Some(match missing {
                     Missing::NoAccount => DashboardChartMissingData::NoAccount,
+                    Missing::DivisionByZero => DashboardChartMissingData::DivisionByZero,
                     Missing::TooLarge => DashboardChartMissingData::TooLarge,
                 }),
             },
@@ -526,6 +543,28 @@ impl From<&Chart> for DashboardChartData {
     }
 }
 
+/// The end of last month, in the card's format.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DashboardLastMonthData {
+    #[schema(example = "2026-10", pattern = "^[0-9]{4}-[0-9]{2}$")]
+    month: String,
+    #[schema(example = "110000.00")]
+    value: String,
+    /// Today's value less this one, subtracted exactly and rounded once.
+    #[schema(example = "10000.00")]
+    difference: String,
+}
+
+impl From<&Comparison> for DashboardLastMonthData {
+    fn from(comparison: &Comparison) -> Self {
+        Self {
+            month: month_text(comparison.month),
+            value: comparison.value.clone(),
+            difference: comparison.difference.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardChartValueData {
     #[serde(flatten)]
@@ -533,14 +572,23 @@ pub struct DashboardChartValueData {
     /// `null` in any state but `ok`.
     #[schema(required = true)]
     chart: Option<DashboardChartData>,
+    /// Only of a number card; `null` when the end of last month has no value.
+    #[schema(required = true)]
+    comparison: Option<DashboardLastMonthData>,
 }
 
 impl From<&ChartValue> for DashboardChartValueData {
     fn from(value: &ChartValue) -> Self {
-        match &value.chart {
-            Ok(chart) => Self {
+        match &value.drawn {
+            Ok(Drawn::Chart(chart)) => Self {
                 value: DashboardCardValueData::of_chart(value.id),
                 chart: Some(chart.into()),
+                comparison: None,
+            },
+            Ok(Drawn::History(history)) => Self {
+                value: (&history.today).into(),
+                chart: Some((&history.chart).into()),
+                comparison: history.comparison.as_ref().map(Into::into),
             },
             Err(state) => Self {
                 value: (&CardValue {
@@ -550,6 +598,7 @@ impl From<&ChartValue> for DashboardChartValueData {
                 })
                     .into(),
                 chart: None,
+                comparison: None,
             },
         }
     }
