@@ -72,15 +72,20 @@ export function NameInput({
     close();
   };
 
+  const moveTo = (index: number) => {
+    setActive(index);
+    document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(event);
     if (event.defaultPrevented || !showList) return;
     if (event.key === "ArrowDown" && options.length > 0) {
       event.preventDefault();
-      setActive((index) => (index + 1) % options.length);
+      moveTo((active + 1) % options.length);
     } else if (event.key === "ArrowUp" && options.length > 0) {
       event.preventDefault();
-      setActive((index) => (index <= 0 ? options.length - 1 : index - 1));
+      moveTo(active <= 0 ? options.length - 1 : active - 1);
     } else if (event.key === "Enter" && active >= 0 && options[active] !== undefined) {
       event.preventDefault();
       choose(options[active]);
