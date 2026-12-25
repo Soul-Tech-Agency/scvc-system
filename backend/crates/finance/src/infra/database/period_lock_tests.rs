@@ -1672,3 +1672,37 @@ async fn the_unit_of_work_refuses_a_closed_month_only_on_a_restored_account(pool
     pg.stored("2026-11-05").await;
     assert_eq!(pg.count().await, 2);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_unit_of_work_undoes_on_a_removed_account_only_in_an_open_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let mut in_closed = pg.stored("2026-10-10").await;
+    let mut in_open = pg.stored("2026-11-10").await;
+    pg.raw(
+        "UPDATE finance.accounts SET deleted_at = now() WHERE id = $1",
+        pg.account.id(),
+    )
+    .await
+    .unwrap();
+    in_closed.remove();
+    in_open.remove();
+
+    let refused = pg
+        .commit_transaction(Stored::Changed(in_closed))
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        closed(refused),
+        ClosedPeriod::Month {
+            month: date("2026-10-01")
+        }
+    );
+    assert!(
+        pg.commit_transaction(Stored::Changed(in_open))
+            .await
+            .unwrap()
+    );
+    assert_eq!(pg.count().await, 1);
+}

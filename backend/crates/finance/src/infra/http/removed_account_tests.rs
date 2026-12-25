@@ -307,31 +307,30 @@ async fn a_second_removal_and_a_second_restore_keep_the_month_closed(pool: PgPoo
         .created("/transactions", light(&account, &energy, "2026-03-10"))
         .await;
     let remove = format!("/accounts/{}", id(&account));
-    let recategorize = |version: i64, category: &str| {
+    let recategorize = || {
         (
             Method::PATCH,
             format!("/transactions/{}", id(&entry)),
-            json!({ "version": version, "category_id": category }),
+            json!({ "version": 0, "category_id": fuel }),
         )
     };
     let refused = (StatusCode::UNPROCESSABLE_ENTITY, json!(MONTH_CLOSED));
     let answer = |(status, body): (StatusCode, Value)| (status, body["error"]["message"].clone());
     api.ok(Method::DELETE, &remove, None).await;
     close_march(&api, &pool).await;
-    let (status, body) = send(&api, &recategorize(0, &fuel)).await;
-    assert_eq!(status, StatusCode::OK, "never restored: {body}");
+    assert_eq!(answer(send(&api, &recategorize()).await), refused);
 
     restore(&api, &account).await;
     let first = restored_at(&pool, &account).await.unwrap();
-    assert_eq!(answer(send(&api, &recategorize(1, &energy)).await), refused);
+    assert_eq!(answer(send(&api, &recategorize()).await), refused);
 
     api.ok(Method::DELETE, &remove, None).await;
     assert_eq!(restored_at(&pool, &account).await, Some(first));
-    assert_eq!(answer(send(&api, &recategorize(1, &energy)).await), refused);
+    assert_eq!(answer(send(&api, &recategorize()).await), refused);
 
     restore(&api, &account).await;
     assert!(restored_at(&pool, &account).await.unwrap() > first);
-    assert_eq!(answer(send(&api, &recategorize(1, &energy)).await), refused);
+    assert_eq!(answer(send(&api, &recategorize()).await), refused);
     let undo = (
         Method::DELETE,
         format!("/transactions/{}", id(&entry)),
@@ -367,4 +366,44 @@ async fn the_category_of_a_title_paid_by_a_restored_account_stays_in_a_closed_mo
         (status, code.as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, "period_closed")
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_undoes_entries_only_in_an_open_month(pool: PgPool) {
+    let api = api(&pool).await;
+    let account = cash(&api, "Caixa antigo", 4_000).await;
+    let energy = api.category("Energia").await;
+    let title = api.payable_to_the_supplier().await;
+    let mut undos = Vec::new();
+    for day in ["2026-03-10", "2026-04-10"] {
+        let entry = api
+            .created("/transactions", light(&account, &energy, day))
+            .await;
+        let settlement = api
+            .created(
+                "/settlements",
+                json!({ "title_id": title["id"], "installment_number": 1, "account_id": account["id"], "amount": 1_000, "settled_on": day }),
+            )
+            .await;
+        undos.push([
+            format!("/transactions/{}", id(&entry)),
+            format!("/settlements/{}", id(&settlement)),
+        ]);
+    }
+    api.ok(Method::DELETE, &format!("/accounts/{}", id(&account)), None)
+        .await;
+    close_march(&api, &pool).await;
+    let before = figures(&pool).await;
+
+    for undo in &undos[0] {
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
+        assert_eq!(body["error"]["message"], MONTH_CLOSED, "{undo}");
+    }
+    assert_eq!(figures(&pool).await, before);
+    for undo in &undos[1] {
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        assert!(status.is_success(), "{undo}: {status} {body}");
+    }
+    assert_eq!(figures(&pool).await, (before.0 - 2, before.1 + 2_000));
 }

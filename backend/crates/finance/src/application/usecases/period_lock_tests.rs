@@ -1248,3 +1248,44 @@ async fn a_closed_month_refuses_only_the_restored_account() {
     assert_eq!(locked.commits(), commits);
     locked.register("2026-11-10").await.unwrap();
 }
+
+#[tokio::test]
+async fn a_closed_month_refuses_undoing_an_entry_of_a_removed_account() {
+    let locked = Locked::new();
+    locked.register("2026-10-10").await.unwrap();
+    locked.register("2026-11-10").await.unwrap();
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    locked.kit.store.seed(|state| {
+        state
+            .accounts
+            .iter_mut()
+            .find(|account| account.id() == locked.cash.id())
+            .unwrap()
+            .remove();
+    });
+    let id_on = |day: &str| {
+        locked
+            .kit
+            .store
+            .state()
+            .transactions
+            .iter()
+            .find(|transaction| transaction.occurred_on() == date(day))
+            .unwrap()
+            .id()
+    };
+    let (in_closed, in_open) = (id_on("2026-10-10"), id_on("2026-11-10"));
+    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone());
+
+    let refused = undo
+        .handle(&locked.owner(), RemoveTransactionRequest { id: in_closed })
+        .await;
+
+    assert_eq!(refusal(refused).1, PeriodScope::Month);
+    undo.handle(&locked.owner(), RemoveTransactionRequest { id: in_open })
+        .await
+        .unwrap();
+}

@@ -709,7 +709,7 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
                 state.accounts.iter().any(|account| {
                     account.id() == account_id
                         && account.company_id() == touch.company_id
-                        && account.restored_at().is_some()
+                        && (account.is_removed() || account.restored_at().is_some())
                 })
             })
         })

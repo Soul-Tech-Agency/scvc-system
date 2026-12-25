@@ -99,8 +99,8 @@ pub trait AccountRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
 
-    /// Which of these accounts, live or removed again, were removed and restored at least once.
-    async fn restored_among(
+    /// Which of these accounts are removed, or were removed and restored at least once.
+    async fn ever_removed_among(
         &self,
         company_id: Uuid,
         ids: &[Uuid],

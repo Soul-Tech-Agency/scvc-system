@@ -285,14 +285,15 @@ impl AccountRepository for PgAccountRepository {
         Ok(rows.into_iter().collect())
     }
 
-    async fn restored_among(
+    async fn ever_removed_among(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<Uuid>, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT id FROM finance.accounts
-             WHERE company_id = $1 AND id = ANY($2) AND restored_at IS NOT NULL",
+             WHERE company_id = $1 AND id = ANY($2)
+               AND (deleted_at IS NOT NULL OR restored_at IS NOT NULL)",
         )
         .bind(company_id)
         .bind(ids)

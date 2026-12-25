@@ -173,7 +173,7 @@ impl AccountRepository for FakeFinance {
         Ok(closed)
     }
 
-    async fn restored_among(
+    async fn ever_removed_among(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
@@ -185,7 +185,7 @@ impl AccountRepository for FakeFinance {
             .filter(|account| {
                 account.company_id() == company_id
                     && ids.contains(&account.id())
-                    && account.restored_at().is_some()
+                    && (account.is_removed() || account.restored_at().is_some())
             })
             .map(Account::id)
             .collect())

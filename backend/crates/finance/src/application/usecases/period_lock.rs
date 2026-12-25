@@ -143,8 +143,8 @@ pub async fn closed_months(
 }
 
 /// ADR 0045 D3 layer 1: the first touched (account, month) under its account's closed horizon,
-/// then the first closed month of the company touched on a restored account, read without a lock.
-/// The unit of work checks again under the period keys.
+/// then the first closed month of the company touched on an account removed now or before,
+/// read without a lock. The unit of work checks again under the period keys.
 pub async fn first_closed(
     repositories: &Repositories,
     changes: &Changes,
@@ -185,7 +185,7 @@ pub async fn first_closed(
         }
     }
     let mut locked: Vec<(NaiveDate, Uuid, Uuid)> = Vec::new();
-    let mut on_restored: Vec<(NaiveDate, Uuid)> = Vec::new();
+    let mut on_ever_removed: Vec<(NaiveDate, Uuid)> = Vec::new();
     for (company_id, mut accounts) in by_company {
         accounts.sort();
         accounts.dedup();
@@ -202,19 +202,21 @@ pub async fn first_closed(
                 company_id,
             ))
         }));
-        let restored = repositories
+        let ever_removed = repositories
             .accounts
-            .restored_among(company_id, &accounts)
+            .ever_removed_among(company_id, &accounts)
             .await?;
         let months: Vec<NaiveDate> = touches
             .iter()
             .filter(|touch| {
                 touch.company_id == company_id
-                    && touch.account_id.is_some_and(|id| restored.contains(&id))
+                    && touch
+                        .account_id
+                        .is_some_and(|id| ever_removed.contains(&id))
             })
             .map(|touch| touch.month)
             .collect();
-        on_restored.extend(
+        on_ever_removed.extend(
             closed_months(repositories, company_id, &months)
                 .await?
                 .into_iter()
@@ -227,7 +229,7 @@ pub async fn first_closed(
             ClosedPeriod::Account { account_id, month },
         )));
     }
-    Ok(on_restored
+    Ok(on_ever_removed
         .into_iter()
         .min()
         .map(|(month, company_id)| (company_id, ClosedPeriod::Month { month })))

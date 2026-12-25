@@ -554,7 +554,7 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
              WHERE n.account_id IS NULL OR EXISTS (
                SELECT 1 FROM finance.accounts a
                WHERE a.id = n.account_id AND a.company_id = n.company_id
-                 AND a.restored_at IS NOT NULL)",
+                 AND (a.deleted_at IS NOT NULL OR a.restored_at IS NOT NULL))",
         )
         .bind(
             months

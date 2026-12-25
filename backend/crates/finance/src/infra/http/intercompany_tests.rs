@@ -2959,6 +2959,9 @@ async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_c
         .execute(&pool)
         .await
         .unwrap();
+    let (status, body) = api.reverse(api.farm, Who::Owner, &past["id"]).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "removed: {body}");
+    assert_eq!(code(&body), "period_closed");
     let listed = api.read(api.farm, "/accounts/removed").await;
     let (status, body) = api
         .call(
