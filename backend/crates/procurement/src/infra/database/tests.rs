@@ -1708,7 +1708,10 @@ async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
 
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
     let lines: Vec<&str> = requests.lines().collect();
-    assert!(lines[0].ends_with(";Marcada em;Id da tarefa"), "{requests}");
+    assert!(
+        lines[0].ends_with(";Escolhida em;Id da tarefa"),
+        "{requests}"
+    );
     assert!(lines[1].ends_with(&format!(";{task_id}")), "{requests}");
     let task_column = lines[0].split(';').position(|name| name == "Id da tarefa");
     let without_task: Vec<&str> = lines[2].split(';').collect();

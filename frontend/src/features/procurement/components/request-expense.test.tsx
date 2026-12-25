@@ -158,7 +158,7 @@ describe("the expense of a request", () => {
     expect(await screen.findByRole("menuitem", { name: "Lançar despesa" })).toHaveAttribute("href", "/financeiro/contas-a-pagar/nova?pedido=r1");
     await userEvent.keyboard("{Escape}");
 
-    expect(screen.getByText("1 pedido comprado ainda falta lançar como despesa.")).toBeInTheDocument();
+    expect(screen.getByText("Falta lançar a despesa de 1 pedido comprado.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ver pedidos" }));
     await waitFor(() => expect(recorded.queries.at(-1)?.get("pending_expense")).toBe("true"));
     expect(recorded.queries.at(-1)?.get("status")).toBeNull();

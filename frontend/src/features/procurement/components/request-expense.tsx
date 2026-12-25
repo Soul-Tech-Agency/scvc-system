@@ -44,7 +44,7 @@ export function ExpenseLine({ request }: { request: PurchaseRequest }) {
 
 function pendingLines(request: PurchaseRequest): string[] {
   if (request.expense?.recorded === false) {
-    return ["A conta a pagar foi removida, ou a compra de insumos foi cancelada. O pedido voltou a faltar lançar."];
+    return ["A conta a pagar foi removida, ou a compra de insumos foi cancelada. Falta lançar a despesa de novo."];
   }
   return [
     request.choice

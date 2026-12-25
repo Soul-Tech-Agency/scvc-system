@@ -458,7 +458,7 @@ function QuoteForm({ request, quote, changes, marked, task, onUnanswered, onDone
       <PriceField
         control={form.control}
         name="product_unit_price"
-        label={task ? "Preço por unidade" : "Preço do produto"}
+        label="Preço por unidade"
         unit={unit}
         totalId={totalId}
         note={priced ? blankNote(quote?.product_unit_price, product) : undefined}

@@ -70,7 +70,7 @@ function MarkForm({ request, quote, changes, onDone, onClose, onRefresh }: Props
           <FormField
             control={form.control}
             name="reason"
-            label="Por que não é o menor preço?"
+            label="Por que não escolheu o menor preço?"
             optional
             render={({ field, controlProps }) => (
               <Textarea
@@ -130,7 +130,7 @@ export function MarkDialog({
         onSubmit={(event: FormEvent) => event.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>{quote ? `Escolher a ${quote.store_name}?` : ""}</DialogTitle>
+          <DialogTitle>{quote ? `Escolher ${quote.store_name}?` : ""}</DialogTitle>
           <DialogDescription>{requestSummary(request)}</DialogDescription>
         </DialogHeader>
         {open && quote ? (

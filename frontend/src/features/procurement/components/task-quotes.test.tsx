@@ -86,7 +86,7 @@ describe("TaskQuotes", () => {
       }),
     );
     const { onChange } = renderQuotes({ responsible: true });
-    await userEvent.click(await screen.findByRole("button", { name: "Escolher a Loja A" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Escolher Loja A" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Escolher esta" }));
 
     expect(await screen.findByText("Escolhida: Loja A, R$ 2.080,00 · R$ 280,00 a mais que o menor preço.")).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe("TaskQuotes", () => {
     expect(onChange).toHaveBeenLastCalledWith({ nextStep: true });
     const dialog = within(await screen.findByRole("dialog", { name: "Marcar compra na Loja A?" }));
     expect(dialog.getByText("Há uma mais barata: Loja B, Modelo 2, R$ 1.800,00.")).toBeInTheDocument();
-    expect(dialog.getByRole("textbox", { name: "Por que não é o menor preço?" })).toHaveValue("Entrega antes");
+    expect(dialog.getByRole("textbox", { name: "Por que não escolheu o menor preço?" })).toHaveValue("Entrega antes");
     await waitFor(() => expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana"));
     await userEvent.click(dialog.getByRole("button", { name: "Marcar compra" }));
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada."));

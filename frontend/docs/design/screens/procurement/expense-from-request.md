@@ -88,7 +88,7 @@ The API checks again when the form is saved (AC-23).
 | Field | What it receives |
 |---|---|
 | Descrição | "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
-| Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
+| Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
 | Categoria | empty, required |
 | Valor total | R$ 410,00; editable (the expense may differ from the quote: AC-22) |
 | Parcelas | one parcela due on the purchase date (14/10/2026), the whole total; the generator's "A partir de" is the same date. A past date is allowed (6.14) |

@@ -72,8 +72,8 @@ describe("procurement dialogs, accessibility", () => {
   });
 
   it("face Escolher loja (cheapest) has no serious axe violation and focuses the confirm button", async () => {
-    await openOnPage(quoting(), true, "Escolher a Loja B");
-    const dialog = await expectDialogClean("Escolher a Loja B?");
+    await openOnPage(quoting(), true, "Escolher Loja B");
+    const dialog = await expectDialogClean("Escolher Loja B?");
     expect(within(dialog).getByRole("button", { name: "Escolher loja" })).toHaveFocus();
     expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
   });
@@ -205,8 +205,8 @@ describe("procurement dialogs, accessibility", () => {
   it("chooses a store with its reason and no purchase fields (AC-9)", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     const recorded = servePost("choose", quoting({ status: "awaiting_approval", choice: aChoice() }));
-    const user = await openOnPage(quoting(), true, "Escolher a Loja C");
-    const dialog = await screen.findByRole("dialog", { name: "Escolher a Loja C?" });
+    const user = await openOnPage(quoting(), true, "Escolher Loja C");
+    const dialog = await screen.findByRole("dialog", { name: "Escolher Loja C?" });
     await user.type(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" }), "Entrega no mesmo dia");
     await user.click(within(dialog).getByRole("button", { name: "Escolher loja" }));
     await waitFor(() => expect(recorded.bodies[0]).toEqual({ quote_id: "quote-c", reason: "Entrega no mesmo dia", version: 3 }));

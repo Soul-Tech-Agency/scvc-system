@@ -71,7 +71,7 @@ describe("PayableCreateView", () => {
     const description = "Pedido 020/2026: 8 Unidade Câmera externa, Modelo 1";
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue(description);
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.080,00");
-    expect(screen.getByText("Na compra, a loja foi «Loja A». Procure o fornecedor com esse nome ou cadastre um novo.")).toBeInTheDocument();
+    expect(screen.getByText("Na compra, a loja foi “Loja A”. Procure o fornecedor com esse nome ou cadastre um novo.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Registrar e cadastrar outra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
 
@@ -198,7 +198,7 @@ describe("PayableCreateView", () => {
     expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("9.999,00");
-    expect(screen.getByText(/a loja foi «Loja B»/)).toBeInTheDocument();
+    expect(screen.getByText(/a loja foi “Loja B”/)).toBeInTheDocument();
     await userEvent.click(submit());
     expect(await screen.findByText("Escolha o parceiro.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
