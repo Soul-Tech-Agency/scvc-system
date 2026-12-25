@@ -650,7 +650,7 @@ function TicketsList() {
         }
         actions={
           canCreateManual ? (
-            <Button asChild className="max-md:h-11 max-md:w-full">
+            <Button asChild className="max-md:w-full">
               <Link href={NEW_MANUAL_TICKET_PATH}>
                 <Plus aria-hidden="true" />
                 {NEW_MANUAL_TICKET_LABEL}

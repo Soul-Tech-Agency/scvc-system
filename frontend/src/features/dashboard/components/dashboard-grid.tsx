@@ -25,7 +25,7 @@ export function DashboardGridSkeleton() {
   return (
     <div role="status" aria-label={PANEL.loading} className={GRID}>
       {Array.from({ length: SKELETON_CARDS }, (_, index) => (
-        <div key={index} className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+        <div key={index} className="flex flex-col gap-4 surface p-4">
           <Skeleton className="h-5 w-32 motion-reduce:animate-none" />
           <Skeleton className="h-9 w-40 max-w-full motion-reduce:animate-none" />
         </div>

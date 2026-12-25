@@ -25,7 +25,7 @@ export function CardFrame({
   const titleId = cardTitleId(id);
   return (
     <section aria-labelledby={titleId} aria-busy={busy || undefined} className={cn("min-w-0", className)}>
-      <CardBox size="sm" className="h-full border shadow-none ring-0">
+      <CardBox size="sm" className="h-full">
         <CardHeader>
           <h3
             id={titleId}

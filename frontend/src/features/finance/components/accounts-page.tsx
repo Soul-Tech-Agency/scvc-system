@@ -176,7 +176,7 @@ function AccountsList() {
           isOwner || canCreate || canRestore ? (
             <>
               {canRestore ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Button asChild variant="outline" className="max-sm:w-full">
                   <Link href={FINANCE_PATHS.removedAccounts}>
                     <Archive aria-hidden="true" data-icon="inline-start" />
                     {REMOVED_ACCOUNTS_TEXTS.title}
@@ -184,7 +184,7 @@ function AccountsList() {
                 </Button>
               ) : null}
               {isOwner ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Button asChild variant="outline" className="max-sm:w-full">
                   <Link href={SHARED_ACCOUNTS_PATH}>
                     <Building2 aria-hidden="true" data-icon="inline-start" />
                     {SHARED_ACCOUNTS_TEXTS.entry}
@@ -192,7 +192,7 @@ function AccountsList() {
                 </Button>
               ) : null}
               {canCreate ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Button asChild variant="outline" className="max-sm:w-full">
                   <Link href={FINANCE_PATHS.newCard}>
                     <CreditCard aria-hidden="true" data-icon="inline-start" />
                     {CARD_TEXTS.new}

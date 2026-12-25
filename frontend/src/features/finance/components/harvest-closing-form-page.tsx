@@ -824,7 +824,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     );
   } else if (isNotFound(preview.error)) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Sprout}
           title={HARVEST_CLOSING_FORM_TEXTS.notFoundTitle}
@@ -841,7 +841,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     content = <AlreadyClosed message={preview.error.message} harvestId={harvestId} />;
   } else if (data?.products.length === 0) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Sprout}
           title={HARVEST_CLOSING_FORM_TEXTS.emptyTitle}
