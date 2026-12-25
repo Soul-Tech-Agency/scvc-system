@@ -106,7 +106,8 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
 ## By hand only (`e2e-real-backend.yml`)
 
 - **The real-backend specs** (`frontend/e2e/real-backend*.spec.ts`, `desktop` project) in 4 shards, each with its own Postgres 16, the API built from the same commit (it runs the migrations when it starts) and the production build of the web. `workflow_dispatch` only: `gh workflow run e2e-real-backend.yml --ref <branch>`, once the file is on `main`.
-- One worker per shard: the API allows 20 authentication requests a minute per address.
+- One worker per shard: the API allows 20 authentication requests a minute per address, and `waitForAuthLimit` (`frontend/e2e/support/real-backend.ts`) reads the API's log and waits when a test would pass it.
+- `real-backend-employee-salary.spec.ts` is dated for November 2026: its job runs with the runner's clock set to 2026-11-05.
 - No secret: the API's keys are made in the job, and the people and companies are invented. When a shard fails, the Playwright report and the API's log are kept for 14 days, after a step checks that the API's keys are in neither. The log has the one-time codes of the invented people of a database that no longer exists.
 
 ## Not run in CI
