@@ -28,7 +28,7 @@ const errorOf = (text: FormulaText) => {
   return parsed.ok ? null : parsed.error;
 };
 
-const notHere = (symbol: string) => `Não dá para usar "${symbol}" aqui. Faça a conta com + - * / e parênteses.`;
+const SEPARATOR = 'Use ";" só entre as partes de uma função, como em SOMA(1;2).';
 const COMPARISON = "Uma comparação só pode ser a primeira parte de SE, como em SE(5>3;1;0).";
 const CONDITION = "SE começa com uma comparação entre dois números, como 5>3.";
 const PLACES = "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.";
@@ -52,6 +52,7 @@ describe("parseFormula", () => {
     ["=1+(2+3)", op("add", n("1"), op("add", n("2"), n("3")))],
     ["2+3", op("add", n("2"), n("3"))],
     [" = 2\u00a0+\n3 ", op("add", n("2"), n("3"))],
+    ["=5–3", op("sub", n("5"), n("3"))],
     ["=6×2÷3−1", op("sub", op("div", op("mul", n("6"), n("2")), n("3")), n("1"))],
     ["=0,10", n("0.10")],
     ["=1234567890123,123456", n("1234567890123.123456")],
@@ -116,12 +117,12 @@ describe("parseFormula", () => {
     ["decimal places that are not one digit", "=ARRED(2;02)", PLACES, 9, 11],
     ["decimal places from a calculation", "=ARRED(2;1+1)", PLACES, 9, 12],
     ["ARRED without its places", "=ARRED(2)", "Escreva ARRED assim: ARRED(número;casas decimais, de 0 a 6).", 1, 6],
-    ["a separator in parentheses inside a function", "=SOMA((1;2);3)", notHere(";"), 8, 9],
+    ["a separator in parentheses inside a function", "=SOMA((1;2);3)", SEPARATOR, 8, 9],
     ["a function in a longer name", "=x soma(1;2)", 'Não conheço "x soma". Escolha um nome da lista.', 1, 7],
     ["a figure of the current harvest without its type in a function", ["=ABS(", SOY, ")"], "Escolha o tipo de safra para Soja.", 5, 6],
     ["the 13th number, the places included", `=ARRED(${Array(12).fill("1").join("+")};2)`, TOO_MANY, 31, 32],
     ["a comparison", "=2>=3", COMPARISON, 2, 4],
-    ["a separator", "=(1;2)", notHere(";"), 3, 4],
+    ["a separator", "=(1;2)", SEPARATOR, 3, 4],
     ["a second equals sign", "=2=3", COMPARISON, 2, 3],
     ["an invalid due date", ["=2*", { ...RECEIVABLE, params: { due_until: "31/02/2026" } } as MetricLeaf], "Data inválida. Use dd/mm/aaaa.", 3, 4],
     ["another card", "=[Card: Caixa projetado]/2", "Ainda não dá para usar outro card na conta.", 1, 24],

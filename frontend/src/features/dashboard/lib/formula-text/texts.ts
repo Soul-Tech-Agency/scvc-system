@@ -12,7 +12,7 @@ export const FORMULA_ERRORS = {
   condition: "SE começa com uma comparação entre dois números, como 5>3.",
   comparisonOutside: "Uma comparação só pode ser a primeira parte de SE, como em SE(5>3;1;0).",
   places: "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.",
-  notHere: (symbol: string) => `Não dá para usar "${symbol}" aqui. Faça a conta com + - * / e parênteses.`,
+  separatorOutside: 'Use ";" só entre as partes de uma função, como em SOMA(1;2).',
   dot: "Use vírgula para as casas decimais e não use ponto.",
   percent: (typed: string, decimal: string) => `Escreva ${decimal} no lugar de ${typed}%.`,
   tooDeep:

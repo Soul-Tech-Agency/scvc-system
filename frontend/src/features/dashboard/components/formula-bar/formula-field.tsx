@@ -186,6 +186,9 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
       attributes: () => {
         const attributes: Record<string, string> = {
           class: "min-h-7 whitespace-pre-wrap break-words outline-none",
+          autocapitalize: "off",
+          autocorrect: "off",
+          spellcheck: "false",
         };
         for (const [name, value] of Object.entries(props.current.attributes)) if (value) attributes[name] = value;
         return attributes;

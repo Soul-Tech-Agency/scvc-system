@@ -15,12 +15,13 @@ export type Token = Place & { text: string } & (
 
 export const FIGURE_CHARACTER = "\uFFFC";
 const TOKEN =
-  /\s+|([\d.,]+)|(\[[^[\]\uFFFC]*\]?)|(\p{L}[\p{L}\p{M}\p{N}_]*(?:[ \u00a0]+\p{L}[\p{L}\p{M}\p{N}_]*)*)|([-−+*×/÷])|(\()|(\))|(<=|>=|<>|[<>=])|(;)|([^])/gu;
+  /\s+|([\d.,]+)|(\[[^[\]\uFFFC]*\]?)|(\p{L}[\p{L}\p{M}\p{N}_]*(?:[ \u00a0]+\p{L}[\p{L}\p{M}\p{N}_]*)*)|([-−–+*×/÷])|(\()|(\))|(<=|>=|<>|[<>=])|(;)|([^])/gu;
 const KINDS = ["number", "name", "word", "operator", "open", "close", "comparison", "separator", "symbol"] as const;
 const OPERATORS: Record<string, Operation> = {
   "+": "add",
   "-": "sub",
   "−": "sub",
+  "–": "sub",
   "*": "mul",
   "×": "mul",
   "/": "div",

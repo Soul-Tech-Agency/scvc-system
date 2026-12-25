@@ -243,6 +243,21 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
             />
           </div>
           {call ? <FunctionHint call={call} /> : null}
+          {message ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <FieldErrorMessage id={errorId} message={message} />
+              {error ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0 max-md:min-h-11"
+                  onClick={() => field.current?.goTo(error.end)}
+                >
+                  {FORMULA_BAR.goToError}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {menu ? (
             <SuggestionList
               id={listId}
@@ -254,21 +269,6 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
             />
           ) : null}
         </div>
-        {message ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <FieldErrorMessage id={errorId} message={message} />
-            {error ? (
-              <Button
-                type="button"
-                variant="link"
-                className="h-auto p-0 max-md:min-h-11"
-                onClick={() => field.current?.goTo(error.end)}
-              >
-                {FORMULA_BAR.goToError}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
             ref={listButton}

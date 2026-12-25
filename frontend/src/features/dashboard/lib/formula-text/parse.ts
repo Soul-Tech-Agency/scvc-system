@@ -199,7 +199,7 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     const value = readValue();
     const next = tokens[position];
     if (!next || next.kind === "operator" || next.kind === "close") return value;
-    if (next.kind === "separator") return isArgument ? value : fail(FORMULA_ERRORS.notHere(next.text), next);
+    if (next.kind === "separator") return isArgument ? value : fail(FORMULA_ERRORS.separatorOutside, next);
     if (next.kind === "comparison") return mayCompare ? value : fail(FORMULA_ERRORS.comparisonOutside, next);
     if (next.kind === "symbol") fail(FORMULA_ERRORS.unknown(next.text), next);
     return fail(FORMULA_ERRORS.missingOperation, next);
