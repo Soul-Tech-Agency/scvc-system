@@ -6,21 +6,26 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices` | `finance` |
-| `StockFigures` | `stock`, `negative_balances`, `third_party_grain` | `inventory` |
-| `HarvestCalendar` | `harvests`, `harvests_in_progress` | `inventory` |
+| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
+| `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
+| `WeighingFigures` | `weighed_by_month`, for the charts | `weighing` |
+| `FieldFigures` | `harvested_by_month`, `planting_costs`, `planting_yields`, for the charts | `farming` |
+| `StockFigures` | `stock`, `negative_balances`, `third_party_grain`; for the charts, `own_stock_by_month`, `third_party_stock_by_month`, `grain_stock`, `losses_by_month`, `reversed_movements` | `inventory` |
+| `HarvestCalendar` | `harvests`, `harvests_in_progress`; for the charts, `harvests_of_crop`, with the removed ones | `inventory` |
 | `ProductCatalog` | `products`, `grain_products` | `inventory` |
-| `CatalogOptions` | `accounts`, `products`, `harvests` | `finance` and `inventory`, on the pool |
+| `CatalogOptions` | `accounts`, `categories`, `products`, `harvests` | `finance` and `inventory`, on the pool |
 
 What an implementation must keep:
 
 - One SQL statement per method, inside the session's `REPEATABLE READ READ ONLY` transaction, with a savepoint and a local `statement_timeout` of `SourceCall::time_limit`. A failed call leaves the session usable.
-- Every method filters `SourceCall::company_id`. Removed products and harvests are not returned, with one exception: `third_party_grain` keeps a removed grain product that still has a balance above zero, as the receiving capacity route does. `account_balance` answers `None` for an account that is not in the company.
+- Every method filters `SourceCall::company_id`. Removed products and harvests are not returned, except by `harvests_of_crop`, and with one more exception: `third_party_grain` keeps a removed grain product that still has a balance above zero, as the receiving capacity route does. `account_balance` answers `None` for an account that is not in the company.
 - Money is in cents and quantities in the smallest unit (grams, milliliters, units). A product or harvest missing from a map is zero, except in `board_prices` and `per_product`, where it means no board price.
 - `Product::crop` is present only for the grain category.
 - `receiving_capacity` receives the answer of `third_party_grain`, because `finance` does not read `inventory`'s tables; that answer has one line per product and owner, adding only the balances above zero of every harvest and of no harvest. The filter comes before the sum, so a negative balance never reduces a positive one. It includes every owner: `finance` is the one that leaves out the sócios and the service clients.
 - `open_contracts` and `positions` take every harvest of the evaluation at once and answer by harvest, then by product. A harvest missing from the answer has no figure.
 - `shareholder_ids` answers the company's sócios. `stock` with `ThirdParties` receives them as the owners to leave out, in the same statement as the sum; with `Company` it receives none.
+- A chart's method answers its whole window (`MonthWindow`, from the first day of a month up to the first day of another, not included) in one statement. A month missing from the answer is zero, or has no balance. `account_months` answers `None` for a chosen account that is removed or not in the company, and `category_by_month` for a category removed, inter-company or not in the company.
+- `CategoryAmount::payroll` marks what is payroll, whatever the category, and `outside` a category the expense report leaves out. `finance` checks no permission: this module drops the payroll.
 - `Traded::priced_value` and `priced_quantity` cover only what has a price, without rounding.
 
 ## Public queries
@@ -53,11 +58,11 @@ Accepted case: when a save already authorized finishes after `MemberRemoved` was
 
 | Action | When |
 |---|---|
-| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` and each stored `/cards/{i}/grid`, `model` and `phone` in `personal_fields`, and the dashboard and the member as subjects |
+| `dashboard.dashboard.update`, `.reset`, `.suggest` | each write, with the cards before and after, `/cards/{i}/title` and each `/cards/{i}/grid`, `model` or `phone` that is stored but not accepted in `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.dashboard.delete` | `MemberRemoved` deleted a dashboard, by `System`: the cards in `before`, the same `personal_fields`, and the dashboard and the member as subjects |
 | `dashboard.user_purged`, `dashboard.company_purged` | a purge that deleted something, with the count only |
 
-The three fields of a later version (`layout-and-formula.md`) are personal because this build does not check what is in them. An unsupported card is recorded as it is stored and is personal whole (`/cards/{i}`), since this build cannot tell what in it the member wrote; so is every field of a layout that cannot be read. Reads are not audited.
+A place, a model and an order this build accepts (`layout-and-formula.md`) are not personal, nor are a chart's id and options. One of the three kept without being accepted is, because nothing checks what is in it. An unsupported card is recorded as it is stored and is personal whole (`/cards/{i}`), since this build cannot tell what in it the member wrote (a chart with `series` is one of them, so its labels are covered; the build that reads `series` replaces that by `/cards/{i}/title` and each `/cards/{i}/series/{j}/label`); so is every field of a layout that cannot be read. Reads are not audited.
 
 ## Tables
 

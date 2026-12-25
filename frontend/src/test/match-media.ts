@@ -1,9 +1,10 @@
 function matchesWidth(query: string, width: number): boolean {
-  const conditions = [...query.matchAll(/\((min|max)-width:\s*(\d+)px\)/g)];
+  const conditions = [...query.matchAll(/\((min|max)-width:\s*(\d+)(px|rem)\)/g)];
   if (conditions.length === 0) return false;
-  return conditions.every(([, bound, value]) =>
-    bound === "min" ? width >= Number(value) : width <= Number(value),
-  );
+  return conditions.every(([, bound, value, unit]) => {
+    const limit = Number(value) * (unit === "rem" ? 16 : 1);
+    return bound === "min" ? width >= limit : width <= limit;
+  });
 }
 
 let coarsePointer = false;
@@ -25,8 +26,8 @@ export function installMatchMedia(): void {
       matches: matchesQuery(query),
       media: query,
       onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
+      addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => window.addEventListener("resize", listener),
+      removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => window.removeEventListener("resize", listener),
       addListener: () => undefined,
       removeListener: () => undefined,
       dispatchEvent: () => false,

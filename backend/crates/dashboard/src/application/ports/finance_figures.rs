@@ -1,12 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use super::evaluation_sources::SourceCall;
 use super::stock_figures::ThirdPartyGrain;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TitlesTotals {
@@ -35,6 +36,27 @@ pub struct Position {
     pub sold: Traded,
 }
 
+/// The grams withdrawn in a month. Those of one withdrawal undone come with its movement: only the
+/// stock says whether the grain came back or just the charge was canceled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawnMonth {
+    pub month: NaiveDate,
+    pub undone_movement: Option<Uuid>,
+    pub quantity: i128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonthAmount {
+    pub month: NaiveDate,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TradesOfMonth {
+    pub month: NaiveDate,
+    pub trades: Position,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReceivingCapacity {
     pub total: Option<i128>,
@@ -42,7 +64,86 @@ pub struct ReceivingCapacity {
     pub missing_board_prices: Vec<Uuid>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccountMonth {
+    pub month: NaiveDate,
+    pub money_in: i128,
+    pub money_out: i128,
+    pub balance: Option<i128>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountMonths {
+    pub months: Vec<AccountMonth>,
+    pub dated_ahead: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountBalance {
+    pub id: Uuid,
+    pub name: String,
+    pub balance: i128,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenSchedule {
+    pub overdue_to_30_days: i128,
+    pub overdue_31_to_60_days: i128,
+    pub overdue_61_to_90_days: i128,
+    pub overdue_over_90_days: i128,
+    pub by_month: BTreeMap<NaiveDate, i128>,
+    pub later: i128,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenByDue {
+    pub receivable: OpenSchedule,
+    pub payable: OpenSchedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryKind {
+    Income,
+    Expense,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CategoryAmount {
+    pub month: NaiveDate,
+    pub payroll: bool,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryMonths {
+    pub id: Uuid,
+    pub name: String,
+    pub is_payroll: bool,
+    pub outside: bool,
+    pub amounts: Vec<CategoryAmount>,
+}
+
 pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
+
+/// `partner_id` is `None` for what has no partner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerAmount {
+    pub partner_id: Option<Uuid>,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryOpen {
+    pub id: Uuid,
+    pub name: String,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenSide {
+    ToReceive,
+    ToPay,
+}
 
 #[async_trait]
 pub trait FinanceFigures: Send {
@@ -88,4 +189,108 @@ pub trait FinanceFigures: Send {
         call: SourceCall,
         product_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i64>, UseCaseError>;
+
+    async fn account_months(
+        &mut self,
+        call: SourceCall,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, UseCaseError>;
+
+    async fn account_balances(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<AccountBalance>, UseCaseError>;
+
+    async fn open_by_due(
+        &mut self,
+        call: SourceCall,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<OpenByDue, UseCaseError>;
+
+    async fn categories_by_month(
+        &mut self,
+        call: SourceCall,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, UseCaseError>;
+
+    async fn category_by_month(
+        &mut self,
+        call: SourceCall,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, UseCaseError>;
+
+    async fn paid_by_partner(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    async fn open_by_partner(
+        &mut self,
+        call: SourceCall,
+        side: OpenSide,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    async fn payable_by_category(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<CategoryOpen>, UseCaseError>;
+
+    async fn trades_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, UseCaseError>;
+
+    /// The price in effect just before each of `ends`, in their order, and never one that starts
+    /// after the evaluation.
+    async fn board_prices_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<Option<i64>>, UseCaseError>;
+
+    /// The grams bought of a product from each producer.
+    async fn bought_by_producer(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    /// The grams sold of a product to each buyer; `None` has the sales without one.
+    async fn sold_by_buyer(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    async fn input_purchases_by_month(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError>;
+
+    /// The cents of the expenses of each plantio that has one.
+    async fn planting_expenses(
+        &mut self,
+        call: SourceCall,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
+
+    async fn withdrawn_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, UseCaseError>;
 }

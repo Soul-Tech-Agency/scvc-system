@@ -1,9 +1,11 @@
-import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 
+import type { ChartAnswer, ReadyChart } from "./chart-types";
 import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
@@ -57,10 +59,65 @@ async function fetchCatalog(companyId: CompanyId, signal?: AbortSignal): Promise
 
 async function previewCard(
   companyId: CompanyId,
-  body: { card: Card } | { card_id: string },
+  body: { card: Card; uses?: Card[] } | { card_id: string },
   signal?: AbortSignal,
 ): Promise<CardValue> {
   return dataOf(await api.POST("/dashboard/preview", { body, signal, headers: companyHeaders(companyId) })).data;
+}
+
+async function previewChart(
+  companyId: CompanyId,
+  body: components["schemas"]["DashboardChartPreviewInput"],
+  signal?: AbortSignal,
+): Promise<ChartAnswer> {
+  return dataOf(await api.POST("/dashboard/charts/preview", { body, signal, headers: companyHeaders(companyId) }));
+}
+
+export type ChartRequest = { key: string; cardId: string; isHistory: boolean; content: unknown; preview?: ReadyChart };
+
+export function useChartQueries(requests: readonly ChartRequest[], layoutVersion: number) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: requests.map(({ cardId, content, preview }) => ({
+      queryKey: preview
+        ? [...dashboardKeys.chartPreview(companyId, preview), cardId]
+        : dashboardKeys.chart(companyId, cardId, content),
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const answer = await previewChart(
+          companyId,
+          preview
+            ? { card: { id: cardId, kind: "chart", title: PREVIEW_TITLE, width: 2, ready: preview } }
+            : { card_id: cardId },
+          signal,
+        );
+        return { ...answer, isAhead: !preview && answer.meta.version > layoutVersion };
+      },
+      enabled: false,
+      staleTime: 0,
+      ...(preview ? { gcTime: 0 } : {}),
+      ...evaluation,
+      ...readOnce,
+    })),
+  });
+}
+
+export function useChartPreview(ready: ReadyChart | null) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: dashboardKeys.chartPreview(companyId, ready),
+    queryFn: ready
+      ? ({ signal }) =>
+          previewChart(
+            companyId,
+            { card: { id: PREVIEW_CARD_ID, kind: "chart", title: PREVIEW_TITLE, width: 2, ready } },
+            signal,
+          )
+      : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    ...evaluation,
+    ...readOnce,
+  });
 }
 
 export function useDashboard() {
@@ -95,31 +152,44 @@ export function useCatalog(enabled = true) {
   });
 }
 
-export function usePreview(formula: Formula | null, format: CardFormat) {
+function previewInput({ id, format, formula }: Pick<Card, "id" | "format" | "formula">): Card {
+  return { id, kind: "number", title: PREVIEW_TITLE, width: 1, format, formula };
+}
+
+const previewOptions = { staleTime: 0, gcTime: 0, ...evaluation, ...readOnce } as const;
+
+export function usePreview(formula: Formula | null, format: CardFormat, uses: Card[] = [], cardId = PREVIEW_CARD_ID) {
   const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.preview(companyId, formula, format),
+    queryKey: dashboardKeys.preview(companyId, formula, format, uses),
     queryFn: ({ signal }) =>
       previewCard(
         companyId,
         {
-          card: {
-            id: PREVIEW_CARD_ID,
-            kind: "number",
-            title: PREVIEW_TITLE,
-            width: 1,
-            format,
-            formula: formula as Formula,
-          },
+          card: previewInput({ id: cardId, format, formula: formula as Formula }),
+          ...(uses.length > 0 ? { uses } : {}),
         },
         signal,
       ),
     enabled: formula !== null,
-    staleTime: 0,
-    gcTime: 0,
     placeholderData: keepPreviousData,
-    ...evaluation,
-    ...readOnce,
+    ...previewOptions,
+  });
+}
+
+export function usePreviews(asked: readonly { card: Card; uses: readonly Card[]; enabled: boolean }[]) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: asked.map(({ card, uses, enabled }) => {
+      const used = uses.map(previewInput);
+      return {
+        queryKey: [...dashboardKeys.preview(companyId, card.formula, card.format, used), card.id],
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          previewCard(companyId, { card: previewInput(card), ...(used.length > 0 ? { uses: used } : {}) }, signal),
+        enabled,
+        ...previewOptions,
+      };
+    }),
   });
 }
 

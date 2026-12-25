@@ -74,7 +74,7 @@ One row per member and company (Q-1, Q-8): `dashboard.dashboards (company_id, us
 **Formula** (a tree, not a text to parse; the editor builds it with chips):
 - leaf `{ "metric": "<id>", "params": { … } }` (D3) or `{ "const": "<decimal>" }` (up to 13 integer digits and 6 decimals, sign allowed);
 - node `{ "op": "add" | "sub" | "mul" | "div", "args": [a, b] }` (`add` and `mul` take 2 to 8 args);
-- at most **12 leaves** per formula and a depth of at most **12**, counting the leaf (Delta 4; it was "depth 5"). Every node takes 2 or more args, so any tree with 12 leaves meets the depth limit. The depth check stays as a guard, enforced while parsing, before recursion goes deeper. The editor's **5 levels of groups** (`frontend/docs/design/screens/dashboard/formula-builder.md`) is a screen limit, not an API rule: one group level becomes up to four nodes (`sub` → `add` → `div` → `mul`), so a tree depth of 5 would refuse formulas the editor allows. Anything else: 422 `invalid` with the card's index and `field` (`cards/3/formula`). **Delta 6:** the tree stays; the screen writes it from typed text (D14.2), functions and the reference to a card are new nodes (D14.3, D14.4), and the depth goes to 24.
+- at most **12 leaves** per formula and a depth of at most **12**, counting the leaf (Delta 4; it was "depth 5"). Every node takes 2 or more args, so any tree with 12 leaves meets the depth limit. The depth check stays as a guard, enforced while parsing, before recursion goes deeper. A tree depth of 5 would refuse formulas the editor allows: one pair of parentheses becomes up to four nodes (`sub` → `add` → `div` → `mul`). The screen has no limit of its own on parentheses since the typed formula (`frontend/docs/design/screens/dashboard/formula-bar.md`). Anything else: 422 `invalid` with the card's index and `field` (`cards/3/formula`). **Delta 6:** the tree stays; the screen writes it from typed text (D14.2), functions and the reference to a card are new nodes (D14.3, D14.4), and the depth goes to 24.
 
 **Version** (Alicerce N1): the row has `version` (starts at 1, +1 on every write, the reset included). `PUT` carries the `version` it read; a stale one is 409 `conflict` ("O dashboard foi alterado em outra tela. Recarregue para ver a versão atual."). A member with no row reads `{ version: 0, cards: [] }`; the first `PUT` must send `version: 0`. The reset (`DELETE`) keeps the row with `cards: []` and a new version, and **`GET` returns that stored version**, so a tab that read before the reset gets 409 on its next save (round-trip test).
 
@@ -409,7 +409,7 @@ A chart is a card of `kind: "chart"`. It has the card's `id` and `title`, a `wid
 - **Columns:** `kind` is `month`, `overdue`, `later` or `late` (with `days`: `30`, `60`, `90`, `over_90`). Every series has one point per column, in order. A series has a `key` (ready-made; the screen has the text) or a `label` (the member's).
 - **A point** is `{ value }`, a string, or `{ value: null, reason }`, with `reason` one of `no_account`, `no_priced_purchase`, `no_priced_sale`, `no_board_price`, `division_by_zero`, `too_large`. Zero is `"0.00"` and never a missing point.
 - **Bars:** `shape: "bars"`, with at most 8 bars, `bars: [{ key, name, value }]`, in drawing order, `period: { from, to }` (the dates read; `null` where the chart is about now), `rest: { count, value }` or `null`, `total: { value, kind }` or `null`, `left_out` (a count) and `without_price` (the products without a lousa). `key` is the id, or `personnel`, `no_harvest`, `no_partner`. Equal names stay separate by key.
-- **A name** is `{ text }` or `{ code }`, never `null`. The codes are `personnel`, `no_harvest`, `no_partner` and `hidden`. **Names of products need `product:read`, and of harvests `harvest:read`,** as in S1 (D4); without it the bar keeps its value and its name is `hidden`.
+- **A name** is `{ text }` or `{ code }`, never `null`. The codes are `personnel`, `no_harvest`, `no_partner`, `removed_partner` (a partner removed or purged) and `hidden`. **Names of products need `product:read`, and of harvests `harvest:read`,** as in S1 (D4); without it the bar keeps its value and its name is `hidden`.
 - **`chosen`** has the product and the harvest the chart was saved with, `{ product, harvest }`, each a name under the same rule, or `null` when none was chosen.
 - **`in_progress`** is true only in a chart of what happened. In charts 3 and 6 the current month is a due month, and it is false.
 - **Rounding:** D5's, once per number, from the exact value. `rest` and `total` are summed exactly, then rounded; the client never adds, compares or parses strings to show them. To size the drawing it may turn them into numbers.
@@ -428,7 +428,8 @@ A port call answers the chart's **whole window** in one statement, never one per
 | `FinanceFigures::account_months(account, window)` | per month: in, out, balance at the end or none | 1, 2, 5 | custom |
 | `account_balances()` | each counted account now, with its name | 7 | |
 | `open_by_due(window)` | open amount by kind: each delay band, each month, later | 3, 6, 8 | |
-| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10, 11 | custom |
+| `categories_by_month(kind, window)` | per month and category (with name): the amount, payroll or not, and whether the expense report leaves it outside | 4, 9, 10 | custom |
+| `category_by_month(category, window)` | the same statement for one category, whose kind only its row tells; not found when removed or inter-company (`find_category_by_month` in `finance`) | 11 | custom |
 | `trades_by_month(product, harvest, window)` | per month and side: quantity, priced quantity, priced value | 12, 15, 16, 21 | custom |
 | `board_prices_by_month(product, ends)` | the lousa in effect at each month's end | 17 | |
 | `StockFigures::own_stock_by_month(product, harvest, ends)` | quantity at each month's end | 13 | custom |
@@ -470,7 +471,7 @@ Reading the stock back from today's balance would read fewer lines, but it canno
 
 A chart takes its own three slots first and then one of the server's, so at least half of the server's slots are never held by charts. Numbers wait only for numbers.
 
-- The timing log counts a chart as an evaluation of one card, with no title, label or name.
+- The timing log counts a chart as an evaluation of one card, with no title, label or name. The numbers and the charts have a window of percentiles each (`of`), so many short charts do not hide a slow `GET /dashboard/values`.
 
 ### D13.6 The limits (point 9)
 
@@ -495,7 +496,7 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **What is an expense or an income, and in which month** | the expense report, the category report's `done`, `categories_by_month` | subtracts refunds; the bill's payment is in none |
 | **Which purchases and sales count** (S2b) | S1's `HARVEST_TRADE_TOTALS`, `trades_by_month`: a purchase by its item line 1, a sale by its items, without `canceled` and `reverted` | nothing |
 
-- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
+- They are SQL fragments in `finance`, private to the crate, with an equality test per pair on the same seed: sum of the due columns = S1's two cards; "Caixa previsto", last column = S1's "Caixa projetado"; chart 4 = the expense report's `Pago`; chart 9 = the category report, removed ones aside; chart 11 = the same category's line in chart 4 (an income one, in chart 9), **not** the category report, which counts the payroll titles this chart leaves out. The seed has a removed category, written in SQL.
 - **Settled without money moving:** charts 4, 9, 10 and 11 count compensations, as "Pago" does: barter today, and what was paid by someone else's card with ADR 0053. Their note is `offsets_included`, always.
 - An inter-company category in `category_id`, which the catalog never offers, answers `unavailable` with `not_found`.
 - **The order of the two works does not matter.** Whichever comes second changes or uses the fragment. S2a extracts the first two and the third with no change of behaviour; #146 then edits one place. Until #146, every card account is in the set, as today.
@@ -547,6 +548,10 @@ Each rule has one place in `finance`, used by the screen that owns it and by the
 | **S2b** grain | `finance`: `trades_by_month`, `board_prices_by_month`. `inventory`: the three stock calls. The same others | charts 12 to 21 |
 | **S2c** own charts | `dashboard`: `series`, D13.8, `reads`, Personalizar; the migration and the body limit of D13.6. Integration, frontend | "Monte o seu gráfico" |
 | **S2d** the rest | one module at a time | charts 22 to 34 |
+
+- **The label waits for S2c.** S2a reads only `ready`, so a stored card with `series` is an unsupported card and personal data as a whole. `/cards/{i}/series/{j}/label` enters `personal_fields` in the commit that starts to read `series`.
+- **`reads` on the catalog's metrics comes with S2c** (D13.9): only a formula by month uses it.
+- **Publishing.** S2-0 goes on air in a publish of its own, before S2a. S2a's branch contains S2-0, so it is merged only after that publish, and its server and the charts' screens go out together.
 
 Each slice goes through the whole track, with its `EXPLAIN` for the DBA and QA [Security] on the permissions.
 
@@ -656,7 +661,7 @@ New nodes, beside `op`:
 
 - **Comparisons are exact,** before any rounding: two numbers that look equal on the screen may differ. ARRED on both sides compares what is seen. `Ratio`'s ordering doesn't multiply, so it can't overflow.
 - **Units come from the shape, never from the side chosen;** otherwise the warning would come and go with the values.
-- **A side made only of constants takes the other side's unit** in `min`, `max`, `if`, `if_error` and `cmp` (as the series of D13.8). `sum` and `avg` keep the rule of `+`. Without this, `MÁXIMO([Saldo];0)`, a `SEERRO` of R$ ÷ sc with 0 and the product's own example `SE([Estoque]>1000;1;0)` would warn of mixed units, and the first two would lose their unit. **This differs from AC-104 and waits for the product owner.**
+- **A side made only of constants takes the other side's unit** in `min`, `max`, `if`, `if_error` and `cmp` (as the series of D13.8). `sum` and `avg` keep the rule of `+`. Without this, `MÁXIMO([Saldo];0)`, a `SEERRO` of R$ ÷ sc with 0 and the product's own example `SE([Estoque]>1000;1;0)` would warn of mixed units, and the first two would lose their unit. AC-104 says the same. Only the values decide it: an `if` between two constants is made only of constants whatever its condition compares, also inside another function, and a condition that mixes units keeps its own warning.
 - **Permission and missing values come before the arithmetic.** Every figure of every branch, the condition included, is checked and then read, as `card_value` does today. One that is `no_permission`, `unavailable`, `failed` or `no_current_harvest` gives the whole card that state, also in the side not chosen. So the state never tells which way the condition went.
 - **For the developer of G11 and G13:** that check rests on `Formula::metrics()`. It must walk every argument of `fn` and both sides of `cmp`, and be called on the **resolved** formula (D14.4) in all its callers: `evaluate`, `without_permission`, `card_value`, `needs.rs`, `product_rules.rs` and `distinct_leaves`. An unresolved `card` leaf has no metric, so a caller that skips this would let a hidden figure pass as permitted. On the screen, `leaves.ts` walks only `op` and has the same need in G12 and G14.
 - **SEERRO catches `division_by_zero` and nothing else.** Not `too_large`, not a missing price, not a permission.
@@ -675,6 +680,14 @@ A new leaf, `{ "card": "<id>" }`, alone in its object, for a card of the same da
 - **A violation already stored never blocks a save.** It can exist: a version that can't read card A accepts a B that closes the circle, and a used card starts to answer `lines` when its product becomes a grain. The card is kept and answers `unavailable` with `card_not_usable`, and so does every card that uses it. It is not expanded, reads nothing and counts nothing in the 48 calls, at a save and at a read. The resolver marks what it visits, so a circle ends.
 - **Also accepted, and `unavailable`:** a card not in the layout, `card_removed`; an unsupported card, `card_not_usable`.
 - **Preview.** Since nothing is saved until "Salvar", a formula may use a card that is new or changed on the screen. `POST /dashboard/preview` gains `uses`: the unsaved cards it needs, directly or not. They win over the stored ones, and nothing of them is stored or logged. **From G13 `POST /dashboard/charts/preview` takes `uses` too,** with a number card, or its history would come from the stored version of the cards used. In a preview, a broken rule is 422 for an unsaved `card` and `card_not_usable` for a `card_id`.
+
+**Wiring the screens to it (G14, still to do).** The parts are ready in `frontend/src/features/dashboard/` and no page uses them yet:
+
+- `FormulaBar` receives `board`: the cards as they are on the screen, unsaved changes included, the ids of the unsaved ones, and the values.
+- `RemoveCardDialog` replaces the removal dialog of `dashboard-section.tsx`, the only one today, and serves any removal added to the organize panel (`organize-panel.tsx`), whose dialog now only discards a new order.
+- `lib/known-card.ts` must accept `fn` and `card` in a formula, or the page shows those cards as unsupported.
+- A preview that reaches a card removed on the screen and not saved yet would get its stored value, because `uses` can't say that a card was removed. The screen says "O card usado nesta conta foi removido." instead of the answer.
+- A save refused because of `percent` on a result with a unit is 422 on the card's format, also when the change was in a card that it uses. The message goes to the format field when that card is open, and names the card when it isn't.
 
 ### D14.5 Sizes and past values (G8 to G10)
 

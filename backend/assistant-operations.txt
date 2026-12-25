@@ -44,6 +44,7 @@ auth_session_remove                        closed     soft     Encerrar sessão
 auth_session_remove_all                    closed     soft     Encerrar todas as sessões
 auth_session_remove_current                closed     soft     -
 dashboard_catalog                          closed     -        -
+dashboard_chart_preview                    closed     -        -
 dashboard_get                              closed     -        -
 dashboard_preview                          closed     -        -
 dashboard_put                              closed     -        -

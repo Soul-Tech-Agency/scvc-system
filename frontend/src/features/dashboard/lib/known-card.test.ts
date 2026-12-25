@@ -7,10 +7,25 @@ import { cardName, cardTitle, isKnownCard } from "./known-card";
 const changed = (change: object) => ({ ...aCard(1), ...change }) as LayoutCard;
 
 describe("isKnownCard", () => {
+  it("knows a card with its place, its model and its order on the phone", () => {
+    const placed = changed({ grid: { x: 0, y: 0, w: 5, h: 2 }, model: "from_a_newer_version", phone: 3 });
+    expect(isKnownCard(placed)).toBe(true);
+  });
+
   it.each([
     ["one metric", BALANCE],
     ["a fixed number", { const: "0.10" }],
     ["a metric with its filters", { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: "current" } }],
+    ["a function", { fn: "sum", args: [BALANCE, BALANCE] }],
+    ["another card", { card: IDS.corn }],
+    ["every function, one inside the other", {
+      fn: "if",
+      args: [
+        { cmp: "ge", args: [{ fn: "round", args: [BALANCE, { const: "2" }] }, { const: "0" }] },
+        { fn: "if_error", args: [{ op: "div", args: [BALANCE, { card: IDS.corn }] }, { fn: "abs", args: [RECEIVABLE] }] },
+        { fn: "max", args: [BALANCE, RECEIVABLE, { const: "1" }] },
+      ],
+    }],
     ["a formula", { op: "div", args: [{ op: "add", args: [BALANCE, { const: "1" }] }, RECEIVABLE] }],
   ])("knows a number card with %s", (_, formula) => {
     expect(isKnownCard(changed({ formula }))).toBe(true);
@@ -34,6 +49,14 @@ describe("isKnownCard", () => {
     ["no title", { title: undefined }],
     ["another field", { note: "x" }],
     ["another operation", { formula: { op: "pow", args: [BALANCE, BALANCE] } }],
+    ["another function", { formula: { fn: "median", args: [BALANCE, BALANCE] } }],
+    ["a function with another number of parts", { formula: { fn: "abs", args: [BALANCE, BALANCE] } }],
+    ["a function with another field", { formula: { fn: "sum", args: [BALANCE, BALANCE], where: 1 } }],
+    ["another comparison", { formula: { fn: "if", args: [{ cmp: "like", args: [BALANCE, BALANCE] }, BALANCE, BALANCE] } }],
+    ["a comparison outside of a condition", { formula: { fn: "sum", args: [{ cmp: "gt", args: [BALANCE, BALANCE] }, BALANCE] } }],
+    ["a condition that is not a comparison", { formula: { fn: "if", args: [BALANCE, BALANCE, BALANCE] } }],
+    ["a card chosen with something else", { formula: { card: IDS.corn, month: "2026-12" } }],
+    ["an unknown function inside", { formula: { op: "add", args: [BALANCE, { fn: "median", args: [BALANCE, BALANCE] }] } }],
     ["an operation without args", { formula: { op: "add" } }],
     ["another shape inside", { formula: { op: "add", args: [BALANCE, { series: [] }] } }],
     ["another filter", { formula: { metric: "finance.sold", params: { of: "month" } } }],
