@@ -15,6 +15,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import {
   LOST,
   REUSED,
+  expectTrailWithoutLink,
   formAlert,
   hold,
   lose,
@@ -41,7 +42,7 @@ const page = (
     <EmployeeCreatePage />
   </NuqsTestingAdapter>
 );
-const CLERK = restrictedTo("employee:create", "partner:create");
+const CLERK = restrictedTo("employee:create", "employee:read", "partner:create");
 
 function serve(found?: ReturnType<typeof aPartner>) {
   const employees: Record<string, unknown>[] = [];
@@ -129,7 +130,7 @@ describe("the person of a new employee, sent again", () => {
 
   it("registers the person and the employee in the company of the form, and goes to the list", async () => {
     const { world, employees, companies } = serve();
-    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    open(page, restrictedTo("employee:create", "employee:read", "partner:create", "partner:read"));
     await screen.findByLabelText("CPF ou CNPJ");
     act(() => setActiveCompanyId("c2"));
     await fill();
@@ -141,9 +142,69 @@ describe("the person of a new employee, sent again", () => {
     expect(new Set(companies)).toEqual(new Set(["GET /partners c1", "POST /employees c1"]));
   });
 
+  it.each([
+    ["after a success", "c1"],
+    ["after a success when another tab changed the company", "c2"],
+  ])("takes who can't read the employees to the start page %s", async (_, company) => {
+    serve();
+    open(page, restrictedTo("employee:create", "partner:create"));
+    await fill();
+    act(() => setActiveCompanyId(company));
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes who can't read the employees to the start page from Cancelar", async () => {
+    serve();
+    open(page, restrictedTo("employee:create", "partner:create"));
+    await press("Cancelar");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expectTrailWithoutLink("Funcionários");
+  });
+
+  it.each([
+    ["links to the employees", CLERK],
+    ["asks who can't read them to ask someone", restrictedTo("employee:create", "partner:create")],
+  ])("says the employee may be the one just sent when the first answer was lost, and %s", async (_, membership) => {
+    serve();
+    let answered = false;
+    server.use(
+      http.post("/employees", ({ response }) =>
+        response.untyped(
+          Response.json(
+            answered
+              ? errorBody("employee_exists", "Esta pessoa já é funcionário ativo desta companhia.")
+              : errorBody("internal", "Algo deu errado."),
+            { status: answered ? 409 : 500 },
+          ),
+        ),
+      ),
+    );
+    const error = vi.spyOn(notify, "error");
+    open(page, membership);
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "O cadastro de José da Silva foi salvo, mas não sabemos se o funcionário também foi. Algo deu errado.",
+      ),
+    );
+    answered = true;
+    await press(SUBMIT);
+    await waitFor(() =>
+      expect(formAlert()).toHaveTextContent(
+        /^José da Silva já está em Funcionários\. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou\.$/,
+      ),
+    );
+    const canRead = membership === CLERK;
+    expect(screen.queryAllByRole("link", { name: "Ver os funcionários" })).toHaveLength(canRead ? 1 : 0);
+    expect(screen.queryAllByText("Peça a quem vê Funcionários para conferir.")).toHaveLength(canRead ? 0 : 1);
+  });
+
   it("marks the person found as an employee in the company of the form", async () => {
     const { employees, companies } = serve(aPartner({ ...saved, types: ["customer"] }));
-    open(page, restrictedTo("employee:create", "partner:update", "partner:read"));
+    open(page, restrictedTo("employee:create", "employee:read", "partner:update", "partner:read"));
     await userEvent.type(await screen.findByLabelText("CPF ou CNPJ"), "52998224725");
     await screen.findByText(/^Já existe um cadastro com este CPF/);
     await press("Continuar");
@@ -158,7 +219,7 @@ describe("the person of a new employee, sent again", () => {
 
   it("takes the person found by the document, and leaves no pending key", async () => {
     const { world, employees } = serve();
-    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    open(page, restrictedTo("employee:create", "employee:read", "partner:create", "partner:read"));
     await fill();
     await lose(world, SUBMIT);
     await press(SUBMIT);
@@ -191,7 +252,7 @@ describe("the person of a new employee, sent again", () => {
     server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([]))));
     world.removed = true;
     world.resent = true;
-    open(page, restrictedTo("employee:create", "partner:create", "partner:read"));
+    open(page, restrictedTo("employee:create", "employee:read", "partner:create", "partner:read"));
     await fill();
     await press(SUBMIT);
     expect(await screen.findByRole("link", { name: "Ver parceiros (abre em outra aba)" })).toHaveAttribute(

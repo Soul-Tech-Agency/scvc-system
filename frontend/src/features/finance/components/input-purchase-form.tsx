@@ -512,6 +512,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadPurchases = useCan("input_purchase:read");
+  const leavePath = canReadPurchases ? OPERATION_PATHS.inputPurchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -618,7 +619,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.inputPurchases);
+      router.push(leavePath);
       return;
     }
     if (preset) {
@@ -626,7 +627,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
       return;
     }
     if (!again) {
-      router.push(inputPurchasePath(purchase.id));
+      router.push(canReadPurchases ? inputPurchasePath(purchase.id) : leavePath);
       return;
     }
     form.reset(defaultsOf(today, { date: valid.date, category: valid.category }));
@@ -678,7 +679,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         title={INPUT_PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Compras de insumos", href: OPERATION_PATHS.inputPurchases }]}
+            trail={[{ label: "Compras de insumos", href: canReadPurchases ? OPERATION_PATHS.inputPurchases : undefined }]}
             current={INPUT_PURCHASE_FORM_TEXTS.breadcrumb}
           />
         }
@@ -831,7 +832,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         <FormActions
           submitLabel={INPUT_PURCHASE_FORM_TEXTS.submit}
           pendingLabel="Registrando…"
-          onCancel={() => router.push(preset ? preset.requestHref : OPERATION_PATHS.inputPurchases)}
+          onCancel={() => router.push(preset ? preset.requestHref : leavePath)}
           submitDisabled={blockers.length > 0 || preset?.change?.kept === false}
           secondaryAction={
             preset ? undefined : (
