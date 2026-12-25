@@ -125,11 +125,11 @@ export function useDrag({
       if (!drag) return;
       const { point, origin } = drag;
       const isUp = point.y < TOP_EDGE && point.y < origin.y;
-      const isDown = point.y > window.innerHeight - BOTTOM_EDGE && point.y > origin.y;
-      if (isUp || isDown) {
-        window.scrollBy({ top: isUp ? -SCROLL_STEP : SCROLL_STEP, behavior: "instant" });
-        actions.current.update(drag);
-      }
+      const isDown =
+        point.y > window.innerHeight - BOTTOM_EDGE &&
+        point.y > origin.y &&
+        drag.grid.getBoundingClientRect().bottom > window.innerHeight;
+      if (isUp || isDown) window.scrollBy({ top: isUp ? -SCROLL_STEP : SCROLL_STEP, behavior: "instant" });
       frame = requestAnimationFrame(scroll);
     };
     const putBack = (event: KeyboardEvent) => {
@@ -138,11 +138,21 @@ export function useDrag({
       event.stopPropagation();
       if (actions.current.release()) latest.current.onPutBack();
     };
+    const followPage = () => {
+      const drag = current.current;
+      if (!drag) return;
+      if (measure(drag.grid)) actions.current.update(drag);
+      else if (actions.current.release()) latest.current.onPutBack();
+    };
     frame = requestAnimationFrame(scroll);
     window.addEventListener("keydown", putBack, true);
+    window.addEventListener("scroll", followPage);
+    window.addEventListener("resize", followPage);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", putBack, true);
+      window.removeEventListener("scroll", followPage);
+      window.removeEventListener("resize", followPage);
     };
   }, [moving]);
 

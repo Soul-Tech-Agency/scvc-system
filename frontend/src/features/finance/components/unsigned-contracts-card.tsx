@@ -54,7 +54,13 @@ function useUnsignedCount(enabled: boolean) {
 function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
   if (count.isPending) return <Skeleton className="h-9 w-16" />;
   if (count.isError || !count.data) {
-    return <ErrorAlert message={NOTICES_TEXTS.error} onRetry={() => void count.refetch()} />;
+    return (
+      <ErrorAlert
+        message={NOTICES_TEXTS.error}
+        onRetry={() => void count.refetch()}
+        className="wrap-anywhere *:min-w-0 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal"
+      />
+    );
   }
   const total = count.data.meta.total;
   if (total === 0) {

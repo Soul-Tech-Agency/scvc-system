@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { seriousAxeViolations } from "@/test/axe";
 import { resetNavigation, router } from "@/test/navigation";
+import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 import { aCompany } from "@/test/factories";
 import { renderInCompany } from "@/test/render";
 
@@ -256,6 +257,29 @@ describe("Editar", () => {
     await screen.findByRole("button", { name: "Editar" });
     await choose();
     expect(onChoose).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["Criar companhia", CREATE_COMPANY_PATH],
+    ["Companhias removidas", REMOVED_COMPANIES_PATH],
+  ])("asks before %s leaves the page", async (name, path) => {
+    fakeDashboard(OLD());
+    renderInCompany(
+      <>
+        <CompanySwitcher companies={[aCompany()]} active={aCompany()} onChoose={vi.fn()} showRemoved />
+        <DashboardPage />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    await screen.findByRole("button", { name: "Salvar" });
+    await hold(user, "Saldo", "{ArrowDown}{Enter}");
+    await user.click(screen.getByTitle(aCompany().name));
+    await user.click(await screen.findByRole("button", { name }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(router.push).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Descartar" }));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(path);
   });
 
   it("overwrites nothing when another tab saved first, and keeps the edit to be consulted", async () => {

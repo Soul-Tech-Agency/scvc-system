@@ -513,6 +513,93 @@ test.describe("dragging on the dashboard's grid (G4)", () => {
     await soundAt(page, 1440);
     expect((await readCards(page))[0].title).not.toBe("Card 1");
   });
+
+  test("stops scrolling at the end of the grid while the card is held", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await edit(page);
+    const { x, y } = await cornersOf(page, "Saldo das contas");
+    await page.mouse.move(x + 60, y + 90);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, 690, { steps: 10 });
+    const gridBottom = () =>
+      page.evaluate(() => document.querySelector("section[data-card-id]")!.parentElement!.getBoundingClientRect().bottom);
+    await expect.poll(gridBottom).toBeLessThanOrEqual(700);
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    const stopped = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => scrollY)).toBe(stopped);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
+    await page.mouse.up();
+    await soundAt(page, 1440);
+  });
+
+  test("follows the wheel while the pointer is still", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cards = Array.from({ length: 24 }, (_, index) => aCard(index + 1, { title: `Card ${index + 1}` }));
+    await edit(page, cards, cards.map(({ id }) => aValue({ id })));
+    const from = await cornersOf(page, "Card 1");
+    await page.mouse.move(from.x + 100, from.y + 90);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 110, from.y + 90, { steps: 3 });
+    const status = page.getByRole("status").filter({ hasText: /coluna \d+, linha \d+/ });
+    await expect(status).toHaveText("Card 1, coluna 1, linha 1, 4 por 2");
+    await page.mouse.wheel(0, 288);
+    await expect(status).toHaveText(/^Card 1, coluna 1, linha [2-5],/);
+    await expect(async () => {
+      const held = await cornersOf(page, "Card 1");
+      expect(Math.abs(held.x - from.x - 10)).toBeLessThanOrEqual(1);
+      expect(Math.abs(held.y - from.y)).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+    await page.mouse.up();
+  });
+
+  test("neither takes nor drops the card with the click that ends a drag by the handle", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await edit(page);
+    const handle = page.getByRole("button", { name: "Mover: Estoque · Milho" });
+    const { width } = await cornersOf(page, "Estoque · Milho");
+    const box = (await handle.boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - ((width + 16) / 6) * 3, from.y, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.getByText("Estoque · Milho, coluna 1, linha 1, 6 por 6")).toBeAttached();
+    await expect(handle).toHaveAttribute("aria-pressed", "false");
+    await handle.click();
+    await expect(handle).toHaveAttribute("aria-pressed", "true");
+    await handle.click();
+    await expect(handle).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "Desfazer" }).click();
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
+  });
+});
+
+test.describe("the notices above the grid", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
+
+  for (const width of [360, 768, 1440]) {
+    test(`shows a notice that failed whole at ${width} px with the text at 200%`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, PLACED);
+      const notice = page.getByRole("status").filter({ hasText: "Não foi possível contar os contratos." });
+      await expect(notice).toBeVisible();
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      const cut = () =>
+        notice.evaluate((alert) => {
+          const card = alert.closest("[data-slot=card]")!.getBoundingClientRect();
+          return [alert, ...alert.querySelectorAll("p, button")].filter((item) => {
+            const { left, right, bottom } = item.getBoundingClientRect();
+            const isOutside = left < card.left || right > card.right + 1 || bottom > card.bottom + 1;
+            return isOutside || item.scrollWidth > item.clientWidth + 1 || item.scrollHeight > item.clientHeight + 1;
+          }).length;
+        });
+      await expect.poll(cut).toBe(0);
+      await notice.screenshot({ path: info.outputPath(`${width}-notice-200.png`) });
+    });
+  }
 });
 
 test.describe("dragging with a finger (G4)", () => {

@@ -43,6 +43,7 @@ const at = (x: number, y: number, change: Pointer = {}) => ({
 });
 
 let hasColumns = true;
+let scrolled = 0;
 
 async function edit() {
   const fake = fakeDashboard(CARDS());
@@ -56,6 +57,7 @@ async function edit() {
 beforeEach(() => {
   resetNavigation();
   hasColumns = true;
+  scrolled = 0;
   const styleOf = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
     const style = styleOf(element, pseudo);
@@ -67,9 +69,9 @@ beforeEach(() => {
   });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const [col, row] = this instanceof HTMLElement ? cells(this) : [];
-    if (!col || !row) return new DOMRect(0, 0, COLUMN * 12 - GAP, 1000);
+    if (!col || !row) return new DOMRect(0, -scrolled, COLUMN * 12 - GAP, 1000);
     const [[x, w], [y, h]] = [col, row].map((part) => part.split(" / span ").map(Number));
-    return new DOMRect((x - 1) * COLUMN, (y - 1) * ROW, w * COLUMN - GAP, h * ROW - GAP);
+    return new DOMRect((x - 1) * COLUMN, (y - 1) * ROW - scrolled, w * COLUMN - GAP, h * ROW - GAP);
   });
 });
 
@@ -108,6 +110,7 @@ describe("dragging on the grid", () => {
     await edit();
     fireEvent.pointerDown(screen.getByRole("heading", { name: "Saldo" }), at(20, 20));
     fireEvent.pointerMove(grid(), at(330, 20));
+    expect(cells(card("A receber"))).toEqual(["5 / span 4", "3 / span 2"]);
     fireEvent.pointerMove(grid(), at(22, 20));
     fireEvent.pointerUp(grid(), at(22, 20, { buttons: 0 }));
     expect(cells(card("A receber"))).toEqual(["5 / span 4", "1 / span 2"]);
@@ -162,6 +165,47 @@ describe("dragging on the grid", () => {
     fireEvent.lostPointerCapture(button("Mover: Saldo"), at(220, 20, touch));
     fireEvent.pointerMove(grid(), at(420, 20, touch));
     expect(cells(landing()!)).toEqual(["5 / span 4", "1 / span 2"]);
+    fireEvent.pointerUp(grid(), at(420, 20, { ...touch, buttons: 0 }));
+
+    fireEvent.pointerDown(resizer("A pagar", "corner"), at(1184, ROW * 4 - GAP, touch));
+    fireEvent.pointerMove(grid(), at(984, ROW * 5 - GAP, touch));
+    expect(cells(card("A pagar"))[0]).toBe("1 / span 10");
+    expect(cells(card("A pagar"))[1]).toMatch(/span 3$/);
+  });
+
+  it("starts nothing while the edit is being saved", async () => {
+    const { fake, user } = await edit();
+    button("Mover: Saldo").focus();
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
+    fake.hold("save");
+    await user.click(button("Salvar"));
+    const before = cells(card("Saldo"));
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Saldo" }), at(20, 116));
+    fireEvent.pointerMove(grid(), at(420, 116));
+    expect(landing()).toBeNull();
+    expect(cells(card("Saldo"))).toEqual(before);
+  });
+
+  it("follows the page that scrolls under a still pointer", async () => {
+    await edit();
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Saldo" }), at(20, 20));
+    fireEvent.pointerMove(grid(), at(30, 20));
+    expect(cells(landing()!)[1]).toBe("1 / span 2");
+    scrolled = 192;
+    fireEvent.scroll(window);
+    expect(cells(landing()!)[1]).toBe("3 / span 2");
+    expect(card("Saldo").style.translate).toBe("10px 0px");
+  });
+
+  it("puts the card back when the window gets too narrow for the columns", async () => {
+    await edit();
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Saldo" }), at(20, 20));
+    fireEvent.pointerMove(grid(), at(420, 20));
+    hasColumns = false;
+    fireEvent(window, new Event("resize"));
+    expect(landing()).toBeNull();
+    expect(card("Saldo").style.translate).toBe("");
+    expect(button("Salvar")).toBeDisabled();
   });
 
   it("starts nothing with a small move, another button, a second finger, or where there are no columns", async () => {
@@ -214,6 +258,14 @@ describe("dragging on the grid", () => {
     fireEvent.pointerMove(grid(), at(40, window.innerHeight - 5));
     await frames();
     expect(scroll).toHaveBeenCalledWith({ top: 12, behavior: "instant" });
+    scrolled = 1000 - window.innerHeight;
+    await frames();
+    scroll.mockClear();
+    await frames();
+    expect(scroll, "the end of the grid is on the screen").not.toHaveBeenCalled();
+    scrolled = 0;
+    await frames();
+    expect(scroll).toHaveBeenCalled();
     fireEvent.pointerUp(grid(), at(40, window.innerHeight - 5, { buttons: 0 }));
     scroll.mockClear();
     await frames();
