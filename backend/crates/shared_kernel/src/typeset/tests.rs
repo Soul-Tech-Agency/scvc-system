@@ -118,6 +118,29 @@ fn the_document_set_adds_the_liberation_faces_after_the_dejavu_ones() {
     assert!(LIBERATION_NOTICE.contains("SIL OPEN FONT LICENSE Version 1.1"));
 }
 
+#[test]
+fn each_liberation_face_is_the_file_recorded_in_the_notice() {
+    use sha2_v0_10::Digest;
+
+    let names = ["LiberationSans", "LiberationSerif"]
+        .iter()
+        .flat_map(|family| {
+            ["Regular", "Bold", "Italic", "BoldItalic"].map(|style| format!("{family}-{style}.ttf"))
+        });
+    let faces = &FontSet::Documents.fonts().faces[4..];
+    assert_eq!(faces.len(), 8);
+    for (face, name) in faces.iter().zip(names) {
+        let hash: String = sha2_v0_10::Sha256::digest(face.data().as_slice())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert!(
+            LIBERATION_NOTICE.contains(&format!("{hash}  {name}\n")),
+            "{name}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_program_with_the_document_set_prints_its_fonts_and_falls_back_to_dejavu() {
     let source = "#text(font: \"Liberation Serif\")[Olá] #text(font: \"Liberation Sans\", weight: \"bold\")[Olá] #text(font: (\"Liberation Sans\", \"DejaVu Sans\"))[⚙]";

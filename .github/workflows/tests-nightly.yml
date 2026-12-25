@@ -178,6 +178,11 @@ jobs:
         working-directory: backend
         run: cargo test --workspace --locked --no-fail-fast
 
+      - name: Worst cases of the printed documents, in release
+        if: ${{ !cancelled() }}
+        working-directory: backend
+        run: cargo test -p printable_forms --lib --release --locked -- --nocapture --test-threads=1 worst_case
+
   record:
     name: Full suites green at ${{ needs.dedupe.outputs.sha }}
     needs: [dedupe, vitest, backend-test]
