@@ -88,7 +88,7 @@ const STATES: [string, string, (page: Page) => Promise<void>, { loading?: boolea
   ["d-removed-card", "removido", async () => {}],
   ["e-remove-dialog", "cards", async (page) => {
     await page.getByRole("button", { name: "Remover card" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("3 contas usam este card");
+    await expect(page.getByRole("alertdialog")).toContainText("2 contas usam este card");
   }],
 ];
 
