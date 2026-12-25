@@ -498,7 +498,7 @@ export function RunForm({
           </Alert>
         ) : null}
       </section>
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background p-3">
+      <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-10 border-t bg-background p-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]">
         <div className="mx-auto flex max-w-screen-xl flex-wrap items-center justify-end gap-3">
           <p className="mr-auto flex flex-wrap items-center gap-x-3 text-sm tabular-nums">
             <span className="max-md:hidden">

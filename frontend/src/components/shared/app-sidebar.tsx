@@ -72,7 +72,7 @@ export function AppSidebar({
   };
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className="data-[side=left]:left-[env(safe-area-inset-left)]">
       <nav aria-label="Menu principal" className="flex min-h-0 flex-1 flex-col">
         <SidebarHeader className="h-14 justify-center border-b border-sidebar-border">
           <Brand

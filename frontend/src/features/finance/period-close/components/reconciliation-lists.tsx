@@ -357,7 +357,8 @@ export function MatchBar({
   return (
     <section
       aria-label={RECONCILIATION_TEXTS.barRegion}
-      className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 sm:mx-0 sm:flex-row sm:items-center sm:justify-between sm:rounded-lg sm:border"
+      data-bottom-actions
+      className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:mx-0 sm:flex-row sm:items-center sm:justify-between sm:rounded-lg sm:border"
     >
       <div className="flex flex-col gap-1 text-sm">
         <span className="tabular-nums">{sumsText}</span>

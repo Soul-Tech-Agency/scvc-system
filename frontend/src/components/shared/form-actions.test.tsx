@@ -56,8 +56,10 @@ describe("FormActions", () => {
     );
     const bar = () => screen.getByRole("button", { name: "Salvar" }).closest("[data-slot='form-actions']");
     expect(bar()).not.toHaveClass("max-md:sticky");
+    expect(bar()).not.toHaveAttribute("data-bottom-actions");
     await user.type(screen.getByRole("textbox", { name: "Nome" }), "Portão");
     expect(bar()).toHaveClass("max-md:sticky");
+    expect(bar()).toHaveAttribute("data-bottom-actions");
   });
 
   it("sticks on a phone always by default", () => {

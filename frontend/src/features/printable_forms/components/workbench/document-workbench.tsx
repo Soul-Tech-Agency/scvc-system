@@ -747,7 +747,7 @@ export function DocumentWorkbench({
         </main>
       )}
       {phone ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {saveStatus}
           {publishButton}
         </div>

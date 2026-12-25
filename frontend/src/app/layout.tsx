@@ -21,6 +21,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: PAGE_COLORS.light },
     { media: "(prefers-color-scheme: dark)", color: PAGE_COLORS.dark },
@@ -43,7 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               {children}
               <Toaster
                 position="bottom-right"
-                mobileOffset={{ bottom: 80 }}
+                mobileOffset={{ bottom: "calc(80px + env(safe-area-inset-bottom))" }}
                 duration={5000}
                 hotkey={[]}
                 customAriaLabel="Notificações"

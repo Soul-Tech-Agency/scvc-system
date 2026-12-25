@@ -759,6 +759,7 @@ function CorrectionActions({
   return (
     <div
       data-slot="form-actions"
+      data-bottom-actions
       className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end"
     >
       <Button

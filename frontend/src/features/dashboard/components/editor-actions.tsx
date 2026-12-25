@@ -22,7 +22,7 @@ export function EditorActions({
 }) {
   const { isDirty, isSubmitting } = useFormState();
   return (
-    <div className="flex flex-col gap-2 border-t bg-background max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:pt-4">
+    <div data-bottom-actions className="flex flex-col gap-2 border-t bg-background max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:items-center md:justify-between md:pt-4">
       <p className="text-sm text-muted-foreground">{isDirty ? EDITOR.dirty : ""}</p>
       <div className="flex gap-2">
         <Button
