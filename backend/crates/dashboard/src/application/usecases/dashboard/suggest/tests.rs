@@ -39,6 +39,7 @@ impl Suggesting {
             actor,
             SuggestDashboardRequest {
                 version,
+                replace: false,
                 company_kind: kind,
             },
         )

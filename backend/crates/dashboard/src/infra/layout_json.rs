@@ -1,10 +1,13 @@
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
-use serde::Deserialize;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
-use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot, too_many_cards};
+use crate::enterprise::entities::card::{Card, Layout, NUMBER, PRESENTATION, Slot, too_many_cards};
 use crate::enterprise::entities::sent_layout::{SentCard, SentLayout};
 use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::amount::Constant;
@@ -12,10 +15,13 @@ use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, PREVIEW
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{
-    Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params, QuantityUnit, SeasonChoice, StockOwner,
-    invalid, too_deep,
+    Aggregate, Comparator, Comparison, Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params,
+    Places, QuantityUnit, SeasonChoice, StockOwner, invalid, too_deep,
 };
 use crate::enterprise::value_objects::metric::Metric;
+use crate::enterprise::value_objects::presentation::{
+    Cells, SentPresentation, is_model, phone_order,
+};
 use crate::enterprise::value_objects::unit::Operator;
 
 #[derive(Debug)]
@@ -39,6 +45,34 @@ pub struct CardJson {
     width: i64,
     format: String,
     formula: Value,
+    #[serde(default, deserialize_with = "present_grid")]
+    grid: Option<GridJson>,
+    #[serde(default, deserialize_with = "present")]
+    model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GridJson {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+/// Tells a `null` from an absent field.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+/// Reads an object only: serde also takes a list for a struct.
+fn present_grid<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<GridJson>, D::Error> {
+    let object = Map::<String, Value>::deserialize(deserializer)?;
+    present(Value::Object(object)).map_err(D::Error::custom)
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +96,10 @@ pub struct UnsupportedCardJson {
     kind: UnsupportedKind,
     title: Option<String>,
     width: Option<i64>,
+    #[serde(default, deserialize_with = "present_grid")]
+    grid: Option<GridJson>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,11 +120,16 @@ pub fn stored_layout(value: Value) -> Result<Layout, LayoutError> {
 }
 
 fn stored_card(value: Value) -> Result<Slot, LayoutError> {
-    let read = CardJson::deserialize(&value)
+    let mut known = value.clone();
+    let presentation = PRESENTATION
+        .iter()
+        .filter_map(|name| known.as_object_mut()?.remove_entry(*name))
+        .collect();
+    let read = CardJson::deserialize(known)
         .ok()
         .and_then(|json| card(json, PREVIEW).ok());
     if let Some(card) = read {
-        return Ok(Slot::Readable(card));
+        return Ok(Slot::Readable(card.with_presentation(presentation)));
     }
     let id = value
         .get("id")
@@ -102,17 +145,55 @@ pub fn sent_layout(
     if cards.len() > MAX_CARDS {
         return Err(too_many_cards().into());
     }
+    let mut presentations = HashMap::new();
     let cards = cards
         .into_iter()
         .enumerate()
-        .map(|(index, json)| match json {
-            SentCardJson::Unsupported(json) => Ok(SentCard::Unsupported(json.id)),
-            SentCardJson::Card(json) => card(json, CardField::at(index)).map(SentCard::Readable),
+        .map(|(index, json)| {
+            let field = CardField::at(index);
+            let (card, sent) = match json {
+                SentCardJson::Unsupported(json) => (
+                    SentCard::Unsupported(json.id),
+                    presentation(json.grid, None, json.phone, field)?,
+                ),
+                SentCardJson::Card(mut json) => {
+                    let (grid, model, phone) =
+                        (json.grid.take(), json.model.take(), json.phone.take());
+                    let card = card(json, field)?;
+                    let sent = presentation(grid, model, phone, field)?;
+                    (SentCard::Readable(card), sent)
+                }
+            };
+            presentations.insert(card.id(), sent);
+            Ok(card)
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(SentLayout::new(cards, removed)?)
+        .collect::<Result<Vec<_>, LayoutError>>()?;
+    Ok(SentLayout::new(cards, removed)?.with_presentations(presentations))
 }
 
+fn presentation(
+    grid: Option<GridJson>,
+    model: Option<Option<String>>,
+    phone: Option<i64>,
+    field: CardField,
+) -> Result<SentPresentation, LayoutError> {
+    if model.iter().flatten().any(|model| !is_model(model)) {
+        return Err(invalid(field.model, "Não foi possível ler o modelo deste card.").into());
+    }
+    let phone = phone
+        .map(|order| {
+            phone_order(order)
+                .ok_or_else(|| invalid(field.phone, "A ordem do card no celular é de 0 a 999."))
+        })
+        .transpose()?;
+    Ok(SentPresentation {
+        grid: grid.map(|GridJson { x, y, w, h }| Cells { x, y, w, h }),
+        model,
+        phone,
+    })
+}
+
+/// The card without its presentation, which changes no value.
 pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
     if json.kind != NUMBER {
         return Err(LayoutError::Malformed);
@@ -153,20 +234,122 @@ fn formula(value: &Value, depth: usize, field: &'static str) -> Result<Formula, 
                 .into()
             });
     }
+    if object.contains_key("fn") {
+        only(object, &["fn", "args"])?;
+        return function(object, depth, field);
+    }
     only(object, &["op", "args"])?;
     let operator = object
         .get("op")
         .and_then(Value::as_str)
         .and_then(Operator::parse)
         .ok_or_else(|| unreadable(field))?;
-    let args = object
+    let args = formulas(args(object, field)?, depth, field)?;
+    Ok(Formula::operation(operator, args, field)?)
+}
+
+fn args<'a>(
+    object: &'a Map<String, Value>,
+    field: &'static str,
+) -> Result<&'a [Value], LayoutError> {
+    object
         .get("args")
         .and_then(Value::as_array)
-        .ok_or_else(|| unreadable(field))?
-        .iter()
+        .map(Vec::as_slice)
+        .ok_or_else(|| unreadable(field))
+}
+
+fn formulas(
+    args: &[Value],
+    depth: usize,
+    field: &'static str,
+) -> Result<Vec<Formula>, LayoutError> {
+    args.iter()
         .map(|arg| formula(arg, depth + 1, field))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Formula::operation(operator, args, field)?)
+        .collect()
+}
+
+fn function(
+    object: &Map<String, Value>,
+    depth: usize,
+    field: &'static str,
+) -> Result<Formula, LayoutError> {
+    let name = object
+        .get("fn")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unreadable(field))?;
+    let args = args(object, field)?;
+    if let Some(function) = Aggregate::parse(name) {
+        let args = formulas(args, depth, field)?;
+        return Ok(Formula::aggregate(function, args, field)?);
+    }
+    let inner = |arg: &Value| formula(arg, depth + 1, field).map(Box::new);
+    Ok(match (name, args) {
+        ("if", [condition, then, otherwise]) => Formula::If {
+            condition: Box::new(comparison(condition, depth + 1, field)?),
+            then: inner(then)?,
+            otherwise: inner(otherwise)?,
+        },
+        ("if_error", [value, fallback]) => Formula::IfError {
+            value: inner(value)?,
+            fallback: inner(fallback)?,
+        },
+        ("abs", [value]) => Formula::Absolute(inner(value)?),
+        ("round", [value, places]) => Formula::Round {
+            value: inner(value)?,
+            places: rounding_places(places, field)?,
+        },
+        ("if" | "if_error" | "abs" | "round", _) => {
+            return Err(invalid(
+                field,
+                "A conta tem uma função com a quantidade errada de números.",
+            )
+            .into());
+        }
+        _ => return Err(unreadable(field)),
+    })
+}
+
+fn comparison(value: &Value, depth: usize, field: &'static str) -> Result<Comparison, LayoutError> {
+    let object = value
+        .as_object()
+        .filter(|object| object.contains_key("cmp"))
+        .ok_or_else(|| {
+            invalid(
+                field,
+                "SE começa com uma comparação entre dois números, como 5>3.",
+            )
+        })?;
+    only(object, &["cmp", "args"])?;
+    let comparator = object
+        .get("cmp")
+        .and_then(Value::as_str)
+        .and_then(Comparator::parse)
+        .ok_or_else(|| unreadable(field))?;
+    let [left, right] = args(object, field)? else {
+        return Err(unreadable(field));
+    };
+    Ok(Comparison {
+        comparator,
+        left: formula(left, depth + 1, field)?,
+        right: formula(right, depth + 1, field)?,
+    })
+}
+
+fn rounding_places(value: &Value, field: &'static str) -> Result<Places, LayoutError> {
+    value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| object.get("const"))
+        .and_then(Value::as_str)
+        .and_then(Places::parse)
+        .ok_or_else(|| {
+            invalid(
+                field,
+                "ARRED precisa de um número fixo de 0 a 6 para as casas decimais.",
+            )
+            .into()
+        })
 }
 
 fn only(object: &Map<String, Value>, names: &[&str]) -> Result<(), LayoutError> {
@@ -297,16 +480,92 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_deeper_than_12_is_refused_and_one_of_12_accepted() {
+    fn every_function_is_written_and_read_back_with_its_name() {
+        let one = json!({ "const": "1" });
+        let two = json!({ "const": "2.50" });
+        let compared = |cmp: &str| {
+            let condition = json!({ "cmp": cmp, "args": [one, two] });
+            json!({ "fn": "if", "args": [condition, two, one] })
+        };
+        let mut formulas: Vec<Value> = ["eq", "ne", "lt", "le", "gt", "ge"].map(compared).to_vec();
+        for name in ["sum", "avg", "min", "max"] {
+            formulas.push(json!({ "fn": name, "args": [one, two, one] }));
+        }
+        formulas.extend([
+            json!({ "fn": "if_error", "args": [one, two] }),
+            json!({ "fn": "abs", "args": [two] }),
+            json!({ "fn": "round", "args": [{ "fn": "abs", "args": [one] }, { "const": "6" }] }),
+        ]);
+        for formula in formulas {
+            let state = json!({ "cards": [card_json(formula.clone())] });
+
+            let layout = stored_layout(state.clone()).unwrap();
+
+            assert_eq!(layout.cards().len(), 1, "{formula}");
+            assert_eq!(layout_state(&layout), state);
+            assert!(read(formula).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_function_out_of_its_shape_is_refused_on_the_formula() {
+        let one = json!({ "const": "1" });
+        let equal = json!({ "cmp": "eq", "args": [one, one] });
+        for formula in [
+            json!({ "fn": "median", "args": [one, one] }),
+            json!({ "fn": "SUM", "args": [one, one] }),
+            json!({ "fn": 1, "args": [one, one] }),
+            json!({ "fn": "sum" }),
+            json!({ "fn": "sum", "args": [one] }),
+            json!({ "fn": "max", "args": vec![one.clone(); 13] }),
+            json!({ "fn": "if", "args": [equal, one] }),
+            json!({ "fn": "if", "args": [equal, one, one, one] }),
+            json!({ "fn": "if", "args": [one, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "like", "args": [one, one] }, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [one] }, one, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [one, one, one] }, one, one] }),
+            json!({ "fn": "if_error", "args": [one] }),
+            json!({ "fn": "abs", "args": [one, one] }),
+            json!({ "fn": "round", "args": [one] }),
+            json!({ "fn": "round", "args": [one, { "const": "7" }] }),
+            json!({ "fn": "round", "args": [one, { "const": "2.0" }] }),
+            json!({ "fn": "round", "args": [one, { "const": 2 }] }),
+            json!({ "fn": "round", "args": [one, { "metric": "inventory.negative_count" }] }),
+        ] {
+            assert!(refused(formula.clone()), "{formula}");
+        }
+    }
+
+    #[test]
+    fn a_comparison_outside_the_condition_is_malformed() {
+        let one = json!({ "const": "1" });
+        let equal = json!({ "cmp": "eq", "args": [one, one] });
+        for formula in [
+            equal.clone(),
+            json!({ "fn": "sum", "args": [equal, one] }),
+            json!({ "fn": "if", "args": [equal, equal, one] }),
+            json!({ "fn": "if", "args": [{ "cmp": "eq", "args": [equal, one] }, one, one] }),
+            json!({ "op": "add", "args": [equal, one] }),
+            json!({ "fn": "abs", "args": [one], "label": "x" }),
+        ] {
+            assert!(
+                matches!(read(formula.clone()), Err(LayoutError::Malformed)),
+                "{formula}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tree_deeper_than_24_is_refused_and_one_of_24_accepted() {
         let nested = |levels: usize| {
             (1..levels).fold(
                 json!({ "const": "1" }),
-                |inner, _| json!({ "op": "add", "args": [inner, { "const": "1" }] }),
+                |inner, _| json!({ "fn": "abs", "args": [inner] }),
             )
         };
 
-        assert!(read(nested(12)).is_ok());
-        assert!(refused(nested(13)));
+        assert!(read(nested(24)).is_ok());
+        assert!(refused(nested(25)));
         assert!(refused(nested(100)));
     }
 
@@ -372,6 +631,10 @@ mod tests {
             with("color", json!("red")),
             with("width", json!(4)),
             with("formula", json!({ "metric": "payroll.total" })),
+            with(
+                "formula",
+                json!({ "fn": "median", "args": [{ "const": "1" }, { "const": "2" }] }),
+            ),
             with("title", json!("x".repeat(61))),
             json!({ "id": Uuid::now_v7(), "kind": "number", "title": "Caixa", "width": 1 }),
             json!({ "id": Uuid::now_v7() }),
@@ -404,10 +667,9 @@ mod tests {
             json!({ "id": id, "kind": "unsupported", "title": "Vendas", "width": 2 }),
         ] {
             let sent = send(json!([card])).unwrap();
-            assert_eq!(
-                sent,
-                SentLayout::new(vec![SentCard::Unsupported(id)], vec![]).unwrap()
-            );
+            let expected = SentLayout::new(vec![SentCard::Unsupported(id)], vec![]).unwrap();
+            let nothing = HashMap::from([(id, SentPresentation::default())]);
+            assert_eq!(sent, expected.with_presentations(nothing));
         }
         let mut full = card_json(json!({ "const": "1" }));
         full["kind"] = json!("unsupported");

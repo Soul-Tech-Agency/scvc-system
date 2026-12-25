@@ -84,6 +84,14 @@ pub fn op(name: &str, args: &[Value]) -> Value {
     json!({ "op": name, "args": args })
 }
 
+pub fn function(name: &str, args: &[Value]) -> Value {
+    json!({ "fn": name, "args": args })
+}
+
+pub fn compared(comparator: &str, left: &Value, right: &Value) -> Value {
+    json!({ "cmp": comparator, "args": [left, right] })
+}
+
 pub fn layout(cards: &[Value]) -> Layout {
     let layout = stored_layout(json!({ "cards": cards })).unwrap();
     assert_eq!(layout.cards().len(), cards.len());

@@ -47,7 +47,7 @@ function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: Layou
   for (const card of body.cards) {
     const own = kept.get(card.id);
     if (card.kind === "unsupported" ? !own : own) return card.kind === "unsupported" ? refusal(card.id) : MALFORMED;
-    cards.push(own ?? card);
+    cards.push(own ?? (card as LayoutCard));
     kept.delete(card.id);
   }
   let next = 0;

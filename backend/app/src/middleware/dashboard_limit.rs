@@ -20,7 +20,7 @@ const MAX_EVALUATIONS: u32 = 4;
 const POOL_SHARE: u32 = 4;
 const MAX_EVALUATIONS_PER_MEMBER: usize = 2;
 const MAX_EVALUATIONS_PER_COMPANY: usize = 2;
-const BODY_LIMIT: usize = 32 * 1024;
+const BODY_LIMIT: usize = 36 * 1024;
 const SLOT_WAIT: Duration = Duration::from_secs(3);
 const EVALUATION_LIMIT: Duration = Duration::from_secs(40);
 
@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_body_above_32_kb_is_a_bad_request_and_the_largest_one_arrives_whole() {
+    async fn a_body_above_36_kb_is_a_bad_request_and_the_largest_one_arrives_whole() {
         let router = Router::new()
             .fallback(any(
                 |body: bytes::Bytes| async move { body.len().to_string() },
@@ -453,9 +453,9 @@ mod tests {
                 limit,
             ));
         for (size, status, answer) in [
-            (32 * 1024, StatusCode::OK, "32768"),
+            (36 * 1024, StatusCode::OK, "36864"),
             (
-                32 * 1024 + 1,
+                36 * 1024 + 1,
                 StatusCode::BAD_REQUEST,
                 r#"{"error":{"code":"bad_request","message":"Requisição inválida."}}"#,
             ),

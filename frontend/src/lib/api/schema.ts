@@ -8814,20 +8814,36 @@ export interface components {
         DashboardCardData: {
             format: components["schemas"]["DashboardFormatData"];
             formula: components["schemas"]["DashboardFormulaData"];
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardCardKindData"];
+            model?: string;
+            /** Format: int32 */
+            phone?: number;
             /** @example Caixa menos contas a pagar */
             title: string;
             /** Format: int32 */
             width: number;
         };
+        /**
+         * @description `grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,
+         *     `width` is derived from it and the one sent is ignored. A preview ignores the three.
+         */
         DashboardCardInput: {
             format: components["schemas"]["DashboardFormatData"];
             formula: components["schemas"]["DashboardFormulaData"];
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardCardKindData"];
+            /** @description How the card is drawn; the names are the screen's. `null` goes back to automatic. */
+            model?: string | null;
+            /**
+             * Format: int32
+             * @description The order on the phone.
+             */
+            phone?: number;
             title: string;
             /** Format: int32 */
             width: number;
@@ -8869,6 +8885,12 @@ export interface components {
         };
         /** @enum {string} */
         DashboardCatalogUnitData: "brl" | "quantity" | "count" | "brl_per_sc" | "brl_or_quantity";
+        /** @enum {string} */
+        DashboardComparatorData: "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+        DashboardComparisonData: {
+            args: components["schemas"]["DashboardFormulaData"][];
+            cmp: components["schemas"]["DashboardComparatorData"];
+        };
         DashboardConstantFormulaData: {
             /** @example 0.10 */
             const: string;
@@ -8881,10 +8903,37 @@ export interface components {
         /** @enum {string} */
         DashboardFormatData: "auto" | "number" | "percent" | "integer";
         /**
-         * @description A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,
-         *     counting the leaf.
+         * @description A leaf (`metric` or `const`), an operation or a function; at most 12 leaves, every constant
+         *     included, and a depth of at most 24, counting the leaf.
          */
-        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"];
+        DashboardFormulaData: components["schemas"]["DashboardMetricFormulaData"] | components["schemas"]["DashboardConstantFormulaData"] | components["schemas"]["DashboardOperationFormulaData"] | components["schemas"]["DashboardFunctionFormulaData"];
+        /** @description A formula, or the comparison that is the first argument of `if`, and only there. */
+        DashboardFunctionArgData: components["schemas"]["DashboardFormulaData"] | components["schemas"]["DashboardComparisonData"];
+        /** @enum {string} */
+        DashboardFunctionData: "sum" | "avg" | "min" | "max" | "if" | "if_error" | "abs" | "round";
+        DashboardFunctionFormulaData: {
+            /**
+             * @description 2 to 12 for `sum`, `avg`, `min` and `max`; for `if`, a comparison and the two sides; 2 for
+             *     `if_error`, the second used only when the first is a division by zero; 1 for `abs`; for
+             *     `round`, the value and a `const` from 0 to 6, the decimal places.
+             */
+            args: components["schemas"]["DashboardFunctionArgData"][];
+            fn: components["schemas"]["DashboardFunctionData"];
+        };
+        /**
+         * @description A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
+         *     from 3 to 12 and `h` from 2 to 6.
+         */
+        DashboardGridData: {
+            /** Format: int32 */
+            h: number;
+            /** Format: int32 */
+            w: number;
+            /** Format: int32 */
+            x: number;
+            /** Format: int32 */
+            y: number;
+        };
         DashboardHarvestOptionData: {
             /** @example soybean */
             crop: string;
@@ -9019,6 +9068,18 @@ export interface components {
             data: components["schemas"]["DashboardData"];
             meta: components["schemas"]["DashboardSuggestionsMeta"];
         };
+        DashboardSuggestionsInput: {
+            /**
+             * @description Whether the suggestions take the place of every stored card, the `unsupported` ones
+             *     included. Without it, a dashboard with cards is refused.
+             */
+            replace?: boolean;
+            /**
+             * Format: int32
+             * @description The version read; 0 without a stored dashboard.
+             */
+            version: number;
+        };
         DashboardSuggestionsMeta: {
             truncated: boolean;
         };
@@ -9026,18 +9087,27 @@ export interface components {
         DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "none";
         /** @description A stored card this version cannot read: kept as it is and never evaluated. */
         DashboardUnsupportedCardData: {
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardUnsupportedKindData"];
+            /** Format: int32 */
+            phone?: number;
             title?: string;
             /** Format: int32 */
             width?: number;
         };
-        /** @description A stored card this version cannot read. `title` and `width` are ignored. */
+        /**
+         * @description A stored card this version cannot read. `title` and `width` are ignored; `grid` and `phone`
+         *     move it, and stay as they are stored when absent.
+         */
         DashboardUnsupportedCardInput: {
+            grid?: components["schemas"]["DashboardGridData"];
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["DashboardUnsupportedKindData"];
+            /** Format: int32 */
+            phone?: number;
             title?: string;
             /** Format: int32 */
             width?: number;
@@ -27368,7 +27438,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported` */
+            /** @description The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged except for the `grid` and `phone` sent, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27377,7 +27447,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27413,7 +27483,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`) */
+            /** @description An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), one that needs more than 48 source calls (`field` `cards`), or a `grid` out of the grid, out of the card's sizes or over another one sent (`field` such as `cards/3/grid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27600,7 +27670,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardCardValueBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27677,11 +27747,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DashboardVersionInput"];
+                "application/json": components["schemas"]["DashboardSuggestionsInput"];
             };
         };
         responses: {
-            /** @description An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies */
+            /** @description An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27717,7 +27787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`) */
+            /** @description A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`) */
             409: {
                 headers: {
                     [name: string]: unknown;
