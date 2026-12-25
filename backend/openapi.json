@@ -17915,6 +17915,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per application, sent again with every retry of the same request. For 7 days, the same key and body answer the application the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -17928,6 +17941,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the application the first request saved, as it is now for a caller with `field_application:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and the stock is not asked again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The application, `Requested`: its products are asked of the farm's own stock",
             "content": {
@@ -17939,7 +17962,7 @@
             }
           },
           "400": {
-            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17989,7 +18012,7 @@
             }
           },
           "422": {
-            "description": "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items)",
+            "description": "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22618,6 +22641,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per colheita, sent again with every retry of the same request. For 7 days, the same key and body answer the colheita the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -22631,6 +22667,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the colheita the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change",
             "content": {
@@ -22642,7 +22688,7 @@
             }
           },
           "400": {
-            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22692,7 +22738,7 @@
             }
           },
           "422": {
-            "description": "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)",
+            "description": "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {

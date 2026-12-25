@@ -14,6 +14,7 @@ pub use application::queries::planting::PlantingSummary;
 pub use infra::database::export::export_company;
 pub use infra::database::payroll_queries::{PayrollField, find_field};
 pub use infra::database::queries::find_plantings;
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, Ports, router};
 

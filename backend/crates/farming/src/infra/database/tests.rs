@@ -298,7 +298,7 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     .unwrap();
     let record = harvest_record(&s, 30_000_500, 28_500_000);
     PgHarvestRecordRepository::new(pool.clone())
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
 
@@ -648,7 +648,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
         })
         .unwrap();
         records
-            .register(&record, &action(s.company_id, record.id()))
+            .register(&record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -670,7 +670,7 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
     let records = PgHarvestRecordRepository::new(pool.clone());
     let record = harvest_record(&s, 1_000, 900);
     records
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
     let down =

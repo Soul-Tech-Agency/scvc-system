@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -12,6 +13,7 @@ use crate::enterprise::entities::application::{
     Application, NewApplication, NewItem, product_field,
 };
 use crate::enterprise::value_objects::field_operation::FieldOperation;
+use crate::enterprise::value_objects::stock_status::StockStatus;
 
 pub struct RegisterApplicationRequest {
     pub planting_id: Uuid,
@@ -22,10 +24,13 @@ pub struct RegisterApplicationRequest {
     pub operation: Option<FieldOperation>,
     pub notes: Option<String>,
     pub items: Vec<NewItem>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterApplicationResponse {
     pub data: ApplicationDetails,
+    /// The application an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterApplicationUseCase {
@@ -43,6 +48,47 @@ impl RegisterApplicationUseCase {
         request: RegisterApplicationRequest,
     ) -> Result<RegisterApplicationResponse, UseCaseError> {
         actor.require("field_application:create")?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.deps.applications.find_attempt(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let application = self
+                    .deps
+                    .applications
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|application| application.stock_status() != StockStatus::Canceled)
+                    .ok_or_else(record_removed)?;
+                let application = if actor.has("field_application:read") {
+                    application
+                } else {
+                    application.without_stock_answers()
+                };
+                Ok(RegisterApplicationResponse {
+                    data: self.deps.one(actor.company_id(), application).await?,
+                    replayed: true,
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterApplicationRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterApplicationResponse, UseCaseError> {
         let company_id = actor.company_id();
 
         let planting = self
@@ -96,11 +142,12 @@ impl RegisterApplicationUseCase {
         let action = application_action(actor, "register", None, &application);
         self.deps
             .applications
-            .register(&application, &action, &[event])
+            .register(&application, &action, &[event], attempt)
             .await?;
 
         Ok(RegisterApplicationResponse {
             data: self.deps.one(company_id, application).await?,
+            replayed: false,
         })
     }
 }
