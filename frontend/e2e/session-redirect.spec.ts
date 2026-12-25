@@ -448,8 +448,7 @@ test.describe("The page always leaves the form after a save", () => {
       await page.getByRole("button", { name: "Cadastrar contrato" }).click();
       await sent;
       if (signsOut) {
-        await page.getByRole("button", { name: "Luan" }).click();
-        await page.getByRole("menuitem", { name: "Sair", exact: true }).click();
+        await signOut(page);
         await expect(page).toHaveURL(/\/entrar$/);
       } else {
         await page.locator('main a[href="/comercial/contratos"]:visible').first().click();
@@ -466,6 +465,42 @@ test.describe("The page always leaves the form after a save", () => {
       }
       await expect(page.getByText(refusal)).toBeVisible();
       await expect(page).toHaveURL(/\/comercial\/contratos$/);
+    });
+  }
+
+  for (const how of ["at once", "after the member left by a link"] as const) {
+    test(`and Back never finds it ready to be saved again: answered ${how}`, async ({ page }) => {
+      test.slow();
+      let saves = 0;
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      if (how === "at once") answer();
+      const { world } = await openHeld(page, NEW_CONTRACT, RECORD, {
+        "POST /contracts": async () => {
+          saves += 1;
+          await answered;
+          return { status: 201, body: { data: saved } };
+        },
+      });
+      await goToLastStep(page, world.harvest.name, async () => {});
+      const register = page.getByRole("button", { name: "Cadastrar contrato" });
+      await register.click();
+      if (how === "at once") {
+        await expect(page).toHaveURL(new RegExp(`${RECORD}$`));
+      } else {
+        await expect.poll(() => saves).toBe(1);
+        await page.locator('main a[href="/comercial/contratos"]:visible').first().click();
+        await expect(page).toHaveURL(/\/comercial\/contratos$/);
+        answer();
+        await expect(page.getByText(/^Contrato .*cadastrado\.$/)).toBeVisible();
+      }
+
+      await page.goBack();
+
+      await expect(page).toHaveURL(/\/comercial\/contratos\/novo/);
+      await expect(page.getByRole("button", { name: "Continuar", exact: true })).toBeVisible();
+      await expect(register).toHaveCount(0);
+      expect(saves).toBe(1);
     });
   }
 });
