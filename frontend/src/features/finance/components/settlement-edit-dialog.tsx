@@ -33,7 +33,7 @@ import { notify } from "@/lib/notify";
 import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useSavedAccountState } from "../api/accounts";
+import { useSavedAccountState, type SavedAccountState } from "../api/accounts";
 import { useCards, type Card } from "../api/cards";
 import type { UpdateSettlementBody } from "../api/correction-contract";
 import { cardKeys } from "../api/keys";
@@ -516,7 +516,14 @@ export function SettlementEditDialog({
     if (shown === null || shown.id !== settlement.id) setOffsetMessage(null);
   }
   const canReadAccounts = useCan("account:read");
-  const accountState = useSavedAccountState(shown?.account_id ?? null, { enabled: canReadAccounts });
+  const readState = useSavedAccountState(shown?.account_id ?? null, { enabled: canReadAccounts });
+  const [known, setKnown] = useState<{ id: string; state: SavedAccountState } | null>(null);
+  if (settlement === null) {
+    if (known !== null) setKnown(null);
+  } else if (shown !== null && readState !== "pending" && (known?.id !== shown.id || known.state !== readState)) {
+    setKnown({ id: shown.id, state: readState });
+  }
+  const accountState = readState === "pending" && known !== null && known.id === shown?.id ? known.state : readState;
   const removed = shown !== null && (shown.account_id === null || accountState === "removed");
   const kind = kindOf(title);
   const installment = shown
