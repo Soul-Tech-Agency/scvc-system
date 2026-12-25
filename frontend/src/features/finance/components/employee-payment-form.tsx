@@ -757,6 +757,7 @@ function EmployeePaymentForm() {
         mode="steps"
         formId={FORM_ID}
         draftVersion={DRAFT_VERSION}
+        filledByForm={["kind", "month", "category", "paidAccount"]}
         submitLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.submit}
         pendingLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.pending}
         onSubmit={onSubmit}
