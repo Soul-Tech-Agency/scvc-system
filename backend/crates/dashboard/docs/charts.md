@@ -70,10 +70,10 @@ Every chart serves both company kinds, except: the two trades and average prices
 
 - **Unit:** sacas of 60 kg, R$ or R$ per saca, exact and rounded once. Two products are never added in sacas: `stock_by_product` shows the 8 largest and the count of the others in `left_out`, with no `rest` and no `total`. By harvest (one product) and at the lousa (R$) there are both.
 - **Product and harvest:** the product is a grain of the company, not removed, and the harvest is of its crop; anything else is `unavailable` with `not_found`. `chosen` has their names. A product's name needs `product:read` and a harvest's `harvest:read`; without it the name is the code `hidden` and the value stays, since the permission of the value is another one. The catalog offers a chart that takes a product only with `product:read`.
-- **Trades:** by `purchased_on` and `sold_on`, with the purchases and sales the harvest position counts. The sacas include what has no price yet; R$ and the average only what has. A month without it is `no_priced_purchase` or `no_priced_sale`, never zero.
+- **Trades:** by `purchased_on` and `sold_on`, with the purchases and sales the harvest position counts. The sacas include what has no price yet; R$ and the average only what has. In the average, a month without it is `no_priced_purchase` or `no_priced_sale`, never zero. In R$, a month traded and not priced yet shows zero, and the note `only_priced` says why.
 - **Stock at a month's end:** today's balances less what moved after it. A reversal counts on the date of what it undoes, so a corrected month has only the correction. The month turns at midnight in Brasília, and the current month's point is the balance now.
 - **Third parties:** each partner and harvest above zero, so who owes grain lowers nothing. Today's sócios are in no month. The last point is the "de terceiros" of the numbers.
-- **Lousa:** the price in effect at the month's end, the current month's now; `no_board_price` before the first one. `stock_at_board_price` puts the products without a price in `without_price`, never as zero.
+- **Lousa:** the price in effect at the month's end, the current month's now; `no_board_price` before the first one. `stock_at_board_price` puts the products without a price in `without_price`, never as zero. With no priced product at all it is `empty` with `without_price` filled, and the screen still lists them.
 - A balance of zero has no bar. What has no harvest is the bar `no_harvest`, with that key.
 
 ## Answer

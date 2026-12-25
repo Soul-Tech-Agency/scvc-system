@@ -1102,6 +1102,50 @@ async fn a_product_without_a_trade_or_a_price_is_empty() {
 }
 
 #[tokio::test]
+async fn a_month_traded_without_a_price_is_zero_in_reais_and_missing_in_the_average() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.trades = vec![TradesOfMonth {
+            month: day("2026-10-01"),
+            trades: Position {
+                bought: priced(500, 0, 0),
+                sold: priced(300, 0, 0),
+            },
+        }];
+    });
+    let grain = soy_months(world.soy, None);
+
+    let sacks = of_owner(&world, ReadyChart::GrainTradesByMonth(grain)).await;
+    let values = of_owner(&world, ReadyChart::GrainTradeValuesByMonth(grain)).await;
+    let prices = of_owner(&world, ReadyChart::GrainAveragePricesByMonth(grain)).await;
+
+    assert_eq!(points(&sacks, SeriesKey::Bought)[4], "500.00");
+    assert_eq!(points(&values, SeriesKey::Bought)[4], "0.00");
+    assert_eq!(points(&values, SeriesKey::Sold)[4], "0.00");
+    assert_eq!(values.notes, [Note::OnlyPriced]);
+    assert_eq!(points(&prices, SeriesKey::Bought)[4], "no_priced_purchase");
+    assert_eq!(points(&prices, SeriesKey::Sold)[4], "no_priced_sale");
+}
+
+#[tokio::test]
+async fn the_stock_at_the_lousa_without_any_price_is_empty_and_still_lists_the_products() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.grain_stock = vec![grain_bar(world.soy, "Soja", None, 1_000)];
+        figures.board_prices = HashMap::new();
+    });
+
+    let chart = of_owner(&world, ReadyChart::StockAtBoardPrice).await;
+
+    assert!(chart.empty);
+    assert!(bars(&chart).bars.is_empty());
+    let Drawing::Bars { without_price, .. } = &chart.drawing else {
+        unreachable!("bars");
+    };
+    assert_eq!(*without_price, [BarName::Text("Soja".to_string())]);
+}
+
+#[tokio::test]
 async fn the_months_of_stock_and_of_the_lousa_end_in_brasilia() {
     let world = World::new();
     world.sources.change(|figures| {
