@@ -9084,6 +9084,18 @@ export interface components {
             data: components["schemas"]["DashboardData"];
             meta: components["schemas"]["DashboardSuggestionsMeta"];
         };
+        DashboardSuggestionsInput: {
+            /**
+             * @description Whether the suggestions take the place of every stored card, the `unsupported` ones
+             *     included. Without it, a dashboard with cards is refused.
+             */
+            replace?: boolean;
+            /**
+             * Format: int32
+             * @description The version read; 0 without a stored dashboard.
+             */
+            version: number;
+        };
         DashboardSuggestionsMeta: {
             truncated: boolean;
         };
@@ -27935,7 +27947,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, an `unsupported` card or a `remove_unsupported` id that is not stored, a card with the id of an unsupported one, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -28158,7 +28170,7 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardCardValueBody"];
                 };
             };
-            /** @description Malformed request, an unknown field, or a body above 32 KB (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request, an unknown field, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -28235,11 +28247,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DashboardVersionInput"];
+                "application/json": components["schemas"]["DashboardSuggestionsInput"];
             };
         };
         responses: {
-            /** @description An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today; `meta.truncated` says whether some did not fit. Nothing is stored when none applies */
+            /** @description An empty dashboard filled with the suggestions the member can read, the company's kind has and that have a value today, or, with `replace`, every stored card replaced by them in one write; `meta.truncated` says whether some did not fit. When none applies nothing is stored, and the stored layout is answered with the same `version` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28275,7 +28287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A stale `version` (`conflict`) or a dashboard with cards (`dashboard_not_empty`) */
+            /** @description A stale `version` (`conflict`), or a dashboard with cards without `replace` (`dashboard_not_empty`) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -47,7 +47,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("radio", { name: "Fazenda" }).check();
   await page.getByRole("button", { name: "Criar companhia" }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
   await page.goto("/companhia");
   await expect(page.getByRole("heading", { level: 1, name: "Dados da companhia" })).toBeVisible();
@@ -88,7 +88,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   const loginCode = await codeFor(user.data.id, "login", seen);
   await typeCode(page, loginCode);
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.goto("/companhia");
   await expect(page.getByRole("textbox", { name: "Nome da companhia" })).toHaveValue("Fazenda E2E Renomeada");
 });

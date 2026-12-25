@@ -10,7 +10,7 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 
 | Group (label) | Module | `farm` | `grain_merchant` | Entries |
 |---|---|---|---|---|
-| Geral | `finance` | yes | yes | the member's summary page: Resumo (#68, #80) |
+| Geral | `finance` | yes | yes | the member's dashboard page: Dashboard (#68, #80) |
 | Meu trabalho | `staff` | yes | yes | the employee's own screens: Início, Meu ponto |
 | Lavoura | `farming` | yes | no | defined by the farming specs |
 | Balança | `weighing` | no | yes | defined by the weighing specs |
@@ -128,7 +128,7 @@ Entries defined by the staff specs (backlog #34 and #36); the groups serve both 
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Geral | Resumo | `/painel` (also current on `/`) | `LayoutDashboard` | every member (#80, `screens/dashboard/home.md`) |
+| Geral | Dashboard | `/painel` (also current on `/`) | `LayoutDashboard` | who may read some figure or notice: any of `account:read`, `title:read`, `stock_balance:read`, `contract:read`, and in a cerealista also `finance_report:read`, `receiving_capacity:read`, `board_price:read` (#80, `screens/dashboard/home.md`) |
 | Meu trabalho | Início | `/inicio` | `House` | a linked current employee |
 | Meu trabalho | Meu ponto | `/meu-ponto` | `Clock` | a linked current employee |
 | Equipe | Funcionários | `/funcionarios` | `HardHat` | `employee:read` |
@@ -186,7 +186,7 @@ The two pages about a company that is gone (`/companhias/removidas`, `/companhia
 
 Icon suggestions for the groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`, Tarefas `ListTodo`, Lavoura `Tractor`. Meu trabalho and Equipe have none: their entries carry the icons.
 
-**The home (`/`)** shows the "Resumo" page, the same as `/painel`, to a member with `contract:read` (the "Avisos") or with at least one card in "Meu painel" (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Resumo" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
+**The home (`/`)** shows the "Dashboard" page, the same as `/painel`, to a member with `contract:read` (the "Avisos") or with at least one card (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Dashboard" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
 
 **Before the rule:** a member **without any permission** goes to **Início** (`/inicio`), linked to an employee or not: it has the punch, or says what is missing (`screens/staff/employee-home.md`). A member without any permission also has a short menu: only Início, Minhas tarefas, and, once his account is linked to a current employee, Meu ponto. With one permission or more, the menu is the full one of the tables above (time-clock-invite AC-7, AC-8).
 

@@ -34,9 +34,18 @@ describe("the home rule on the real menu (Q144)", () => {
   });
 
   it("draws Meu trabalho right after Geral for a linked employee", () => {
-    const sections = visibleNavigation("farm", restricted("partner:read"), undefined, { isEmployee: true });
+    const sections = visibleNavigation("farm", restricted("partner:read", "stock_balance:read"), undefined, {
+      isEmployee: true,
+    });
 
-    expect(sections.map((section) => section.label)).toEqual(["Geral", "Meu trabalho", "Tarefas", "Cadastros", "Companhia"]);
+    expect(sections.map((section) => section.label)).toEqual([
+      "Geral",
+      "Meu trabalho",
+      "Estoque",
+      "Tarefas",
+      "Cadastros",
+      "Companhia",
+    ]);
   });
 
   it("shows Compras to a member who reads only the purchase requests", () => {
