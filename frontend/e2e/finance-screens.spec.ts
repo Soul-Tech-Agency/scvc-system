@@ -12,6 +12,7 @@ import {
 import { pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { followHeaderLink } from "./support/page-header";
 import {
   horizontalOverflow,
   mockApi,
@@ -127,7 +128,7 @@ test.describe("Contas e caixa", () => {
       }),
     );
 
-    await page.getByRole("link", { name: "Contas removidas" }).click();
+    await followHeaderLink(page, "Contas removidas");
     await expect(page).toHaveURL(/\/financeiro\/contas\/removidas$/);
     await expect(page).toHaveTitle("Contas removidas · SCVC Sistemas");
     await expect(page.getByText("2 contas")).toBeVisible();

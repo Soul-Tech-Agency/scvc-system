@@ -1,7 +1,6 @@
 "use client";
 
 import { BookText } from "lucide-react";
-import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -545,12 +544,10 @@ function TransactionsList() {
         title={TRANSACTIONS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : transactionCountText(total)} />}
         description={filters.conta ? <AccountLine accountId={filters.conta} /> : undefined}
-        actions={
-          canCreate && (accountCount ?? 0) >= 2 ? (
-            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-              <Link href={`${FINANCE_PATHS.newTransaction}?tipo=transferencia`}>Transferir</Link>
-            </Button>
-          ) : null
+        links={
+          canCreate && (accountCount ?? 0) >= 2
+            ? [{ label: "Transferir", href: `${FINANCE_PATHS.newTransaction}?tipo=transferencia` }]
+            : []
         }
         primaryAction={canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
       />

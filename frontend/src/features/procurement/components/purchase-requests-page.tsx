@@ -418,14 +418,7 @@ function RequestsList() {
         title={REQUESTS_TEXTS.title}
         count={total === undefined ? undefined : <span aria-live="polite">{requestCountText(total)}</span>}
         description={REQUESTS_TEXTS.description}
-        actions={
-          <Button asChild variant="outline" className="max-sm:h-11">
-            <Link href={SETTINGS_PATH}>
-              <Settings aria-hidden="true" data-icon="inline-start" />
-              {REQUESTS_TEXTS.settings}
-            </Link>
-          </Button>
-        }
+        links={[{ label: REQUESTS_TEXTS.settings, href: SETTINGS_PATH, icon: Settings }]}
         primaryAction={createButton()}
       />
       <PurchaseTabs />

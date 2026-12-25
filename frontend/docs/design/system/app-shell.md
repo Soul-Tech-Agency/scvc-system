@@ -176,7 +176,7 @@ All pages inside the App and Bare layouts start with `PageHeader`. Pages are one
 | **Detail** | `PageHeader` with breadcrumb (title, status badges, actions) > sections of `LabeledValue`s (`h2`, a `dl` each) > related tables; the actions are what the record allows (estornar, ver histórico), never a form | `max-w-3xl`; a related table may use the full width |
 | **Auth** | brand mark > `Card` with title, one form, links | `max-w-sm` |
 
-`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. There is at most one primary button per screen.
+`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. The links to other pages (`links`: "Contas removidas", "Transferir") are `outline` buttons from 640 px; below it, beside a primary action, they go into the menu "Mais ações", so the page shows one main action. There is at most one primary button per screen.
 
 `SectionNav` (when a page belongs to a group of sibling routes, such as Perfil and Sessões) sits right under the `PageHeader`, before the content. Each page keeps its own h1 and `<title>`.
 
