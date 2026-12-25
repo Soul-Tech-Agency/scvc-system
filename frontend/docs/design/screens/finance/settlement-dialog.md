@@ -128,8 +128,22 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | 409 `conflict` (the conta changed since `version`, or at the same time) | `Alert` destructive: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar", which reloads the conta |
 | 404 `not_found` | the conta or the account was removed: the dialog closes; on the conta's page the not-found state of 6.7 applies |
 | 403 `forbidden` | `Alert` destructive with the API's message; the member's permissions are refreshed (section 8) |
-| Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the dialog that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver a conta", in another tab, and the button "Registrar como novo"; the conta is read again |
 | Success | the dialog closes and the toast "Baixa registrada." |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular to a baixa:
+
+- The pending key is of the conta (`/settlements` and the conta's id), in the company the dialog opened with. Another conta has its own, and the payment from another company's account shares the key of the conta.
+- After a lost answer the conta, the lists and the balances are read again, but the open dialog keeps the conta as it was sent, with its `version`. So sending the same baixa again answers that it was already saved, and not a conflict. A 409 `conflict` then means that the first try saved nothing; "Atualizar" reads the conta, and the same key goes with the new `version`.
+- After the dialog is closed or the page is reloaded, the new dialog sends the conta's current `version`. If the first try was saved, the answer is `idempotency_key_reused`, also for the same values, so a second equal part on purpose is never taken for the first one: "Registrar como novo" pays it.
+- **A 200 in any other case** (the dialog was opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't close it and doesn't send the comprovante: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver a conta" and "Registrar como novo". The key is kept until "Registrar como novo", and the conta is read again.
+- Two equal parts of a parcela, on purpose, are two baixas: the key is renewed by each answer.
+- **Comprovante:** it is sent only after the baixa is answered, to the baixa saved first when the answer is the 200 of the dialog that lost the first one. In any other 200 it is not sent, so it never goes to an older baixa. If the member left the page and the file fails, the toast says "Baixa registrada. Sem comprovante."
+- The dialog doesn't close with Esc or the X while the baixa is going, also when it is paid from another company's account. If the page itself is left, the answer comes in a toast.
 
 ## Responsive
 

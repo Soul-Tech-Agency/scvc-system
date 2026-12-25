@@ -58,6 +58,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, RequestKey};
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
@@ -105,6 +106,7 @@ use crate::application::repositories::traits::transaction_repository::Transactio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
 use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxRepository;
+use crate::application::repositories::traits::write_idempotency_repository::WriteIdempotencyRepository;
 use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
@@ -155,6 +157,7 @@ pub struct Repositories {
     pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
+    pub write_idempotency: Arc<dyn WriteIdempotencyRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -174,6 +177,24 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
         code,
         message: message.to_string(),
     })
+}
+
+/// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
+/// checks.
+pub fn attempt_of(
+    actor: &Actor,
+    retry: Option<&RequestKey>,
+) -> Result<Option<Attempt>, UseCaseError> {
+    retry
+        .map(|retry| Attempt::new(actor, retry.clone()))
+        .transpose()
+}
+
+pub fn record_removed() -> UseCaseError {
+    rule(
+        "idempotency_record_removed",
+        "Este registro já tinha sido salvo e depois foi removido.",
+    )
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
@@ -520,6 +541,13 @@ impl Labels {
 
     pub fn settlement_card(&self, settlement_id: Uuid) -> Option<&CardLabel> {
         self.settlement_cards.get(&settlement_id)
+    }
+
+    pub fn set_settlement_card(&mut self, settlement_id: Uuid, card: Option<CardLabel>) {
+        match card {
+            Some(card) => self.settlement_cards.insert(settlement_id, card),
+            None => self.settlement_cards.remove(&settlement_id),
+        };
     }
 
     pub fn category(&self, id: Uuid) -> Option<&Category> {

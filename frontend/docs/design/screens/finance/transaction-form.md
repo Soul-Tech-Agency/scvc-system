@@ -96,10 +96,19 @@ The transfer, desktop:
 | 404 `not_found` (an account or category was removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed |
 | 409 `conflict` (the account or the category was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (`title-form.md`, "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab, and the button "Registrar como novo" |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toasts above |
+
+## Sending again
+
+The three kinds follow `title-form.md`, "Sending again", with one key for the form (`/transactions`): changing the kind or an account after a lost answer is an edit, and keeps it. A transfer is one record with two sides: one key covers both, and "Registrar como novo" makes both again. After a lost answer the lançamentos and the accounts are read again, so both balances are current. If the form was left before the answer, the three tell it in a toast.
+
+- **A 200 in any other case** (the form was reloaded or opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't clear the form or leave it: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver lançamentos" and "Registrar como novo". The key is kept until "Registrar como novo".
+- **Known limit:** while a key is pending, a second lançamento identical to the first on purpose is taken as the first sent again. In the form that lost the first answer it gets the toast, and sending it once more registers it; in a form opened again, "Registrar como novo" registers it.
 
 ## Responsive
 

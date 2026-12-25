@@ -257,6 +257,12 @@ impl Catalog {
                     continue;
                 };
                 let ok = &operation["responses"]["200"];
+                let created = &operation["responses"]["201"];
+                let result = if ok.is_null() || created.is_null() {
+                    ok
+                } else {
+                    created
+                };
                 let returns_json = ok["content"]
                     .as_object()
                     .is_some_and(|content| content.contains_key("application/json"));
@@ -301,7 +307,10 @@ impl Catalog {
                         id: id.to_owned(),
                         path: path.clone(),
                         module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
-                        summary: ok["description"].as_str().unwrap_or_default().to_owned(),
+                        summary: result["description"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
                         description: operation["description"]
                             .as_str()
                             .filter(|text| !text.is_empty())
@@ -505,6 +514,23 @@ mod tests {
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
         }
+    }
+
+    #[test]
+    fn a_register_is_summed_up_by_what_it_creates_not_by_its_replay() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let created = &doc["paths"]["/settlements"]["post"]["responses"]["201"]["description"];
+
+        let catalog = catalog();
+
+        assert_eq!(
+            &json!(catalog.get("finance_settlement_register").unwrap().summary),
+            created
+        );
+        assert_eq!(
+            catalog.get("finance_category_register").unwrap().summary,
+            ""
+        );
     }
 
     fn methods_by_id() -> BTreeMap<String, String> {

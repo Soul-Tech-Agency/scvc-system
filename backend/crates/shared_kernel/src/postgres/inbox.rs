@@ -39,7 +39,7 @@ pub async fn contains(
     Ok(exists)
 }
 
-fn check_table(table: &str) -> Result<(), RepositoryError> {
+pub(super) fn check_table(table: &str) -> Result<(), RepositoryError> {
     let is_identifier = |part: &str| {
         let mut characters = part.chars();
         characters
@@ -53,7 +53,7 @@ fn check_table(table: &str) -> Result<(), RepositoryError> {
     match table.split_once('.') {
         Some((schema, name)) if is_identifier(schema) && is_identifier(name) => Ok(()),
         _ => Err(RepositoryError::Unexpected(
-            format!("invalid inbox table name: {table}").into(),
+            format!("invalid table name: {table}").into(),
         )),
     }
 }

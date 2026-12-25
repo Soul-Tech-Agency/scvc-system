@@ -20,6 +20,8 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 
 function Opener({ title, onSettled }: { title: Title; onSettled?: () => void }) {
@@ -51,7 +53,7 @@ function give(dialog: HTMLElement) {
 }
 
 describe("SettlementDialog: API failures", () => {
-  it("shows a network failure in an Alert inside the dialog and keeps the values", async () => {
+  it("shows a lost answer in an Alert inside the dialog and keeps the values", async () => {
     serveAccounts([anAccount()]);
     server.use(http.post("/settlements", () => HttpResponse.error()));
     const dialog = await open();
@@ -61,20 +63,19 @@ describe("SettlementDialog: API failures", () => {
     await give(dialog);
 
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(NETWORK);
+    expect(alert).toHaveTextContent(LOST);
     expect(value).toHaveValue("1.000,00");
     expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("shows a 500 in a toast over the open dialog", async () => {
+  it("shows a 500 as a lost answer inside the open dialog", async () => {
     serveAccounts([anAccount()]);
     server.use(http.post("/settlements", ({ response }) => response(500).json(errorBody("internal", INTERNAL))));
-    const error = vi.spyOn(notify, "error");
     const dialog = await open();
     await give(dialog);
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
   });
