@@ -383,6 +383,75 @@ impl CardEntry {
     }
 }
 
+/// The month's (total, credit received), with or without a bill of its own (ADR 0053 D7).
+pub fn compared(figures: &[BillFigures], month: NaiveDate) -> (i64, i64) {
+    figures
+        .iter()
+        .rev()
+        .find(|figures| figures.bill.month <= month)
+        .map_or((0, 0), |last| {
+            if last.bill.month == month {
+                (last.total, last.credit_in)
+            } else {
+                (0, last.credit_out)
+            }
+        })
+}
+
+/// What the bank prints on the month's bill: its total less the credit of the bill before.
+pub fn printed(figures: &[BillFigures], month: NaiveDate) -> i64 {
+    let (total, credit_in) = compared(figures, month);
+    total - credit_in
+}
+
+/// All or part of a bill, paid from a bank or cash account (ADR 0053 D4). It is no expense, except
+/// the interest. Never edited: only reversed, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillPayment {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub card_id: Uuid,
+    pub bill_id: Uuid,
+    pub amount: i64,
+    pub paid_on: NaiveDate,
+    pub bank_transaction_id: Uuid,
+    pub card_transaction_id: Uuid,
+    pub interest_transaction_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub reversed_at: Option<DateTime<Utc>>,
+}
+
+impl BillPayment {
+    pub fn reverse(&mut self) {
+        self.reversed_at = Some(Utc::now());
+    }
+
+    /// The first of these checked months whose printed total would change without this payment:
+    /// the credit it passed on shrinks (ADR 0053 D7). `figures` holds every bill of the card, by
+    /// month.
+    pub fn credit_undone_in(
+        &self,
+        figures: &[BillFigures],
+        checked: &[NaiveDate],
+    ) -> Option<NaiveDate> {
+        let (mut running, mut highest, mut credit) = (0, 0, 0);
+        for bill in figures {
+            if credit != bill.credit_in && checked.contains(&bill.bill.month) {
+                return Some(bill.bill.month);
+            }
+            let undone = if bill.bill.id == self.bill_id {
+                self.amount
+            } else {
+                0
+            };
+            running += bill.total - (bill.paid - undone) - bill.taken;
+            highest = running.max(highest);
+            credit = highest - running;
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +620,73 @@ mod tests {
             (with(-100, 0, 0), "2026-01-25", BillState::Paid),
         ] {
             assert_eq!(figures.state(date(today)), state, "{figures:?} {today}");
+        }
+    }
+
+    #[test]
+    fn undoing_a_payment_changes_the_credit_a_later_bill_received() {
+        let bill = |month: &str, total, paid, credit_in, credit_out| BillFigures {
+            bill: card("2026-01-01", 25, 5).bill(date(month)),
+            total,
+            paid,
+            taken: 0,
+            credit_in,
+            credit_out,
+            open_amount: (total - paid - credit_in).max(0),
+        };
+        let january = bill("2026-01-01", 30_000, 40_000, 0, 10_000);
+        let payment = |amount| BillPayment {
+            id: Uuid::now_v7(),
+            company_id: january.bill.company_id,
+            card_id: january.bill.card_id,
+            bill_id: january.bill.id,
+            amount,
+            paid_on: date("2026-02-05"),
+            bank_transaction_id: Uuid::now_v7(),
+            card_transaction_id: Uuid::now_v7(),
+            interest_transaction_id: None,
+            created_at: Utc::now(),
+            reversed_at: None,
+        };
+        let all = [january.clone(), bill("2026-02-01", 50_000, 0, 10_000, 0)];
+        let february = [date("2026-02-01")];
+
+        assert_eq!(
+            payment(5_000).credit_undone_in(&all, &february),
+            Some(date("2026-02-01"))
+        );
+        assert_eq!(payment(5_000).credit_undone_in(&all, &[]), None);
+        assert_eq!(
+            payment(5_000).credit_undone_in(&all, &[date("2026-01-01")]),
+            None
+        );
+        assert_eq!(payment(0).credit_undone_in(&all, &february), None);
+    }
+
+    #[test]
+    fn a_month_without_a_bill_compares_the_credit_of_the_last_one_before() {
+        let figures = |month: &str, total, credit_in, credit_out| BillFigures {
+            bill: card("2026-01-01", 25, 5).bill(date(month)),
+            total,
+            paid: 0,
+            taken: 0,
+            credit_in,
+            credit_out,
+            open_amount: 0,
+        };
+        let all = [
+            figures("2026-01-01", -10_000, 0, 10_000),
+            figures("2026-03-01", 50_000, 10_000, 0),
+        ];
+
+        for (month, expected) in [
+            ("2025-12-01", (0, 0)),
+            ("2026-01-01", (-10_000, 0)),
+            ("2026-02-01", (0, 10_000)),
+            ("2026-03-01", (50_000, 10_000)),
+            ("2026-04-01", (0, 0)),
+        ] {
+            assert_eq!(compared(&all, month.parse().unwrap()), expected, "{month}");
         }
     }
 }

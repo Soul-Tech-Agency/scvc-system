@@ -123,6 +123,11 @@ pub fn router(
         )
         .route("/cards/{id}/bills", get(card_bill::list))
         .route("/card-bills/{id}", get(card_bill::get))
+        .route("/card-bills/{id}/payments", post(card_bill::pay))
+        .route(
+            "/card-bill-payments/{id}",
+            delete(card_bill::remove_payment),
+        )
         .route(
             "/accounts/{id}/bill-to-close/{month}",
             get(card_bill::to_close),
@@ -805,6 +810,8 @@ pub struct StatementsApiDoc;
         card::remove,
         card_bill::list,
         card_bill::get,
+        card_bill::pay,
+        card_bill::remove_payment,
         card_bill::to_close,
         payable::list,
         transaction::register,
@@ -1024,6 +1031,8 @@ pub struct StatementsApiDoc;
         card::CardListBody,
         card_bill::CardBillLineData,
         card_bill::CardBillPaymentData,
+        card_bill::CardBillPaymentBody,
+        card_bill::PayCardBillBody,
         card_bill::CardBillDetailData,
         card_bill::CardBillDetailBody,
         card_bill::CardBillListBody,

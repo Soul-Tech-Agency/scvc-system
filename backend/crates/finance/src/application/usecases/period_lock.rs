@@ -200,10 +200,13 @@ async fn first_closed_of(
             .map(Stored::entity)
             .chain(saved)
             .map(|transaction| {
-                PeriodTouch::account(
-                    transaction.company_id(),
-                    transaction.account_id(),
-                    transaction.occurred_on(),
+                changes.credit.transaction_touch(
+                    transaction.id(),
+                    PeriodTouch::account(
+                        transaction.company_id(),
+                        transaction.account_id(),
+                        transaction.occurred_on(),
+                    ),
                 )
             }),
     );

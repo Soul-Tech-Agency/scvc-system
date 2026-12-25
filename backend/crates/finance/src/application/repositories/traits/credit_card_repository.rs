@@ -8,10 +8,11 @@ use uuid::Uuid;
 use super::title_repository::TitleFilter;
 use super::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
-    BillFigures, CardBill, CardEntry, CardTerm, CreditCard,
+    BillFigures, BillPayment, CardBill, CardEntry, CardTerm, CreditCard,
 };
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 /// Step 4 of ADR 0053 D4's lock order: the credit card's row, locked, and only then the card's
 /// version compared with the one the use case decided on.
@@ -46,7 +47,48 @@ pub struct CreditChanges {
     /// Written before the entries, each only when its card has no bill of that month yet.
     pub bills: Vec<CardBill>,
     pub entries: Vec<Stored<CardEntry>>,
+    pub payments: Vec<PaymentChange>,
 }
+
+impl CreditChanges {
+    /// The touch of a transaction these changes write: only the month's key for the card's side
+    /// of a payment, found by the payment and not by the transaction's origin (ADR 0053 D7).
+    pub fn transaction_touch(&self, transaction_id: Uuid, touch: PeriodTouch) -> PeriodTouch {
+        if self
+            .payments
+            .iter()
+            .any(|change| change.payment().card_transaction_id == transaction_id)
+        {
+            touch.key_only()
+        } else {
+            touch
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaymentChange {
+    /// Refused as `BILL_OPEN_CHANGED` when, under the card's lock, the bill no longer has this
+    /// amount open.
+    Paid {
+        payment: BillPayment,
+        expected_open_amount: i64,
+    },
+    /// Refused as `CREDIT_IN_CHECKED_BILL` when, under the card's lock, a checked bill lost the
+    /// credit this payment passed on.
+    Undone(BillPayment),
+}
+
+impl PaymentChange {
+    pub fn payment(&self) -> &BillPayment {
+        match self {
+            PaymentChange::Paid { payment, .. } | PaymentChange::Undone(payment) => payment,
+        }
+    }
+}
+
+pub const BILL_OPEN_CHANGED: &str = "card_bill_open_amount";
+pub const CREDIT_IN_CHECKED_BILL: &str = "card_credit_in_closed_bill";
 
 /// Where one installment of a settlement paid with a credit card fell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +169,27 @@ pub trait CreditCardRepository: Send + Sync {
         company_id: Uuid,
         account_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError>;
+
+    /// The live months the account closed by comparing its bill.
+    async fn checked_months(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Vec<NaiveDate>, RepositoryError>;
+
+    /// A payment not reversed.
+    async fn payment(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<BillPayment>, RepositoryError>;
+
+    /// The transaction is the interest of a payment not reversed.
+    async fn is_interest(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
 
     /// Every bill of a card, by month.
     async fn figures(

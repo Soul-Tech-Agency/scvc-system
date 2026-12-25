@@ -10,14 +10,15 @@ use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
 use crate::application::repositories::traits::credit_card_repository::{
-    BillDetail, BillLine, BillPaymentView, CreditCardLock, CreditCardRepository, CreditChanges,
-    NamedBill, Payable, PayablePage, SettlementBill, TermsChange,
+    BILL_OPEN_CHANGED, BillDetail, BillLine, BillPaymentView, CREDIT_IN_CHECKED_BILL,
+    CreditCardLock, CreditCardRepository, CreditChanges, NamedBill, Payable, PayablePage,
+    PaymentChange, SettlementBill, TermsChange,
 };
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
-    BillDays, BillFigures, CardBill, CardEntry, CardInstallment, CardTerm, CreditCard,
-    CreditCardRecord,
+    BillDays, BillFigures, BillPayment, CardBill, CardEntry, CardInstallment, CardTerm, CreditCard,
+    CreditCardRecord, printed,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -460,6 +461,110 @@ async fn snapshot(
     Ok(tx)
 }
 
+#[derive(sqlx::FromRow)]
+struct StoredPaymentRow {
+    id: Uuid,
+    company_id: Uuid,
+    card_id: Uuid,
+    bill_id: Uuid,
+    amount: i64,
+    paid_on: NaiveDate,
+    bank_transaction_id: Uuid,
+    card_transaction_id: Uuid,
+    interest_transaction_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    reversed_at: Option<DateTime<Utc>>,
+}
+
+impl From<StoredPaymentRow> for BillPayment {
+    fn from(row: StoredPaymentRow) -> Self {
+        Self {
+            id: row.id,
+            company_id: row.company_id,
+            card_id: row.card_id,
+            bill_id: row.bill_id,
+            amount: row.amount,
+            paid_on: row.paid_on,
+            bank_transaction_id: row.bank_transaction_id,
+            card_transaction_id: row.card_transaction_id,
+            interest_transaction_id: row.interest_transaction_id,
+            created_at: row.created_at,
+            reversed_at: row.reversed_at,
+        }
+    }
+}
+
+async fn checked_months(
+    executor: impl PgExecutor<'_>,
+    company_id: Uuid,
+    account_id: Uuid,
+) -> Result<Vec<NaiveDate>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT month FROM finance.account_period_closes
+         WHERE company_id = $1 AND account_id = $2 AND compared_source = 'bill'
+           AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(account_id)
+    .fetch_all(executor)
+    .await?)
+}
+
+/// What the printed bill of the month must show (ADR 0053 D7); `None` when the account has no
+/// bills.
+pub(super) async fn bill_figure(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    account_id: Uuid,
+    month: NaiveDate,
+) -> Result<Option<i64>, RepositoryError> {
+    let card_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT card_id FROM finance.credit_cards WHERE company_id = $1 AND account_id = $2",
+    )
+    .bind(company_id)
+    .bind(account_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    match card_id {
+        Some(card_id) => Ok(Some(printed(
+            &figures(conn, company_id, card_id).await?,
+            month,
+        ))),
+        None => Ok(None),
+    }
+}
+
+/// Step 4 of the lock order for the closing: the card of the account, with the month's bill
+/// written when nothing entered it, and only then its figure.
+pub(super) async fn hold_bill_to_close(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    account_id: Uuid,
+    month: NaiveDate,
+) -> Result<Option<i64>, RepositoryError> {
+    let held = sqlx::query(
+        "SELECT 1 FROM finance.credit_cards WHERE company_id = $1 AND account_id = $2 FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(account_id)
+    .execute(&mut *conn)
+    .await?;
+    if held.rows_affected() == 0 {
+        return Ok(None);
+    }
+    let card = sqlx::query_as::<_, CreditCardRow>(concat!(
+        select_credit_cards!(),
+        " AND k.account_id = $2"
+    ))
+    .bind(company_id)
+    .bind(account_id)
+    .fetch_one(&mut *conn)
+    .await?
+    .into_card()?;
+    insert_bill(conn, &card.bill(month)).await?;
+    bill_figure(conn, company_id, account_id, month).await
+}
+
 pub struct PgCreditCardRepository {
     pool: PgPool,
 }
@@ -506,6 +611,49 @@ impl CreditCardRepository for PgCreditCardRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    async fn checked_months(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        checked_months(&self.pool, company_id, account_id).await
+    }
+
+    async fn payment(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<BillPayment>, RepositoryError> {
+        Ok(sqlx::query_as::<_, StoredPaymentRow>(
+            "SELECT p.id, p.company_id, b.card_id, p.bill_id, p.amount, p.paid_on,
+                    p.bank_transaction_id, p.card_transaction_id, p.interest_transaction_id,
+                    p.created_at, p.reversed_at
+             FROM finance.card_bill_payments p JOIN finance.card_bills b ON b.id = p.bill_id
+             WHERE p.company_id = $1 AND p.id = $2 AND p.reversed_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(BillPayment::from))
+    }
+
+    async fn is_interest(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.card_bill_payments
+               WHERE interest_transaction_id = $2 AND company_id = $1 AND reversed_at IS NULL)",
+        )
+        .bind(company_id)
+        .bind(transaction_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn figures(
@@ -979,7 +1127,71 @@ async fn check_reversible(
     }
 }
 
-/// The bills and the entries, after the transactions they point to.
+async fn write_payment(
+    conn: &mut PgConnection,
+    change: &PaymentChange,
+) -> Result<(), RepositoryError> {
+    let payment = change.payment();
+    let bills = figures(&mut *conn, payment.company_id, payment.card_id).await?;
+    match change {
+        PaymentChange::Paid {
+            expected_open_amount,
+            ..
+        } => {
+            if !bills.iter().any(|bill| {
+                bill.bill.id == payment.bill_id && bill.open_amount == *expected_open_amount
+            }) {
+                return Err(RepositoryError::Conflict(BILL_OPEN_CHANGED.to_string()));
+            }
+            sqlx::query(
+                "INSERT INTO finance.card_bill_payments
+                   (id, company_id, bill_id, amount, paid_on, bank_transaction_id,
+                    card_transaction_id, interest_transaction_id, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(payment.id)
+            .bind(payment.company_id)
+            .bind(payment.bill_id)
+            .bind(payment.amount)
+            .bind(payment.paid_on)
+            .bind(payment.bank_transaction_id)
+            .bind(payment.card_transaction_id)
+            .bind(payment.interest_transaction_id)
+            .bind(payment.created_at)
+            .execute(&mut *conn)
+            .await?;
+        }
+        PaymentChange::Undone(_) => {
+            let account_id: Uuid = sqlx::query_scalar(
+                "SELECT account_id FROM finance.credit_cards WHERE card_id = $1",
+            )
+            .bind(payment.card_id)
+            .fetch_one(&mut *conn)
+            .await?;
+            let checked = checked_months(&mut *conn, payment.company_id, account_id).await?;
+            if payment.credit_undone_in(&bills, &checked).is_some() {
+                return Err(RepositoryError::Conflict(
+                    CREDIT_IN_CHECKED_BILL.to_string(),
+                ));
+            }
+            let undone = sqlx::query(
+                "UPDATE finance.card_bill_payments SET reversed_at = $3
+                 WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",
+            )
+            .bind(payment.id)
+            .bind(payment.company_id)
+            .bind(payment.reversed_at)
+            .execute(&mut *conn)
+            .await?;
+            if undone.rows_affected() != 1 {
+                return Err(conflict("card_bill_payments"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The bills, the entries and the payments, after the transactions they point to.
 pub(super) async fn write_card_entries(
     conn: &mut PgConnection,
     changes: &CreditChanges,
@@ -1006,6 +1218,9 @@ pub(super) async fn write_card_entries(
                 }
             }
         }
+    }
+    for change in &changes.payments {
+        write_payment(conn, change).await?;
     }
     Ok(())
 }

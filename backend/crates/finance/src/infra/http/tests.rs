@@ -2078,6 +2078,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
                     || path == "/cards/{id}"
+                    || path == "/card-bill-payments/{id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2158,7 +2159,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 175);
+    assert_eq!(total, 177);
 }
 
 impl Api {

@@ -3,8 +3,10 @@ pub mod get;
 pub mod get_bill;
 pub mod list;
 pub mod list_bills;
+pub mod pay_bill;
 pub mod register;
 pub mod remove;
+pub mod remove_payment;
 pub mod update;
 
 use chrono::NaiveDate;
@@ -101,6 +103,14 @@ pub fn account_of_card() -> UseCaseError {
     )
 }
 
+/// Neither side of a bill's payment, nor its interest, changes by itself.
+pub fn transaction_of_bill() -> UseCaseError {
+    rule(
+        "transaction_of_card_bill",
+        "Este lançamento é do pagamento de uma fatura: estorne o pagamento para mudar ou remover.",
+    )
+}
+
 fn moves_money(before: Option<&Transaction>, after: &Transaction) -> bool {
     before.is_none_or(|before| {
         before.account_id() != after.account_id()
@@ -154,6 +164,11 @@ pub async fn check_bills(
             .entries
             .iter()
             .any(|entry| entry.entity().transaction_id == Some(id))
+            || changes
+                .credit
+                .payments
+                .iter()
+                .any(|change| change.payment().card_transaction_id == id)
     };
     for side in written {
         let Some(card) = cards

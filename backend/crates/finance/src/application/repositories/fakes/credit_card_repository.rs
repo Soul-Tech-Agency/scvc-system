@@ -10,7 +10,7 @@ use crate::application::repositories::traits::credit_card_repository::{
     BillDetail, BillLine, CreditCardRepository, PayablePage, SettlementBill,
 };
 use crate::application::repositories::traits::title_repository::TitleFilter;
-use crate::enterprise::entities::credit_card::{BillFigures, CardEntry, CreditCard};
+use crate::enterprise::entities::credit_card::{BillFigures, BillPayment, CardEntry, CreditCard};
 
 /// No credit card lives in the fake: their rules are the database's, tested against it.
 #[async_trait]
@@ -29,6 +29,30 @@ impl CreditCardRepository for FakeFinance {
         _account_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, NaiveDate>, RepositoryError> {
         Ok(HashMap::new())
+    }
+
+    async fn checked_months(
+        &self,
+        _company_id: Uuid,
+        _account_id: Uuid,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
+    async fn payment(
+        &self,
+        _company_id: Uuid,
+        _id: Uuid,
+    ) -> Result<Option<BillPayment>, RepositoryError> {
+        Ok(None)
+    }
+
+    async fn is_interest(
+        &self,
+        _company_id: Uuid,
+        _transaction_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(false)
     }
 
     async fn figures(

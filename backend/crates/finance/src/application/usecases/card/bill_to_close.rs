@@ -7,7 +7,7 @@ use crate::application::usecases::Repositories;
 use crate::application::usecases::period_close::months::checked_month;
 use crate::application::usecases::period_close::require_owner_user;
 use crate::enterprise::entities::bank_statement::last_day;
-use crate::enterprise::entities::credit_card::BillFigures;
+use crate::enterprise::entities::credit_card::compared;
 
 pub struct GetBillToCloseRequest {
     pub account_id: Uuid,
@@ -26,7 +26,6 @@ pub struct BillToClose {
 }
 
 impl BillToClose {
-    /// What the bank prints: the total less the credit of the bill before.
     pub fn figure(&self) -> i64 {
         self.total - self.credit_in
     }
@@ -38,21 +37,6 @@ pub struct GetBillToCloseResponse {
 
 pub struct GetBillToCloseUseCase {
     repositories: Repositories,
-}
-
-/// The month's (total, credit received), with or without a bill of its own (ADR 0053 D7).
-fn compared(figures: &[BillFigures], month: NaiveDate) -> (i64, i64) {
-    figures
-        .iter()
-        .rev()
-        .find(|figures| figures.bill.month <= month)
-        .map_or((0, 0), |last| {
-            if last.bill.month == month {
-                (last.total, last.credit_in)
-            } else {
-                (0, last.credit_out)
-            }
-        })
 }
 
 impl GetBillToCloseUseCase {
@@ -113,49 +97,5 @@ impl GetBillToCloseUseCase {
                 not_printed: outside.into_iter().map(|(line, _)| line).collect(),
             },
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::enterprise::entities::credit_card::CardBill;
-
-    fn figures(month: &str, total: i64, credit_in: i64, credit_out: i64) -> BillFigures {
-        let month: NaiveDate = month.parse().unwrap();
-        BillFigures {
-            bill: CardBill {
-                id: Uuid::now_v7(),
-                company_id: Uuid::nil(),
-                card_id: Uuid::nil(),
-                month,
-                closes_on: month,
-                due_on: month,
-            },
-            total,
-            paid: 0,
-            taken: 0,
-            credit_in,
-            credit_out,
-            open_amount: 0,
-        }
-    }
-
-    #[test]
-    fn a_month_without_a_bill_compares_the_credit_of_the_last_one_before() {
-        let all = [
-            figures("2026-01-01", -10_000, 0, 10_000),
-            figures("2026-03-01", 50_000, 10_000, 0),
-        ];
-
-        for (month, expected) in [
-            ("2025-12-01", (0, 0)),
-            ("2026-01-01", (-10_000, 0)),
-            ("2026-02-01", (0, 10_000)),
-            ("2026-03-01", (50_000, 10_000)),
-            ("2026-04-01", (0, 0)),
-        ] {
-            assert_eq!(compared(&all, month.parse().unwrap()), expected, "{month}");
-        }
     }
 }

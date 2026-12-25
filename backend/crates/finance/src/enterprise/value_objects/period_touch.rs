@@ -10,6 +10,9 @@ pub enum PeriodCheck {
     Every,
     /// ADR 0053 D4: only the closes of the account that compared a card's bill.
     Bill,
+    /// ADR 0053 D7: none. The card's side of a bill's payment, or its undoing, takes the month's
+    /// key and may fall in a month the card already closed.
+    KeyOnly,
 }
 
 /// ADR 0045 R2.1: a month a write touches. With an account, the write is checked against that
@@ -63,6 +66,14 @@ impl PeriodTouch {
         Self {
             check: PeriodCheck::Bill,
             ..Self::account(company_id, account_id, month)
+        }
+    }
+
+    /// The same touch with only its key: no close refuses it.
+    pub fn key_only(self) -> Self {
+        Self {
+            check: PeriodCheck::KeyOnly,
+            ..self
         }
     }
 

@@ -63,7 +63,7 @@ use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
-use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -473,17 +473,23 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
         touches.extend(
             saved
                 .into_iter()
-                .map(|(_, company_id, account_id, occurred_on)| {
-                    PeriodTouch::account(company_id, account_id, occurred_on)
+                .map(|(id, company_id, account_id, occurred_on)| {
+                    changes.credit.transaction_touch(
+                        id,
+                        PeriodTouch::account(company_id, account_id, occurred_on),
+                    )
                 }),
         );
     }
     touches.extend(changes.transactions.iter().map(|change| {
         let transaction = change.entity();
-        PeriodTouch::account(
-            transaction.company_id(),
-            transaction.account_id(),
-            transaction.occurred_on(),
+        changes.credit.transaction_touch(
+            transaction.id(),
+            PeriodTouch::account(
+                transaction.company_id(),
+                transaction.account_id(),
+                transaction.occurred_on(),
+            ),
         )
     }));
     if touches.is_empty() {
@@ -505,7 +511,7 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     share_company_keys(conn, &horizons).await?;
     let guarded: Vec<&PeriodTouch> = touches
         .iter()
-        .filter(|touch| touch.account_id.is_some())
+        .filter(|touch| touch.account_id.is_some() && touch.check != PeriodCheck::KeyOnly)
         .collect();
     if !guarded.is_empty() {
         let closed: Option<(Uuid, NaiveDate)> = sqlx::query_as(

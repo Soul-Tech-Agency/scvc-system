@@ -474,6 +474,7 @@ impl EntryRow {
             "settlement" => SystemOrigin::Settlement,
             "transfer" => SystemOrigin::Transfer,
             "intercompany" => SystemOrigin::Intercompany,
+            "card_bill" => SystemOrigin::CardBill,
             _ => return Err(unexpected("a transaction has an unknown origin")),
         };
         Ok(SystemEntry {
@@ -873,7 +874,7 @@ impl BankStatementRepository for PgBankStatementRepository {
              LEFT JOIN finance.categories c
                ON c.id = COALESCE(t.category_id, ti.category_id) AND c.company_id = t.company_id
              LEFT JOIN finance.transactions other
-               ON t.origin = 'transfer' AND other.origin = 'transfer'
+               ON t.origin IN ('transfer', 'card_bill') AND other.origin = t.origin
               AND other.origin_id = t.origin_id AND other.id <> t.id
               AND other.company_id = t.company_id
              LEFT JOIN finance.accounts oa

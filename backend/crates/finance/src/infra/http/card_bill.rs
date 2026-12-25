@@ -1,8 +1,9 @@
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -18,6 +19,10 @@ use crate::application::usecases::card::bill_to_close::{
 };
 use crate::application::usecases::card::get_bill::{GetCardBillRequest, GetCardBillUseCase};
 use crate::application::usecases::card::list_bills::{ListCardBillsRequest, ListCardBillsUseCase};
+use crate::application::usecases::card::pay_bill::{PayCardBillRequest, PayCardBillUseCase};
+use crate::application::usecases::card::remove_payment::{
+    RemoveCardBillPaymentRequest, RemoveCardBillPaymentUseCase,
+};
 use crate::application::usecases::invalid;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -89,6 +94,33 @@ impl From<BillPaymentView> for CardBillPaymentData {
             reversed: payment.reversed,
         }
     }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CardBillPaymentBody {
+    data: CardBillPaymentData,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PayCardBillBody {
+    /// The bank or cash account that pays
+    account_id: Uuid,
+    /// Without the interest
+    #[schema(example = 100_000)]
+    amount: i64,
+    /// What the screen showed as open: another value now answers 409, so nothing is paid twice
+    #[schema(example = 100_000)]
+    expected_open_amount: i64,
+    /// The day the money left the account
+    #[schema(example = "2026-02-05")]
+    paid_on: NaiveDate,
+    /// An expense of its own, beside the payment
+    #[serde(default)]
+    #[schema(example = 0)]
+    interest: i64,
+    /// Required with `interest`: an expense category
+    interest_category_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -243,6 +275,83 @@ pub async fn get(
     Ok(Json(CardBillDetailBody {
         data: response.data.into(),
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/card-bills/{id}/payments",
+    operation_id = "finance_card_bill_pay",
+    tag = "finance",
+    description = "Pays all or part of a credit card's bill from a bank or cash account. It is no expense: the purchases already are; only `interest` is one.",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The bill's id")),
+    request_body = PayCardBillBody,
+    responses(
+        (status = 201, description = "The payment only, never the bill", body = CardBillPaymentBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The bill, the account or the category doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written", body = ErrorBody),
+        (status = 422, description = "More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn pay(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<PayCardBillBody>,
+) -> Result<(StatusCode, Json<CardBillPaymentBody>), UseCaseError> {
+    let response = PayCardBillUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            PayCardBillRequest {
+                bill_id: id,
+                account_id: body.account_id,
+                amount: body.amount,
+                paid_on: body.paid_on,
+                expected_open_amount: body.expected_open_amount,
+                interest: body.interest,
+                interest_category_id: body.interest_category_id,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(CardBillPaymentBody {
+            data: response.data.into(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/card-bill-payments/{id}",
+    operation_id = "finance_card_bill_payment_remove",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The payment's id")),
+    responses(
+        (status = 204, description = "Reversed, with its interest: the bill owes the amount again"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such payment in the company, or already reversed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The payment or the card changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The paying account's month is closed (`period_closed`), or a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove_payment(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<StatusCode, UseCaseError> {
+    RemoveCardBillPaymentUseCase::new(finance.repositories.clone())
+        .handle(&actor, RemoveCardBillPaymentRequest { id })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(

@@ -1234,3 +1234,6 @@ async fn the_bills_need_their_permission_and_stay_in_their_company(pool: PgPool)
     let none = other.ok(Method::GET, "/payables", None).await;
     assert_eq!(none["meta"]["total"], 0);
 }
+
+#[path = "card_payment_tests.rs"]
+mod payments;
