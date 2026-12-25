@@ -36,7 +36,7 @@ Choosing a style fills the five values, sets every table's look, and becomes the
 | Títulos de seção | `ToggleGroup` single, always one on | the style's | `style.section` (`plain`, `ruled`, `boxed`) |
 | Espaçamento | `ToggleGroup` single | the style's | `style.spacing` (`compact`, `normal`, `wide`) |
 
-Swatches: Preto `#1A1A1A`, Cinza `#4B5563`, Verde `#1F6B3A`, Azul `#1F4E8C`, Petróleo `#0F5E66`, Vinho `#7A1F35`, Marrom `#6B4423`, Roxo `#4C3A8C`. These are colors of the printed document, not theme tokens.
+Swatches: Preto `#111111`, Cinza `#4B5563`, Verde `#1F6B3A`, Azul `#1F4E8C`, Petróleo `#0F5E66`, Vinho `#7A1F35`, Marrom `#6B4423`, Roxo `#4C3A8C`. These are colors of the printed document, not theme tokens.
 
 - Contrast below 4,5:1 on white: the color is not applied; under the field, "Esta cor é clara demais para ler no papel. Escolha uma cor mais escura." A malformed code: "Escreva a cor como #1F6B3A."
 - "Estilo ajustado" (with "Voltar ao estilo {nome}") shows when any value, or a table's look, differs from the chosen style.
