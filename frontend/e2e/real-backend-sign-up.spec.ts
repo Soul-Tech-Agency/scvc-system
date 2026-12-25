@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomAlphanumericCnpj, randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, codeFor, logInViaApi, newPerson, registerViaApi, typeCode } from "./support/real-backend";
+import { BACKEND_LOG, codeFor, logInViaApi, newPerson, registerViaApi, typeCode, waitForAuthLimit } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -29,6 +29,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   page,
 }) => {
   test.setTimeout(90_000);
+  await waitForAuthLimit();
   const person = newPerson("signup");
 
   await page.goto("/cadastro");
@@ -140,6 +141,7 @@ test("confirms a sign-up from /confirmar opened directly, asking for the contact
   playwright,
 }) => {
   test.setTimeout(90_000);
+  await waitForAuthLimit();
   const person = newPerson("reload");
   const request = await playwright.request.newContext();
   const created = await request.post(`${API_URL}/users`, {
