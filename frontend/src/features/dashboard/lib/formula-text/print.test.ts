@@ -13,12 +13,14 @@ const STOCK: MetricLeaf = {
   params: { product_id: IDS.gone, owner: "company", harvest: "current", season: "none" },
 };
 const PRICE: MetricLeaf = { metric: "finance.board_price", params: { product_id: IDS.soy } };
-const FIGURES = [BALANCE, RECEIVABLE, PAYABLE, STOCK, PRICE] as MetricLeaf[];
+const COUNT: MetricLeaf = { metric: "inventory.negative_count" };
+const FIGURES = [BALANCE, RECEIVABLE, PAYABLE, STOCK, STOCK, PRICE, PRICE, COUNT] as MetricLeaf[];
 const VALUES: Record<string, [bigint, string]> = {
   "finance.account_balance": [BigInt(100_000), "brl"],
   "finance.receivable_open": [BigInt(60_000), "brl"],
   "finance.payable_open": [BigInt(83_000), "brl"],
   "inventory.stock": [BigInt(700), "sc"],
+  "inventory.negative_count": [BigInt(3), "count"],
   "finance.board_price": [BigInt(131), "brl/sc"],
 };
 
@@ -26,22 +28,29 @@ const n = (value: string): Formula => ({ const: value });
 const op = (name: Operation, ...args: Formula[]): Formula => ({ op: name, args });
 const textOf = (formula: Formula) => formulaPlainText(printFormula(formula), ({ metric }) => metricName(metric));
 
-type Result = { top: bigint; bottom: bigint; unit: string; mixed: string[] };
+type Amount = { top: bigint; bottom: bigint };
+type Result = Amount & { unit: string; mixed: string[] };
 
-function unitOf(name: Operation, a: string, b: string): string | null {
-  if (name === "add" || name === "sub") return a === b ? a : null;
-  if (b === "") return a;
-  if (name === "mul") {
-    if (a === "") return b;
-    return [a, b].sort().join() === "brl/sc,sc" ? "brl" : null;
+const UNITLESS = ["", "count"];
+
+function unitOf(name: Operation, units: string[]): string | null {
+  const [first, second] = units;
+  if (name === "add" || name === "sub") {
+    if (units.every((unit) => unit === first)) return first;
+    return units.every((unit) => UNITLESS.includes(unit)) ? "" : null;
   }
-  if (a === b) return "";
-  return a === "brl" && b === "sc" ? "brl/sc" : null;
+  if (name === "mul") {
+    const measured = units.filter((unit) => !UNITLESS.includes(unit));
+    if (measured.length === 0) return units.includes("count") ? "count" : "";
+    if (measured.length === 1) return measured[0];
+    return measured.length === 2 && [...measured].sort().join() === "brl/sc,sc" ? "brl" : null;
+  }
+  if (first === second) return "";
+  if (UNITLESS.includes(second)) return first;
+  return first === "brl" && second === "sc" ? "brl/sc" : null;
 }
 
-function combine(name: Operation, a: Result, b: Result): Result {
-  const unit = unitOf(name, a.unit, b.unit);
-  const mixed = [...new Set([...a.mixed, ...b.mixed, ...(unit === null ? [a.unit, b.unit] : [])])].sort();
+function amountOf(name: Operation, a: Amount, b: Amount): Amount {
   const [top, bottom] = {
     add: [a.top * b.bottom + b.top * a.bottom, a.bottom * b.bottom],
     sub: [a.top * b.bottom - b.top * a.bottom, a.bottom * b.bottom],
@@ -49,7 +58,7 @@ function combine(name: Operation, a: Result, b: Result): Result {
     div: [a.top * b.bottom, a.bottom * b.top],
   }[name];
   if (bottom === BigInt(0)) throw new RangeError("division by zero");
-  return { top, bottom, unit: unit ?? "", mixed };
+  return { top, bottom };
 }
 
 function resultOf(formula: Formula): Result {
@@ -61,7 +70,12 @@ function resultOf(formula: Formula): Result {
     const [whole, fraction = ""] = formula.const.split(".");
     return { top: BigInt(whole + fraction), bottom: BigInt(10) ** BigInt(fraction.length), unit: "", mixed: [] };
   }
-  return formula.args.map(resultOf).reduce((a, b) => combine(formula.op, a, b));
+  const args = formula.args.map(resultOf);
+  const units = args.map(({ unit }) => unit);
+  const unit = unitOf(formula.op, units);
+  const amount = args.map(({ top, bottom }) => ({ top, bottom })).reduce((a, b) => amountOf(formula.op, a, b));
+  const mixed = [...new Set([...args.flatMap((arg) => arg.mixed), ...(unit === null ? units : [])])];
+  return { ...amount, unit: unit ?? "", mixed };
 }
 
 function valueOf(formula: Formula) {
@@ -108,7 +122,11 @@ describe("printFormula", () => {
     ["=(2+3)*4", op("mul", op("add", n("2"), n("3")), n("4"))],
     ["=2+3*4", op("add", n("2"), op("mul", n("3"), n("4")))],
     ["=2-(3-4)", op("sub", n("2"), op("sub", n("3"), n("4")))],
-    ["=1+2+3", op("add", op("add", n("1"), n("2")), n("3"))],
+    ["=1+2+3", op("add", n("1"), n("2"), n("3"))],
+    ["=(1+2)+3", op("add", op("add", n("1"), n("2")), n("3"))],
+    ["=([Estoque]*[Estoque])*[Preço da lousa em vigor]", op("mul", op("mul", STOCK, STOCK), PRICE)],
+    ["=1+1+1+1+1+1+1+1+2", op("add", op("add", ...Array<Formula>(8).fill(n("1"))), n("2"))],
+    ["=-[Estoque]*2", op("mul", op("mul", n("-1"), STOCK), n("2"))],
     ["=[A receber em aberto]*0,10", op("mul", RECEIVABLE, n("0.10"))],
     ["=1234567,5", n("1234567.5")],
     ["=-[Saldo das contas]", op("mul", n("-1"), BALANCE)],

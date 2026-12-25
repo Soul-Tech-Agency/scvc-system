@@ -61,8 +61,9 @@ describe("FormulaBar", () => {
     paste("a");
     paste(" receber");
     expect(optionNames()).toEqual(["A receber em aberto R$", "Vencidos a receber R$"]);
-    press("Escape");
+    expect(press("Escape")).toBe(false);
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field()).toHaveTextContent("=a receber");
     press("z", { ctrlKey: true });
     expect(field()).toHaveTextContent(/^=$/);
 
@@ -235,15 +236,15 @@ describe("FormulaBar", () => {
   it("opens a stored formula as text and gives the same tree back when a change is undone (AC-94)", async () => {
     const nested: Formula = { op: "add", args: [{ op: "add", args: [BALANCE, { const: "1" }] }, { const: "2.50" }] };
     const { onChange, fake } = open(nested);
-    expect(field()).toHaveTextContent("=Saldo das contas+1+2,50");
+    expect(field()).toHaveTextContent("=(Saldo das contas+1)+2,50");
     expect(onChange).not.toHaveBeenCalled();
     await waitFor(() => expect(formulasAsked(fake)).toEqual([nested]));
     paste("0");
-    expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [BALANCE, { const: "1" }, { const: "2.500" }] });
+    expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [{ op: "add", args: [BALANCE, { const: "1" }] }, { const: "2.500" }] });
     press("z", { ctrlKey: true });
     expect(onChange.mock.lastCall?.[0]).toBe(nested);
     press("y", { ctrlKey: true });
-    expect(field()).toHaveTextContent("=Saldo das contas+1+2,500");
+    expect(field()).toHaveTextContent("=(Saldo das contas+1)+2,500");
   });
 
   it("marks a product removed since, without a problem that blocks it (AC-95)", () => {
@@ -288,6 +289,88 @@ describe("FormulaBar", () => {
     expect(figure("Saldo das contas")).toBeInTheDocument();
     expect(field().querySelector("b")).toBeNull();
     expect(onChange).toHaveBeenLastCalledWith({ op: "mul", args: [BALANCE, { const: "2" }] });
+  });
+
+  it("blocks while a due date in the filters is not valid, also after they close, and recovers", async () => {
+    const { user, onChange, fake } = open({ op: "mul", args: [RECEIVABLE, { const: "2" }] });
+    expect(await within(result()).findByText("R$ 182.340,55")).toBeInTheDocument();
+    await user.click(figure("A receber em aberto"));
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    const due = screen.getByRole("textbox", { name: /Vencimento até/ });
+    await user.type(due, "31022026");
+    expect(due).toHaveValue("31/02/2026");
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(within(result()).getByText("R$ 182.340,55").closest("[data-slot=card-content]")).toHaveClass("opacity-60");
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Data inválida. Use dd/mm/aaaa.");
+    expect(figure("A receber em aberto · até 31/02/2026")).toBeInTheDocument();
+    expect(fake.callsTo("preview")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.clear(screen.getByRole("textbox", { name: /Vencimento até/ }));
+    await user.type(screen.getByRole("textbox", { name: /Vencimento até/ }), "31122026");
+    expect(onChange).toHaveBeenLastCalledWith({
+      op: "mul",
+      args: [{ ...RECEIVABLE, params: { due_until: "2026-12-31" } }, { const: "2" }],
+    });
+  });
+
+  it("blocks when the filters go to the current harvest without a type", async () => {
+    const fixed = stock({ harvest: IDS.soyPast });
+    const { user, onChange } = open({ op: "mul", args: [fixed, { const: "2" }] });
+    await user.click(figure("Estoque · Soja · Soja 2025/26"));
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    await user.click(screen.getByRole("combobox", { name: "Safra" }));
+    await user.click(await screen.findByRole("option", { name: /^Safra atual/ }));
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole("button", { name: "Filtros" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Escolha o tipo de safra para Soja.");
+  });
+
+  it("closes the list on a touch by a press outside or on its button, and shows the problem when submitted", async () => {
+    setCoarsePointer(true);
+    const { user, submit } = open();
+    const button = screen.getByRole("button", { name: "Número" });
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    submit();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Falta um número depois de =.");
+    await user.click(button);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.click(button);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await user.click(document.body);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("replaces what is selected with the figure chosen", async () => {
+    const { user, onChange } = open({ op: "add", args: [BALANCE, { const: "1" }] });
+    await user.click(figure("Saldo das contas"));
+    await user.click(screen.getByRole("button", { name: "Número" }));
+    await user.click(screen.getByRole("option", { name: "A pagar em aberto R$" }));
+    expect(onChange).toHaveBeenLastCalledWith({ op: "add", args: [PAYABLE, { const: "1" }] });
+  });
+
+  it("leaves the field with Tab, closing the list and changing nothing", async () => {
+    const { user } = open();
+    act(() => field().focus());
+    paste("saldo");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Número" })).toHaveFocus();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field()).toHaveTextContent("=saldo");
+  });
+
+  it("never picks with the Enter that ends a composition", () => {
+    const { onChange } = open();
+    paste("pagar");
+    fireEvent.compositionStart(field());
+    press("Enter", { isComposing: true });
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    fireEvent.compositionEnd(field());
   });
 
   it("copies a figure as its name, without its ids", async () => {

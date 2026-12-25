@@ -1,5 +1,6 @@
 import type { Formula, MetricLeaf } from "../../api/types";
 import { fixedNumberFromApi } from "../fixed-number";
+import { MAX_JOINED } from "../limits";
 import type { Operation } from "../rows";
 import type { FormulaPiece } from "./tokens";
 
@@ -15,6 +16,10 @@ function negated(formula: Formula): Formula | null {
 function strength(formula: Formula): number {
   if (!("op" in formula) || negated(formula)) return SINGLE;
   return formula.op === "mul" || formula.op === "div" ? 2 : 1;
+}
+
+function isClosedRun(first: Formula, op: Operation): boolean {
+  return "op" in first && first.op === op && (op === "add" || op === "mul") && first.args.length < MAX_JOINED;
 }
 
 export function printFormula(formula: Formula): FormulaPiece[] {
@@ -41,7 +46,8 @@ export function printFormula(formula: Formula): FormulaPiece[] {
     const own = strength(part);
     part.args.forEach((arg, index) => {
       if (index > 0) write(SYMBOLS[part.op]);
-      printPart(arg, index === 0 ? own : own + 1);
+      const continues = index === 0 && (negated(arg) !== null || !isClosedRun(arg, part.op));
+      printPart(arg, continues ? own : own + 1);
     });
   };
   write("=");

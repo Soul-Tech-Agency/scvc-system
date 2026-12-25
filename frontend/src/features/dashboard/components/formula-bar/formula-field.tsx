@@ -25,7 +25,7 @@ import { formulaPlainText } from "../../lib/formula-text/print";
 import { FIGURE_WORDS } from "../../lib/formula-text/texts";
 import { isClosedName, nameIn, tokenize, type Place } from "../../lib/formula-text/tokens";
 
-export type FieldState = { doc: PmNode; cursor: number | null; figureAt: number | null };
+export type FieldState = { doc: PmNode; cursor: number | null; selection: Place; figureAt: number | null };
 
 export type FormulaFieldHandle = {
   focus: () => void;
@@ -133,9 +133,10 @@ function namesToFigures(figures: () => readonly NamedFigure[]): Plugin {
 
 function stateOf({ doc, selection }: EditorState): FieldState {
   const cursor = selection instanceof TextSelection && selection.empty ? selection.head : null;
-  if (selection instanceof NodeSelection) return { doc, cursor, figureAt: selection.from };
+  const place = { start: selection.from, end: selection.to };
+  if (selection instanceof NodeSelection) return { doc, cursor, selection: place, figureAt: selection.from };
   const isAfterFigure = cursor !== null && cursor > 0 && leafOfNode(selection.$head.nodeBefore) !== null;
-  return { doc, cursor, figureAt: isAfterFigure ? cursor - 1 : null };
+  return { doc, cursor, selection: place, figureAt: isAfterFigure ? cursor - 1 : null };
 }
 
 export function FormulaField({ document: initial, error, ref, ...current }: FieldProps) {

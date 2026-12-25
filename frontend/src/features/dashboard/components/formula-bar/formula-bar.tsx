@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, SlidersHorizontal } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,10 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { isBusy, usePreview } from "../../api/dashboard";
 import type { CardFormat, Catalog, Formula, MetricLeaf } from "../../api/types";
 import { leafOfNode, toDocument, toPieces } from "../../lib/formula-text/document";
-import { figureInfo } from "../../lib/formula-text/figure-words";
-import { parseFormula, type NamedFigure, type ParsedFormula } from "../../lib/formula-text/parse";
+import { figureInfo, leafKey, namedFigures } from "../../lib/formula-text/figure-words";
+import { parseFormula, type ParsedFormula } from "../../lib/formula-text/parse";
 import { printFormula } from "../../lib/formula-text/print";
-import { plainFigures, STEP_TEXTS, suggestionsFor, type Step, type Suggestion } from "../../lib/formula-text/suggestions";
+import { STEP_TEXTS, suggestionsFor, type Step, type Suggestion } from "../../lib/formula-text/suggestions";
 import { FORMULA_BAR } from "../../lib/formula-text/texts";
 import { FIGURE_CHARACTER, tokenize, type Place } from "../../lib/formula-text/tokens";
 import { typingAt } from "../../lib/formula-text/typing";
@@ -50,10 +50,6 @@ function problemOf(error: unknown): PreviewProblem | null {
   return isApiError(error) && error.status === 422 ? "refused" : "failed";
 }
 
-function sameLeaf(one: MetricLeaf, other: MetricLeaf): boolean {
-  return JSON.stringify(one) === JSON.stringify(other);
-}
-
 export function FormulaBar({ formula, title, format, catalog, readable, submitted = false, onChange }: FormulaBarProps) {
   const id = useId();
   const labelId = `${id}-label`;
@@ -61,12 +57,15 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const errorId = `${id}-error`;
   const filtersId = `${id}-filters`;
   const field = useRef<FormulaFieldHandle>(null);
+  const fieldBox = useRef<HTMLDivElement>(null);
+  const listButton = useRef<HTMLButtonElement>(null);
   const isTouch = useMediaQuery("(pointer: coarse)");
 
   const [original] = useState(() => ({ formula, doc: toDocument(formula ? printFormula(formula) : ["="]) }));
   const [state, setState] = useState<FieldState>(() => {
     const cursor = original.doc.content.size;
-    return { doc: original.doc, cursor, figureAt: leafOfNode(original.doc.lastChild) ? cursor - 1 : null };
+    const selection = { start: cursor, end: cursor };
+    return { doc: original.doc, cursor, selection, figureAt: leafOfNode(original.doc.lastChild) ? cursor - 1 : null };
   });
   const [used, setUsed] = useState<readonly MetricLeaf[]>(() => (formula ? metricLeavesOf(formula) : []));
   const [settled, setSettled] = useState(formula ? original.doc : null);
@@ -77,11 +76,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const [status, setStatus] = useState("");
 
   const infoOf = useMemo(() => (leaf: MetricLeaf) => figureInfo(leaf, catalog, readable), [catalog, readable]);
-  const figures = useMemo<NamedFigure[]>(() => {
-    const plain = plainFigures(catalog);
-    const others = used.filter((leaf) => !plain.some((figure) => sameLeaf(figure.leaf, leaf)));
-    return [...plain, ...others.map((leaf) => ({ name: infoOf(leaf).text, leaf }))];
-  }, [catalog, used, infoOf]);
+  const figures = useMemo(() => namedFigures(used, catalog, readable), [used, catalog, readable]);
 
   const readDocument = (doc: FieldState["doc"]): ParsedFormula =>
     original.formula && doc.eq(original.doc)
@@ -101,8 +96,8 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const problem = problemOf(previewError);
 
   const typing = (): Place & { query: string } => {
-    const end = state.cursor ?? state.doc.content.size;
-    if (!menu || menu.from === null) return typingAt(pieces, end);
+    const { start, end } = state.selection;
+    if (!menu || menu.from === null) return end > start ? { start, end, query: "" } : typingAt(pieces, end);
     const text = pieces.map((piece) => (typeof piece === "string" ? piece : FIGURE_CHARACTER)).join("");
     return { start: menu.from, end, query: text.slice(menu.from, end) };
   };
@@ -115,20 +110,33 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const hasOptions = options.length > 0;
   const emptyText = menu?.step.kind === "product" && !readable.products ? BUILDER.productNoPermission : texts.empty;
 
-  const isErrorShown = !read.ok && (submitted || settled === state.doc) && !(menu && hasOptions);
+  const isSettled = submitted || settled === state.doc;
+  const isErrorShown = !read.ok && isSettled && (submitted || !(menu && hasOptions));
   const error = isErrorShown ? read.error : null;
   const message = error?.message ?? (problem === "refused" && isApiError(previewError) ? previewError.message : null);
   const figure = state.figureAt === null ? null : leafOfNode(state.doc.nodeAt(state.figureAt));
 
+  const isListOpen = menu !== null;
+  useEffect(() => {
+    if (!isListOpen) return;
+    const closeFromOutside = ({ target }: PointerEvent) => {
+      if (!(target instanceof Node)) return;
+      if (!fieldBox.current?.contains(target) && !listButton.current?.contains(target)) setMenu(null);
+    };
+    document.addEventListener("pointerdown", closeFromOutside);
+    return () => document.removeEventListener("pointerdown", closeFromOutside);
+  }, [isListOpen]);
+
   const changeState = (next: FieldState) => {
     setState(next);
     if (next.doc === state.doc) {
-      if (next.cursor !== state.cursor) setMenu(null);
+      const isSamePlace = next.selection.start === state.selection.start && next.selection.end === state.selection.end;
+      if (!isSamePlace) setMenu(null);
       return;
     }
     const nextPieces = toPieces(next.doc);
     const added = nextPieces.filter(
-      (piece): piece is MetricLeaf => typeof piece !== "string" && !used.some((leaf) => sameLeaf(leaf, piece)),
+      (piece): piece is MetricLeaf => typeof piece !== "string" && !used.some((leaf) => leafKey(leaf) === leafKey(piece)),
     );
     if (added.length > 0) setUsed([...used, ...added]);
     const nextRead = readDocument(next.doc);
@@ -169,7 +177,11 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
     return true;
   };
 
-  const openList = () => {
+  const toggleList = () => {
+    if (menu) {
+      setMenu(null);
+      return;
+    }
     if (!isTouch) field.current?.focus();
     setActive(0);
     setMenu({ step: METRIC_STEP, from: null });
@@ -186,6 +198,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
           {FORMULA_BAR.label}
         </p>
         <div
+          ref={fieldBox}
           className="relative min-w-0"
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null);
@@ -243,12 +256,14 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
+            ref={listButton}
             type="button"
             variant="outline"
             className="max-md:h-11"
             aria-haspopup="listbox"
+            aria-expanded={isListOpen}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={openList}
+            onClick={toggleList}
           >
             <Plus aria-hidden="true" />
             {BUILDER.measure}
@@ -278,6 +293,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
               key={state.figureAt}
               leaf={figure}
               alone={isAlone}
+              isSettled={isSettled}
               catalog={catalog}
               readable={readable}
               onChange={(leaf) => state.figureAt !== null && field.current?.changeFigure(state.figureAt, leaf)}

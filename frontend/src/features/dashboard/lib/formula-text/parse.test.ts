@@ -29,6 +29,7 @@ const errorOf = (text: FormulaText) => {
 };
 
 const NOT_YET = "Ainda não dá para usar funções. Faça a conta com + - * / e parênteses.";
+const notHere = (symbol: string) => `Não dá para usar "${symbol}" aqui. Faça a conta com + - * / e parênteses.`;
 const DOT = "Use vírgula para as casas decimais e não use ponto.";
 const TOO_MANY = "A conta tem números demais. O máximo é 12.";
 const TOO_LONG = "Use até 13 dígitos antes da vírgula e até 6 depois.";
@@ -89,8 +90,10 @@ describe("parseFormula", () => {
     ["a power", "=2^3", 'Não conheço "^". Escolha um nome da lista.', 2, 3],
     ["a function", "=SOMA(1;2)", NOT_YET, 1, 5],
     ["a function with an accent", "=2+média (1;2)", NOT_YET, 3, 8],
-    ["a comparison", "=2>=3", NOT_YET, 2, 4],
-    ["a separator", "=(1;2)", NOT_YET, 3, 4],
+    ["a comparison", "=2>=3", notHere(">="), 2, 4],
+    ["a separator", "=(1;2)", notHere(";"), 3, 4],
+    ["a second equals sign", "=2=3", notHere("="), 2, 3],
+    ["an invalid due date", ["=2*", { ...RECEIVABLE, params: { due_until: "31/02/2026" } } as MetricLeaf], "Data inválida. Use dd/mm/aaaa.", 3, 4],
     ["another card", "=[Card: Caixa projetado]/2", NOT_YET, 1, 24],
     ["a thousands dot", "=1.000+2", DOT, 1, 6],
     ["a thousands dot and a comma", "=1.000,50", DOT, 1, 9],

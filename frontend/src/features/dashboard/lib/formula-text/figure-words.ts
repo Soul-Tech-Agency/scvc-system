@@ -1,5 +1,6 @@
 import { HARVEST_SEASON_LABELS } from "@/components/shared/harvest-select";
 import { formatCalendarDate } from "@/lib/formatters";
+import { normalizeSearch } from "@/lib/normalize-search";
 import { isCalendarDate } from "@/lib/validators";
 
 import type { Catalog, MetricLeaf } from "../../api/types";
@@ -7,6 +8,8 @@ import { catalogMetric, findProduct, metricName } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
 import { BUILDER, WORDS } from "../texts";
 import type { Readable } from "../validation";
+import type { NamedFigure } from "./parse";
+import { plainFigures } from "./suggestions";
 import { FIGURE_WORDS } from "./texts";
 
 export type FigureInfo = { text: string; problem: "locked" | "gone" | "hidden" | null };
@@ -42,11 +45,41 @@ export function figureInfo(leaf: MetricLeaf, catalog: Catalog, readable: Readabl
     isGrain && params.unit === "kg" ? lowerFirst(WORDS.kg) : null,
     isGrain && params.unit === "t" ? lowerFirst(WORDS.t) : null,
     account === null ? null : WORDS.account(account),
-    params.due_until && isCalendarDate(params.due_until) ? FIGURE_WORDS.due(formatCalendarDate(params.due_until)) : null,
+    params.due_until
+      ? FIGURE_WORDS.due(isCalendarDate(params.due_until) ? formatCalendarDate(params.due_until) : params.due_until)
+      : null,
   ];
   if (catalogMetric(catalog, leaf.metric) === null) {
     problem = "locked";
     words.push(FIGURE_WORDS.locked);
   }
   return { text: words.filter(Boolean).join(" · "), problem };
+}
+
+export function leafKey({ metric, params }: MetricLeaf): string {
+  return JSON.stringify([metric, Object.entries(params ?? {}).filter(([, value]) => value != null).sort()]);
+}
+
+function sharesItsName(leaf: MetricLeaf, catalog: Catalog): boolean {
+  const { account_id: accountId, product_id: productId, harvest } = leaf.params ?? {};
+  const isRepeated = (id: string | null | undefined, options: readonly { id: string; name: string }[]) => {
+    const name = options.find((option) => option.id === id)?.name;
+    if (name === undefined) return false;
+    return options.filter((option) => normalizeSearch(option.name) === normalizeSearch(name)).length > 1;
+  };
+  return (
+    isRepeated(accountId, catalog.accounts) ||
+    isRepeated(productId, catalog.products) ||
+    isRepeated(harvest, catalog.harvests)
+  );
+}
+
+export function namedFigures(used: readonly MetricLeaf[], catalog: Catalog, readable: Readable): NamedFigure[] {
+  const plain = plainFigures(catalog);
+  const known = new Set(plain.map(({ leaf }) => leafKey(leaf)));
+  const others = used.flatMap((leaf) => {
+    const { text, problem } = figureInfo(leaf, catalog, readable);
+    return problem || known.has(leafKey(leaf)) || sharesItsName(leaf, catalog) ? [] : [{ name: text, leaf }];
+  });
+  return [...plain, ...others];
 }

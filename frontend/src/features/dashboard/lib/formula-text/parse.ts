@@ -1,4 +1,5 @@
 import { normalizeSearch } from "@/lib/normalize-search";
+import { isCalendarDate } from "@/lib/validators";
 
 import type { Catalog, Formula, MetricLeaf } from "../../api/types";
 import { fixedNumberError, fixedNumberToApi } from "../fixed-number";
@@ -39,6 +40,13 @@ function isSeasonMissing({ metric, params = {} }: MetricLeaf, catalog: Catalog |
   if (!params.product_id || params.season || !metricParams(metric, catalog).includes("harvest")) return false;
   const grain = findProduct(catalog, params.product_id)?.grain ?? params.harvest !== undefined;
   return grain && (params.harvest ?? CURRENT_HARVEST) === CURRENT_HARVEST;
+}
+
+function figureProblem(leaf: MetricLeaf, alone: boolean, catalog: Catalog | undefined): string | null {
+  const { product_id: productId, due_until: dueUntil } = leaf.params ?? {};
+  if (dueUntil && !isCalendarDate(dueUntil)) return BUILDER.dueInvalid;
+  if (alone || !isSeasonMissing(leaf, catalog)) return null;
+  return BUILDER.seasonRequired(findProduct(catalog, productId)?.name ?? null);
 }
 
 function hundredth(text: string): string {
@@ -132,7 +140,7 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
     const value = readValue();
     const next = tokens[position];
     if (!next || next.kind === "operator" || next.kind === "close") return value;
-    if (next.kind === "later") fail(FORMULA_ERRORS.notYet, next);
+    if (next.kind === "later") fail(FORMULA_ERRORS.notHere(next.text), next);
     if (next.kind === "symbol") fail(FORMULA_ERRORS.unknown(next.text), next);
     return fail(FORMULA_ERRORS.missingOperation, next);
   };
@@ -162,10 +170,9 @@ function readTokens(tokens: readonly Token[], { figures = [], catalog }: ParseOp
 
   const formula = readSum();
   if (tokens[position]) fail(FORMULA_ERRORS.unopened, tokens[position]);
-  const untyped = "op" in formula ? leaves.find(({ leaf }) => isSeasonMissing(leaf, catalog)) : undefined;
-  if (untyped) {
-    const product = findProduct(catalog, untyped.leaf.params?.product_id);
-    fail(BUILDER.seasonRequired(product?.name ?? null), untyped.token);
+  for (const { leaf, token } of leaves) {
+    const problem = figureProblem(leaf, !("op" in formula), catalog);
+    if (problem) fail(problem, token);
   }
   return formula;
 }
