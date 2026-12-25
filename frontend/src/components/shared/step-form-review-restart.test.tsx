@@ -19,7 +19,15 @@ import { StepForm, draftOmittedText, type StepDefinition } from "./step-form";
 const schema = z.object({ first: z.string().min(1), second: z.string().min(1) });
 type Values = z.input<typeof schema>;
 
-function Harness({ onSave, restart }: { onSave: () => void | Promise<void>; restart: boolean }) {
+function Harness({
+  onSave,
+  restart,
+  kept = "",
+}: {
+  onSave: () => void | Promise<void>;
+  restart: boolean;
+  kept?: string;
+}) {
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { first: "um", second: "dois" },
@@ -62,7 +70,7 @@ function Harness({ onSave, restart }: { onSave: () => void | Promise<void>; rest
       onCancel={vi.fn()}
       onSubmit={async () => {
         await onSave();
-        form.reset({ first: "um", second: "" });
+        form.reset({ first: kept, second: "" });
       }}
     />
   );
@@ -108,6 +116,13 @@ describe("StepForm restartOnSave", () => {
     await screen.findByRole("heading", { level: 2, name: "Primeira" });
     expect(onSave).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(politeStatus()).toHaveTextContent(/^Salvo\. Formulário limpo\. Etapa 1 de 3/));
+  });
+
+  it("opens the first step that still has something to fill when an answer was kept", async () => {
+    renderHarness({ onSave: vi.fn(), restart: true, kept: "um" });
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    await screen.findByRole("heading", { level: 2, name: "Segunda" });
+    await waitFor(() => expect(politeStatus()).toHaveTextContent(/^Salvo\. Formulário limpo\. Etapa 2 de 3/));
   });
 
   it("leaves the form saved when it is not asked", async () => {

@@ -140,7 +140,7 @@ They hold for every text, current and future.
 | Pedido de compra; número do pedido (012/2026) | requisição, solicitação, ordem de compra | what someone needs to be bought; **not** "Compra de grão" (the producer's) nor "Compra de insumos" (the supplier's nota). The menu entry "Compras" holds the first and the grain ones as two tabs |
 | Solicitado por; quem comprou | requisitante, comprador (as a field name) | typed names, not members; the screen fills them with the member's name |
 | Cotação; loja | orçamento, fornecedor (for the store) | a store's prices for the request, typed; the **fornecedor** is the partner of the expense. Never the lousa |
-| Preço do produto; mão de obra | preço do serviço (as the label), instalação | the two unit prices of a quote; "mão de obra" is the user's word for the service |
+| Preço por unidade; mão de obra | preço do serviço (as the label), instalação | the two unit prices of a quote; "mão de obra" is the user's word for the service |
 | Menor preço | melhor preço, mais barato | the quote with the lowest total, marked only with two quotes or more |
 | Cotação não é obrigatória; compra sem cotação | compra direta, sem orçamento | a purchase or a choice with the store and the value typed |
 | Escolher loja; marcar compra | selecionar, confirmar compra, comprar (as the button) | "escolher loja" sends the choice to approval; "marcar compra" says the purchase happened (the system does not buy) |

@@ -310,7 +310,7 @@ A step form keeps a draft in `sessionStorage` (6.20): the values, the step, with
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/manual-tickets`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
-- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on step 1; otherwise it goes to the ticket's page (without `ticket:read` the form is always cleared).
+- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the ticket's page (without `ticket:read` the form is always cleared).
 - The plates are never in the draft. A form opened again without them sends other data, and the API answers `idempotency_key_reused`.
 - **Weight:** `weight_confirmed` is part of the request, so after the confirmed ticket loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again.
 - When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.

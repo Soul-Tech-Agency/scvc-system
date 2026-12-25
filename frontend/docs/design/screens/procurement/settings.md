@@ -8,7 +8,7 @@ Rules: `backend/crates/procurement/docs/choosing-and-buying.md` (Settings, Appro
 
 One decision: **does a purchase need someone's approval before it is bought?** Off by default. While it is on, every request is approved ("Aprovado" or "Não aprovado") before the buyer marks the purchase, whatever its value (there is no value threshold).
 
-While approval is on, the system sends **notices** by WhatsApp, and by e-mail to whoever has one (the user's decision, `choosing-and-buying.md`, Notices): the owners and the members with «Aprovação de compras» are told when a store is chosen (not whoever chose), and whoever chose is told when it is approved or not (not when he decided it himself). The page says so in the option's text and never promises that a notice arrived.
+While approval is on, the system sends **notices** by WhatsApp, and by e-mail to whoever has one (the user's decision, `choosing-and-buying.md`, Notices): the owners and the members with “Aprovação de compras” are told when a store is chosen (not whoever chose), and whoever chose is told when it is approved or not (not when he decided it himself). The page says so in the option's text and never promises that a notice arrived.
 
 The page reaches it from the list's "Configurações" button and says, in the buyer's and the approver's words, what each answer changes, so the owner decides without having to try it.
 
@@ -27,7 +27,7 @@ The page reaches it from the list's "Configurações" button and says, in the bu
 |                                                                  |
 | ( ) Exigir aprovação                                             |
 |     O comprador escolhe a loja e o pedido espera a aprovação de  |
-|     quem tem a permissão «Aprovação de compras». Só depois de    |
+|     quem tem a permissão “Aprovação de compras”. Só depois de    |
 |     aprovado a compra pode ser marcada. Quem aprova vai receber  |
 |     um aviso no WhatsApp (e por e-mail, para quem tem), e quem   |
 |     escolheu a loja também, quando o pedido for aprovado ou não. |
@@ -36,8 +36,8 @@ The page reaches it from the list's "Configurações" button and says, in the bu
 | aprovação, ou já foram aprovados, continuam como estão: quem     |
 | aprova ainda pode decidir, ou o comprador desfaz a escolha e     |
 | compra direto. A regra vale também para a compra sem cotação.    |
-| Quem aprova? O dono e os membros com a permissão «Aprovação de   |
-| compras». Ver membros                                            |
+| Quem aprova? O dono e os membros com a permissão “Aprovação de   |
+| compras”. Ver membros                                            |
 |                                                                  |
 |                                                    [ Salvar ]    |
 +------------------------------------------------------------------+
@@ -100,4 +100,4 @@ The rule is read when a store is chosen or bought, so it applies from the next a
 ## Open points
 
 - No value threshold: the module has none ("no value threshold: not needed now"). If approving everything proves heavy, an optional "aprovar acima de R$ X" is one more field of this page (the module says it is additive).
-- Who approves is not chosen here: it is the permission «Aprovação de compras» in the member's matrix (`patterns-permissions-matrix.md`, with its hint), so the same place that gives every other permission gives this one.
+- Who approves is not chosen here: it is the permission “Aprovação de compras” in the member's matrix (`patterns-permissions-matrix.md`, with its hint), so the same place that gives every other permission gives this one.

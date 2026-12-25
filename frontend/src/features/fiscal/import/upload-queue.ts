@@ -1,3 +1,4 @@
+import { timesSessionWasLeft } from "@/lib/active-company";
 import { isApiError, isNetworkError } from "@/lib/api/api-error";
 import { fileExtension } from "@/lib/files";
 
@@ -229,8 +230,13 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
 }
 
 const registry = new Map<string, UploadQueue>();
+let registrySession = timesSessionWasLeft();
 
 export function queueFor(batchId: string): UploadQueue {
+  if (registrySession !== timesSessionWasLeft()) {
+    registrySession = timesSessionWasLeft();
+    registry.clear();
+  }
   let queue = registry.get(batchId);
   if (!queue) {
     queue = createUploadQueue(batchId);

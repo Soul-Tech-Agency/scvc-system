@@ -33,8 +33,8 @@ export const EMPLOYEE_PARTNER_FORM = "employee";
 export const NOT_ADMITTED_YET = "not_admitted_yet";
 export const EMPLOYEES_PAGE_SIZE = 100;
 
-export async function fetchEmployees(params: EmployeeListParams, signal?: AbortSignal): Promise<EmployeePage> {
-  return dataOf(await api.GET("/employees", { params: { query: params }, signal }));
+export async function fetchEmployees(params: EmployeeListParams, signal?: AbortSignal, companyId?: string): Promise<EmployeePage> {
+  return dataOf(await api.GET("/employees", { params: { query: params }, signal, headers: companyHeaders(companyId) }));
 }
 
 export async function fetchEmployee(id: string, signal?: AbortSignal): Promise<Employee> {
@@ -52,10 +52,10 @@ export function employeeQueryOptions(id: string) {
   });
 }
 
-export function useEmployees(params: EmployeeListParams, { enabled = true } = {}) {
+export function useEmployees(params: EmployeeListParams, { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
   return useQuery({
     queryKey: employeeKeys.list(params),
-    queryFn: ({ signal }) => fetchEmployees(params, signal),
+    queryFn: ({ signal }) => fetchEmployees(params, signal, companyId),
     placeholderData: keepPreviousData,
     enabled,
   });

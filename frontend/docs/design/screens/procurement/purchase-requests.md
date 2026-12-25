@@ -32,7 +32,7 @@ Desktop, a buyer who is also the owner, with approval turned on:
 |                                                                                                      |
 | (!) Pedidos que precisam de você                                                                     |
 |     2 pedidos esperam a sua aprovação.                                             [ Ver pedidos ]   |
-|     1 pedido comprado ainda falta lançar como despesa.                             [ Ver pedidos ]   |
+|     Falta lançar a despesa de 1 pedido comprado.                                   [ Ver pedidos ]   |
 |                                                                                                      |
 | [ (lupa) Buscar por item ou número (12/2026)  (x) ]  [ Situação: Em andamento v ]  [ Período v ]     |
 | [ Solicitado por: Todos v ]  [ Produto: Todos v ]                                   Limpar filtros   |
@@ -136,7 +136,7 @@ Between the header and the filters (6.16), title "Pedidos que precisam de você"
 | Waiting for approval | owner or `purchase_approval:create` | "{n} pedidos esperam a sua aprovação." ("1 pedido espera a sua aprovação.") | "Ver pedidos" (sets `situacao=awaiting_approval`, `periodo=todos`) |
 | Approved, not bought | owner or `quote:update` | "{n} pedidos aprovados esperam a compra." ("1 pedido aprovado espera a compra.") | "Ver pedidos" (`situacao=approved`) |
 | Not approved | owner or `quote:update` | "{n} pedidos não foram aprovados e esperam outra loja." ("1 pedido não foi aprovado e espera outra loja.") | "Ver pedidos" (`situacao=rejected`) |
-| Falta lançar | owner, or `title:create`, or `input_purchase:create` | "{n} pedidos comprados ainda faltam lançar como despesa." ("1 pedido comprado ainda falta lançar como despesa.") | "Ver pedidos" (`situacao=falta-lancar`) |
+| Falta lançar | owner, or `title:create`, or `input_purchase:create` | "Falta lançar a despesa de {n} pedidos comprados." ("Falta lançar a despesa de 1 pedido comprado.") | "Ver pedidos" (`situacao=falta-lancar`) |
 
 Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expense=true`) and reads `meta.total`. The strip is what the person finds when he opens the screen; the notices (see Open points) are what tell him to open it. A failed count leaves its line out; the list works. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 
@@ -191,8 +191,8 @@ After a row action the list, the count, and the strip are fetched again. The API
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone). The strip's place stays empty until its counts arrive; the table waits for them too |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no request | `Empty` with icon `ClipboardList`, title "Nenhum pedido de compra ainda", text "Aqui ficam os pedidos de quem precisa de algo para a lavoura, a oficina ou o escritório, o que cada loja cotou e onde foi comprado.", and, only with `purchase_request:create`, the button "Novo pedido". Known when the default filters return none and the same call without filters (`per_page=1`) also returns none |
-| Empty, default view | `Empty` with icon `ClipboardList`, title "Nenhum pedido em andamento", text "Todos os pedidos foram comprados ou cancelados. Veja-os em «Situação: Todas».", buttons "Ver todos" (sets `situacao=todas`) and, only with `purchase_request:create`, "Novo pedido" |
-| Empty, "Falta lançar" | `Empty` with icon `CheckCircle2`, title "Nada falta lançar", text "Todo pedido comprado já tem a despesa lançada no financeiro.", button "Ver todos" |
+| Empty, default view | `Empty` with icon `ClipboardList`, title "Nenhum pedido em andamento", text "Todos os pedidos foram comprados ou cancelados. Veja-os em “Situação: Todas”.", buttons "Ver todos" (sets `situacao=todas`) and, only with `purchase_request:create`, "Novo pedido" |
+| Empty, "Falta lançar" | `Empty` with icon `CheckCircle2`, title "Nenhuma despesa para lançar", text "Todo pedido comprado já tem a despesa lançada no financeiro.", button "Ver todos" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum pedido corresponde à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in a strip count | that line is not drawn; the list works |
