@@ -7,6 +7,7 @@ export const BACK_TO_PANEL = "Voltar ao painel";
 export const UNTITLED = {
   name: "sem título",
   at: (position: number) => `sem título (posição ${position})`,
+  repeated: (title: string, position: number) => `${title} (posição ${position})`,
   title: (name: string) => `Card ${name}`,
 };
 export const FULL_PANEL = `O painel tem o máximo de ${MAX_CARDS} cards. Remova um para adicionar outro.`;
@@ -61,6 +62,12 @@ export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
   description: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
   lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
+  inUse: (names: readonly string[]) =>
+    `Ele sai do seu painel. ${
+      names.length === 1
+        ? "1 conta usa este card e vai parar de mostrar o valor"
+        : `${names.length} contas usam este card e vão parar de mostrar o valor`
+    }: ${new Intl.ListFormat("pt-BR").format(names)}. Esta ação não pode ser desfeita.`,
   confirm: "Remover",
   pending: "Removendo…",
   done: "Card removido.",
@@ -110,6 +117,9 @@ export const CARD = {
   noPermission: "Sem permissão para ver este dado.",
   noPermissionFormula: "Sem permissão para ver um dos dados deste card.",
   noPermissionHelp: "Peça a um dono da companhia para liberar o acesso.",
+  cardRemoved: "O card usado nesta conta foi removido.",
+  cardNotUsable:
+    "Esta conta usa um card que não funciona nesta versão do sistema. Escolha outro card na conta ou tente mais tarde.",
   unavailable: "Este dado não está disponível agora.",
   unavailableHelp: "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card.",
   notFound: "Produto ou safra não encontrado.",

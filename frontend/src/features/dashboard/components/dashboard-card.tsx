@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 import type { NumberHistory } from "../api/chart-types";
-import type { Card, CardValue, Catalog } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { mixedUnitsText } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
 import type { Place } from "../lib/grid/geometry";
@@ -92,8 +92,18 @@ function StateBody({ card, value, catalog }: { card: Card; value: CardValue; cat
   return <StateLines icon={STATE_ICONS[value.state] ?? TriangleAlert} main={main} help={help} />;
 }
 
-function Words({ card, value, catalog }: { card: Card; value: CardValue | undefined; catalog?: Catalog }) {
-  const { readout, lines } = filterWords(card, value, catalog);
+function Words({
+  card,
+  value,
+  catalog,
+  cards,
+}: {
+  card: Card;
+  value: CardValue | undefined;
+  catalog?: Catalog;
+  cards?: readonly LayoutCard[];
+}) {
+  const { readout, lines } = filterWords(card, value, catalog, cards);
   return [readout, ...lines].filter(Boolean).map((line) => (
     <p key={line} {...CLAMPED} className={cn(CLAMPED.className, "text-sm wrap-anywhere text-muted-foreground")}>
       {line}
@@ -140,6 +150,7 @@ export type DashboardCardProps = {
   card: Card;
   value?: CardValue;
   catalog?: Catalog;
+  cards?: readonly LayoutCard[];
   loading?: boolean;
   dimmed?: boolean;
   menu?: ReactNode;
@@ -154,6 +165,7 @@ export function DashboardCard({
   card,
   value,
   catalog,
+  cards,
   loading = false,
   dimmed = false,
   menu,
@@ -238,7 +250,7 @@ export function DashboardCard({
         </p>
       ) : null}
       {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
-        <Words card={card} value={value} catalog={catalog} />
+        <Words card={card} value={value} catalog={catalog} cards={cards} />
       ) : null}
       {hasHistory && shown ? (
         <HistoryLines card={card} value={shown} model={model} answer={answer} failed={isHistoryFailed} />

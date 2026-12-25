@@ -1,4 +1,4 @@
-import type { Card, CardValue, Catalog, Dashboard, Formula, LayoutCard } from "../api/types";
+import type { Card, CardValue, Catalog, Dashboard, LayoutCard, MetricLeaf } from "../api/types";
 
 export const IDS = {
   account: "01960000-0000-7000-8000-000000000101",
@@ -16,9 +16,9 @@ export function cardId(position: number): string {
   return `01960000-0000-4000-8000-0000000004${String(position).padStart(2, "0")}`;
 }
 
-export const BALANCE: Formula = { metric: "finance.account_balance" };
-export const RECEIVABLE: Formula = { metric: "finance.receivable_open" };
-export const PAYABLE: Formula = { metric: "finance.payable_open" };
+export const BALANCE: MetricLeaf = { metric: "finance.account_balance" };
+export const RECEIVABLE: MetricLeaf = { metric: "finance.receivable_open" };
+export const PAYABLE: MetricLeaf = { metric: "finance.payable_open" };
 
 export function aCard(position: number, change: Partial<Card> = {}): Card {
   return {

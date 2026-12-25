@@ -1,9 +1,8 @@
-import type { Card, LayoutCard, MetricParam } from "../api/types";
+import type { LayoutCard, MetricParam, PlainCard } from "../api/types";
 import { isObject } from "./known-value";
 import { FORMATS, OPERATIONS, SIZES, UNTITLED } from "./texts";
 
 const CARD_FIELDS = ["id", "kind", "title", "width", "format", "formula", "grid", "model", "phone"];
-const LATER_FIELDS = ["grid", "model", "phone"];
 const PARAMS: Record<MetricParam, true> = {
   account_id: true,
   due_until: true,
@@ -43,10 +42,10 @@ function isKnownFormula(formula: unknown): boolean {
   );
 }
 
-export function isKnownCard(card: LayoutCard): card is Card {
+export function isKnownCard(card: LayoutCard): card is PlainCard {
   const fields: Fields = card;
   return (
-    hasOnly(fields, [...CARD_FIELDS, ...LATER_FIELDS]) &&
+    hasOnly(fields, CARD_FIELDS) &&
     fields.kind === "number" &&
     typeof fields.title === "string" &&
     SIZES.some((size) => size.value === String(fields.width)) &&

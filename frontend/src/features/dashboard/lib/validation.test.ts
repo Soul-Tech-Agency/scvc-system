@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Formula } from "../api/types";
+import type { PlainFormula } from "../api/types";
 import { aCatalog, BALANCE, IDS } from "../test/dashboard-factories";
 import { addTerm, firstRows, formulaToRows, removeRow, type Row } from "./rows";
 import { FOOTER, fieldPath, levelPath, validateRows, type Readable } from "./validation";
@@ -10,7 +10,7 @@ const ALL: Readable = { accounts: true, products: true, harvests: true };
 
 const check = (rows: Row[], readable = ALL) => validateRows(rows, catalog, readable);
 const messages = (rows: Row[], readable = ALL) => [...check(rows, readable).values()];
-const stock = (params: object): Formula => ({ metric: "inventory.stock", params }) as Formula;
+const stock = (params: object): PlainFormula => ({ metric: "inventory.stock", params }) as PlainFormula;
 
 describe("validateRows", () => {
   it("accepts a complete measure", () => {

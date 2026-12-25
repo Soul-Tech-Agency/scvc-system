@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Formula } from "../api/types";
+import type { PlainFormula } from "../api/types";
 import { aCatalog, BALANCE, IDS, PAYABLE, RECEIVABLE } from "../test/dashboard-factories";
 import { readFormula, readRows } from "./readout";
 import {
@@ -22,8 +22,8 @@ import {
 
 const catalog = aCatalog();
 
-const stock = (params: object): Formula => ({ metric: "inventory.stock", params }) as Formula;
-const fixed = (value: string): Formula => ({ const: value });
+const stock = (params: object): PlainFormula => ({ metric: "inventory.stock", params }) as PlainFormula;
+const fixed = (value: string): PlainFormula => ({ const: value });
 
 function row(op: Operation, term: Term): Row {
   return { key: crypto.randomUUID(), op, term };
@@ -124,7 +124,7 @@ describe("formulaToRows", () => {
     owner: "third_parties",
     unit: "kg",
   });
-  const formulas: [string, Formula][] = [
+  const formulas: [string, PlainFormula][] = [
     ["a measure", BALANCE],
     ["a measure with a date", { metric: "finance.payable_open", params: { due_until: "2026-12-31" } }],
     ["a measure of a grain", typedStock],
@@ -145,7 +145,7 @@ describe("formulaToRows", () => {
 });
 
 describe("editing the rows", () => {
-  const rowsOf = (...formulas: Formula[]) => formulaToRows({ op: "add", args: formulas });
+  const rowsOf = (...formulas: PlainFormula[]) => formulaToRows({ op: "add", args: formulas });
 
   it("asks for the type of harvest when a second number arrives", () => {
     const alone = firstRows();
@@ -210,12 +210,12 @@ describe("editing the rows", () => {
 
 describe("the readout", () => {
   it("shows the parentheses that the order of the account implies", () => {
-    const formula: Formula = { op: "add", args: [BALANCE, { op: "mul", args: [RECEIVABLE, fixed("0.10")] }] };
+    const formula: PlainFormula = { op: "add", args: [BALANCE, { op: "mul", args: [RECEIVABLE, fixed("0.10")] }] };
     expect(readFormula(formula, catalog)).toBe("Saldo das contas + (A receber em aberto × 0,10)");
   });
 
   it("shows the groups, the signs and what is still missing", () => {
-    const formula: Formula = { op: "div", args: [{ op: "sub", args: [BALANCE, PAYABLE] }, fixed("-1234.5")] };
+    const formula: PlainFormula = { op: "div", args: [{ op: "sub", args: [BALANCE, PAYABLE] }, fixed("-1234.5")] };
     expect(readFormula(formula)).toBe("(Saldo das contas − A pagar em aberto) ÷ −1.234,5");
     expect(readRows(addTerm(formulaToRows(BALANCE), null, "metric").rows)).toBe("Saldo das contas + …");
   });
