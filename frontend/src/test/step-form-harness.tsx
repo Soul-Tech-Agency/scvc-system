@@ -232,6 +232,7 @@ type RenderOptions = {
   searchParams?: string;
   onUrlUpdate?: OnUrlUpdateFunction;
   company?: CompanyData;
+  page?: () => ReactNode;
 };
 
 export function renderStepForm(props: HarnessProps = {}, options: RenderOptions = {}) {
@@ -265,17 +266,18 @@ export function renderStepForm(props: HarnessProps = {}, options: RenderOptions 
     );
   }
 
-  const view = render(<StepFormHarness {...props} />, { wrapper: Providers });
+  const page = options.page ?? (() => <StepFormHarness {...props} />);
+  const view = render(page(), { wrapper: Providers });
   return {
     ...view,
     queryClient,
     switchCompany: (company: CompanyData) => {
       active.company = company;
-      view.rerender(<StepFormHarness {...props} />);
+      view.rerender(page());
     },
     browserTo: (search: string) => {
       active.search = search;
-      view.rerender(<StepFormHarness {...props} />);
+      view.rerender(page());
     },
   };
 }

@@ -1,3 +1,5 @@
+import { hashKey } from "@tanstack/react-query";
+
 export const DRAFT_PREFIX = "rascunho:";
 export const DRAFT_TTL_MS = 8 * 60 * 60 * 1000;
 
@@ -192,4 +194,21 @@ export function mergeDraftValues<T>(base: T, saved: unknown): T {
     return result as T;
   }
   return saved === undefined ? base : (saved as T);
+}
+
+export function sameEntryAs(
+  defaults: unknown,
+  sent: unknown,
+  sensitive: readonly string[],
+): (values: unknown) => boolean {
+  const compared = (values: unknown) =>
+    hashKey([mergeDraftValues(defaults, draftSnapshot(values, sensitive).values)]);
+  const kept = compared(sent);
+  const omitted = sensitive.map((path) => valueAt(sent, path));
+  return (values) =>
+    compared(values) === kept &&
+    sensitive.every((path, index) => {
+      const value = valueAt(values, path);
+      return !hasValue(value) || value === omitted[index];
+    });
 }

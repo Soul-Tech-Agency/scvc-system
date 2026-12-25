@@ -58,6 +58,7 @@ import {
   mergeDraftValues,
   readDraft,
   removeDraft,
+  sameEntryAs,
   subscribeDraftClears,
   writeDraft,
 } from "@/lib/drafts";
@@ -86,6 +87,15 @@ export const RESTART_DIALOG = {
   confirm: RESTART_LABEL,
 };
 export const DRAFT_SAVE_DELAY_MS = 1_000;
+
+type OpenForm = {
+  page: () => void;
+  key: () => string | null;
+  typed: () => unknown;
+  empty: () => void;
+};
+
+const openForms = new Set<OpenForm>();
 
 export function draftSavedText(savedAt: string): string {
   return `Guardado em ${formatDateTimeText(savedAt)}.`;
@@ -440,9 +450,9 @@ function StepFormSteps<
     written.current = true;
   });
 
-  const flush = useEffectEvent(() => {
+  const flush = useEffectEvent((leaving = false) => {
     if (!key || closed.current || !ready || !isDirty) return;
-    if (isSubmitting && !isSessionGateClosed()) return;
+    if (isSubmitting && !leaving && !isSessionGateClosed()) return;
     writeNow();
   });
 
@@ -568,9 +578,29 @@ function StepFormSteps<
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
-      flush();
+      flush(true);
     };
   }, []);
+
+  const openKey = useEffectEvent(() => key);
+  const typed = useEffectEvent(() => (isDirty ? form.getValues() : null));
+  const empty = useEffectEvent(() => {
+    closed.current = true;
+    renewPage();
+  });
+
+  useEffect(() => {
+    const open: OpenForm = {
+      page: renewPage,
+      key: () => openKey(),
+      typed: () => typed(),
+      empty: () => empty(),
+    };
+    openForms.add(open);
+    return () => {
+      openForms.delete(open);
+    };
+  }, [renewPage]);
 
   useEffect(
     () => () => {
@@ -720,12 +750,25 @@ function StepFormSteps<
     goTo(target, list);
   };
 
+  const emptyAfterLeaving = (isWhatWasSent: (values: unknown) => boolean) => {
+    closed.current = true;
+    const reopened = [...openForms].find(
+      (open) => open.page === renewPage || (key !== null && open.key() === key),
+    );
+    const held = reopened?.typed() ?? (key ? readDraft(key, draftVersion)?.values : null);
+    if (held && !isWhatWasSent(held)) return;
+    if (key) removeDraft(key);
+    reopened?.empty();
+    renewPage();
+  };
+
   const save = async (withAnother: boolean) => {
     const active = document.activeElement;
     const element = active instanceof HTMLElement ? active : null;
     busy.current = true;
     setSaving(withAnother ? "another" : "main");
     const result: SaveResult<TFieldValues> = { outcome: "failed", target: "none" };
+    let isWhatWasSent: (values: unknown) => boolean = () => true;
     await form
       .handleSubmit(
         async (submitted) => {
@@ -736,6 +779,11 @@ function StepFormSteps<
             if (company) notify.error(COMPANY_CHANGED_MESSAGE);
             return;
           }
+          isWhatWasSent = sameEntryAs(
+            form.formState.defaultValues ?? {},
+            form.getValues(),
+            allSensitive.map((field) => field.name),
+          );
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";
@@ -755,13 +803,12 @@ function StepFormSteps<
     setSaving(null);
     const list = pagesOf(steps, form.getValues(), Boolean(review));
     if (outcome === "saved") {
-      if (key) removeDraft(key);
-      written.current = false;
       if (hasLeft()) {
-        closed.current = true;
-        renewPage();
+        emptyAfterLeaving(isWhatWasSent);
         return;
       }
+      if (key) removeDraft(key);
+      written.current = false;
       const again = withAnother ? (another ?? null) : (restartOnSave ?? null);
       if (!again) {
         closed.current = true;
