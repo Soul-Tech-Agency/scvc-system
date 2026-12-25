@@ -504,6 +504,7 @@ impl dashboard::FieldFigures for Snapshot {
             .map(|planting| PlantingCost {
                 planting_id: planting.planting_id,
                 field_name: planting.field_name,
+                property_name: planting.property_name,
                 planted_area_m2: planting.planted_area_m2,
                 applications: planting.applications.into(),
             })

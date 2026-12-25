@@ -14,6 +14,7 @@ pub struct PlantingSummary {
 pub struct PlantingCost {
     pub planting_id: Uuid,
     pub field_name: String,
+    pub property_name: Option<String>,
     pub planted_area_m2: i64,
     pub applications: i64,
 }

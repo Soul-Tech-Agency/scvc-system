@@ -360,6 +360,14 @@ pub async fn evaluate_chart(
                 .map(|planting| planting.planting_id)
                 .collect();
             let expenses = reader.planting_expenses(&ids).await?;
+            let properties: HashMap<String, String> = plantings
+                .iter()
+                .map(|planting| {
+                    let property = planting.property_name.as_deref();
+                    let property = property.unwrap_or("Sem propriedade").to_string();
+                    (planting.planting_id.to_string(), property)
+                })
+                .collect();
             let costs = plantings
                 .into_iter()
                 .map(|planting| {
@@ -374,16 +382,17 @@ pub async fn evaluate_chart(
                     })
                 })
                 .collect::<Result<_, CardState>>()?;
-            Ok(Chart {
-                chosen,
-                ..ranked_chart(
-                    costs,
-                    MONEY_PER_HECTARE,
-                    None,
-                    Vec::new(),
-                    Totals::DoNotAddUp,
-                )?
-            })
+            let mut chart = ranked_chart(
+                costs,
+                MONEY_PER_HECTARE,
+                None,
+                Vec::new(),
+                Totals::DoNotAddUp,
+            )?;
+            if let Drawing::Bars { bars, .. } = &mut chart.drawing {
+                tell_apart(bars, &properties);
+            }
+            Ok(Chart { chosen, ..chart })
         }
     }
 }
@@ -401,6 +410,23 @@ async fn chosen_harvest(
         .filter(|harvest| crop.is_none_or(|crop| harvest.crop == crop))
         .ok_or(CardState::Unavailable(Unavailable::NotFound))?;
     Ok(named(actor, "harvest:read", harvest.name.clone()))
+}
+
+/// Adds the property to the fields whose name repeats among the bars drawn.
+fn tell_apart(bars: &mut [Bar], properties: &HashMap<String, String>) {
+    let repeats: Vec<bool> = bars
+        .iter()
+        .map(|bar| bars.iter().filter(|other| other.name == bar.name).count() > 1)
+        .collect();
+    for (bar, repeats) in bars.iter_mut().zip(repeats) {
+        if repeats
+            && let BarName::Text(name) = &mut bar.name
+            && let Some(property) = properties.get(&bar.key)
+        {
+            name.push_str(" · ");
+            name.push_str(property);
+        }
+    }
 }
 
 /// Rounded half up to the cent once, as the harvest comparison does.

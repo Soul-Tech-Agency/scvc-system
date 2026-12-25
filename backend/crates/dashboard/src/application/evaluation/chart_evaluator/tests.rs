@@ -1493,6 +1493,7 @@ async fn the_cost_of_each_field_is_per_hectare_and_never_added_up() {
     let planting = |name: &str, planted_area_m2, applications| PlantingCost {
         planting_id: Uuid::now_v7(),
         field_name: name.to_string(),
+        property_name: None,
         planted_area_m2,
         applications,
     };
@@ -1540,5 +1541,47 @@ async fn the_cost_of_each_field_is_per_hectare_and_never_added_up() {
     assert_eq!(
         evaluated(&world, &world.owner(), unknown).await,
         Err(CardState::Unavailable(Unavailable::NotFound))
+    );
+}
+
+#[tokio::test]
+async fn a_field_name_that_repeats_among_the_bars_has_its_property() {
+    let world = World::new();
+    let planting = |name: &str, property: Option<&str>, applications| PlantingCost {
+        planting_id: Uuid::now_v7(),
+        field_name: name.to_string(),
+        property_name: property.map(str::to_string),
+        planted_area_m2: 10_000,
+        applications,
+    };
+    let mut plantings = vec![
+        planting("Talhão 1", Some("Paraúna"), 900),
+        planting("Talhão 1", Some("Santa Fé"), 800),
+        planting("Talhão 1", None, 700),
+        planting("Talhão 2", Some("Paraúna"), 600),
+        planting("Talhão 2", Some("Santa Fé"), 1),
+    ];
+    plantings
+        .extend((3..=6).map(|number| planting(&format!("Talhão {number}"), Some("Paraúna"), 100)));
+    world
+        .sources
+        .change(|figures| figures.planting_costs = plantings);
+    let harvest = world.soy_harvest;
+
+    let chart = of_owner(&world, ReadyChart::FieldCostPerHectare { harvest }).await;
+
+    let shown: Vec<&str> = bars(&chart).bars.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        shown,
+        [
+            "Talhão 1 · Paraúna",
+            "Talhão 1 · Santa Fé",
+            "Talhão 1 · Sem propriedade",
+            "Talhão 2",
+            "Talhão 3",
+            "Talhão 4",
+            "Talhão 5",
+            "Talhão 6",
+        ]
     );
 }

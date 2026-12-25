@@ -708,8 +708,16 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
     assert!(table_exists().await);
 }
 
+async fn remove_field(pool: &PgPool, field: &Field) {
+    sqlx::query("UPDATE farming.fields SET deleted_at = now() WHERE id = $1")
+        .bind(field.id())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 #[sqlx::test(migrations = false)]
-async fn the_harvested_grams_of_each_month_equal_the_list_of_colheitas(pool: PgPool) {
+async fn the_harvested_grams_equal_the_list_of_colheitas_even_on_a_removed_field(pool: PgPool) {
     migrate(&pool).await;
     let s = seed(&pool).await;
     let other = seed(&pool).await;
@@ -746,6 +754,7 @@ async fn the_harvested_grams_of_each_month_equal_the_list_of_colheitas(pool: PgP
         .await
         .unwrap();
     }
+    remove_field(&pool, &s.field).await;
     let (from, until) = (date("2026-02-01"), date("2026-05-01"));
     let mut conn = pool.acquire().await.unwrap();
 
@@ -790,7 +799,7 @@ async fn the_harvested_grams_of_each_month_equal_the_list_of_colheitas(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_planting_costs_count_only_the_posted_applications_of_the_safra(pool: PgPool) {
+async fn the_planting_costs_are_of_the_posted_applications_even_on_a_removed_field(pool: PgPool) {
     migrate(&pool).await;
     let s = seed(&pool).await;
     let other = seed(&pool).await;
@@ -823,6 +832,18 @@ async fn the_planting_costs_count_only_the_posted_applications_of_the_safra(pool
         .unwrap();
     }
     let safra = s.planting.harvest_id();
+    sqlx::query(
+        "INSERT INTO farming.plantings
+           (id, company_id, field_id, harvest_id, planted_area_m2, created_at, deleted_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, 10000, now(), now())",
+    )
+    .bind(s.company_id)
+    .bind(s.loose.id())
+    .bind(safra)
+    .execute(&pool)
+    .await
+    .unwrap();
+    remove_field(&pool, &s.field).await;
     let mut conn = pool.acquire().await.unwrap();
 
     let costs = find_planting_costs(&mut conn, s.company_id, safra)
@@ -837,6 +858,7 @@ async fn the_planting_costs_count_only_the_posted_applications_of_the_safra(pool
         [PlantingCost {
             planting_id: s.planting.id(),
             field_name: "Talhão A".to_string(),
+            property_name: Some("Paraúna".to_string()),
             planted_area_m2: 1_210_000,
             applications: 1_234,
         }]

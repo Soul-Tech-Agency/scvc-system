@@ -31,14 +31,16 @@ pub async fn find_harvested_by_month(
     .await?)
 }
 
+type PlantingCostRow = (Uuid, String, Option<String>, i64, i64);
+
 /// The plantios of a safra as the comparison reads them, with the cost of their applications.
 pub async fn find_planting_costs(
     conn: &mut PgConnection,
     company_id: Uuid,
     harvest_id: Uuid,
 ) -> Result<Vec<PlantingCost>, RepositoryError> {
-    let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
-        "SELECT p.id, f.name, p.planted_area_m2,
+    let rows: Vec<PlantingCostRow> = sqlx::query_as(
+        "SELECT p.id, f.name, property.name, p.planted_area_m2,
                 COALESCE((
                   SELECT SUM(i.cost)
                   FROM farming.applications a
@@ -47,6 +49,8 @@ pub async fn find_planting_costs(
                 ), 0)::bigint
          FROM farming.plantings p
          JOIN farming.fields f ON f.id = p.field_id AND f.company_id = p.company_id
+         LEFT JOIN farming.properties property
+           ON property.id = f.property_id AND property.company_id = f.company_id
          WHERE p.company_id = $1 AND p.harvest_id = $2 AND p.deleted_at IS NULL",
     )
     .persistent(false)
@@ -57,11 +61,14 @@ pub async fn find_planting_costs(
     Ok(rows
         .into_iter()
         .map(
-            |(planting_id, field_name, planted_area_m2, applications)| PlantingCost {
-                planting_id,
-                field_name,
-                planted_area_m2,
-                applications,
+            |(planting_id, field_name, property_name, planted_area_m2, applications)| {
+                PlantingCost {
+                    planting_id,
+                    field_name,
+                    property_name,
+                    planted_area_m2,
+                    applications,
+                }
             },
         )
         .collect())

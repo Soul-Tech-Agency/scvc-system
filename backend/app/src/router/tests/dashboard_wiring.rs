@@ -1696,6 +1696,10 @@ async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(po
         "harvested_by_month",
         json!({ "crop": "soybean", "months": 6 }),
     );
+    let of_one_harvest = chart(
+        "harvested_by_month",
+        json!({ "crop": "soybean", "harvest": harvest, "months": 6 }),
+    );
     let by_field = chart("field_cost_per_hectare", json!({ "harvest": harvest }));
     let report = desk
         .ok(
@@ -1757,12 +1761,21 @@ async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(po
         company: desk.company.clone(),
     };
     for (card, needed, other) in [
-        (&by_month, "field_harvest:read", "field_cost:read"),
+        (&of_one_harvest, "field_harvest:read", "field_cost:read"),
         (&by_field, "field_cost:read", "field_harvest:read"),
     ] {
+        let mine = desk.chart(card).await;
+        assert_eq!(
+            mine["chart"]["chosen"]["harvest"],
+            json!({ "text": "Safra atual soybean" })
+        );
         ana.allow_only(member, &[needed]).await;
         let allowed = ana.chart(card).await;
         assert_eq!(allowed["state"], "ok", "{allowed}");
+        assert_eq!(
+            allowed["chart"]["chosen"]["harvest"],
+            json!({ "code": "hidden" })
+        );
         assert!(!allowed.to_string().contains("Safra atual"), "{allowed}");
         ana.allow_only(member, &[other]).await;
         let hidden = ana.chart(card).await;
