@@ -304,7 +304,7 @@ All proposed on 2026-12-25; the messages of AC-90, AC-101, AC-106 and AC-107 are
 | No permission | Você ainda não pode ver dados no dashboard. · Peça a um dono da companhia para liberar o acesso. |
 | No value yet | Ainda não há números para mostrar. Eles aparecem quando a companhia tiver registros. |
 | Starting over | Voltar ao dashboard pronto · Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. |
-| Removing the last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. |
+| Removing the last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita. |
 | Edit mode | Editar · Salvar · Cancelar · Desfazer · Adicionar · Mover · Tamanho · Filtros · Modelo · Ver tudo |
 | Position | {título}, coluna {n}, linha {n}, {largura} por {altura} |
 | Phone | O tamanho se muda no computador. |

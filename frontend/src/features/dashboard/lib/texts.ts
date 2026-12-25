@@ -59,7 +59,7 @@ export const CARD_MENU = {
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
   description: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
-  lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
+  lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita.",
   confirm: "Remover",
   pending: "Removendo…",
   done: "Card removido.",

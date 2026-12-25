@@ -215,7 +215,7 @@ describe("removing and starting over", () => {
     const { queryClient, unmount } = renderInCompany(<DashboardPage />);
     await choose(user, "Ações do card Saldo", "Remover");
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
+      "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita.",
     );
     await user.click(await screen.findByRole("button", { name: "Remover" }));
 
