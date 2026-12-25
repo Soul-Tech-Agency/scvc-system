@@ -111,6 +111,9 @@ impl ChartId {
             Self::ExpectedCash => &["account:read", "title:read"],
             Self::BalanceByAccount => &["account:read"],
             Self::CategoryByMonth => &["finance_report:read", "category:read"],
+            Self::PaidBySupplier => &["finance_report:read", "title:read"],
+            Self::ReceivableByClient | Self::PayableBySupplier => &["title:read"],
+            Self::PayableByCategory => &["title:read", "category:read"],
         }
     }
 

@@ -5,8 +5,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
-    EvaluationSession, Harvest, MonthWindow, OpenByDue, OpenContracts, OpenSchedule, Position,
-    Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
+    CategoryOpen, EvaluationSession, Harvest, MonthWindow, OpenByDue, OpenContracts, OpenSchedule,
+    OpenSide, PartnerAmount, Position, Product, ReceivingCapacity, SourceCall, StockOwner,
+    ThirdPartyGrain, TitlesTotals, Traded,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -300,6 +301,64 @@ impl dashboard::FinanceFigures for Snapshot {
         )?;
         Ok(category.map(category_months))
     }
+
+    async fn paid_by_partner(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        let paid = source_call!(
+            self,
+            call,
+            finance::find_paid_by_partner,
+            window.from,
+            window.until
+        )?;
+        Ok(paid.into_iter().map(partner_amount).collect())
+    }
+
+    async fn open_by_partner(
+        &mut self,
+        call: SourceCall,
+        side: OpenSide,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        let kind = match side {
+            OpenSide::ToReceive => finance::TitleKind::Receivable,
+            OpenSide::ToPay => finance::TitleKind::Payable,
+        };
+        let open = source_call!(self, call, finance::find_open_by_partner, kind)?;
+        Ok(open.into_iter().map(partner_amount).collect())
+    }
+
+    async fn payable_by_category(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<CategoryOpen>, UseCaseError> {
+        let open = source_call!(self, call, finance::find_payable_by_category)?;
+        Ok(open
+            .into_iter()
+            .map(|category| CategoryOpen {
+                id: category.id,
+                name: category.name,
+                amount: category.amount.into(),
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
+impl dashboard::PartnerNames for Snapshot {
+    async fn partner_names(
+        &mut self,
+        call: SourceCall,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        let partners = source_call!(self, call, party::find_partners, ids)?;
+        Ok(partners
+            .into_iter()
+            .map(|partner| (partner.id, partner.name))
+            .collect())
+    }
 }
 
 #[async_trait]
@@ -433,6 +492,13 @@ fn category_months(category: finance::CategoryMonths) -> CategoryMonths {
                 amount: amount.amount.into(),
             })
             .collect(),
+    }
+}
+
+fn partner_amount(partner: finance::PartnerAmount) -> PartnerAmount {
+    PartnerAmount {
+        partner_id: partner.partner_id,
+        amount: partner.amount.into(),
     }
 }
 

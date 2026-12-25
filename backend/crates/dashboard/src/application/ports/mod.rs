@@ -4,5 +4,6 @@ pub mod evaluation_sources;
 pub(crate) mod fakes;
 pub mod finance_figures;
 pub mod harvest_calendar;
+pub mod partner_names;
 pub mod product_catalog;
 pub mod stock_figures;

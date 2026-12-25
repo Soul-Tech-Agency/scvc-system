@@ -74838,7 +74838,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "The id, or `personnel`."
+            "description": "The id, `personnel`, or `no_partner`."
           },
           "name": {
             "$ref": "#/components/schemas/DashboardChartNameData"
@@ -75061,7 +75061,11 @@
           "overdue_by_delay",
           "income_by_category",
           "expenses_by_month",
-          "category_by_month"
+          "category_by_month",
+          "paid_by_supplier",
+          "receivable_by_client",
+          "payable_by_supplier",
+          "payable_by_category"
         ]
       },
       "DashboardChartKindData": {
@@ -75111,7 +75115,9 @@
       "DashboardChartNameCodeData": {
         "type": "string",
         "enum": [
-          "personnel"
+          "personnel",
+          "no_partner",
+          "removed_partner"
         ]
       },
       "DashboardChartNameData": {

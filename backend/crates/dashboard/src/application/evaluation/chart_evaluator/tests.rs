@@ -7,7 +7,7 @@ use super::*;
 use crate::application::evaluation::card_value::Failure;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::ports::finance_figures::{
-    AccountBalance, AccountMonths, CategoryAmount, OpenByDue,
+    AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, OpenByDue,
 };
 use crate::application::usecases::fixtures::World;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
@@ -185,7 +185,7 @@ fn expenses(world: &World, categories: Vec<CategoryMonths>) {
     });
 }
 
-fn all_charts(category_id: Uuid) -> [ReadyChart; 11] {
+fn all_charts(category_id: Uuid) -> [ReadyChart; 15] {
     let account_id = None;
     let period = ChartPeriod::ThisMonth;
     [
@@ -212,6 +212,10 @@ fn all_charts(category_id: Uuid) -> [ReadyChart; 11] {
             months: SIX,
             category_id,
         },
+        ReadyChart::PaidBySupplier { period },
+        ReadyChart::ReceivableByClient,
+        ReadyChart::PayableBySupplier,
+        ReadyChart::PayableByCategory,
     ]
 }
 
@@ -673,7 +677,7 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
     let freight = category("Frete", &[]);
     let charts = all_charts(freight.id);
     expenses(&world, vec![freight]);
-    let needed: [&[&str]; 11] = [
+    let needed: [&[&str]; 15] = [
         &["transaction:read"],
         &["account:read", "transaction:read"],
         &["title:read"],
@@ -685,6 +689,10 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         &["finance_report:read"],
         &["finance_report:read"],
         &["finance_report:read", "category:read"],
+        &["finance_report:read", "title:read"],
+        &["title:read"],
+        &["title:read"],
+        &["title:read", "category:read"],
     ];
     let mut every: Vec<&str> = needed.concat();
     every.extend(["payroll:read", "payroll_summary:read"]);
@@ -732,6 +740,9 @@ async fn an_unknown_account_is_unavailable_and_a_source_that_fails_hides_the_cha
             "open_by_due",
             "categories_by_month",
             "category_by_month",
+            "paid_by_partner",
+            "open_by_partner",
+            "payable_by_category",
         ]);
     });
     for chart in all_charts(Uuid::now_v7()) {
@@ -766,4 +777,140 @@ async fn a_value_too_large_is_only_its_own_point() {
     assert_eq!(&shown[..3], ["too_large", "too_large", "0.00"]);
     assert_eq!(shown[5], "10000.00");
     assert!(!left.empty);
+}
+
+fn with(world: &World, side: OpenSide, name: Option<&str>, amount: i128) -> Uuid {
+    let id = Uuid::now_v7();
+    world.sources.change(|figures| {
+        let partner_id = Some(id);
+        figures
+            .open_by_partner
+            .push((side, PartnerAmount { partner_id, amount }));
+        if let Some(name) = name {
+            figures.partner_names.insert(id, name.to_string());
+        }
+    });
+    id
+}
+
+fn names(chart: &Chart) -> Vec<BarName> {
+    match &chart.drawing {
+        Drawing::Bars { bars, .. } => bars.iter().map(|bar| bar.name.clone()).collect(),
+        Drawing::Columns { .. } => unreachable!("bars"),
+    }
+}
+
+#[tokio::test]
+async fn people_are_ranked_and_only_the_ones_drawn_and_their_ties_are_named() {
+    let world = World::new();
+    let side = OpenSide::ToReceive;
+    for index in 0..6_i128 {
+        with(&world, side, Some("Igual"), 90_000 - index);
+    }
+    let tied = [
+        with(&world, side, Some("Zilda"), 50_000),
+        with(&world, side, Some("Ana"), 50_000),
+    ];
+    let small = with(&world, side, Some("Pequena"), 1);
+    with(&world, OpenSide::ToPay, Some("Outro lado"), 7);
+
+    let chart = of_owner(&world, ReadyChart::ReceivableByClient).await;
+
+    let shown = bars(&chart);
+    assert_eq!(shown.bars.len(), 7);
+    assert_eq!(shown.bars[5], ("Igual", "899.95"));
+    assert_eq!(shown.bars[6], ("Ana", "500.00"));
+    assert_eq!(shown.rest, Some((2, "500.01")));
+    assert_eq!(shown.total, ("6399.86", false));
+    assert_eq!((shown.period, chart.notes), (None, Vec::new()));
+    let asked = world.sources.read(|figures| figures.names_asked.clone());
+    assert_eq!(asked.len(), 8);
+    assert!(tied.iter().all(|id| asked.contains(id)) && !asked.contains(&small));
+    assert_eq!(world.sources.calls(), ["open_by_partner", "partner_names"]);
+}
+
+#[tokio::test]
+async fn who_was_removed_and_what_has_no_supplier_keep_their_bars_without_a_name() {
+    let world = World::new();
+    with(&world, OpenSide::ToPay, None, 30_000);
+    with(&world, OpenSide::ToPay, Some("Loja"), 20_000);
+    world.sources.change(|figures| {
+        let none = PartnerAmount {
+            partner_id: None,
+            amount: 10_000,
+        };
+        figures.open_by_partner.push((OpenSide::ToPay, none));
+        figures.paid_by_partner = vec![none];
+    });
+
+    let chart = of_owner(&world, ReadyChart::PayableBySupplier).await;
+    assert_eq!(
+        names(&chart),
+        [
+            BarName::RemovedPartner,
+            BarName::Text("Loja".to_string()),
+            BarName::NoPartner
+        ]
+    );
+    assert_eq!(bars(&chart).total, ("600.00", true));
+    assert_eq!(chart.notes, [Note::PayrollLeftOut]);
+
+    let calls = world.sources.calls().len();
+    let period = ChartPeriod::LastMonth;
+    let paid = of_owner(&world, ReadyChart::PaidBySupplier { period }).await;
+    assert_eq!(names(&paid), [BarName::NoPartner]);
+    assert_eq!(world.sources.calls().len(), calls + 1);
+    assert_eq!(bars(&paid).total, ("100.00", true));
+    assert_eq!(
+        bars(&paid).period,
+        Some(Dates {
+            from: day("2026-10-01"),
+            to: day("2026-10-31"),
+        })
+    );
+    assert_eq!(
+        paid.notes,
+        [
+            Note::PayrollLeftOut,
+            Note::GrainAndWithheldLeftOut,
+            Note::OffsetsIncluded
+        ]
+    );
+}
+
+#[tokio::test]
+async fn names_that_cannot_be_read_hide_the_chart_of_people() {
+    let world = World::new();
+    with(&world, OpenSide::ToReceive, Some("Ana"), 10);
+    world.sources.change(|figures| {
+        figures.failing.insert("partner_names");
+    });
+
+    assert_eq!(
+        evaluated(&world, &world.owner(), ReadyChart::ReceivableByClient).await,
+        Err(CardState::Failed(Failure::Source))
+    );
+}
+
+#[tokio::test]
+async fn the_open_bills_have_a_bar_per_category() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.payable_by_category = [("Frete", 5_000), ("Energia", 9_000)]
+            .map(|(name, amount)| CategoryOpen {
+                id: Uuid::now_v7(),
+                name: name.to_string(),
+                amount,
+            })
+            .into();
+    });
+
+    let chart = of_owner(&world, ReadyChart::PayableByCategory).await;
+
+    assert_eq!(
+        bars(&chart).bars,
+        [("Energia", "90.00"), ("Frete", "50.00")]
+    );
+    assert_eq!(bars(&chart).total, ("140.00", true));
+    assert_eq!(chart.notes, [Note::PayrollLeftOut]);
 }

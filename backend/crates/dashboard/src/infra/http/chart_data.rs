@@ -40,6 +40,10 @@ pub enum DashboardChartIdData {
     IncomeByCategory,
     ExpensesByMonth,
     CategoryByMonth,
+    PaidBySupplier,
+    ReceivableByClient,
+    PayableBySupplier,
+    PayableByCategory,
 }
 
 #[derive(ToSchema)]
@@ -179,6 +183,8 @@ impl From<Note> for DashboardChartNoteData {
 #[serde(rename_all = "snake_case")]
 pub enum DashboardChartNameCodeData {
     Personnel,
+    NoPartner,
+    RemovedPartner,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -200,12 +206,15 @@ pub enum DashboardChartNameData {
 
 impl From<&BarName> for DashboardChartNameData {
     fn from(name: &BarName) -> Self {
-        match name {
-            BarName::Text(text) => Self::Text(DashboardChartNameTextData { text: text.clone() }),
-            BarName::Personnel => Self::Code(DashboardChartNameByCodeData {
-                code: DashboardChartNameCodeData::Personnel,
-            }),
-        }
+        let code = match name {
+            BarName::Text(text) => {
+                return Self::Text(DashboardChartNameTextData { text: text.clone() });
+            }
+            BarName::Personnel => DashboardChartNameCodeData::Personnel,
+            BarName::NoPartner => DashboardChartNameCodeData::NoPartner,
+            BarName::RemovedPartner => DashboardChartNameCodeData::RemovedPartner,
+        };
+        Self::Code(DashboardChartNameByCodeData { code })
     }
 }
 
@@ -399,7 +408,7 @@ impl From<Dates> for DashboardChartDatesData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardChartBarData {
-    /// The id, or `personnel`.
+    /// The id, `personnel`, or `no_partner`.
     key: String,
     name: DashboardChartNameData,
     #[schema(example = "45000.00")]

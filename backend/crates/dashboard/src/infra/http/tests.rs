@@ -2104,7 +2104,7 @@ async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: 
     };
 
     let (_, all) = read(api.world.owner()).await;
-    assert_eq!(names(&all, "charts", "id").len(), 11);
+    assert_eq!(names(&all, "charts", "id").len(), 15);
     assert_eq!(
         all["data"]["charts"][10],
         json!({

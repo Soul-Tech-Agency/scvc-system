@@ -8943,7 +8943,7 @@ export interface components {
             name: string;
         };
         DashboardChartBarData: {
-            /** @description The id, or `personnel`. */
+            /** @description The id, `personnel`, or `no_partner`. */
             key: string;
             name: components["schemas"]["DashboardChartNameData"];
             /** @example 45000.00 */
@@ -9013,7 +9013,7 @@ export interface components {
          * @description Permanent ids.
          * @enum {string}
          */
-        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month";
+        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month" | "paid_by_supplier" | "receivable_by_client" | "payable_by_supplier" | "payable_by_category";
         /** @enum {string} */
         DashboardChartKindData: "chart";
         DashboardChartMeta: {
@@ -9031,7 +9031,7 @@ export interface components {
             code: components["schemas"]["DashboardChartNameCodeData"];
         };
         /** @enum {string} */
-        DashboardChartNameCodeData: "personnel";
+        DashboardChartNameCodeData: "personnel" | "no_partner" | "removed_partner";
         DashboardChartNameData: components["schemas"]["DashboardChartNameTextData"] | components["schemas"]["DashboardChartNameByCodeData"];
         DashboardChartNameTextData: {
             text: string;

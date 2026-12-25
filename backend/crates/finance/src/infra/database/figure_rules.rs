@@ -59,6 +59,21 @@ macro_rules! is_own_category {
     };
 }
 
+macro_rules! is_outside {
+    () => {
+        "COALESCE(c.system_key IN ('grain_purchase', 'withheld_tax'), false)"
+    };
+}
+
+macro_rules! open_titles_by_category {
+    () => {
+        "FROM finance.titles t
+     JOIN finance.installments i ON i.title_id = t.id
+     JOIN finance.categories c ON c.id = t.category_id
+     WHERE t.company_id = $1 AND t.deleted_at IS NULL"
+    };
+}
+
 macro_rules! settlements_by_category {
     () => {
         "FROM finance.settlements s
@@ -79,7 +94,7 @@ macro_rules! manual_entries_by_category {
 }
 
 pub(super) use {
-    account_balance, counted_accounts, is_charged, is_open, is_own_category, is_past_due,
-    is_payroll_title, manual_entries_by_category, open_amount, settled_amount,
-    settlements_by_category,
+    account_balance, counted_accounts, is_charged, is_open, is_outside, is_own_category,
+    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
+    open_titles_by_category, settled_amount, settlements_by_category,
 };

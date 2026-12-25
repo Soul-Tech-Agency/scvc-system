@@ -65,6 +65,8 @@ pub struct Series {
 pub enum BarName {
     Text(String),
     Personnel,
+    NoPartner,
+    RemovedPartner,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

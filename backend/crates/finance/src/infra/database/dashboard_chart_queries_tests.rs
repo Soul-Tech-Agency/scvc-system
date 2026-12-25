@@ -6,8 +6,9 @@ use uuid::Uuid;
 
 use super::dashboard_chart_queries::{
     AccountBalance, AccountMonth, AccountMonths, CategoryMonths, OpenByDue, OpenSchedule,
-    find_account_balances, find_account_months, find_categories_by_month, find_category_by_month,
-    find_open_by_due,
+    PartnerAmount, find_account_balances, find_account_months, find_categories_by_month,
+    find_category_by_month, find_open_by_due, find_open_by_partner, find_paid_by_partner,
+    find_payable_by_category,
 };
 use super::dashboard_queries::{find_account_balance_total, find_title_totals};
 use super::dashboard_queries_tests::{prepare, seed};
@@ -21,6 +22,7 @@ use crate::application::usecases::category::report::{
 use crate::application::usecases::fixtures::{Kit, date};
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::title_kind::TitleKind;
 
 fn next_month(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap()
@@ -1162,6 +1164,19 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
             find_categories_by_month(&mut conn, company_id, CategoryKind::Expense, from, until)
                 .await
                 .unwrap(),
+            sorted(
+                &find_paid_by_partner(&mut conn, company_id, from, until)
+                    .await
+                    .unwrap(),
+            ),
+            sorted(
+                &find_open_by_partner(&mut conn, company_id, TitleKind::Receivable)
+                    .await
+                    .unwrap(),
+            ),
+            find_payable_by_category(&mut conn, company_id)
+                .await
+                .unwrap(),
         )
     };
     let before = read(kit.company_id).await;
@@ -1173,6 +1188,8 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
     assert_ne!(others.0, before.0);
     assert_ne!(others.2, before.2);
     assert_ne!(others.3, before.3);
+    assert_ne!(others.5, before.5);
+    assert_ne!(others.6, before.6);
     let nobody = read(Uuid::now_v7()).await;
     assert!(nobody.0.unwrap().months.iter().all(|month| (
         month.money_in,
@@ -1182,6 +1199,8 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
     assert_eq!(nobody.1, []);
     assert_eq!(nobody.2, OpenByDue::default());
     assert_eq!(nobody.3, []);
+    assert_eq!((nobody.4, nobody.5), (Vec::new(), Vec::new()));
+    assert_eq!(nobody.6, []);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1209,6 +1228,16 @@ async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: Pg
         .await
         .unwrap();
 
+    find_paid_by_partner(conn, kit.company_id, from, until)
+        .await
+        .unwrap();
+    find_open_by_partner(conn, kit.company_id, TitleKind::Payable)
+        .await
+        .unwrap();
+    find_payable_by_category(conn, kit.company_id)
+        .await
+        .unwrap();
+
     let timeout: String = sqlx::query_scalar("SELECT current_setting('statement_timeout')")
         .fetch_one(&mut *conn)
         .await
@@ -1222,4 +1251,135 @@ async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: Pg
         kept.iter()
             .all(|statement| !statement.contains("moved") && !statement.contains("sums"))
     );
+}
+
+fn sorted(partners: &[PartnerAmount]) -> Vec<(Option<Uuid>, i64)> {
+    let mut found: Vec<(Option<Uuid>, i64)> = partners
+        .iter()
+        .map(|partner| (partner.partner_id, partner.amount))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_the_suppliers_received_equals_the_expense_report(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    rich(&kit);
+    let pg = repositories(&pool);
+    mirror(&pool, &pg, &kit).await;
+    let company_id = kit.company_id;
+    let bank = account(&pool, company_id, "Conta dos acertos", 0, "2026-01-01").await;
+    let own = new_category(&pool, company_id, "Acerto", CategoryKind::Expense).await;
+    sqlx::query("UPDATE finance.categories SET system_key = 'intercompany_payable' WHERE id = $1")
+        .bind(own)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let bill = title(
+        &pool,
+        company_id,
+        "payable",
+        own,
+        &[("2026-03-10", 7_000, 7_000)],
+    )
+    .await;
+    pay(&pool, company_id, bank, bill, "2026-03-10").await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let mut suppliers_seen = 0;
+    for (from, to, until) in [
+        ("2025-03-01", "2025-03-31", "2025-04-01"),
+        ("2026-02-01", "2026-02-28", "2026-03-01"),
+        ("2026-03-01", "2026-03-31", "2026-04-01"),
+        ("2026-04-01", "2026-04-30", "2026-05-01"),
+    ] {
+        let found = find_paid_by_partner(&mut conn, company_id, date(from), date(until))
+            .await
+            .unwrap();
+        let report = answer(&pg, &kit, &kit.owner(), from, to).await;
+        let suppliers = report.suppliers.unwrap();
+        assert!(suppliers.others.is_none_or(|others| others.paid == 0));
+        let mut expected: Vec<(Option<Uuid>, i64)> = suppliers
+            .top
+            .iter()
+            .map(|supplier| (Some(supplier.payee_id), supplier.paid))
+            .chain(suppliers.none.map(|none| (None, none.paid)))
+            .filter(|(_, paid)| *paid != 0)
+            .collect();
+        expected.sort_unstable();
+        suppliers_seen += expected.len();
+        let mut drawn = sorted(&found);
+        drawn.retain(|(_, paid)| *paid != 0);
+        assert_eq!(drawn, expected, "{from}");
+        assert_eq!(
+            drawn.iter().map(|(_, paid)| paid).sum::<i64>(),
+            report.total.paid - report.personnel.map_or(0, |personnel| personnel.paid),
+            "{from}"
+        );
+    }
+    assert!(suppliers_seen > 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_is_open_by_name_adds_up_to_the_number_cards_without_the_payroll(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let company_id = kit.company_id;
+    let wages = new_category(&pool, company_id, "Salários", CategoryKind::Expense).await;
+    let own = new_category(&pool, company_id, "Acerto", CategoryKind::Expense).await;
+    let repairs = new_category(&pool, company_id, "Reparos", CategoryKind::Expense).await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.categories SET is_payroll = true WHERE id = '{wages}';
+             UPDATE finance.categories SET system_key = 'intercompany_payable' WHERE id = '{own}'"
+        ),
+    )
+    .await;
+    let due = |amount| [("2026-03-10", amount, 0)];
+    title(&pool, company_id, "payable", wages, &due(700_001)).await;
+    title(&pool, company_id, "payable", own, &due(50_000)).await;
+    let pay_slip = title(&pool, company_id, "payable", repairs, &due(800_002)).await;
+    let nobody = title(&pool, company_id, "payable", repairs, &due(9_000)).await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             WHERE id = '{pay_slip}';
+             UPDATE finance.titles SET partner_id = NULL WHERE id = '{nobody}'"
+        ),
+    )
+    .await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let cards = find_title_totals(&mut conn, company_id, None, calendar::today())
+        .await
+        .unwrap();
+    let to_receive = find_open_by_partner(&mut conn, company_id, TitleKind::Receivable)
+        .await
+        .unwrap();
+    let to_pay = find_open_by_partner(&mut conn, company_id, TitleKind::Payable)
+        .await
+        .unwrap();
+    let categories = find_payable_by_category(&mut conn, company_id)
+        .await
+        .unwrap();
+
+    let total =
+        |partners: &[PartnerAmount]| -> i64 { partners.iter().map(|partner| partner.amount).sum() };
+    assert_eq!(total(&to_receive), cards.receivable.open_amount);
+    assert_eq!(total(&to_pay) + 1_500_003, cards.payable.open_amount);
+    assert_eq!(
+        categories
+            .iter()
+            .map(|category| category.amount)
+            .sum::<i64>(),
+        total(&to_pay)
+    );
+    assert!(sorted(&to_pay).contains(&(None, 9_000)));
+    let of = |id: Uuid| categories.iter().find(|category| category.id == id);
+    assert_eq!(of(wages), None);
+    assert_eq!(of(repairs).unwrap().amount, 9_000);
+    assert_eq!(of(own).unwrap().amount, 50_000);
 }

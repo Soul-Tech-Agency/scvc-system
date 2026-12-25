@@ -1,6 +1,6 @@
 # Ready-made charts
 
-ADR 0030 D13, slice S2a: the 11 charts of money. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a and S2d: the 15 charts of money. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
 
 ## Stored card
 
@@ -27,6 +27,10 @@ ADR 0030 D13, slice S2a: the 11 charts of money. The definitions are in `enterpr
 | `income_by_category` | `period` | `finance_report:read` | `offsets_included` |
 | `expenses_by_month` | `months` | `finance_report:read` | those of `expenses_by_category` |
 | `category_by_month` | `category_id`, `months` | `finance_report:read`, `category:read` | `payroll_left_out` for an ordinary category, `offsets_included` |
+| `paid_by_supplier` | `period` | `finance_report:read`, `title:read` | `payroll_left_out`, `grain_and_withheld_left_out`, `offsets_included` |
+| `receivable_by_client` | none | `title:read` | none |
+| `payable_by_supplier` | none | `title:read` | `payroll_left_out` |
+| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out` |
 
 Every chart serves both company kinds. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
@@ -41,6 +45,15 @@ Every chart serves both company kinds. `money_dated_ahead` goes on the first, se
 - A payroll permission is `payroll_summary:read` or `payroll:read`.
 - In `expenses_by_category` and `expenses_by_month` every payroll amount, of an inter-company category too, goes into one `personnel` bar or into the month, and the category is never named. Without the permission it is dropped before any sum, `total.kind` is `without_personnel` and the note `payroll_hidden` is always there.
 - `category_by_month` of an ordinary category drops its payroll amounts for everyone. A payroll category without the permission is `no_permission`, without its name.
+
+- The four charts by client, supplier and open category drop every payroll title and entry before any sum, for everyone, the owner included. `total.kind` is `without_personnel`, except in `receivable_by_client`, which has no payroll.
+
+## People
+
+- `paid_by_supplier` is the suppliers of the expense report, "Sem fornecedor" included: its bars and `rest` add up to that report's total less personnel. Inter-company categories are out.
+- The three open charts count what `GET /titles` counts as open, inter-company titles included. The clients add up to the "a receber" of the numbers. The suppliers, and the categories, add up to the "a pagar" of the numbers less the open payroll titles.
+- `PartnerNames` is asked once, after the ranking, only for the partners that may be drawn: those of the first bars and their ties. Nobody under `rest` is read. Partners with the same name are bars of their own.
+- What has no partner is the bar `no_partner`, with that key. A partner removed or purged is `removed_partner`, with its id as the key, and its amount stays. A name that cannot be read fails the chart. No name is stored, logged, audited or exported.
 
 ## Answer
 

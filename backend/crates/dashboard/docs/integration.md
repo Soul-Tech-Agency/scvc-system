@@ -6,7 +6,8 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month` | `finance` |
+| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category` | `finance` |
+| `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
 | `StockFigures` | `stock`, `negative_balances`, `third_party_grain` | `inventory` |
 | `HarvestCalendar` | `harvests`, `harvests_in_progress` | `inventory` |
 | `ProductCatalog` | `products`, `grain_products` | `inventory` |

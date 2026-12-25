@@ -7,9 +7,9 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::figure_rules::{
-    account_balance, counted_accounts, is_charged, is_open, is_own_category, is_past_due,
-    is_payroll_title, manual_entries_by_category, open_amount, settled_amount,
-    settlements_by_category,
+    account_balance, counted_accounts, is_charged, is_open, is_outside, is_own_category,
+    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
+    open_titles_by_category, settled_amount, settlements_by_category,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -66,6 +66,19 @@ pub struct CategoryMonths {
     pub is_payroll: bool,
     pub outside: bool,
     pub amounts: Vec<CategoryAmount>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerAmount {
+    pub partner_id: Option<Uuid>,
+    pub amount: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryOpen {
+    pub id: Uuid,
+    pub name: String,
+    pub amount: i64,
 }
 
 pub(super) const ACCOUNT_MONTHS: &str = concat!(
@@ -166,7 +179,9 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
        FROM parts GROUP BY 1, 2, 3
      )
      SELECT c.id, c.name, c.kind, c.is_payroll,
-            COALESCE(c.system_key IN ('grain_purchase', 'withheld_tax'), false),
+            ",
+    is_outside!(),
+    ",
             v.month, v.payroll, v.amount
      FROM finance.categories c LEFT JOIN sums v ON v.category_id = c.id
      WHERE c.company_id = $1
@@ -176,6 +191,69 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
     is_own_category!(),
     ") OR ($5::uuid IS NULL AND v.payroll))
      ORDER BY c.name, c.id, v.month, v.payroll"
+);
+
+pub(super) const PAID_BY_PARTNER: &str = concat!(
+    "SELECT partner_id, SUM(amount)::bigint FROM (
+       SELECT t.partner_id, SUM(",
+    settled_amount!(),
+    ") AS amount
+       ",
+    settlements_by_category!(),
+    " AND s.settled_on >= $2 AND s.settled_on < $3
+         AND t.kind = 'payable' AND c.kind = 'expense'
+         AND ",
+    is_charged!(),
+    " AND NOT ",
+    is_payroll_title!(),
+    " AND NOT ",
+    is_outside!(),
+    " AND ",
+    is_own_category!(),
+    "
+       GROUP BY 1
+       UNION ALL
+       SELECT NULL::uuid, SUM(x.amount)
+       ",
+    manual_entries_by_category!(),
+    " AND x.occurred_on >= $2 AND x.occurred_on < $3
+         AND x.direction = 'out' AND c.kind = 'expense' AND NOT c.is_payroll
+         AND NOT ",
+    is_outside!(),
+    " AND ",
+    is_own_category!(),
+    "
+       HAVING count(*) > 0
+     ) parts
+     GROUP BY 1"
+);
+
+pub(super) const OPEN_BY_PARTNER: &str = concat!(
+    "SELECT t.partner_id, SUM(",
+    open_amount!(),
+    ")::bigint
+     ",
+    open_titles_by_category!(),
+    " AND t.kind = $2 AND ",
+    is_open!(),
+    " AND NOT ",
+    is_payroll_title!(),
+    "
+     GROUP BY 1"
+);
+
+pub(super) const PAYABLE_BY_CATEGORY: &str = concat!(
+    "SELECT c.id, c.name, SUM(",
+    open_amount!(),
+    ")::bigint
+     ",
+    open_titles_by_category!(),
+    " AND t.kind = 'payable' AND ",
+    is_open!(),
+    " AND NOT ",
+    is_payroll_title!(),
+    "
+     GROUP BY 1, 2"
 );
 
 type AccountMonthRow = (NaiveDate, i64, i64, Option<i64>, i64, bool);
@@ -288,6 +366,60 @@ pub async fn find_category_by_month(
 ) -> Result<Option<CategoryMonths>, RepositoryError> {
     let found = category_months(conn, company_id, None, Some(category_id), from, until).await?;
     Ok(found.into_iter().next())
+}
+
+/// What was paid to each supplier, as in the expense report; `None` has the entries without one.
+pub async fn find_paid_by_partner(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(PAID_BY_PARTNER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// What is open with each partner, without the payroll titles.
+pub async fn find_open_by_partner(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    kind: TitleKind,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(OPEN_BY_PARTNER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(kind.as_str())
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// What is open to pay in each category, without the payroll titles.
+pub async fn find_payable_by_category(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Vec<CategoryOpen>, RepositoryError> {
+    let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(PAYABLE_BY_CATEGORY)
+        .persistent(false)
+        .bind(company_id)
+        .fetch_all(conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, amount)| CategoryOpen { id, name, amount })
+        .collect())
+}
+
+fn partner_amounts(rows: Vec<(Option<Uuid>, i64)>) -> Vec<PartnerAmount> {
+    rows.into_iter()
+        .map(|(partner_id, amount)| PartnerAmount { partner_id, amount })
+        .collect()
 }
 
 async fn category_months(

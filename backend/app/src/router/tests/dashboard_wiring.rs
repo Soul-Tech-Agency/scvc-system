@@ -707,7 +707,7 @@ fn chart(id: &str, options: Value) -> Value {
     })
 }
 
-fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 11] {
+fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 15] {
     let months = json!({ "months": 6 });
     let period = json!({ "period": "this_year" });
     [
@@ -727,12 +727,28 @@ fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]
         ("expected_cash", json!({}), &["account:read", "title:read"]),
         ("balance_by_account", json!({}), &["account:read"]),
         ("overdue_by_delay", json!({}), &["title:read"]),
-        ("income_by_category", period, &["finance_report:read"]),
+        (
+            "income_by_category",
+            period.clone(),
+            &["finance_report:read"],
+        ),
         ("expenses_by_month", months, &["finance_report:read"]),
         (
             "category_by_month",
             json!({ "months": 6, "category_id": category }),
             &["finance_report:read", "category:read"],
+        ),
+        (
+            "paid_by_supplier",
+            period,
+            &["finance_report:read", "title:read"],
+        ),
+        ("receivable_by_client", json!({}), &["title:read"]),
+        ("payable_by_supplier", json!({}), &["title:read"]),
+        (
+            "payable_by_category",
+            json!({}),
+            &["title:read", "category:read"],
         ),
     ]
 }
@@ -1214,4 +1230,88 @@ async fn the_past_months_of_a_balance_are_those_of_the_accounts(pool: PgPool) {
     assert_eq!(points_of(&restored, "value")[4..], ["900.00", "0.00"]);
     assert_eq!(restored["comparison"]["difference"], "-900.00");
     assert_eq!(history(&all).await, found);
+}
+
+#[sqlx::test]
+async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let owner = desk(&api).await;
+    let bank = owner.account(1_000_000).await;
+    let freight = owner.category("Frete", "expense", false, None).await;
+    let wages = owner.category("Folha", "expense", true, None).await;
+    let sales = owner.category("Vendas", "income", false, None).await;
+    for (category, kind, amount) in [
+        (freight, "payable", 40_000),
+        (freight, "payable", 30_000),
+        (wages, "payable", 777_700),
+        (sales, "receivable", 20_000),
+    ] {
+        owner.title(category, kind, "manual", &[(5, amount)]).await;
+    }
+    for (amount, name, removed) in [
+        (40_000_i64, "Oficina Central", false),
+        (30_000, "Loja fechada", true),
+        (777_700, "Pessoa da folha", false),
+        (20_000, "Cliente Novo", false),
+    ] {
+        sqlx::query(
+            "WITH partner AS (
+               INSERT INTO party.partners
+                 (id, company_id, name, normalized_name, phone, person_kind, types,
+                  created_at, deleted_at)
+               VALUES (gen_random_uuid(), $1::uuid, $2, lower($2), '+5514999999999',
+                       'company', '{customer}', now(), CASE WHEN $3 THEN now() END)
+               RETURNING id)
+             UPDATE finance.titles t SET partner_id = partner.id
+             FROM partner, finance.installments i
+             WHERE i.title_id = t.id AND i.amount = $4 AND t.company_id = $1::uuid",
+        )
+        .bind(&owner.company)
+        .bind(name)
+        .bind(removed)
+        .bind(amount)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+    let bars = |answer: &Value| -> Vec<Value> {
+        answer["chart"]["bars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|bar| json!([bar["name"], bar["value"]]))
+            .collect()
+    };
+
+    let suppliers = chart("payable_by_supplier", json!({}));
+    let to_pay = owner.chart(&suppliers).await;
+    assert_eq!(
+        bars(&to_pay),
+        [
+            json!([{ "text": "Oficina Central" }, "400.00"]),
+            json!([{ "code": "removed_partner" }, "300.00"]),
+        ]
+    );
+    assert_eq!(
+        to_pay["chart"]["total"],
+        json!({ "kind": "without_personnel", "value": "700.00" })
+    );
+    let clients = owner.chart(&chart("receivable_by_client", json!({}))).await;
+    assert_eq!(
+        bars(&clients),
+        [json!([{ "text": "Cliente Novo" }, "200.00"])]
+    );
+    let categories = owner.chart(&chart("payable_by_category", json!({}))).await;
+    assert_eq!(bars(&categories), [json!([{ "text": "Frete" }, "700.00"])]);
+
+    owner.pay_everything(&bank).await;
+    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+    assert_eq!(bars(&owner.chart(&paid).await), bars(&to_pay));
+    let nothing = owner.chart(&suppliers).await;
+    assert_eq!(nothing["chart"]["empty"], true, "{nothing}");
+    assert_eq!(bars(&nothing), Vec::<Value>::new());
+
+    for text in [to_pay, clients, categories].map(|answer| answer.to_string().to_lowercase()) {
+        assert!(!text.contains("folha") && !text.contains("7777"), "{text}");
+    }
 }
