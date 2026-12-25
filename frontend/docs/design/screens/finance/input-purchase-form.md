@@ -123,7 +123,7 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 | Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de insumos", in another tab (only with `input_purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os produtos", "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toast above |
+| Success | the toast above; a member without `input_purchase:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

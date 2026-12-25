@@ -335,7 +335,7 @@ function TransactionForm() {
     if (outcome.hasLeft()) return;
     if (!again) {
       const period = monthPeriodQuery(valid.date, today);
-      router.push(`${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}`);
+      router.push(canReadTransactions ? `${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}` : "/");
       return;
     }
     form.reset({

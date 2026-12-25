@@ -588,6 +588,7 @@ function EmployeePaymentForm() {
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
   const canReadPayments = useCan("employee_payment:read");
+  const leavePath = canReadPayments ? OPERATION_PATHS.employeePayments : "/";
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -680,11 +681,11 @@ function EmployeePaymentForm() {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.employeePayments);
+      router.push(leavePath);
       return;
     }
     if (!context.another && !repeatAnother) {
-      router.push(alreadySaved ? OPERATION_PATHS.employeePayments : employeePaymentPath(saved.data.id));
+      router.push(canReadPayments && !alreadySaved ? employeePaymentPath(saved.data.id) : leavePath);
       return;
     }
     const kept = form.getValues();

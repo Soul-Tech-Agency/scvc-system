@@ -179,6 +179,20 @@ describe("TransactionFormPage: sending again", () => {
     expect(screen.queryByRole("link", { name: /^Ver lançamentos/ })).not.toBeInTheDocument();
   });
 
+  it("takes who can't read the list to the start page after a success", async () => {
+    serveTransactions();
+    const success = vi.spyOn(notify, "success");
+    renderPage(<TransactionFormPage />, {
+      searchParams: URL_PARAMS,
+      membership: restrictedTo("transaction:create", "account:read", "category:read"),
+    });
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith("Saída registrada.");
+  });
+
   it("keeps 'adicionar outro' and says in the cleared form that it was already saved", async () => {
     const world = serveTransactions();
     openForm();

@@ -382,6 +382,7 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
+  const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -637,11 +638,11 @@ function PurchaseForm({
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(COMMERCIAL_PATHS.purchases);
+      router.push(leavePath);
       return;
     }
     if (!again) {
-      router.push(purchasePath(id));
+      router.push(canReadPurchases ? purchasePath(id) : leavePath);
       return;
     }
     const current = form.getValues();

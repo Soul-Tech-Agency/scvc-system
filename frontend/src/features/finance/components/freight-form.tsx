@@ -328,6 +328,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
   const canReadFreights = useCan("freight:read");
+  const leavePath = canReadFreights ? OPERATION_PATHS.freights : "/";
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
     ...ticketQueryOptions(current?.ticket_id ?? ""),
@@ -446,11 +447,11 @@ function FreightFormBody({ mode }: { mode: Mode }) {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.freights);
+      router.push(leavePath);
       return;
     }
     const back = mode.kind === "create" && mode.fromTicket && valid.ticket ? ticketPath(valid.ticket) : null;
-    router.push(back ?? OPERATION_PATHS.freights);
+    router.push(back ?? leavePath);
   };
 
   const paymentBlock = companyPays ? (

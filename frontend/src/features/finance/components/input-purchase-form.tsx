@@ -462,6 +462,7 @@ function InputPurchaseForm() {
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadPurchases = useCan("input_purchase:read");
+  const leavePath = canReadPurchases ? OPERATION_PATHS.inputPurchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -562,11 +563,11 @@ function InputPurchaseForm() {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.inputPurchases);
+      router.push(leavePath);
       return;
     }
     if (!again) {
-      router.push(inputPurchasePath(purchase.id));
+      router.push(canReadPurchases ? inputPurchasePath(purchase.id) : leavePath);
       return;
     }
     form.reset(defaultsOf(today, { date: valid.date, category: valid.category }));

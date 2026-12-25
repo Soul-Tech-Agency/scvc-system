@@ -212,7 +212,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de grão", in another tab (only with `purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras", "os contratos", "a lousa"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `purchase:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

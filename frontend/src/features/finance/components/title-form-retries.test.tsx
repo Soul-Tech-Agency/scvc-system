@@ -294,6 +294,21 @@ describe("TitleCreatePage: sending again", () => {
     expect(screen.queryByRole("link", { name: /^Ver contas a pagar/ })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["after a success", "c1"],
+    ["after a success when another tab changed the company", "c2"],
+  ])("takes who can't read the list to the start page %s", async (_, company) => {
+    serveTitles();
+    const success = vi.spyOn(notify, "success");
+    open("payable", restrictedTo("title:create", "partner:read", "category:read"));
+    await fill();
+    act(() => setActiveCompanyId(company));
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith("Conta a pagar registrada.");
+  });
+
   it("keeps 'cadastrar outra' when registering as new", async () => {
     const world = serveTitles();
     open();

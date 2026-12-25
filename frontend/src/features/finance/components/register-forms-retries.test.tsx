@@ -1,4 +1,4 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { useState } from "react";
@@ -258,6 +258,28 @@ afterEach(() => vi.restoreAllMocks());
 
 describeRegisterRetries(CASES);
 describeConfirmedRetries(purchase);
+
+describe.each([purchase, inputPurchase, freight, employeePayment].map((form) => [form.path, form] as const))(
+  "%s for who can't read the list",
+  (_path, form) => {
+    it.each([
+      ["after a success", false],
+      ["after a success when another tab changed the company", true],
+    ])("goes to the start page %s", async (_, changed) => {
+      form.serve();
+      const world = serveRegister(form.path, form.data);
+      const success = vi.spyOn(notify, "success");
+      open(form.page, restrictedTo(...(form.withoutList ?? [])));
+      await form.fill();
+      if (changed) act(() => setActiveCompanyId("c2"));
+      await press(form.submit);
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(success).toHaveBeenCalledWith(form.done);
+      expect(world.saved.size).toBe(1);
+    });
+  },
+);
 
 describe("values read again after a lost answer", () => {
   it("keeps the suggested harvest of the purchase when the balances change", async () => {

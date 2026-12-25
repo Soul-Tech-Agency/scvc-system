@@ -101,7 +101,7 @@ The transfer, desktop:
 | 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab (only with `transaction:read`), and the button "Registrar outro" |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `transaction:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

@@ -226,6 +226,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadTitles = useCan("title:read");
+  const leavePath = canReadTitles ? titleListPath(kind) : "/";
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
@@ -331,11 +332,11 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(titleListPath(kind));
+      router.push(leavePath);
       return;
     }
     if (!again) {
-      router.push(titleHref(title.id, kind));
+      router.push(canReadTitles ? titleHref(title.id, kind) : leavePath);
       return;
     }
     form.reset({
