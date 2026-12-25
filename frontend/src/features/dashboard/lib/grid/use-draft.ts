@@ -13,16 +13,17 @@ import {
   type Place,
   type PlacedCard,
 } from "./geometry";
-import { firstSize, kindOf } from "./placed-cards";
+import { firstSize, kindOf, phoneIds } from "./placed-cards";
 
 type Places = readonly PlacedCard[];
 type Cards = readonly LayoutCard[];
 export type Gesture = { id: string; target: Place; places: Places; card?: LayoutCard };
+type StepKind = "edit" | "order";
 export type Draft = {
   first: Places;
   dropped: Places;
   cards: Cards;
-  history: readonly { id: string; places: Places; cards: Cards; isEdit?: boolean }[];
+  history: readonly { id: string; places: Places; cards: Cards; by?: StepKind }[];
   gesture: Gesture | null;
 };
 type DraftAction =
@@ -33,6 +34,7 @@ type DraftAction =
   | { type: "out" }
   | { type: "add"; card: LayoutCard }
   | { type: "edit"; card: LayoutCard }
+  | { type: "order"; id: string; ids: readonly string[] }
   | { type: "remove"; id: string }
   | { type: "drop" }
   | { type: "put_back" }
@@ -84,9 +86,9 @@ export function startDraft(places: Places, cards: Cards = []): Draft {
   return { first: places, dropped: places, cards, history: [], gesture: null };
 }
 
-function step(draft: Draft, id: string, next: { dropped: Places; cards: Cards }, isEdit = false): Draft {
+function step(draft: Draft, id: string, next: { dropped: Places; cards: Cards }, by?: StepKind): Draft {
   const { dropped: places, cards, history } = draft;
-  return { ...draft, ...next, history: [...history, { id, places, cards, isEdit }], gesture: null };
+  return { ...draft, ...next, history: [...history, { id, places, cards, by }], gesture: null };
 }
 
 function edit(draft: Draft, card: LayoutCard): Draft {
@@ -96,7 +98,15 @@ function edit(draft: Draft, card: LayoutCard): Draft {
     cards: draft.cards.map((item) => (item.id === card.id ? card : item)),
   };
   const last = draft.history.at(-1);
-  return last?.isEdit && last.id === card.id ? { ...draft, ...next } : step(draft, card.id, next, true);
+  return last?.by === "edit" && last.id === card.id ? { ...draft, ...next } : step(draft, card.id, next, "edit");
+}
+
+function order(draft: Draft, id: string, ids: readonly string[]): Draft {
+  const last = draft.history.at(-1);
+  const isBack = last?.by === "order" && phoneIds(last.places, last.cards).every((before, index) => before === ids[index]);
+  if (isBack) return { ...draft, cards: last.cards, history: draft.history.slice(0, -1) };
+  const cards = draft.cards.map((card) => ({ ...card, phone: ids.indexOf(card.id) }));
+  return step(draft, id, { dropped: draft.dropped, cards }, "order");
 }
 
 export function changeDraft(draft: Draft, action: DraftAction): Draft {
@@ -130,6 +140,8 @@ export function changeDraft(draft: Draft, action: DraftAction): Draft {
     }
     case "edit":
       return edit(changeDraft(draft, { type: "drop" }), action.card);
+    case "order":
+      return order(changeDraft(draft, { type: "drop" }), action.id, action.ids);
     case "remove": {
       const settled = changeDraft(draft, { type: "drop" });
       const isOther = ({ id }: { id: string }) => id !== action.id;

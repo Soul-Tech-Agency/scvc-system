@@ -79,14 +79,6 @@ describe("the places on the panel", () => {
     expect(fake.dashboard.cards).toEqual([unknown, below]);
   });
 
-  it("doesn't offer an order that would change nothing once a card has a place", async () => {
-    fakeDashboard(PLACED());
-    const user = open();
-    await user.click(await screen.findByRole("button", { name: "Mais ações do painel" }));
-    expect(await screen.findByRole("menuitem", { name: "Voltar ao dashboard pronto" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Organizar cards" })).not.toBeInTheDocument();
-  });
-
   it("keeps every place when a card is edited, and doesn't offer the old size", async () => {
     const fake = fakeDashboard(PLACED());
     const user = open(<CardEditor cardId={cardId(1)} />);

@@ -3,7 +3,7 @@ import { isKnownCard } from "../known-card";
 import { isMetric } from "../leaves";
 import { metricParams } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
-import { closeEmptyRows, placeCards, readingOrder, type CardKind, type PlacedCard, type Size } from "./geometry";
+import { closeEmptyRows, phoneOrder, placeCards, readingOrder, type CardKind, type PlacedCard, type Size } from "./geometry";
 
 export function mayHaveLines({ formula }: Pick<Card, "formula">): boolean {
   if (!isMetric(formula)) return false;
@@ -28,4 +28,14 @@ export type CardInPlace = PlacedCard & { card: LayoutCard };
 export function cardsInPlace(cards: readonly LayoutCard[]): CardInPlace[] {
   const places = closeEmptyRows(placeCards(cards.map((card) => ({ ...card, kind: kindOf(card) }))));
   return readingOrder(cards.map((card, index) => ({ ...places[index], card })));
+}
+
+export function phoneIds(places: readonly PlacedCard[], cards: readonly LayoutCard[]): string[] {
+  const ranked = places.map((place) => ({ ...place, phone: cards.find(({ id }) => id === place.id)?.phone }));
+  return phoneOrder(ranked).map(({ id }) => id);
+}
+
+export function inPhoneOrder(placed: readonly CardInPlace[]): CardInPlace[] {
+  const ids = phoneIds(placed, placed.map(({ card }) => card));
+  return [...placed].sort((one, other) => ids.indexOf(one.id) - ids.indexOf(other.id));
 }

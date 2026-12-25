@@ -286,7 +286,6 @@ describe("removing and starting over", () => {
     await choose(user, "Mais ações do painel", "Voltar ao dashboard pronto");
     await user.click(await screen.findByRole("button", { name: "Voltar ao dashboard pronto" }));
     const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    expect(dialog).not.toHaveTextContent("A nova ordem não foi salva.");
     await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
     await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
     expect(fake.callsTo("suggest")).toHaveLength(1);
@@ -431,7 +430,6 @@ describe("removing and starting over", () => {
     await user.click(await screen.findByRole("button", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
     expect(dialog).toHaveTextContent(CONFLICT_TEXT);
-    expect(dialog).not.toHaveTextContent("A nova ordem não foi salva.");
     await waitFor(() => expect(within(dialog).getByRole("button")).toHaveFocus());
     await user.keyboard("{Escape}");
     expect(dialog).toBeInTheDocument();
@@ -443,108 +441,25 @@ describe("removing and starting over", () => {
   });
 });
 
-describe("organizing", () => {
-  async function organize() {
-    const fake = fakeDashboard(THREE());
-    const user = open();
-    await within(await findCard("Saldo")).findByText("R$ 182.340,55");
-    await choose(user, "Mais ações do painel", "Organizar cards");
-    await screen.findByRole("heading", { name: "Cards · Organizando" });
-    return { fake, user };
-  }
-  const order = () =>
-    within(screen.getByRole("region", { name: "Cards · Organizando" }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
+it("never drops a card that another tab added while the values were on the way", async () => {
+  const fake = fakeDashboard(THREE());
+  const release = fake.hold("values");
+  const user = open();
+  await findCard("Saldo");
+  await user.click(button("Editar"));
+  const added = [...THREE(), aCard(4, { title: "De outra aba" })];
+  fake.dashboard = { version: 4, cards: added };
+  release();
+  await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(2));
 
-  it("saves the new order once, at the end", async () => {
-    const { fake, user } = await organize();
-    expect(screen.queryByText("R$ 182.340,55")).not.toBeInTheDocument();
-    expect(button("Salvar ordem")).toBeDisabled();
-    expect(button("Subir o card Saldo")).toBeDisabled();
-    expect(button("Descer o card A pagar")).toBeDisabled();
-
-    await user.click(button("Subir o card A pagar"));
-    expect(button("Subir o card A pagar")).toHaveFocus();
-    expect(screen.getByText("A pagar movido para a posição 2 de 3.")).toHaveAttribute("role", "status");
-    await user.keyboard("{Enter}");
-    expect(order()).toEqual(["1 de 3A pagar", "2 de 3Saldo", "3 de 3A receber"]);
-    expect(button("Descer o card A pagar")).toHaveFocus();
-    expect(await seriousAxeViolations()).toEqual([]);
-    expect(fake.callsTo("save")).toHaveLength(0);
-
-    await user.click(button("Salvar ordem"));
-    expect(await screen.findByText("Ordem salva.")).toBeInTheDocument();
-    expect(titles()).toEqual(["A pagar", "Saldo", "A receber"]);
-    expect(within(card("Saldo")).getByText("R$ 182.340,55")).toBeInTheDocument();
-    expect(fake.callsTo("values")).toHaveLength(1);
-    await waitFor(() => expect(button("Mais ações do painel")).toHaveFocus());
-  });
-
-  it("leaves with Esc, asking only when the order changed", async () => {
-    const { fake, user } = await organize();
-    await user.click(button("Descer o card Saldo"));
-    await user.keyboard("{Escape}");
-    const dialog = await screen.findByRole("alertdialog", { name: "Descartar a nova ordem?" });
-    await user.click(within(dialog).getByRole("button", { name: "Descartar" }));
-    await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]));
-    expect(fake.callsTo("save")).toHaveLength(0);
-
-    await choose(user, "Mais ações do painel", "Organizar cards");
-    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(button("Mais ações do painel")).toHaveFocus());
-  });
-
-  it("says that the order was not saved when the panel changed elsewhere", async () => {
-    const { fake, user } = await organize();
-    fake.dashboard = { ...fake.dashboard, version: 8 };
-    await user.click(button("Descer o card Saldo"));
-    await user.click(button("Salvar ordem"));
-    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    expect(dialog).toHaveTextContent("A nova ordem não foi salva.");
-    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
-    expect(await screen.findByRole("heading", { name: "Cards" })).toBeInTheDocument();
-    expect(titles()).toEqual(["Saldo", "A receber", "A pagar"]);
-  });
-
-  it("never drops a card that another tab added while the values were on the way", async () => {
-    const fake = fakeDashboard(THREE());
-    const release = fake.hold("values");
-    const user = open();
-    await findCard("Saldo");
-    await choose(user, "Mais ações do painel", "Organizar cards");
-    await screen.findByRole("heading", { name: "Cards · Organizando" });
-    const added = [...THREE(), aCard(4, { title: "De outra aba" })];
-    fake.dashboard = { version: 4, cards: added };
-    release();
-    await waitFor(() => expect(fake.callsTo("layout")).toHaveLength(2));
-
-    await user.click(button("Descer o card Saldo"));
-    await user.click(button("Salvar ordem"));
-    const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    expect(fake.dashboard.cards).toEqual(added);
-    expect(fake.callsTo("save")[0].body).toMatchObject({ version: 3 });
-    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
-    await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
-  });
-
-  it("leaves with Esc before anything inside was used", async () => {
-    const { user } = await organize();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Cards · Organizando" })).toHaveFocus());
-    await user.keyboard("{Escape}");
-    expect(await screen.findByRole("heading", { name: "Cards" })).toBeInTheDocument();
-    await waitFor(() => expect(button("Mais ações do painel")).toHaveFocus());
-  });
-
-  it("shows what the API refused beside the action", async () => {
-    const { fake, user } = await organize();
-    fake.fail("save", { status: 422, code: "invalid", message: "Dados demais.", field: "cards" });
-    await user.click(button("Descer o card Saldo"));
-    await user.click(button("Salvar ordem"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Dados demais.");
-    expect(button("Salvar ordem")).toBeEnabled();
-  });
+  button("Mover: Saldo").focus();
+  await user.keyboard("{Enter}{ArrowDown}{Enter}");
+  await user.click(button("Salvar"));
+  const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+  expect(fake.dashboard.cards).toEqual(added);
+  expect(fake.callsTo("save")[0].body).toMatchObject({ version: 3 });
+  await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
+  await waitFor(() => expect(titles()).toEqual(["Saldo", "A receber", "A pagar", "De outra aba"]));
 });
 
 describe("the ready-made dashboard", () => {
@@ -744,8 +659,9 @@ describe("the ready-made dashboard", () => {
     const user = userEvent.setup();
     renderInCompany(<DashboardPage />, { membership: restrictedTo() });
     expect(await screen.findByText("Sem permissão para ver este dado.")).toBeInTheDocument();
-    await user.click(button("Mais ações do painel"));
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Organizar cards"]);
+    expect(screen.queryByRole("button", { name: "Mais ações do painel" })).not.toBeInTheDocument();
+    await user.click(button("Editar"));
+    expect(await screen.findByRole("button", { name: "Mover: Saldo" })).toBeInTheDocument();
   });
 });
 
@@ -786,20 +702,6 @@ describe("a card of a newer version", () => {
     expect(fake.callsTo("save")[0].body).toEqual({ version: 3, cards: [JSON.parse(JSON.stringify(received))] });
   });
 
-  it("moves among the others and goes back as it came", async () => {
-    const [first, unsupported, last] = MIXED();
-    const fake = fakeDashboard([first, unsupported, last]);
-    const user = open();
-    await choose(user, "Mais ações do painel", "Organizar cards");
-
-    await user.click(button("Subir o card Vendas por mês"));
-    await user.click(button("Salvar ordem"));
-
-    expect(await screen.findByText("Ordem salva.")).toBeInTheDocument();
-    expect(fake.callsTo("save")[0].body).toEqual({ version: 3, cards: [unsupported, first, last] });
-    expect(titles()).toEqual(["Vendas por mês", "Saldo", "A pagar"]);
-  });
-
   it("leaves the panel only when the member removes it", async () => {
     const [first, unsupported, last] = MIXED();
     const fake = fakeDashboard([first, unsupported, last]);
@@ -834,14 +736,15 @@ describe("a card of a newer version", () => {
     const [first, unsupported] = MIXED();
     const fake = fakeDashboard([first, unsupported]);
     const user = open();
-    await choose(user, "Mais ações do painel", "Organizar cards");
-    await user.click(button("Subir o card Vendas por mês"));
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    button("Mover: Vendas por mês").focus();
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
     fake.dashboard = { version: 3, cards: [first, aCard(2, { title: "Vendas por mês" })] };
-    await user.click(button("Salvar ordem"));
+    await user.click(button("Salvar"));
 
     const dialog = await screen.findByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
     expect(dialog).toHaveTextContent(CONFLICT_TEXT);
-    await user.click(within(dialog).getByRole("button", { name: "Recarregar painel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
     expect(await within(await findCard("Vendas por mês")).findByText("R$ 182.340,55")).toBeInTheDocument();
     expect(titles()).toEqual(["Saldo", "Vendas por mês"]);
   });

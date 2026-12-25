@@ -20,7 +20,6 @@ export function DashboardToolbar({
   refreshing,
   onRefresh,
   onEdit,
-  onOrganize,
   onRestore,
 }: {
   count: number;
@@ -28,7 +27,6 @@ export function DashboardToolbar({
   refreshing: boolean;
   onRefresh: () => void;
   onEdit: () => void;
-  onOrganize?: () => void;
   onRestore?: () => void;
 }) {
   const fullId = useId();
@@ -59,7 +57,7 @@ export function DashboardToolbar({
           id={EDIT_GRID_ID}
           variant="outline"
           size="sm"
-          className="max-lg:hidden"
+          className="max-md:h-11"
           onClick={onEdit}
         >
           <Pencil aria-hidden="true" />
@@ -87,13 +85,10 @@ export function DashboardToolbar({
             </Button>
           )}
         </div>
-        {onOrganize || onRestore ? (
+        {onRestore ? (
           <ActionsMenu
             label={PANEL.menu}
-            entries={[
-              ...(onOrganize ? [{ kind: "action" as const, label: PANEL.organize, onSelect: onOrganize }] : []),
-              ...(onRestore ? [{ kind: "destructive" as const, label: PANEL.restore, onSelect: onRestore }] : []),
-            ]}
+            entries={[{ kind: "destructive", label: PANEL.restore, onSelect: onRestore }]}
           />
         ) : null}
       </div>

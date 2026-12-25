@@ -77,14 +77,14 @@ export function CardFrame({
             data-card-clamp=""
             className={cn(
               "rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "@max-[7rem]/card-header:col-span-full",
+              "@max-[7rem]/card-header:col-span-full max-lg:group-has-data-[card-order]/card-header:col-span-full",
               place && "lg:line-clamp-2",
             )}
           >
             {title}
           </h3>
           {menu ? (
-            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-mb-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start">
+            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-mb-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start max-lg:has-data-[card-order]:col-span-full max-lg:has-data-[card-order]:col-start-1 max-lg:has-data-[card-order]:row-start-2 max-lg:has-data-[card-order]:m-0 max-lg:has-data-[card-order]:justify-self-start">
               {menu}
             </CardAction>
           ) : null}

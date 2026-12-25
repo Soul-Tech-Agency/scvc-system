@@ -143,7 +143,7 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 - The title, or "Card sem título" (approve) without one, "Card sem título (posição 2)" (approve) when two or more on the panel have none, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo."** (approved by the user, 2026-12-24). No value and no loading.
 - Without a title the names read "Ações do card sem título", "Remover o card sem título?" and "Subir o card sem título", with the position too when there are two.
-- Its ⋯ menu has only "Remover". It moves in "Organizar cards" like the others.
+- Its ⋯ menu has only "Remover". It moves in "Editar" like the others.
 - `/painel/{id}` of such a card shows its title, the same text and "Voltar ao painel", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept, and the focus goes to that title.
 - Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back. "Card removido." shows only when the answer no longer has the card; otherwise the conflict dialog of `home.md`.
 

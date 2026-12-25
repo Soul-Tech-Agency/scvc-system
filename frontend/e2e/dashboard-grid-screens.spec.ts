@@ -310,17 +310,6 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     expect(calls.filter((call) => /^(PUT|POST) \/dashboard/.test(call))).toEqual([]);
 
   for (const colorScheme of ["light", "dark"] as const) {
-    for (const width of [360, 768]) {
-      test(`offers no edit of the grid at ${width} px in ${colorScheme}`, async ({ page }, info) => {
-        await page.emulateMedia({ colorScheme });
-        await page.setViewportSize({ width, height: 900 });
-        await open(page, PLACED);
-        await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeHidden();
-        await page.screenshot({ fullPage: true, path: info.outputPath(`${width}-${colorScheme}.png`) });
-      });
-    }
-
     for (const width of [1024, 1440]) {
       test(`moves and resizes with the keyboard and with buttons at ${width} px in ${colorScheme}`, async ({ page }, info) => {
         await page.emulateMedia({ colorScheme });
@@ -684,6 +673,71 @@ test.describe("the gallery of Editar (G5)", () => {
       await page.screenshot({ path: info.outputPath(`${width}-text-200-panel.png`) });
     });
   }
+});
+
+test.describe("Editar on the phone (G6)", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
+
+  const titles = (page: Page) => page.locator("section[data-card-id] h3").allTextContents();
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const width of [320, 360, 768]) {
+      test(`changes the order, and removes, at ${width} px in ${colorScheme}`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height: 900 });
+        await edit(page);
+        await expect(page.getByText("O tamanho se muda no computador.")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Mover: Saldo das contas" })).toBeHidden();
+        const before = await titles(page);
+        const up = page.getByRole("button", { name: "Subir o card Saldo das contas" });
+        const size = (await up.boundingBox())!;
+        expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+        const from = before.indexOf("Saldo das contas");
+        await up.click();
+        await expect(up.or(page.getByRole("button", { name: "Descer o card Saldo das contas" })).and(page.locator(":focus"))).toBeInViewport();
+        const after = [...before];
+        after.splice(from - 1, 0, ...after.splice(from, 1));
+        expect(await titles(page)).toEqual(after);
+        await soundAt(page, width);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        expect(await wcagViolations(page)).toEqual([]);
+        await page.screenshot({ fullPage: true, path: info.outputPath(`${width}-${colorScheme}-phone.png`) });
+
+        await page.getByRole("button", { name: "Ações do card Relação" }).click();
+        const menu = page.getByRole("dialog", { name: "Ações do card Relação" });
+        await expect(menu.getByRole("group")).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-phone-menu.png`) });
+        await menu.getByRole("button", { name: "Remover" }).click();
+        await expect(page.getByRole("region", { name: "Relação", exact: true })).toHaveCount(0);
+        await page.getByRole("button", { name: "Desfazer" }).click();
+        await expect(page.getByRole("region", { name: "Relação", exact: true })).toBeVisible();
+
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(page.getByRole("button", { name: "Mover: Saldo das contas" })).toBeVisible();
+        await soundAt(page, 1440);
+        const [first] = asSeen(await readCards(page));
+        expect(first.title, "the computer's grid is the same").toBe(LONG);
+      });
+    }
+  }
+
+  test("keeps the buttons of each card inside it with the text at 200%", async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 900 });
+    await edit(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    for (const name of ["Subir o card Saldo das contas", "Descer o card Saldo das contas", "Ações do card Saldo das contas"]) {
+      const [box, own] = [
+        (await page.getByRole("button", { name }).boundingBox())!,
+        (await page.getByRole("region", { name: "Saldo das contas", exact: true }).boundingBox())!,
+      ];
+      expect(box.x, name).toBeGreaterThanOrEqual(own.x - 1);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(own.x + own.width + 1);
+    }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ fullPage: true, path: info.outputPath("360-text-200-phone.png") });
+  });
 });
 
 test.describe("the notices above the grid", () => {

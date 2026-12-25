@@ -95,7 +95,7 @@ async function expectClean(page: Page) {
 }
 
 test.describe("#80 the custom dashboard", () => {
-  test("shows every kind of card and organizes them", { tag: "@visual" }, async ({ page }) => {
+  test("shows every kind of card, and edits the dashboard", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel");
     await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
     await expect(page.getByText("1.200,00 sc", { exact: true })).toBeVisible();
@@ -103,12 +103,11 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByText("Divisão por zero.")).toBeVisible();
     await expectClean(page);
 
-    await page.getByRole("button", { name: "Mais ações do painel" }).click();
-    await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    await expect(page.getByRole("heading", { name: "Cards · Organizando" })).toBeFocused();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
     await expectClean(page);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
+    await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
   });
 
   test("shows a card of a newer version among the others", { tag: "@visual" }, async ({ page }) => {

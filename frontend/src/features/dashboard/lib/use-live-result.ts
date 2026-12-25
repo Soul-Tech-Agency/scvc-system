@@ -8,9 +8,9 @@ import { unsavedFor, usesRemovedCard, type Board } from "./references";
 
 export const LIVE_RESULT_DELAY_MS = 500;
 
-function removedCard(value: CardValue): CardValue {
+export function removedCard(id: string): CardValue {
   return {
-    ...value,
+    id,
     state: "unavailable",
     value: null,
     unit: null,
@@ -31,7 +31,7 @@ export function useLiveResult(formula: Formula | null, format: CardFormat, board
   const isRemoved = answer && answer.state !== "no_permission" && asked && board && usesRemovedCard(asked, board.cards);
   return {
     formula: asked,
-    value: isRemoved ? removedCard(answer) : answer,
+    value: isRemoved ? removedCard(answer.id) : answer,
     updating,
     error: updating ? null : preview.error,
     retry: () => void preview.refetch(),

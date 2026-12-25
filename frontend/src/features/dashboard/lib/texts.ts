@@ -23,7 +23,6 @@ export const NOTHING_TO_READ = {
 export const PANEL = {
   page: "Dashboard",
   title: "Cards",
-  organizing: "Cards · Organizando",
   count: (cards: number) => `${cards} de ${MAX_CARDS} cards`,
   updatedAt: (time: string) => `Atualizado às ${time}`,
   updatedStatus: (time: string) => `Painel atualizado às ${time}.`,
@@ -32,7 +31,6 @@ export const PANEL = {
   refreshFailed: "Não foi possível atualizar o painel.",
   valuesFailed: "Não foi possível calcular os números do painel.",
   menu: "Mais ações do painel",
-  organize: "Organizar cards",
   restore: "Voltar ao dashboard pronto",
   loading: "Carregando o painel…",
 };
@@ -62,12 +60,12 @@ export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
   description: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
   lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
-  inUse: (names: readonly string[]) =>
+  inUse: (names: readonly string[], canUndo = false) =>
     `Ele sai do seu painel. ${
       names.length === 1
         ? "1 conta usa este card e vai parar de mostrar o valor"
         : `${names.length} contas usam este card e vão parar de mostrar o valor`
-    }: ${new Intl.ListFormat("pt-BR").format(names)}. Esta ação não pode ser desfeita.`,
+    }: ${new Intl.ListFormat("pt-BR").format(names)}.${canUndo ? "" : " Esta ação não pode ser desfeita."}`,
   confirm: "Remover",
   pending: "Removendo…",
   done: "Card removido.",
@@ -82,23 +80,12 @@ export const RESTORE = {
   unknown: "Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards.",
 };
 
-export const ORGANIZE = {
-  help: "Use Subir e Descer para mudar a ordem.",
-  save: "Salvar ordem",
-  saving: "Salvando…",
-  cancel: "Cancelar",
+export const ORDER = {
   position: (index: number, total: number) => `${index + 1} de ${total}`,
-  up: "Subir",
-  down: "Descer",
   upName: (title: string) => `Subir o card ${title}`,
   downName: (title: string) => `Descer o card ${title}`,
   moved: (title: string, index: number, total: number) =>
     `${title} movido para a posição ${index + 1} de ${total}.`,
-  discardTitle: "Descartar a nova ordem?",
-  discardDescription: "A ordem dos cards volta a ser a de antes.",
-  discardCancel: "Voltar",
-  discard: "Descartar",
-  done: "Ordem salva.",
 };
 
 export const EDIT_GRID = {
@@ -118,6 +105,7 @@ export const EDIT_GRID = {
     `${title}, coluna ${column}, linha ${row}, ${width} por ${height}`,
   move: "Mover",
   size: "Tamanho",
+  sizeOnComputer: "O tamanho se muda no computador.",
   moves: {
     left: "Mover para a esquerda",
     right: "Mover para a direita",
@@ -134,7 +122,6 @@ export const EDIT_GRID = {
 export const CONFLICT = {
   title: "O painel foi alterado em outra tela",
   message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual.",
-  orderNotSaved: "A nova ordem não foi salva.",
   editLost: "Se você recarregar, esta edição será perdida.",
   reloadEdit: "Recarregar",
   back: "Voltar",

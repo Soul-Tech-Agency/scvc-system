@@ -18,7 +18,7 @@ The files of this folder:
 
 ## Purpose
 
-One page where the member sees, on top, what needs attention today ("Avisos", the cards that exist already) and, below, their figures (the section "Cards"). The page is read-first: values are computed live when it opens and on "Atualizar". Editing is one click away and never mixed with reading, except the explicit "Organizar" mode.
+One page where the member sees, on top, what needs attention today ("Avisos", the cards that exist already) and, below, their figures (the section "Cards"). The page is read-first: values are computed live when it opens and on "Atualizar". Editing is one click away and never mixed with reading, except in "Editar".
 
 ## Who lands here (AC-1, Q-B)
 
@@ -78,7 +78,7 @@ Regions, top to bottom:
 | "Atualizado às 14:32" | muted text, `time` | `evaluated_at` of the last answer, in Brasília time (11, "A figure read live") |
 | "Atualizar" | `Button` `outline` `sm`, icon `RefreshCw` | reads the values again (all cards); pending: `Spinner` + "Atualizando…" |
 | "Adicionar card" | `Button` `default` `sm`, icon `Plus` | goes to `/painel/novo` (`card-editor.md`). It is the page's one primary action |
-| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do painel" | "Organizar cards" and "Voltar ao dashboard pronto" |
+| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do painel" | "Voltar ao dashboard pronto"; not shown to a member who may read nothing |
 
 With no card the toolbar is only the section heading: the states below carry the actions. At 24 cards "Adicionar card" is `disabled` and the line "O painel tem o máximo de 24 cards. Remova um para adicionar outro." is shown beside it (not a tooltip only).
 
@@ -93,7 +93,7 @@ The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Row
 - **The last row is 999.** A card pushed below it, or with no place left after it, goes to the first free place from the top.
 - **Order:** the cards are in the DOM by row, then by column, so what is read and what Tab follows is what is seen, on every width.
 - **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of 144 px, and nothing is hidden.
-- **A card with a place** makes "Organizar cards" leave the ⋯ menu: the stored order no longer moves anything.
+- **Below 1024 px the order is the phone's own** (AC-86): first the cards with a stored `phone`, by it, then the others in the reading order of the grid. A dashboard whose order was never changed on the phone follows the grid.
 - A save sends the cards in reading order, with the places they came with.
 
 The card itself is specified in `card.md`.
@@ -143,27 +143,9 @@ Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do ca
 
 A member sees the ⋯ menu on every card, including cards in `no_permission`, `unavailable` or `failed`, so a card that cannot be read can always be fixed or removed.
 
-## Organizar (reorder)
+## Editar
 
-"Organizar cards" in the panel's ⋯ menu turns the section into the reorder mode (AC-5). **Nothing is saved until "Salvar ordem"** (ADR 0030 D11: every `PUT` writes an audit record, so no save per step).
-
-```
-Cards · Organizando
-[ Salvar ordem ]  [ Cancelar ]     Use Subir e Descer para mudar a ordem.
-+--------------------------+  +--------------------------+
-| 1 de 5  Saldo das contas |  | 2 de 5  A receber ...    |
-|          [Subir][Descer] |  |          [Subir][Descer] |
-```
-
-- The toolbar is replaced by "Salvar ordem" (`default`, disabled until the order differs from the saved one) and "Cancelar" (`outline`). The text "Use Subir e Descer para mudar a ordem." sits beside them.
-- Each card shows a compact header ("2 de 5" and the title) and two icon buttons `Subir` (`ChevronUp`) and `Descer` (`ChevronDown`) named "Subir o card {título}" and "Descer o card {título}", `Tooltip` on desktop; the first cannot go up and the last cannot go down (`disabled`). **There is no drag**: the same rule as 6.21 ("no drag-only way"), and buttons work on a phone with one thumb. In the grid, "Subir" moves a card one place earlier in the reading order.
-- While organizing, the values are hidden (a skeleton-free compact card shows only the title, the position, and the buttons), so the member moves cards of the same height and nothing recomputes. ⋯ menus, "Atualizar" and "Adicionar card" are not shown. Leaving the page or pressing Esc asks nothing if the order is unchanged; with a changed order the browser's `beforeunload` guard and a `ConfirmDialog` `simple` on "Cancelar" ("Descartar a nova ordem?" / "A ordem dos cards volta a ser a de antes." / "Voltar" and "Descartar") protect it.
-- A polite status says "Estoque · Milho movido para a posição 1 de 5."; focus stays on the button just pressed (on the other one when it became disabled).
-- "Salvar ordem": `PUT /dashboard` with the new order and the `version`. Success: toast "Ordem salva.", back to the normal mode with the values re-shown (the old ones, no new evaluation); focus on "Organizar cards"'s trigger (the ⋯ button).
-
-## Editar (place and size, from 1024 px)
-
-"Editar" (`outline`, `Pencil`) in the toolbar turns the grid into the edit mode (AC-71 to AC-78, `components/edit-grid.tsx`). Below 1024 px the button isn't shown.
+"Editar" (`outline`, `Pencil`) in the toolbar turns the grid into the edit mode (AC-71 to AC-78, `components/edit-grid.tsx`). What follows is from 1024 px; "On the phone" below says what changes under it.
 
 - **Toolbar:** "Salvar" (`default`, disabled without a change; pending "Salvando…"), "Cancelar", "Desfazer" and "Adicionar" (`outline`), and the line that explains the keyboard. "Atualizar", "Adicionar card" and the panel's ⋯ menu are not shown.
 - **Grid:** the cells show behind the cards in `muted`. The values already read stay; the server is asked only for the value of a new element, of one whose filters or format changed, and of the cards that use it. A card has no link and no new try; "Ver tudo" still works.
@@ -184,7 +166,12 @@ Cards · Organizando
 - **"Salvar":** one `PUT /dashboard` with every card in reading order, each with its `grid`; everything else goes as it came. Then the normal mode, with focus on "Editar".
 - **"Cancelar"** with changes, a link to another page, the company menu (another company, "Criar companhia", "Companhias removidas"), or "Sair": `ConfirmDialog` "Descartar as alterações?". Closing the tab uses the browser's warning. **Limit:** the browser's Back button doesn't ask, as in every form of the project, and an edit not saved is lost there. Without changes, nothing is asked and nothing is written.
 - **409:** the dialog of Conflict adds "Se você recarregar, esta edição será perdida.", with "Voltar" (the edit stays on the screen, focus on "Salvar") and "Recarregar". **422:** an `Alert` with the API's message. **Any other failure:** an `Alert` with "Tentar de novo", and the edit stays.
-- **A window that gets narrower** keeps the edit, the toolbar and the list, where a tap adds at the end of the grid; the buttons of each card come back at 1024 px.
+- **"Remover"** in the ⋯ button takes the card out of the edit, with no question, because "Desfazer" brings it back and only "Salvar" writes. A `ConfirmDialog` asks first when other cards use it (it names them) and for the last card (the ready-made dashboard comes back). The cards that used it show "O card usado nesta conta foi removido." at once. A card of a newer version also goes in `remove_unsupported`.
+- **On the phone, below 1024 px** (AC-85, AC-86): each card has "Subir" (`ChevronUp`), "Descer" (`ChevronDown`) and ⋯, 44 px, in a row under the title; ⋯ has only "Detalhes do número" and "Remover". The line "O tamanho se muda no computador." takes the place of the keyboard's. No handle, no drag, no size.
+  - "Subir" and "Descer" change **only** the order of the phone: "Salvar" writes `phone`, 0, 1, 2…, on every card, and the same `grid` each one had on the screen. Going back step by step to the order before leaves nothing to save.
+  - Without a press of them, no `phone` is written. A new card gets none: it is last on the phone when the phone has its own order, and at the end of the grid in any case.
+  - The status says "{título} movido para a posição 2 de 5."; after adding, "{título}, 5 de 5". The focus stays on the button pressed, or goes to the other one at the ends.
+- **A window that gets narrower** keeps the edit, the toolbar and the list, where a tap adds at the end of the grid; the handles come back at 1024 px.
 
 ## Voltar ao dashboard pronto (reset)
 
@@ -263,7 +250,6 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 - **Below 640 px (360 px target):** one column; every card full width whatever its `width`; the toolbar as described; touch targets 44 px (⋯ at 44 px); the card's lines never scroll horizontally; the long titles wrap and are never cut.
 - **640 to 1023 px:** two columns; a card wider than 6 cells spans both.
 - **1024 px and up:** the 12-column grid.
-- The reorder mode is one column on a phone and the same grid elsewhere.
 - Reflow at 320 px and 400 % zoom: one column, nothing clipped.
 - Dark mode: semantic tokens only.
 
@@ -272,7 +258,7 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 - `h1` "Dashboard"; `h2` "Avisos" and "Cards"; each card is a `section` with `aria-labelledby` its title (`h3`). The grid is a plain list of sections in the reading order; the order of the DOM is the order of the layout on every width.
 - The refresh result is announced by a polite status ("Painel atualizado às 14:32."); a loading grid has `aria-busy="true"`; no live region on the cards (they would read out on every refresh).
 - Errors: `role="alert"` for the section's errors after an action; `role="status"` for the others. A card's own state is text in the card, read in its place, with an icon that is `aria-hidden`.
-- Reorder: the buttons are real buttons in tab order with the card's title in their names; the position is announced politely; the mode has the visible text "Use Subir e Descer para mudar a ordem."; no gesture is required.
+- Reorder: the buttons are real buttons in tab order with the card's title in their names; the position is announced politely; no gesture is required.
 - Focus: after a removal, to the next card's menu (or the fallback above); after the conflict dialog, to the section heading; after "Voltar ao dashboard pronto" and "Tentar de novo", to the section heading; the dialogs return focus to their trigger when they close without removing it.
 - Color is never the only signal: states carry an icon and words; negative money carries the minus sign.
 - Contrast of every text and boundary follows `tokens-color.md` (muted text 4.5:1; card borders 3:1).
@@ -284,7 +270,7 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 |---|---|
 | AC-1, AC-61, AC-66 (Avisos on top unchanged; the cards below; who lands; the menu entry) | Who lands here, Layout |
 | AC-62 to AC-65, AC-67, AC-68 (never empty, one fill, failure, nothing yet, starting over) | No card, Voltar ao dashboard pronto, `suggestions.md` |
-| AC-5 (reorder, edit, remove; saved for that member and company only) | Organizar, Card menu, Actions |
+| AC-5 (reorder, edit, remove; saved for that member and company only) | Editar, Card menu, Actions |
 | AC-6 (each card on its own; "Não foi possível calcular."; "Tentar de novo"; "Atualizado às 14:32") | States of the section, `card.md` |
 | AC-70, AC-71 (the opening only: every card on the grid, nothing written) | The grid |
 | AC-15 (only the member's own dashboard) | Permissions (no screen shows another member's) |

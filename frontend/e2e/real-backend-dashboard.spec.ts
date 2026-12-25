@@ -307,34 +307,39 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(saved.length).toBeGreaterThan(0);
   });
 
-  test("organizes the cards, and keeps the other tab's card on a conflict", async ({ page }) => {
+  test("saves an order for the phone, removes a card there, and keeps the computer's places", async ({ page }) => {
     test.setTimeout(90_000);
+    await page.setViewportSize({ width: 390, height: 844 });
     const session = await ownerWithAccount(page);
-    const first = card("Primeiro", BALANCE);
-    const second = card("Segundo", PAYABLE);
-    await store(session, [first, second]);
+    const place = (x: number, y: number) => ({ grid: { x, y, w: 4, h: 2 } });
+    await store(session, [
+      { ...card("Primeiro", BALANCE), ...place(0, 0) },
+      { ...card("Segundo", PAYABLE), ...place(4, 0) },
+      { ...card("Terceiro", BALANCE), ...place(0, 2) },
+    ]);
+    const before = await stored(session);
     await open(page, "/painel");
-    await expect(page.getByText("R$ 1.234,56", { exact: true }).filter({ visible: true })).toBeVisible();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    const up = page.getByRole("button", { name: "Subir o card Terceiro" });
+    await up.click();
+    await up.click();
+    await page.getByRole("button", { name: "Ações do card Segundo" }).click();
+    await page.getByRole("button", { name: "Remover", exact: true }).click();
+    expect(await stored(session)).toEqual(before);
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
 
-    const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
-      await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    };
-    await organize();
-    await page.getByRole("button", { name: "Descer o card Primeiro" }).click();
-    await page.getByRole("button", { name: "Salvar ordem" }).click();
-    await expect(page.getByText("Ordem salva.").first()).toBeVisible();
-    expect(await titles(session)).toEqual(["Segundo", "Primeiro"]);
-
-    await organize();
-    await store(session, [second, first, card("De outra aba", PAYABLE)]);
-    await page.getByRole("button", { name: "Descer o card Segundo" }).click();
-    await page.getByRole("button", { name: "Salvar ordem" }).click();
-    const conflict = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
-    await conflict.getByRole("button", { name: "Recarregar painel" }).click();
-    await expect(conflict).toBeHidden();
-    await expect(page.getByRole("button", { name: "Ações do card De outra aba" })).toBeVisible();
-    expect(await titles(session)).toEqual(["Segundo", "Primeiro", "De outra aba"]);
+    const after = await stored(session);
+    expect(after.version).toBe(before.version + 1);
+    expect(after.cards.map(({ title, grid, phone }) => [title, grid, phone])).toEqual([
+      ["Primeiro", { x: 0, y: 0, w: 4, h: 2 }, 1],
+      ["Terceiro", { x: 0, y: 2, w: 4, h: 2 }, 0],
+    ]);
+    const seen = page.locator("section[data-card-id] h3");
+    await page.reload();
+    await expect(seen).toHaveText(["Terceiro", "Primeiro"]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(seen).toHaveText(["Primeiro", "Terceiro"]);
   });
 
   test("keeps what was typed when the dashboard changed in another tab", async ({ page }) => {
@@ -358,6 +363,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
 
   test("keeps its company when another tab chooses another one, and never mixes the two dashboards", async ({ page, context }) => {
     test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
     const first = await ownerWithAccount(page);
     const companyId = await created({ request: first.request }, "/companies", {
       name: "Segunda Cerealista E2E",
@@ -370,19 +376,16 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect((await stored(first)).version).toBe((await stored(second)).version);
 
     await open(page, "/painel");
-    const organize = async () => {
-      await page.getByRole("button", { name: "Mais ações do painel" }).click();
-      await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    };
-    await organize();
-    await page.getByRole("button", { name: "Descer o card Um da primeira" }).click();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Um da primeira" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
 
     const other = await context.newPage();
     await other.goto("/entrar");
     await other.evaluate((id) => window.localStorage.setItem("active_company_id", id), companyId);
 
-    await page.getByRole("button", { name: "Salvar ordem" }).click();
-    await expect(page.getByText("Ordem salva.").first()).toBeVisible();
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Ações do card Um da primeira" })).toBeVisible();
     await expect(page.getByText("Um da segunda")).toHaveCount(0);
     expect(await titles(first)).toEqual(["Dois da primeira", "Um da primeira"]);
