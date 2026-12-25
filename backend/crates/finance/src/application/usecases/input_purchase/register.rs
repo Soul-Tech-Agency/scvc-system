@@ -46,6 +46,7 @@ pub struct RegisterInputPurchaseRequest {
     pub paid_from: Option<PaidFromInput>,
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
+    pub purchase_request_version: Option<i64>,
 }
 
 pub struct RegisterInputPurchaseResponse {
@@ -204,8 +205,13 @@ impl RegisterInputPurchaseUseCase {
             }
         }
 
-        let purchase_request =
-            require_bought(&self.ports, actor.company_id(), request.purchase_request_id).await?;
+        let purchase_request = require_bought(
+            &self.ports,
+            actor.company_id(),
+            request.purchase_request_id,
+            request.purchase_request_version,
+        )
+        .await?;
 
         let mut title = generated(GeneratedTitle {
             company_id: actor.company_id(),
@@ -311,6 +317,7 @@ mod tests {
             }]),
             paid_from: None,
             purchase_request_id: None,
+            purchase_request_version: None,
         }
     }
 

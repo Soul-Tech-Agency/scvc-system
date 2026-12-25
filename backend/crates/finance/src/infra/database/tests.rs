@@ -434,6 +434,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                     planting_id: None,
                     retry: None,
                     purchase_request_id: None,
+                    purchase_request_version: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -6629,6 +6630,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         planting_id,
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let spraying = register
         .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
@@ -6859,6 +6861,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         planting_id: Some(talhao),
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(
@@ -7908,6 +7911,7 @@ mod barter {
             planting_id: None,
             retry: None,
             purchase_request_id: None,
+            purchase_request_version: None,
         };
         let bare = register
             .handle(&pg.owner(), request("Energia 10/2026", None))

@@ -558,12 +558,20 @@ tasks_sector_register                      write      -        Cadastrar setor
 tasks_sector_remove                        write      soft     Remover setor
 tasks_sector_update                        write      -        Atualizar setor
 tasks_task_change_status                   write      -        Mudar situação da tarefa
+tasks_task_comment_get                     read       -        Consultar comentário da tarefa
+tasks_task_comment_register                write      -        Cadastrar comentário da tarefa
+tasks_task_comment_update                  write      -        Atualizar comentário da tarefa
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas
 tasks_task_people                          read       -        Listar pessoas para tarefas
 tasks_task_register                        write      -        Cadastrar tarefa
+tasks_task_step_list                       read       -        Listar passos da tarefa
+tasks_task_step_register                   write      -        Cadastrar passo da tarefa
+tasks_task_step_remove                     write      physical Remover passo da tarefa
+tasks_task_step_update                     write      -        Atualizar passo da tarefa
 tasks_task_summary                         read       -        Resumo das tarefas
+tasks_task_timeline_list                   read       -        Listar histórico da tarefa
 tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto

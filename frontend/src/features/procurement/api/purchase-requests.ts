@@ -1,8 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { useWaitWindow } from "@/lib/wait-window";
 
+import type { RequestStatus } from "../lib/labels";
 import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
 
 export type PurchaseRequest = components["schemas"]["PurchaseRequestData"];
@@ -15,6 +17,7 @@ export type UpdatePurchaseRequestBody = components["schemas"]["UpdatePurchaseReq
 export type RegisterQuoteBody = components["schemas"]["RegisterQuoteBody"];
 export type UpdateQuoteBody = components["schemas"]["UpdateQuoteBody"];
 export type ChooseBody = components["schemas"]["ChooseBody"];
+export type MarkBody = components["schemas"]["MarkBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
 
@@ -58,20 +61,52 @@ export function usePurchaseRequests(params: PurchaseRequestListParams, { enabled
   });
 }
 
+const TASK_REQUESTS_MAX = 100;
+
+export function useTaskRequests(taskId: string, enabled: boolean, statuses: readonly RequestStatus[] = []) {
+  const query = usePurchaseRequests(
+    { task_id: taskId, per_page: TASK_REQUESTS_MAX, ...(statuses.length > 0 ? { status: statuses.join(",") } : {}) },
+    { enabled },
+  );
+  return { ...query, requests: query.data?.data.map(withQuotes) };
+}
+
+function withQuotes(row: PurchaseRequestListItem): PurchaseRequest {
+  return { ...row, quotes: row.quotes ?? null };
+}
+
 export function usePurchaseRequestCount(params: PurchaseRequestListParams, enabled: boolean) {
   const query = usePurchaseRequests({ ...params, per_page: 1 }, { enabled });
   return { ...query, count: query.data?.meta.total };
 }
 
 export function usePurchaseRequest(id: string) {
-  return useQuery({
+  return useQuery(purchaseRequestQueryOptions(id));
+}
+
+function purchaseRequestQueryOptions(id: string) {
+  return queryOptions({
     queryKey: purchaseRequestKeys.detail(id),
     queryFn: ({ signal }) => fetchPurchaseRequest(id, signal),
   });
 }
 
-export function useProcurementSettings() {
-  return useQuery({ queryKey: procurementKeys.settings(), queryFn: ({ signal }) => fetchProcurementSettings(signal) });
+export function useRequestAwaitingExpense(id: string, waiting: boolean) {
+  const wait = useWaitWindow();
+  const query = useQuery({
+    ...purchaseRequestQueryOptions(id),
+    refetchInterval: wait.refetchWhile((request: PurchaseRequest) => waiting && request.pending_expense),
+    refetchIntervalInBackground: false,
+  });
+  return { ...query, timedOut: wait.timedOut, restart: wait.restart };
+}
+
+export function useProcurementSettings({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: procurementKeys.settings(),
+    queryFn: ({ signal }) => fetchProcurementSettings(signal),
+    enabled,
+  });
 }
 
 export function useUpdateProcurementSettings() {
@@ -140,6 +175,24 @@ export function useRemoveQuote(id: string) {
           params: { path: { id, quote_id: quoteId }, query: { version } },
         }),
       ).data,
+    onSuccess: save,
+  });
+}
+
+export function useMark(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: MarkBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/mark", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useUnmark(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (version: number) =>
+      dataOf(await api.POST("/purchase-requests/{id}/unmark", { params: { path: { id } }, body: { version } })).data,
     onSuccess: save,
   });
 }

@@ -307,6 +307,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   const [destinationName, setDestinationName] = useState<string | null>(null);
   const canReadRecords = useCan("field_harvest:read");
+  const leavePath = canReadRecords ? FARMING_PATHS.harvestRecords : "/";
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadPartners = useCan("partner:read");
@@ -362,11 +363,11 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
     outcome.saved(alreadySaved, HARVEST_FORM_TEXTS.done);
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(FARMING_PATHS.harvestRecords);
+      router.push(leavePath);
       return;
     }
     if (!context.another && !repeatAnother) {
-      router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords);
+      router.push(plantio ? plantingPath(plantio) : leavePath);
       return;
     }
     cleared.current = HARVEST_FORM_TEXTS.anotherAnnouncement.replace(
@@ -516,7 +517,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
         submitLabel={HARVEST_FORM_TEXTS.submit}
         pendingLabel={HARVEST_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords)}
+        onCancel={() => router.push(plantio ? plantingPath(plantio) : leavePath)}
         apiErrors={API_ERRORS}
         another={{
           label: HARVEST_FORM_TEXTS.another,
@@ -541,6 +542,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
 }
 
 function CreateLoader() {
+  const canReadRecords = useCan("field_harvest:read");
   const [plantio] = useQueryState("plantio", parseAsString);
   const preset = useQuery({ ...plantingQueryOptions(plantio ?? ""), enabled: plantio !== null });
   let body;
@@ -557,7 +559,7 @@ function CreateLoader() {
         title={HARVEST_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: HARVEST_FORM_TEXTS.list, href: FARMING_PATHS.harvestRecords }]}
+            trail={[{ label: HARVEST_FORM_TEXTS.list, href: canReadRecords ? FARMING_PATHS.harvestRecords : undefined }]}
             current={HARVEST_FORM_TEXTS.title}
           />
         }
