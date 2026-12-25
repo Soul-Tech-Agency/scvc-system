@@ -398,10 +398,11 @@ test.describe("#80 the custom dashboard against the real API", () => {
   test("draws every kind of chart once", async ({ page }) => {
     test.setTimeout(180_000);
     const session = await ownerWithAccount(page);
+    const categoryId = await created(session, "/categories", { kind: "expense", name: "Frete QA" });
     const catalog = (await call<Catalog>(session, "get", "/dashboard/catalog")).body.data;
     const ids = Object.keys(CHART_DEFINITIONS) as ChartId[];
     expect(catalog.charts.map(({ id }) => id).sort()).toEqual([...ids].sort());
-    const categoryId = catalog.categories[0].id;
+    expect(catalog.categories).toContainEqual({ id: categoryId, name: "Frete QA", kind: "expense" });
     const cards = ids.map((chart) => chartCard(`Teste ${chart}`, choiceToReady({ ...NEW_CHOICE, chart, categoryId }) as ReadyChart));
     await store(session, cards);
     const asked: string[] = [];

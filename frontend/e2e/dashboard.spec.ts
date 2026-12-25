@@ -144,7 +144,10 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByRole("radio", { name: "Gráfico", exact: true })).toBeChecked();
     await page.getByRole("combobox", { name: "Qual gráfico" }).focus();
     await page.keyboard.press("Enter");
+    const option = page.getByRole("option", { name: "Despesas por categoria" });
+    await expect(option).toBeVisible();
     await page.keyboard.type("Despesas por cat");
+    await expect(option).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Despesas por categoria");
     await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("Óleo diesel").first()).toBeVisible();

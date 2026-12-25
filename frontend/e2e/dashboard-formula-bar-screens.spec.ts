@@ -36,15 +36,21 @@ test("a card with a repeated title or without one keeps its place when it is cut
   await expect(bar(page).getByRole("img")).toHaveCount(3);
 });
 
-test("the last result is dimmed and still readable while the formula has an error", async ({ page }) => {
+test("the last result leaves while the formula has an error, and is dimmed and readable while the next one comes", async ({ page }) => {
   await open(page);
-  const amount = page.getByRole("region", { name: "Prévia do card" }).getByText(/^R\$/).first();
+  const preview = page.getByRole("region", { name: "Prévia do card" });
+  const amount = preview.getByText(/^R\$/).first();
   await expect(amount).toBeVisible();
   const color = () => amount.evaluate((element) => getComputedStyle(element).color);
   const before = await color();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type("+");
   await expect(page.getByText("Falta um número depois de +.")).toBeVisible();
+  await expect(preview.getByText("Preencha o que falta para ver o resultado.")).toBeVisible();
+  await expect(amount).toHaveCount(0);
+  await page.route("**/dashboard/preview", () => new Promise<void>(() => undefined));
+  await page.keyboard.type("1");
+  await expect(amount).toBeVisible();
   expect(await color()).not.toBe(before);
   expect((await wcagViolations(page)).filter(({ rule }) => rule === "color-contrast")).toEqual([]);
 });
