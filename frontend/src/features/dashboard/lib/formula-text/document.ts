@@ -1,6 +1,6 @@
 import { DOMSerializer, Schema, type Fragment, type Node as PmNode } from "prosemirror-model";
 
-import type { MetricLeaf } from "../../api/types";
+import type { FigureLeaf } from "../../api/types";
 import { formulaPlainText } from "./print";
 import type { FormulaPiece } from "./tokens";
 
@@ -16,8 +16,8 @@ export function pieceNode(piece: FormulaPiece): PmNode {
   return typeof piece === "string" ? formulaSchema.text(piece) : formulaSchema.nodes.figure.create({ leaf: piece });
 }
 
-export function leafOfNode(node: PmNode | null | undefined): MetricLeaf | null {
-  return node?.type === formulaSchema.nodes.figure ? (node.attrs.leaf as MetricLeaf) : null;
+export function leafOfNode(node: PmNode | null | undefined): FigureLeaf | null {
+  return node?.type === formulaSchema.nodes.figure ? (node.attrs.leaf as FigureLeaf) : null;
 }
 
 export function toDocument(pieces: readonly FormulaPiece[]): PmNode {
@@ -30,11 +30,7 @@ export function toPieces(content: PmNode | Fragment): FormulaPiece[] {
   return pieces;
 }
 
-export function cleanPastedText(text: string): string {
-  return text.replace(/[\p{Cf}\uFFFC]/gu, "").replace(/[\p{Cc}\s]+/gu, " ");
-}
-
-export function plainTextSerializer(nameOf: (leaf: MetricLeaf) => string): DOMSerializer {
+export function plainTextSerializer(nameOf: (leaf: FigureLeaf) => string): DOMSerializer {
   const serializer = new DOMSerializer({}, {});
   serializer.serializeFragment = (content) => {
     const fragment = document.createDocumentFragment();

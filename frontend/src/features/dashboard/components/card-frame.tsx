@@ -83,7 +83,7 @@ export function CardFrame({
           </h3>
           {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
         </CardHeader>
-        <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "opacity-60")}>
+        <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "**:text-muted-foreground!")}>
           <div
             data-card-content=""
             className={cn(

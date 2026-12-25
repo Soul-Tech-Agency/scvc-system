@@ -10,7 +10,7 @@ import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { isBusy, usePreview } from "../../api/dashboard";
-import type { CardFormat, Catalog, Formula, MetricLeaf } from "../../api/types";
+import type { CardFormat, Catalog, FigureLeaf, Formula, MetricLeaf } from "../../api/types";
 import { leafOfNode, toDocument, toPieces } from "../../lib/formula-text/document";
 import { figureInfo, leafKey, namedFigures } from "../../lib/formula-text/figure-words";
 import { callAt, functionName, spokenArgument } from "../../lib/formula-text/functions";
@@ -21,6 +21,7 @@ import { FORMULA_BAR } from "../../lib/formula-text/texts";
 import { FIGURE_CHARACTER, tokenize, type Place } from "../../lib/formula-text/tokens";
 import { typingAt } from "../../lib/formula-text/typing";
 import { metricLeavesOf } from "../../lib/leaves";
+import { unsavedFor, type Board } from "../../lib/references";
 import { BUILDER } from "../../lib/texts";
 import type { Readable } from "../../lib/validation";
 import { CardPreview, type PreviewProblem } from "../card-preview";
@@ -42,6 +43,7 @@ export type FormulaBarProps = {
   format: CardFormat;
   catalog: Catalog;
   readable: Readable;
+  board?: Board;
   submitted?: boolean;
   onChange: (formula: Formula | null) => void;
 };
@@ -52,7 +54,7 @@ function problemOf(error: unknown): PreviewProblem | null {
   return isApiError(error) && error.status === 422 ? "refused" : "failed";
 }
 
-export function FormulaBar({ formula, title, format, catalog, readable, submitted = false, onChange }: FormulaBarProps) {
+export function FormulaBar({ formula, title, format, catalog, readable, board, submitted = false, onChange }: FormulaBarProps) {
   const id = useId();
   const labelId = `${id}-label`;
   const listId = `${id}-list`;
@@ -82,13 +84,14 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
     if (submitted) setMenu(null);
   }
 
-  const infoOf = useMemo(() => (leaf: MetricLeaf) => figureInfo(leaf, catalog, readable), [catalog, readable]);
-  const figures = useMemo(() => namedFigures(used, catalog, readable), [used, catalog, readable]);
+  const cards = board?.cards;
+  const infoOf = useMemo(() => (leaf: FigureLeaf) => figureInfo(leaf, catalog, readable, cards), [catalog, readable, cards]);
+  const figures = useMemo(() => namedFigures(used, catalog, readable, cards), [used, catalog, readable, cards]);
 
   const readDocument = (doc: FieldState["doc"]): ParsedFormula =>
     original.formula && doc.eq(original.doc)
       ? { ok: true, formula: original.formula }
-      : parseFormula(toPieces(doc), { figures, catalog });
+      : parseFormula(toPieces(doc), { figures, catalog, board });
   const pieces = toPieces(state.doc);
   const read = readDocument(state.doc);
 
@@ -96,7 +99,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
     setSettled(doc);
     if (next) setAsked(next);
   }, LIVE_RESULT_DELAY_MS);
-  const preview = usePreview(asked, format);
+  const preview = usePreview(asked, format, asked && board ? unsavedFor(asked, board) : [], board?.cardId);
   const isWaiting = !read.ok || JSON.stringify(read.formula) !== JSON.stringify(asked);
   const isUpdating = isWaiting || preview.isFetching;
   const previewError = isUpdating ? null : preview.error;
@@ -112,7 +115,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const numbers = tokenize(pieces).filter(({ kind }) => !NOT_A_NUMBER.includes(kind));
   const isAlone = numbers.length === 1;
   const willBeAlone = numbers.every(({ start, end }) => start >= place.start && end <= place.end);
-  const options = menu ? suggestionsFor(menu.step, place.query, catalog, willBeAlone) : [];
+  const options = menu ? suggestionsFor(menu.step, place.query, catalog, willBeAlone, board) : [];
   const texts = STEP_TEXTS[menu?.step.kind ?? "metric"];
   const hasOptions = options.length > 0;
   const emptyText = menu?.step.kind === "product" && !readable.products ? BUILDER.productNoPermission : texts.empty;
@@ -124,7 +127,8 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
   const isErrorShown = !read.ok && isSettled && (submitted || !(menu && hasOptions));
   const error = isErrorShown ? read.error : null;
   const message = error?.message ?? (problem === "refused" && isApiError(previewError) ? previewError.message : null);
-  const figure = state.figureAt === null ? null : leafOfNode(state.doc.nodeAt(state.figureAt));
+  const leafAt = state.figureAt === null ? null : leafOfNode(state.doc.nodeAt(state.figureAt));
+  const figure = leafAt && "metric" in leafAt ? leafAt : null;
 
   const isListOpen = menu !== null;
   useEffect(() => {
@@ -146,7 +150,8 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
     }
     const nextPieces = toPieces(next.doc);
     const added = nextPieces.filter(
-      (piece): piece is MetricLeaf => typeof piece !== "string" && !used.some((leaf) => leafKey(leaf) === leafKey(piece)),
+      (piece): piece is MetricLeaf =>
+        typeof piece !== "string" && "metric" in piece && !used.some((leaf) => leafKey(leaf) === leafKey(piece)),
     );
     if (added.length > 0) setUsed([...used, ...added]);
     const nextRead = readDocument(next.doc);
@@ -166,7 +171,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
       const isOpened = tokenize(pieces).find(({ start }) => start >= place.end)?.kind === "open";
       field.current?.replace(place, `${functionName(next.fn)}${isOpened ? "" : "("}`);
       setMenu(null);
-    } else if ("metric" in next) {
+    } else if ("metric" in next || "card" in next) {
       field.current?.replace(place, next);
       setMenu(null);
       setStatus(infoOf(next).text);
@@ -323,6 +328,7 @@ export function FormulaBar({ formula, title, format, catalog, readable, submitte
         card={card}
         value={preview.data}
         catalog={catalog}
+        cards={cards}
         updating={isUpdating}
         problem={problem}
         onRetry={() => void preview.refetch()}

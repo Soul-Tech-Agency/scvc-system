@@ -6,7 +6,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-import type { Card, CardValue, Catalog } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { BUSY, EDITOR, RETRY } from "../lib/texts";
 import { spokenValue } from "../lib/value-text";
 import { DashboardCard } from "./dashboard-card";
@@ -17,6 +17,7 @@ export function CardPreview({
   card,
   value,
   catalog,
+  cards,
   updating,
   problem,
   onRetry,
@@ -25,6 +26,7 @@ export function CardPreview({
   card: Card | null;
   value: CardValue | undefined;
   catalog: Catalog;
+  cards?: readonly LayoutCard[];
   updating: boolean;
   problem: PreviewProblem | null;
   onRetry: () => void;
@@ -56,6 +58,7 @@ export function CardPreview({
           card={card}
           value={value}
           catalog={catalog}
+          cards={cards}
           loading={value === undefined}
           dimmed={updating}
           onRetry={onRetry}

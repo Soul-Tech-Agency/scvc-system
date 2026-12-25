@@ -1,9 +1,9 @@
-import type { Comparison, Formula, MetricLeaf } from "../../api/types";
+import type { Comparison, FigureLeaf, Formula } from "../../api/types";
 import { fixedNumberFromApi } from "../fixed-number";
 import { MAX_JOINED } from "../limits";
 import type { Operation } from "../rows";
 import { COMPARISON_SYMBOLS, functionName } from "./functions";
-import type { FormulaPiece } from "./tokens";
+import { nameInBrackets, type FormulaPiece } from "./tokens";
 
 const SYMBOLS: Record<Operation, string> = { add: "+", sub: "-", mul: "*", div: "/" };
 const SINGLE = 3;
@@ -44,7 +44,7 @@ export function printFormula(formula: Formula): FormulaPiece[] {
     print(right);
   };
   const print = (part: Formula) => {
-    if ("metric" in part) return write(part);
+    if ("metric" in part || "card" in part) return write(part);
     if ("const" in part) return write(fixedNumberFromApi(part.const));
     if ("fn" in part) {
       write(`${functionName(part.fn)}(`);
@@ -74,7 +74,7 @@ export function printFormula(formula: Formula): FormulaPiece[] {
 
 export function formulaPlainText(
   pieces: readonly FormulaPiece[],
-  nameOf: (leaf: MetricLeaf) => string | null,
+  nameOf: (leaf: FigureLeaf) => string | null,
 ): string {
-  return pieces.map((piece) => (typeof piece === "string" ? piece : `[${nameOf(piece) ?? piece.metric}]`)).join("");
+  return pieces.map((piece) => (typeof piece === "string" ? piece : `[${nameInBrackets(nameOf(piece) ?? ("card" in piece ? `Card: ${piece.card}` : piece.metric))}]`)).join("");
 }

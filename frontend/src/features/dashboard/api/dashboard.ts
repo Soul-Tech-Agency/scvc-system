@@ -57,7 +57,7 @@ async function fetchCatalog(companyId: CompanyId, signal?: AbortSignal): Promise
 
 async function previewCard(
   companyId: CompanyId,
-  body: { card: Card } | { card_id: string },
+  body: { card: Card; uses?: Card[] } | { card_id: string },
   signal?: AbortSignal,
 ): Promise<CardValue> {
   return dataOf(await api.POST("/dashboard/preview", { body, signal, headers: companyHeaders(companyId) })).data;
@@ -95,22 +95,23 @@ export function useCatalog(enabled = true) {
   });
 }
 
-export function usePreview(formula: Formula | null, format: CardFormat) {
+export function usePreview(formula: Formula | null, format: CardFormat, uses: Card[] = [], cardId = PREVIEW_CARD_ID) {
   const companyId = useCompanyId();
   return useQuery({
-    queryKey: dashboardKeys.preview(companyId, formula, format),
+    queryKey: dashboardKeys.preview(companyId, formula, format, uses),
     queryFn: ({ signal }) =>
       previewCard(
         companyId,
         {
           card: {
-            id: PREVIEW_CARD_ID,
+            id: cardId,
             kind: "number",
             title: PREVIEW_TITLE,
             width: 1,
             format,
             formula: formula as Formula,
           },
+          ...(uses.length > 0 ? { uses } : {}),
         },
         signal,
       ),

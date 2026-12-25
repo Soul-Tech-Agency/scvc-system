@@ -10,9 +10,8 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { MetricLeaf } from "../../api/types";
+import type { FigureLeaf } from "../../api/types";
 import {
-  cleanPastedText,
   formulaSchema,
   leafOfNode,
   pieceNode,
@@ -23,20 +22,20 @@ import type { FigureInfo } from "../../lib/formula-text/figure-words";
 import { findFigure, type NamedFigure } from "../../lib/formula-text/parse";
 import { formulaPlainText } from "../../lib/formula-text/print";
 import { FIGURE_WORDS } from "../../lib/formula-text/texts";
-import { isClosedName, nameIn, tokenize, type FormulaPiece, type Place } from "../../lib/formula-text/tokens";
+import { cleanText, isClosedName, nameIn, tokenize, type FormulaPiece, type Place } from "../../lib/formula-text/tokens";
 
 export type FieldState = { doc: PmNode; cursor: number | null; selection: Place; figureAt: number | null };
 
 export type FormulaFieldHandle = {
   focus: () => void;
   replace: (place: Place, piece: FormulaPiece | null) => void;
-  changeFigure: (position: number, leaf: MetricLeaf) => void;
+  changeFigure: (position: number, leaf: FigureLeaf) => void;
   goTo: (position: number) => void;
 };
 
 type FieldProps = {
   document: PmNode;
-  infoOf: (leaf: MetricLeaf) => FigureInfo;
+  infoOf: (leaf: FigureLeaf) => FigureInfo;
   figures: readonly NamedFigure[];
   error: Place | null;
   attributes: Record<string, string | undefined>;
@@ -54,7 +53,7 @@ class FigureView implements NodeView {
 
   constructor(
     private node: PmNode,
-    private readonly infoOf: (leaf: MetricLeaf) => FigureInfo,
+    private readonly infoOf: (leaf: FigureLeaf) => FigureInfo,
     private readonly views: Set<FigureView>,
     onSelect: () => void,
   ) {
@@ -157,7 +156,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
 
   useEffect(() => {
     if (!host.current) return;
-    const nameOf = (leaf: MetricLeaf) => props.current.infoOf(leaf).text;
+    const nameOf = (leaf: FigureLeaf) => props.current.infoOf(leaf).text;
     const editor: EditorView = new EditorView(host.current, {
       state: EditorState.create({
         doc: first.current,
@@ -195,7 +194,7 @@ export function FormulaField({ document: initial, error, ref, ...current }: Fiel
       },
       handleKeyDown: (_, event) => props.current.onKey(event.key) || event.key === "Enter",
       handlePaste: (_, event) => {
-        const text = cleanPastedText(event.clipboardData?.getData("text/plain") ?? "");
+        const text = cleanText(event.clipboardData?.getData("text/plain") ?? "");
         const { from } = editor.state.selection;
         const hasStart = editor.state.doc.textBetween(0, from, "", "x").trim() === "=";
         const pasted = hasStart ? text.replace(/^\s*=\s*/, "") : text;
