@@ -46,7 +46,7 @@ Result: toast "Extrato enviado." or "Extrato substituído." and the reconciliati
 
 The file is kept in the dialog after an error ("Trocar arquivo" is the next step).
 
-An account marked "sem extrato" never shows this dialog (AC-35): its button is "Conferir saldo".
+An account marked "sem extrato" never shows this dialog (AC-35): its button is "Conferir saldo". On a credit card with bills the summary is "Total impresso na fatura: {valor}." (`reconciliation.md`).
 
 ## 2. CloseAccountDialog: Fechar a conta no mês
 

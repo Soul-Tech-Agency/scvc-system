@@ -15,6 +15,7 @@ import type {
   CloseSettingsBody,
   MonthDetail,
   MonthSummary,
+  BillToClose,
   Reconciliation,
   ReopenedMonths,
   StatementUploadResult,
@@ -125,6 +126,12 @@ export async function removeMatch({
   ).data;
 }
 
+export async function fetchBillToClose({ accountId, month }: AccountMonth, signal?: AbortSignal): Promise<BillToClose> {
+  return dataOf(
+    await api.GET("/accounts/{id}/bill-to-close/{month}", { params: { path: { id: accountId, month } }, signal }),
+  ).data;
+}
+
 export async function closeAccount({ accountId, ...body }: CloseAccountBody & { accountId: string }): Promise<AccountPeriodClose> {
   return dataOf(
     await api.POST("/accounts/{id}/period-closes", { params: { path: { id: accountId } }, body }),
@@ -183,6 +190,13 @@ export function useReconciliation(accountId: string, month: string, { enabled = 
     enabled,
     retry: false,
     refetchOnWindowFocus: true,
+  });
+}
+
+export function useBillToClose(accountId: string, month: string) {
+  return useQuery({
+    queryKey: periodCloseKeys.billToClose(accountId, month),
+    queryFn: ({ signal }) => fetchBillToClose({ accountId, month }, signal),
   });
 }
 
