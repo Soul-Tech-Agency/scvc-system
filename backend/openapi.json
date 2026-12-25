@@ -20870,6 +20870,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per freight, sent again with every retry of the same request. For 7 days, the same key and body answer the freight the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -20884,6 +20897,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the freight the first request saved, as it is now, with the payable's fields `null` for a caller without `freight:read`; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreightBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The freight; when the company pays, its payable to the carrier is generated",
             "content": {
@@ -20895,7 +20918,7 @@
             }
           },
           "400": {
-            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20935,7 +20958,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay",
+            "description": "Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay; the `Idempotency-Key` already saved a freight with another body, or one corrected since for a caller without `freight:read` (`idempotency_key_reused`), or that freight was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {

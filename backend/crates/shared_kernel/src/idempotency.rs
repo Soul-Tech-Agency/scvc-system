@@ -48,15 +48,21 @@ impl Attempt {
         if stored.request_hash == self.request_hash {
             Ok(Outcome::Replayed(stored.record_id))
         } else {
-            Err(DomainError::Rule {
-                code: "idempotency_key_reused",
-                message: "A tentativa anterior já foi salva. \
-                          Confira na lista antes de registrar outro."
-                    .to_string(),
-            }
-            .into())
+            Err(key_reused())
         }
     }
+}
+
+/// The answer of a key whose record can't be shown for this request: another body was sent, or
+/// the record was corrected since and the caller can't read it.
+pub fn key_reused() -> UseCaseError {
+    DomainError::Rule {
+        code: "idempotency_key_reused",
+        message: "A tentativa anterior já foi salva. \
+                  Confira na lista antes de registrar outro."
+            .to_string(),
+    }
+    .into()
 }
 
 /// What a key already saved.
