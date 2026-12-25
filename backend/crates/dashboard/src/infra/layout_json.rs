@@ -286,7 +286,9 @@ fn chart_options(
             ChartOption::Period => set(&mut options.period, text.and_then(ChartPeriod::parse)),
             ChartOption::AccountId => set(&mut options.account_id, id()),
             ChartOption::CategoryId => set(&mut options.category_id, id()),
-            ChartOption::ProductId | ChartOption::Harvest | ChartOption::Crop => false,
+            ChartOption::ProductId => set(&mut options.product_id, id()),
+            ChartOption::Harvest => set(&mut options.harvest, id()),
+            ChartOption::Crop => false,
         };
         if !read {
             return Err(invalid(field, "Não foi possível ler esta opção do gráfico.").into());
@@ -752,19 +754,21 @@ mod tests {
             .iter()
             .map(|chart| chart_json(chart.as_str(), valid_options(*chart)))
             .collect();
-        let state = json!({ "cards": cards });
+        for few in cards.chunks(MAX_CARDS) {
+            let state = json!({ "cards": few });
 
-        let layout = stored_layout(state.clone()).unwrap();
+            let layout = stored_layout(state.clone()).unwrap();
 
-        assert!(
-            layout
-                .slots()
-                .iter()
-                .all(|slot| matches!(slot, Slot::Chart(_)))
-        );
-        assert!(layout.cards().is_empty());
-        assert_eq!(layout_state(&layout), state);
-        assert!(send(state["cards"].clone()).is_ok());
+            assert!(
+                layout
+                    .slots()
+                    .iter()
+                    .all(|slot| matches!(slot, Slot::Chart(_)))
+            );
+            assert!(layout.cards().is_empty());
+            assert_eq!(layout_state(&layout), state);
+            assert!(send(state["cards"].clone()).is_ok());
+        }
     }
 
     #[test]
@@ -796,6 +800,18 @@ mod tests {
                 "period",
             ),
             ("category_by_month", json!({ "months": 6 }), "category_id"),
+            ("own_stock_by_month", json!({ "months": 6 }), "product_id"),
+            ("own_stock_by_month", json!({ "product_id": id }), "months"),
+            (
+                "own_stock_by_month",
+                json!({ "months": 6, "product_id": id, "harvest": "current" }),
+                "harvest",
+            ),
+            (
+                "board_price_by_month",
+                json!({ "months": 6, "product_id": id, "harvest": id }),
+                "harvest",
+            ),
             ("expected_cash", json!({ "harvest": "current" }), "harvest"),
             ("expected_cash", json!({ "product_id": id }), "product_id"),
             ("expected_cash", json!({ "crop": "soybean" }), "crop"),
@@ -823,7 +839,7 @@ mod tests {
             card
         };
         for card in [
-            chart_json("own_stock_by_month", json!({})),
+            chart_json("withdrawals_by_month", json!({})),
             chart_json("expected_cash", json!({ "color": "red" })),
             with("", "kind", json!("number")),
             with("", "series", json!([])),

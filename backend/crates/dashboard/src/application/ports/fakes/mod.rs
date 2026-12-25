@@ -12,12 +12,12 @@ use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall
 use super::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     FinanceFigures, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
-    TitlesTotals,
+    TitlesTotals, TradesOfMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
 use super::product_catalog::{Product, ProductCatalog};
-use super::stock_figures::{StockFigures, ThirdPartyGrain};
+use super::stock_figures::{GrainStock, StockFigures, ThirdPartyGrain};
 use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::MonthWindow;
 
@@ -50,6 +50,13 @@ pub struct Figures {
     pub payable_by_category: Vec<CategoryOpen>,
     pub partner_names: HashMap<Uuid, String>,
     pub names_asked: Vec<Uuid>,
+    pub trades: Vec<TradesOfMonth>,
+    pub board_months: Vec<Option<i64>>,
+    pub stock_months: Vec<i128>,
+    pub grain_stock: Vec<GrainStock>,
+    pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
+    pub owners_left_out: Vec<Uuid>,
+    pub ends: Vec<DateTime<Utc>>,
     pub windows: Vec<MonthWindow>,
     pub contracts: HashMap<(Uuid, Uuid), OpenContracts>,
     pub unsigned: i64,
@@ -337,6 +344,37 @@ impl FinanceFigures for FakeSources {
         })
         .await
     }
+
+    async fn trades_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.grain_asked.push((product_id, harvest_id));
+        });
+        self.answer("trades_by_month", call, |figures| figures.trades.clone())
+            .await
+    }
+
+    async fn board_prices_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<Option<i64>>, UseCaseError> {
+        self.change(|figures| {
+            figures.ends = ends.to_vec();
+            figures.grain_asked.push((product_id, None));
+        });
+        self.answer("board_prices_by_month", call, |figures| {
+            figures.board_months.clone()
+        })
+        .await
+    }
 }
 
 #[async_trait]
@@ -396,6 +434,47 @@ impl StockFigures for FakeSources {
         call: SourceCall,
     ) -> Result<Vec<ThirdPartyGrain>, UseCaseError> {
         self.answer("third_party_grain", call, |_| Vec::new()).await
+    }
+
+    async fn own_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<i128>, UseCaseError> {
+        self.change(|figures| {
+            figures.ends = ends.to_vec();
+            figures.grain_asked.push((product_id, harvest_id));
+        });
+        self.answer("own_stock_by_month", call, |figures| {
+            figures.stock_months.clone()
+        })
+        .await
+    }
+
+    async fn third_party_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+        left_out: &[Uuid],
+    ) -> Result<Vec<i128>, UseCaseError> {
+        self.change(|figures| {
+            figures.ends = ends.to_vec();
+            figures.grain_asked.push((product_id, harvest_id));
+            figures.owners_left_out = left_out.to_vec();
+        });
+        self.answer("third_party_stock_by_month", call, |figures| {
+            figures.stock_months.clone()
+        })
+        .await
+    }
+
+    async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError> {
+        self.answer("grain_stock", call, |figures| figures.grain_stock.clone())
+            .await
     }
 }
 

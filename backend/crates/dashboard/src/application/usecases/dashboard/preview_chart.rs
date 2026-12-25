@@ -11,7 +11,7 @@ use super::preview::{add_unsaved, check_unsaved};
 use super::{member, open_reader};
 use crate::application::evaluation::card_value::CardState;
 use crate::application::evaluation::chart::{ChartValue, Drawn};
-use crate::application::evaluation::chart_evaluator::evaluate_chart;
+use crate::application::evaluation::chart_evaluator::{evaluate_chart, refusal};
 use crate::application::evaluation::history::evaluate_history;
 use crate::application::evaluation::timings::EvaluationTimings;
 use crate::application::ports::evaluation_sources::EvaluationSources;
@@ -124,7 +124,9 @@ impl PreviewChartUseCase {
         let data = match previewed {
             Previewed::Chart(card) => ChartValue {
                 id: card.id(),
-                drawn: self.chart(actor, &card, evaluated_at).await?,
+                drawn: self
+                    .chart(actor, request.company_kind, &card, evaluated_at)
+                    .await?,
             },
             Previewed::Number {
                 id,
@@ -158,17 +160,18 @@ impl PreviewChartUseCase {
     async fn chart(
         &self,
         actor: &Actor,
+        kind: CompanyKind,
         card: &ChartCard,
         at: DateTime<Utc>,
     ) -> Result<Result<Drawn, CardState>, UseCaseError> {
-        if !card.ready().id().readable_by(actor) {
-            return Ok(Err(CardState::NoPermission));
+        if let Some(refusal) = refusal(card.ready().id(), actor, kind) {
+            return Ok(Err(refusal));
         }
         let started = Instant::now();
         let mut reader = open_reader(&self.sources, actor, at).await?;
-        let chart = evaluate_chart(&mut reader, actor, card.ready()).await;
+        let chart = evaluate_chart(&mut reader, actor, kind, card.ready()).await;
         self.timings.record_chart(started.elapsed());
-        Ok(chart.map(Drawn::Chart))
+        Ok(chart.map(|chart| Drawn::Chart(Box::new(chart))))
     }
 
     async fn history(

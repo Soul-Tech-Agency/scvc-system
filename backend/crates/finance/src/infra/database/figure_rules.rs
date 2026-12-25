@@ -85,6 +85,22 @@ macro_rules! settlements_by_category {
     };
 }
 
+macro_rules! counted_purchases {
+    () => {
+        "FROM finance.purchases p
+       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
+       WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')"
+    };
+}
+
+macro_rules! counted_sales {
+    () => {
+        "FROM finance.sales s
+       JOIN finance.sale_items i ON i.sale_id = s.id
+       WHERE s.company_id = $1 AND s.status NOT IN ('canceled', 'reverted')"
+    };
+}
+
 macro_rules! manual_entries_by_category {
     () => {
         "FROM finance.transactions x
@@ -94,7 +110,7 @@ macro_rules! manual_entries_by_category {
 }
 
 pub(super) use {
-    account_balance, counted_accounts, is_charged, is_open, is_outside, is_own_category,
-    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
-    open_titles_by_category, settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
+    is_outside, is_own_category, is_past_due, is_payroll_title, manual_entries_by_category,
+    open_amount, open_titles_by_category, settled_amount, settlements_by_category,
 };

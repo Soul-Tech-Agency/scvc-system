@@ -2,7 +2,7 @@
 
 ## Responsibility
 
-"Meu painel": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them, and adds ready-made charts of the money by month, category or account; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
+"Meu painel": each member's own dashboard in a company. The member builds number cards from a fixed catalog of metrics and a formula over them, and adds ready-made charts of the money and the grain; this module stores the layout, checks who may read each number, and evaluates the cards live. The accepted plan is [ADR 0030](../../../docs/adr/0030-custom-dashboard.md) and the spec is [custom-dashboard.md](../../../docs/product/features/custom-dashboard.md).
 
 **Not this module's responsibility:** the figures themselves (`finance` and `inventory` own their rules and queries), the "Avisos" of the home page, and any value stored over time.
 
@@ -51,5 +51,5 @@ None of its own: `pub const PERMISSIONS` is empty. Editing one's own dashboard n
 
 ## Pending (do not implement until defined)
 
-1. The grain charts and "Monte o seu gráfico" (`series`) (ADR 0030 S2b and S2c), dashboards built by the assistant, and dashboards the owner offers to members (S3 to S5).
+1. The other charts of S2d (withdrawals, scale, contracts, fields) and "Monte o seu gráfico" (`series`) (ADR 0030 S2d and S2c), dashboards built by the assistant, and dashboards the owner offers to members (S3 to S5).
 2. Of the new model asked by the user on 2026-12-25, only what D-1 to D-4 decide still waits for the user: "Avisos" as cards, editing on the phone, empty spaces on the grid, and the order of the slices after G6. The rest is ADR 0030 D14; its server half is built for the grid, the chart sizes, the functions, a card used in another, and the past months of a balance. See [custom-dashboard-grid](../../../docs/product/features/custom-dashboard-grid.md).

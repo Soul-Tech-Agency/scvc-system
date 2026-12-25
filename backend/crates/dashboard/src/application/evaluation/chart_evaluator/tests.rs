@@ -7,8 +7,9 @@ use super::*;
 use crate::application::evaluation::card_value::Failure;
 use crate::application::ports::evaluation_sources::EvaluationSources;
 use crate::application::ports::finance_figures::{
-    AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, OpenByDue,
+    AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, OpenByDue, TradesOfMonth,
 };
+use crate::application::ports::stock_figures::GrainStock;
 use crate::application::usecases::fixtures::World;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
 use crate::enterprise::value_objects::ready_chart::ChartId;
@@ -23,6 +24,13 @@ fn moment() -> DateTime<Utc> {
     "2026-11-26T17:32:00Z".parse().unwrap()
 }
 
+fn kind_of(chart: ReadyChart) -> CompanyKind {
+    [CompanyKind::GrainMerchant, CompanyKind::Farm]
+        .into_iter()
+        .find(|kind| chart.id().served_to(*kind))
+        .unwrap()
+}
+
 async fn evaluated_at(
     world: &World,
     actor: &Actor,
@@ -33,7 +41,7 @@ async fn evaluated_at(
     let session = sources.open(at).await.unwrap();
     let company_id = actor.company_id();
     let mut reader = SourceReader::new(session, company_id, brasilia_date(at), Instant::now());
-    evaluate_chart(&mut reader, actor, &chart).await
+    evaluate_chart(&mut reader, actor, kind_of(chart), &chart).await
 }
 
 async fn evaluated(world: &World, actor: &Actor, chart: ReadyChart) -> Result<Chart, CardState> {
@@ -56,6 +64,9 @@ fn points(chart: &Chart, key: SeriesKey) -> Vec<&str> {
         .map(|point| match point {
             Ok(value) => value.as_str(),
             Err(Missing::NoAccount) => "no_account",
+            Err(Missing::NoPricedPurchase) => "no_priced_purchase",
+            Err(Missing::NoPricedSale) => "no_priced_sale",
+            Err(Missing::NoBoardPrice) => "no_board_price",
             Err(Missing::DivisionByZero) => "division_by_zero",
             Err(Missing::TooLarge) => "too_large",
         })
@@ -94,6 +105,7 @@ fn bars(chart: &Chart) -> Bars<'_> {
         bars,
         rest,
         total,
+        ..
     } = &chart.drawing
     else {
         unreachable!("bars");
@@ -105,7 +117,9 @@ fn bars(chart: &Chart) -> Bars<'_> {
             .map(|bar| (bar_text(&bar.name), bar.value.as_str()))
             .collect(),
         rest: rest.as_ref().map(|rest| (rest.count, rest.value.as_str())),
-        total: (&total.value, total.without_personnel),
+        total: total
+            .as_ref()
+            .map_or(("", false), |total| (&total.value, total.without_personnel)),
     }
 }
 
@@ -185,7 +199,12 @@ fn expenses(world: &World, categories: Vec<CategoryMonths>) {
     });
 }
 
-fn all_charts(category_id: Uuid) -> [ReadyChart; 15] {
+fn all_charts(category_id: Uuid, product_id: Uuid) -> [ReadyChart; 25] {
+    let grain = GrainMonths {
+        product_id,
+        harvest: None,
+        months: SIX,
+    };
     let account_id = None;
     let period = ChartPeriod::ThisMonth;
     [
@@ -216,6 +235,19 @@ fn all_charts(category_id: Uuid) -> [ReadyChart; 15] {
         ReadyChart::ReceivableByClient,
         ReadyChart::PayableBySupplier,
         ReadyChart::PayableByCategory,
+        ReadyChart::GrainTradesByMonth(grain),
+        ReadyChart::OwnStockByMonth(grain),
+        ReadyChart::StockByProduct,
+        ReadyChart::GrainTradeValuesByMonth(grain),
+        ReadyChart::GrainAveragePricesByMonth(grain),
+        ReadyChart::BoardPriceByMonth {
+            months: SIX,
+            product_id,
+        },
+        ReadyChart::ThirdPartyStockByMonth(grain),
+        ReadyChart::StockByHarvest { product_id },
+        ReadyChart::StockAtBoardPrice,
+        ReadyChart::FarmSalesByMonth(grain),
     ]
 }
 
@@ -675,9 +707,9 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         .sources
         .change(|figures| figures.account_months = Some(first_table()));
     let freight = category("Frete", &[]);
-    let charts = all_charts(freight.id);
+    let charts = all_charts(freight.id, world.soy);
     expenses(&world, vec![freight]);
-    let needed: [&[&str]; 15] = [
+    let needed: [&[&str]; 25] = [
         &["transaction:read"],
         &["account:read", "transaction:read"],
         &["title:read"],
@@ -693,6 +725,16 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         &["title:read"],
         &["title:read"],
         &["title:read", "category:read"],
+        &["finance_report:read"],
+        &["stock_balance:read"],
+        &["stock_balance:read"],
+        &["finance_report:read"],
+        &["finance_report:read"],
+        &["board_price:read"],
+        &["stock_balance:read"],
+        &["stock_balance:read"],
+        &["stock_balance:read", "board_price:read"],
+        &["finance_report:read"],
     ];
     let mut every: Vec<&str> = needed.concat();
     every.extend(["payroll:read", "payroll_summary:read"]);
@@ -743,9 +785,14 @@ async fn an_unknown_account_is_unavailable_and_a_source_that_fails_hides_the_cha
             "paid_by_partner",
             "open_by_partner",
             "payable_by_category",
+            "trades_by_month",
+            "board_prices_by_month",
+            "own_stock_by_month",
+            "third_party_stock_by_month",
+            "grain_stock",
         ]);
     });
-    for chart in all_charts(Uuid::now_v7()) {
+    for chart in all_charts(Uuid::now_v7(), world.soy) {
         assert_eq!(
             evaluated(&world, &world.owner(), chart).await,
             Err(CardState::Failed(Failure::Source)),
@@ -913,4 +960,314 @@ async fn the_open_bills_have_a_bar_per_category() {
     );
     assert_eq!(bars(&chart).total, ("140.00", true));
     assert_eq!(chart.notes, [Note::PayrollLeftOut]);
+}
+
+const fn soy_months(product_id: Uuid, harvest: Option<Uuid>) -> GrainMonths {
+    GrainMonths {
+        product_id,
+        harvest,
+        months: SIX,
+    }
+}
+
+fn grams(sacks: i128) -> i128 {
+    sacks.checked_mul(GRAMS_PER_SACK).unwrap()
+}
+
+fn priced(sacks: i128, priced_sacks: i128, cents: i128) -> Traded {
+    Traded {
+        quantity: grams(sacks),
+        priced_quantity: grams(priced_sacks),
+        priced_value: cents,
+    }
+}
+
+fn trades_of_ac_49(world: &World) {
+    world.sources.change(|figures| {
+        figures.trades = [
+            (
+                "2026-09-01",
+                priced(3_500, 3_500, 38_500_000),
+                priced(1_400, 1_400, 16_800_000),
+            ),
+            (
+                "2026-10-01",
+                priced(2_000, 2_000, 23_000_000),
+                priced(2_500, 2_000, 24_400_000),
+            ),
+            (
+                "2026-11-01",
+                Traded::default(),
+                priced(1_000, 1_000, 12_300_000),
+            ),
+        ]
+        .into_iter()
+        .map(|(month, bought, sold)| TradesOfMonth {
+            month: day(month),
+            trades: Position { bought, sold },
+        })
+        .collect();
+    });
+}
+
+fn grain_bar(product_id: Uuid, product: &str, harvest: Option<&str>, sacks: i128) -> GrainStock {
+    GrainStock {
+        product_id,
+        product: product.to_string(),
+        harvest: harvest.map(|name| (Uuid::now_v7(), name.to_string())),
+        quantity: grams(sacks),
+    }
+}
+
+#[tokio::test]
+async fn the_trades_are_shown_in_sacks_in_reais_and_by_sack() {
+    let world = World::new();
+    trades_of_ac_49(&world);
+    let grain = soy_months(world.soy, Some(world.soy_harvest));
+
+    let sacks = of_owner(&world, ReadyChart::GrainTradesByMonth(grain)).await;
+    let values = of_owner(&world, ReadyChart::GrainTradeValuesByMonth(grain)).await;
+    let prices = of_owner(&world, ReadyChart::GrainAveragePricesByMonth(grain)).await;
+    let farm = of_owner(&world, ReadyChart::FarmSalesByMonth(grain)).await;
+
+    assert_eq!(
+        (sacks.unit, values.unit, prices.unit, farm.unit),
+        (Unit::Sack, Unit::Brl, Unit::BrlPerSack, Unit::Sack)
+    );
+    assert_eq!(
+        points(&sacks, SeriesKey::Bought),
+        ["0.00", "0.00", "0.00", "3500.00", "2000.00", "0.00"]
+    );
+    let sold = ["0.00", "0.00", "0.00", "1400.00", "2500.00", "1000.00"];
+    assert_eq!(points(&sacks, SeriesKey::Sold), sold);
+    assert_eq!(points(&farm, SeriesKey::Sold), sold);
+    assert_eq!(points(&values, SeriesKey::Sold)[4], "244000.00");
+    assert_eq!(
+        points(&prices, SeriesKey::Bought),
+        [
+            "no_priced_purchase",
+            "no_priced_purchase",
+            "no_priced_purchase",
+            "110.00",
+            "115.00",
+            "no_priced_purchase"
+        ]
+    );
+    assert_eq!(
+        points(&prices, SeriesKey::Sold),
+        [
+            "no_priced_sale",
+            "no_priced_sale",
+            "no_priced_sale",
+            "120.00",
+            "122.00",
+            "123.00"
+        ]
+    );
+    assert_eq!(sacks.notes, []);
+    assert_eq!(values.notes, [Note::OnlyPriced]);
+    assert_eq!(prices.notes, [Note::OnlyPriced]);
+    assert_eq!(farm.notes, [Note::FarmOwnStock]);
+    assert_eq!(
+        sacks.chosen,
+        Chosen {
+            product: Some(BarName::Text("Soja".to_string())),
+            harvest: Some(BarName::Text("Soja atual".to_string())),
+        }
+    );
+    assert_eq!(
+        world.sources.read(|figures| figures.grain_asked.clone()),
+        [(world.soy, Some(world.soy_harvest)); 4]
+    );
+}
+
+#[tokio::test]
+async fn a_product_without_a_trade_or_a_price_is_empty() {
+    let world = World::new();
+    let grain = soy_months(world.soy, None);
+
+    for chart in [
+        ReadyChart::GrainTradesByMonth(grain),
+        ReadyChart::GrainAveragePricesByMonth(grain),
+        ReadyChart::OwnStockByMonth(grain),
+        ReadyChart::BoardPriceByMonth {
+            months: SIX,
+            product_id: world.soy,
+        },
+        ReadyChart::StockByProduct,
+        ReadyChart::StockAtBoardPrice,
+    ] {
+        assert!(of_owner(&world, chart).await.empty, "{chart:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_months_of_stock_and_of_the_lousa_end_in_brasilia() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.stock_months = vec![0, 0, 0, 0, 1_280 * GRAMS_PER_SACK, 1_280 * GRAMS_PER_SACK];
+        figures.board_months = vec![None, None, None, Some(11_200), Some(11_500), Some(11_800)];
+    });
+    let grain = soy_months(world.soy, None);
+
+    let own = of_owner(&world, ReadyChart::OwnStockByMonth(grain)).await;
+    let ends = world.sources.read(|figures| figures.ends.clone());
+    let lousa = of_owner(
+        &world,
+        ReadyChart::BoardPriceByMonth {
+            months: SIX,
+            product_id: world.soy,
+        },
+    )
+    .await;
+    let calls = world.sources.calls().len();
+    let third = of_owner(&world, ReadyChart::ThirdPartyStockByMonth(grain)).await;
+
+    assert_eq!(ends.len(), 6);
+    assert_eq!(ends[4].to_rfc3339(), "2026-11-01T03:00:00+00:00");
+    assert_eq!(points(&own, SeriesKey::Stock)[4..], ["1280.00", "1280.00"]);
+    assert_eq!(own.notes, [Note::CompanyStock]);
+    assert_eq!(months(&own)[5], ("2026-11".to_string(), true));
+    assert_eq!(
+        points(&lousa, SeriesKey::Price)[2..],
+        ["no_board_price", "112.00", "115.00", "118.00"]
+    );
+    assert_eq!(lousa.unit, Unit::BrlPerSack);
+    assert_eq!(third.notes, [Note::TodaysShareholders]);
+    assert_eq!(
+        world
+            .sources
+            .read(|figures| figures.owners_left_out.clone()),
+        [world.shareholder]
+    );
+    assert_eq!(world.sources.calls().len() - calls, 3);
+}
+
+#[tokio::test]
+async fn products_are_ranked_and_never_added_up() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.grain_stock = (1..=10)
+            .map(|sacks| grain_bar(Uuid::now_v7(), &format!("Grão {sacks:02}"), None, sacks))
+            .collect();
+        let split = Uuid::now_v7();
+        figures.grain_stock.extend([
+            grain_bar(split, "Zerado", None, 90),
+            grain_bar(split, "Zerado", Some("Safra"), -90),
+        ]);
+    });
+
+    let chart = of_owner(&world, ReadyChart::StockByProduct).await;
+
+    let Drawing::Bars {
+        bars,
+        rest,
+        total,
+        left_out,
+        ..
+    } = &chart.drawing
+    else {
+        unreachable!("bars");
+    };
+    assert_eq!(chart.unit, Unit::Sack);
+    assert_eq!(bars.len(), 8);
+    assert_eq!(bars[0].name, BarName::Text("Grão 10".to_string()));
+    assert_eq!(bars[7].value, "3.00");
+    assert_eq!((rest, total, *left_out), (&None, &None, 2));
+}
+
+#[tokio::test]
+async fn the_stock_of_one_product_adds_up_by_harvest_with_none() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.grain_stock = vec![
+            grain_bar(world.soy, "Soja", Some("Soja atual"), 700),
+            grain_bar(world.soy, "Soja", None, -20),
+            grain_bar(world.corn, "Milho", None, 5_000),
+        ];
+    });
+    let chart = ReadyChart::StockByHarvest {
+        product_id: world.soy,
+    };
+
+    let owner = of_owner(&world, chart).await;
+    let member = world.member(&["stock_balance:read"]);
+    let hidden = evaluated(&world, &member, chart).await.unwrap();
+
+    assert_eq!(
+        bars(&owner).bars,
+        [("Soja atual", "700.00"), ("Sem safra", "-20.00")]
+    );
+    assert_eq!(bars(&owner).total, ("680.00", false));
+    assert_eq!(names(&hidden), [BarName::Hidden, BarName::NoHarvest]);
+    assert_eq!(hidden.chosen.product, Some(BarName::Hidden));
+    assert_eq!(bars(&hidden).total, ("680.00", false));
+}
+
+#[tokio::test]
+async fn the_stock_at_the_lousa_tells_the_products_without_a_price() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.grain_stock = vec![
+            grain_bar(world.soy, "Soja", Some("Soja atual"), 1_000),
+            grain_bar(world.soy, "Soja", None, 100),
+            grain_bar(world.corn, "Milho", None, 5_000),
+        ];
+        figures.board_prices = HashMap::from([(world.soy, 11_800)]);
+    });
+    let without_price = |chart: &Chart| match &chart.drawing {
+        Drawing::Bars { without_price, .. } => without_price.clone(),
+        Drawing::Columns { .. } => unreachable!("bars"),
+    };
+
+    let owner = of_owner(&world, ReadyChart::StockAtBoardPrice).await;
+    let member = world.member(&["stock_balance:read", "board_price:read"]);
+    let hidden = evaluated(&world, &member, ReadyChart::StockAtBoardPrice)
+        .await
+        .unwrap();
+
+    assert_eq!(owner.unit, Unit::Brl);
+    assert_eq!(bars(&owner).bars, [("Soja", "129800.00")]);
+    assert_eq!(bars(&owner).total, ("129800.00", false));
+    assert_eq!(without_price(&owner), [BarName::Text("Milho".to_string())]);
+    assert_eq!(names(&hidden), [BarName::Hidden]);
+    assert_eq!(without_price(&hidden), [BarName::Hidden]);
+}
+
+#[tokio::test]
+async fn a_product_that_is_no_grain_and_a_harvest_of_another_crop_are_unavailable() {
+    let world = World::new();
+    for (product_id, harvest) in [
+        (world.diesel, None),
+        (world.neighbour.grain, None),
+        (Uuid::now_v7(), None),
+        (world.soy, Some(world.corn_first)),
+        (world.soy, Some(world.neighbour.harvest)),
+        (world.soy, Some(Uuid::now_v7())),
+    ] {
+        let chart = ReadyChart::OwnStockByMonth(soy_months(product_id, harvest));
+        assert_eq!(
+            evaluated(&world, &world.owner(), chart).await,
+            Err(CardState::Unavailable(Unavailable::NotFound))
+        );
+    }
+    assert!(!world.sources.calls().contains(&"own_stock_by_month"));
+}
+
+#[test]
+fn a_chart_of_another_kind_of_company_is_not_served_after_the_permission() {
+    let world = World::new();
+    let refused = |permissions: &[&str]| {
+        refusal(
+            ChartId::BoardPriceByMonth,
+            &world.member(permissions),
+            CompanyKind::Farm,
+        )
+    };
+
+    assert_eq!(refused(&[]), Some(CardState::NoPermission));
+    assert_eq!(
+        refused(&["board_price:read"]),
+        Some(CardState::Unavailable(Unavailable::NotServed))
+    );
 }

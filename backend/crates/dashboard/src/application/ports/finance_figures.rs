@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -34,6 +34,12 @@ pub struct Traded {
 pub struct Position {
     pub bought: Traded,
     pub sold: Traded,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TradesOfMonth {
+    pub month: NaiveDate,
+    pub trades: Position,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -218,4 +224,21 @@ pub trait FinanceFigures: Send {
         &mut self,
         call: SourceCall,
     ) -> Result<Vec<CategoryOpen>, UseCaseError>;
+
+    async fn trades_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, UseCaseError>;
+
+    /// The price in effect just before each of `ends`, in their order, and never one that starts
+    /// after the evaluation.
+    async fn board_prices_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<Option<i64>>, UseCaseError>;
 }

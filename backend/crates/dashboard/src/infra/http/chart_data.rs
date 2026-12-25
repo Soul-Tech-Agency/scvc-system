@@ -44,6 +44,16 @@ pub enum DashboardChartIdData {
     ReceivableByClient,
     PayableBySupplier,
     PayableByCategory,
+    GrainTradesByMonth,
+    OwnStockByMonth,
+    StockByProduct,
+    GrainTradeValuesByMonth,
+    GrainAveragePricesByMonth,
+    BoardPriceByMonth,
+    ThirdPartyStockByMonth,
+    StockByHarvest,
+    StockAtBoardPrice,
+    FarmSalesByMonth,
 }
 
 #[derive(ToSchema)]
@@ -55,8 +65,9 @@ pub enum DashboardChartPeriodData {
     ThisYear,
 }
 
-/// Only what the chart takes. `months` and `period` are required where they apply; without
-/// `account_id` the chart is of every account.
+/// Only what the chart takes. `months`, `period`, `category_id` and `product_id` are required where
+/// they apply; without `account_id` the chart is of every account, and without `harvest` of every
+/// harvest and of none.
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -70,6 +81,11 @@ pub struct DashboardChartOptionsData {
     account_id: Option<Uuid>,
     #[schema(nullable = false)]
     category_id: Option<Uuid>,
+    #[schema(nullable = false)]
+    product_id: Option<Uuid>,
+    /// A harvest id; `current` is refused.
+    #[schema(nullable = false)]
+    harvest: Option<Uuid>,
 }
 
 #[derive(ToSchema)]
@@ -161,6 +177,10 @@ pub enum DashboardChartNoteData {
     GrainAndWithheldLeftOut,
     MoneyDatedAhead,
     OffsetsIncluded,
+    OnlyPriced,
+    TodaysShareholders,
+    FarmOwnStock,
+    CompanyStock,
 }
 
 impl From<Note> for DashboardChartNoteData {
@@ -175,6 +195,10 @@ impl From<Note> for DashboardChartNoteData {
             Note::GrainAndWithheldLeftOut => Self::GrainAndWithheldLeftOut,
             Note::MoneyDatedAhead => Self::MoneyDatedAhead,
             Note::OffsetsIncluded => Self::OffsetsIncluded,
+            Note::OnlyPriced => Self::OnlyPriced,
+            Note::TodaysShareholders => Self::TodaysShareholders,
+            Note::FarmOwnStock => Self::FarmOwnStock,
+            Note::CompanyStock => Self::CompanyStock,
         }
     }
 }
@@ -185,6 +209,8 @@ pub enum DashboardChartNameCodeData {
     Personnel,
     NoPartner,
     RemovedPartner,
+    NoHarvest,
+    Hidden,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -213,6 +239,8 @@ impl From<&BarName> for DashboardChartNameData {
             BarName::Personnel => DashboardChartNameCodeData::Personnel,
             BarName::NoPartner => DashboardChartNameCodeData::NoPartner,
             BarName::RemovedPartner => DashboardChartNameCodeData::RemovedPartner,
+            BarName::NoHarvest => DashboardChartNameCodeData::NoHarvest,
+            BarName::Hidden => DashboardChartNameCodeData::Hidden,
         };
         Self::Code(DashboardChartNameByCodeData { code })
     }
@@ -319,6 +347,10 @@ pub enum DashboardChartSeriesKeyData {
     Expenses,
     Category,
     Value,
+    Bought,
+    Sold,
+    Stock,
+    Price,
 }
 
 impl From<SeriesKey> for DashboardChartSeriesKeyData {
@@ -334,6 +366,10 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
             SeriesKey::Expenses => Self::Expenses,
             SeriesKey::Category => Self::Category,
             SeriesKey::Value => Self::Value,
+            SeriesKey::Bought => Self::Bought,
+            SeriesKey::Sold => Self::Sold,
+            SeriesKey::Stock => Self::Stock,
+            SeriesKey::Price => Self::Price,
         }
     }
 }
@@ -342,6 +378,9 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
 #[serde(rename_all = "snake_case")]
 pub enum DashboardChartMissingData {
     NoAccount,
+    NoPricedPurchase,
+    NoPricedSale,
+    NoBoardPrice,
     DivisionByZero,
     TooLarge,
 }
@@ -378,6 +417,9 @@ impl From<&Series> for DashboardChartSeriesData {
                 value: None,
                 reason: Some(match missing {
                     Missing::NoAccount => DashboardChartMissingData::NoAccount,
+                    Missing::NoPricedPurchase => DashboardChartMissingData::NoPricedPurchase,
+                    Missing::NoPricedSale => DashboardChartMissingData::NoPricedSale,
+                    Missing::NoBoardPrice => DashboardChartMissingData::NoBoardPrice,
                     Missing::DivisionByZero => DashboardChartMissingData::DivisionByZero,
                     Missing::TooLarge => DashboardChartMissingData::TooLarge,
                 }),
@@ -408,7 +450,7 @@ impl From<Dates> for DashboardChartDatesData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardChartBarData {
-    /// The id, `personnel`, or `no_partner`.
+    /// The id, `personnel`, `no_partner`, or `no_harvest`.
     key: String,
     name: DashboardChartNameData,
     #[schema(example = "45000.00")]
@@ -507,6 +549,7 @@ pub struct DashboardBarsChartData {
     total: Option<DashboardChartTotalData>,
     /// Bars not drawn where they do not add up.
     left_out: usize,
+    /// The products with stock and no price on the lousa, in no bar and not in the total.
     without_price: Vec<DashboardChartNameData>,
 }
 
@@ -521,7 +564,10 @@ impl From<&Chart> for DashboardChartData {
     fn from(chart: &Chart) -> Self {
         let empty = chart.empty;
         let notes = chart.notes.iter().copied().map(Into::into).collect();
-        let chosen = DashboardChartChosenData::default();
+        let chosen = DashboardChartChosenData {
+            product: chart.chosen.product.as_ref().map(Into::into),
+            harvest: chart.chosen.harvest.as_ref().map(Into::into),
+        };
         match &chart.drawing {
             Drawing::Columns { columns, series } => Self::Columns(DashboardColumnsChartData {
                 shape: DashboardColumnsShapeData::Columns,
@@ -536,6 +582,8 @@ impl From<&Chart> for DashboardChartData {
                 bars,
                 rest,
                 total,
+                left_out,
+                without_price,
             } => Self::Bars(DashboardBarsChartData {
                 shape: DashboardBarsShapeData::Bars,
                 empty,
@@ -544,9 +592,9 @@ impl From<&Chart> for DashboardChartData {
                 period: period.map(Into::into),
                 bars: bars.iter().map(Into::into).collect(),
                 rest: rest.as_ref().map(Into::into),
-                total: Some(total.into()),
-                left_out: 0,
-                without_price: Vec::new(),
+                total: total.as_ref().map(Into::into),
+                left_out: *left_out,
+                without_price: without_price.iter().map(Into::into).collect(),
             }),
         }
     }
@@ -590,8 +638,8 @@ impl From<&ChartValue> for DashboardChartValueData {
     fn from(value: &ChartValue) -> Self {
         match &value.drawn {
             Ok(Drawn::Chart(chart)) => Self {
-                value: DashboardCardValueData::of_chart(value.id),
-                chart: Some(chart.into()),
+                value: DashboardCardValueData::of_chart(value.id, chart.unit),
+                chart: Some(chart.as_ref().into()),
                 comparison: None,
             },
             Ok(Drawn::History(history)) => Self {
@@ -654,6 +702,8 @@ pub enum DashboardChartOptionNameData {
     Period,
     AccountId,
     CategoryId,
+    ProductId,
+    Harvest,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

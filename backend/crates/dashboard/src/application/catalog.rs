@@ -2,7 +2,7 @@ use shared_kernel::Actor;
 use shared_kernel::value_objects::CompanyKind;
 
 use crate::enterprise::value_objects::metric::Metric;
-use crate::enterprise::value_objects::ready_chart::ChartId;
+use crate::enterprise::value_objects::ready_chart::{ChartId, ChartOption};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogUnit {
@@ -114,6 +114,16 @@ impl ChartId {
             Self::PaidBySupplier => &["finance_report:read", "title:read"],
             Self::ReceivableByClient | Self::PayableBySupplier => &["title:read"],
             Self::PayableByCategory => &["title:read", "category:read"],
+            Self::GrainTradesByMonth
+            | Self::GrainTradeValuesByMonth
+            | Self::GrainAveragePricesByMonth
+            | Self::FarmSalesByMonth => &["finance_report:read"],
+            Self::OwnStockByMonth
+            | Self::StockByProduct
+            | Self::ThirdPartyStockByMonth
+            | Self::StockByHarvest => &["stock_balance:read"],
+            Self::BoardPriceByMonth => &["board_price:read"],
+            Self::StockAtBoardPrice => &["stock_balance:read", "board_price:read"],
         }
     }
 
@@ -121,6 +131,13 @@ impl ChartId {
         self.permissions()
             .iter()
             .all(|permission| actor.has(permission))
+    }
+
+    /// A chart of one product is offered only to who can choose it.
+    pub fn offered_to(self, actor: &Actor, kind: CompanyKind) -> bool {
+        self.served_to(kind)
+            && self.readable_by(actor)
+            && (!self.options().contains(&ChartOption::ProductId) || actor.has("product:read"))
     }
 }
 

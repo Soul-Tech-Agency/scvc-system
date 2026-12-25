@@ -1,15 +1,15 @@
 # Ready-made charts
 
-ADR 0030 D13, slices S2a and S2d: the 15 charts of money. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a, S2b and the first four of S2d: 15 charts of money and 10 of grain. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
 
 ## Stored card
 
 `{ "id", "kind": "chart", "title", "width", "ready": { "chart", "options" }, "grid", "model", "phone" }`
 
 - `width` is 1 to 3. `grid` (`w` 4 to 12, `h` 3 to 8), `model` and `phone` are optional and follow the rules of a number card (`layout-and-formula.md`, "Place, model and order on the phone"). The title follows the number card's rules and is personal data.
-- `options` has only what the chart takes. `months` (6 or 12), `period` (`this_month`, `last_month`, `this_year`) and `category_id` are required where they apply; without `account_id` the chart is of every account. No date is stored.
+- `options` has only what the chart takes. `months` (6 or 12), `period` (`this_month`, `last_month`, `this_year`), `category_id` and `product_id` are required where they apply; without `account_id` the chart is of every account, and without `harvest` of every harvest and sem safra. `harvest` is an id: `current` is 422. No date is stored.
 - An unknown chart, an unknown option name or any other field is 400. An option the chart does not take, a missing one or a bad value is 422 on `cards/3/ready/options/<name>`.
-- An account or category that does not exist is accepted and answers `unavailable`.
+- An account, category, product or harvest that does not exist is accepted and answers `unavailable`.
 - A chart with `series` or of a later slice is an unsupported card (`layout-and-formula.md`).
 
 ## Charts
@@ -32,7 +32,18 @@ ADR 0030 D13, slices S2a and S2d: the 15 charts of money. The definitions are in
 | `payable_by_supplier` | none | `title:read` | `payroll_left_out` |
 | `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out` |
 
-Every chart serves both company kinds. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
+| `grain_trades_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | none |
+| `own_stock_by_month` | `product_id`, `harvest`, `months` | `stock_balance:read` | `company_stock` |
+| `stock_by_product` | none | `stock_balance:read` | `company_stock` |
+| `grain_trade_values_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | `only_priced` |
+| `grain_average_prices_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | `only_priced` |
+| `board_price_by_month` | `product_id`, `months` | `board_price:read` | none |
+| `third_party_stock_by_month` | `product_id`, `harvest`, `months` | `stock_balance:read` | `todays_shareholders` |
+| `stock_by_harvest` | `product_id` | `stock_balance:read` | `company_stock` |
+| `stock_at_board_price` | none | `stock_balance:read`, `board_price:read` | `company_stock` |
+| `farm_sales_by_month` | `product_id`, `harvest`, `months` | `finance_report:read` | `farm_own_stock` |
+
+Every chart serves both company kinds, except: the two trades and average prices, the lousa, the third parties and the stock at the lousa are only of a `GrainMerchant`, and `farm_sales_by_month` only of a `Farm`. Another kind gets `unavailable` with `not_served`, after the permissions and without a reading. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
 ## Windows
 
@@ -55,9 +66,19 @@ Every chart serves both company kinds. `money_dated_ahead` goes on the first, se
 - `PartnerNames` is asked once, after the ranking, only for the partners that may be drawn: those of the first bars and their ties. Nobody under `rest` is read. Partners with the same name are bars of their own.
 - What has no partner is the bar `no_partner`, with that key. A partner removed or purged is `removed_partner`, with its id as the key, and its amount stays. A name that cannot be read fails the chart. No name is stored, logged, audited or exported.
 
+## Grain
+
+- **Unit:** sacas of 60 kg, R$ or R$ per saca, exact and rounded once. Two products are never added in sacas: `stock_by_product` shows the 8 largest and the count of the others in `left_out`, with no `rest` and no `total`. By harvest (one product) and at the lousa (R$) there are both.
+- **Product and harvest:** the product is a grain of the company, not removed, and the harvest is of its crop; anything else is `unavailable` with `not_found`. `chosen` has their names. A product's name needs `product:read` and a harvest's `harvest:read`; without it the name is the code `hidden` and the value stays, since the permission of the value is another one. The catalog offers a chart that takes a product only with `product:read`.
+- **Trades:** by `purchased_on` and `sold_on`, with the purchases and sales the harvest position counts. The sacas include what has no price yet; R$ and the average only what has. A month without it is `no_priced_purchase` or `no_priced_sale`, never zero.
+- **Stock at a month's end:** today's balances less what moved after it. A reversal counts on the date of what it undoes, so a corrected month has only the correction. The month turns at midnight in Brasília, and the current month's point is the balance now.
+- **Third parties:** each partner and harvest above zero, so who owes grain lowers nothing. Today's sócios are in no month. The last point is the "de terceiros" of the numbers.
+- **Lousa:** the price in effect at the month's end, the current month's now; `no_board_price` before the first one. `stock_at_board_price` puts the products without a price in `without_price`, never as zero.
+- A balance of zero has no bar. What has no harvest is the bar `no_harvest`, with that key.
+
 ## Answer
 
-- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, or `too_large`, which does not touch the other points. In the history of a number, `division_by_zero` too.
+- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, those of the grain above, or `too_large`, which does not touch the other points. In the history of a number, `division_by_zero` too.
 - Bars: ranked by size without the sign, ties by name. Up to 8; with more, the first 7 and `rest`. `rest` and `total` are summed exactly and rounded once.
 - `empty` when every point is zero or missing. A balance is a value even at zero: the two balance charts are empty only without an account.
 - Any other state than `ok` has no `chart` at all.

@@ -5,9 +5,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
-    CategoryOpen, EvaluationSession, Harvest, MonthWindow, OpenByDue, OpenContracts, OpenSchedule,
-    OpenSide, PartnerAmount, Position, Product, ReceivingCapacity, SourceCall, StockOwner,
-    ThirdPartyGrain, TitlesTotals, Traded,
+    CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthWindow, OpenByDue, OpenContracts,
+    OpenSchedule, OpenSide, PartnerAmount, Position, Product, ReceivingCapacity, SourceCall,
+    StockOwner, ThirdPartyGrain, TitlesTotals, Traded, TradesOfMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -344,6 +344,50 @@ impl dashboard::FinanceFigures for Snapshot {
             })
             .collect())
     }
+
+    async fn trades_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, UseCaseError> {
+        let months = source_call!(
+            self,
+            call,
+            finance::find_trades_by_month,
+            product_id,
+            harvest_id,
+            window.from,
+            window.until
+        )?;
+        Ok(months
+            .into_iter()
+            .map(|(month, totals)| TradesOfMonth {
+                month,
+                trades: Position {
+                    bought: traded(totals.bought),
+                    sold: traded(totals.sold),
+                },
+            })
+            .collect())
+    }
+
+    async fn board_prices_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<Option<i64>>, UseCaseError> {
+        source_call!(
+            self,
+            call,
+            finance::find_board_prices_by_month,
+            product_id,
+            ends,
+            self.at
+        )
+    }
 }
 
 #[async_trait]
@@ -402,6 +446,57 @@ impl dashboard::StockFigures for Snapshot {
                 product_id: balance.product_id,
                 owner_id: balance.owner_id,
                 quantity: balance.quantity,
+            })
+            .collect())
+    }
+
+    async fn own_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<i128>, UseCaseError> {
+        let stock = source_call!(
+            self,
+            call,
+            inventory::find_own_stock_by_month,
+            product_id,
+            harvest_id,
+            ends
+        )?;
+        Ok(stock.into_iter().map(i128::from).collect())
+    }
+
+    async fn third_party_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+        left_out: &[Uuid],
+    ) -> Result<Vec<i128>, UseCaseError> {
+        let stock = source_call!(
+            self,
+            call,
+            inventory::find_third_party_stock_by_month,
+            product_id,
+            harvest_id,
+            ends,
+            left_out
+        )?;
+        Ok(stock.into_iter().map(i128::from).collect())
+    }
+
+    async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError> {
+        let stock = source_call!(self, call, inventory::find_grain_stock)?;
+        Ok(stock
+            .into_iter()
+            .map(|stock| GrainStock {
+                product_id: stock.product_id,
+                product: stock.product,
+                harvest: stock.harvest,
+                quantity: stock.quantity.into(),
             })
             .collect())
     }

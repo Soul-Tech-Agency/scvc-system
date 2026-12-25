@@ -1,18 +1,22 @@
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{Months, NaiveDate};
+use chrono::{DateTime, Days, Duration, Months, NaiveDate, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::dashboard_chart_queries::{
     AccountBalance, AccountMonth, AccountMonths, CategoryMonths, OpenByDue, OpenSchedule,
-    PartnerAmount, find_account_balances, find_account_months, find_categories_by_month,
-    find_category_by_month, find_open_by_due, find_open_by_partner, find_paid_by_partner,
-    find_payable_by_category,
+    PartnerAmount, find_account_balances, find_account_months, find_board_prices_by_month,
+    find_categories_by_month, find_category_by_month, find_open_by_due, find_open_by_partner,
+    find_paid_by_partner, find_payable_by_category, find_trades_by_month,
 };
-use super::dashboard_queries::{find_account_balance_total, find_title_totals};
+use super::dashboard_queries::{
+    HarvestTradeTotals, TradedTotals, find_account_balance_total, find_harvest_trade_totals,
+    find_title_totals,
+};
 use super::dashboard_queries_tests::{prepare, seed};
 use super::expense_report_tests::{answer, mirror, rich};
+use super::queries::find_board_prices_in_effect;
 use super::repositories;
 use super::testing::migrate;
 use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
@@ -1177,6 +1181,18 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
             find_payable_by_category(&mut conn, company_id)
                 .await
                 .unwrap(),
+            find_trades_by_month(&mut conn, company_id, kit.soybean.id, None, from, until)
+                .await
+                .unwrap(),
+            find_board_prices_by_month(
+                &mut conn,
+                company_id,
+                kit.soybean.id,
+                &[Utc::now()],
+                Utc::now(),
+            )
+            .await
+            .unwrap(),
         )
     };
     let before = read(kit.company_id).await;
@@ -1190,6 +1206,7 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
     assert_ne!(others.3, before.3);
     assert_ne!(others.5, before.5);
     assert_ne!(others.6, before.6);
+    assert_ne!(others.7, before.7);
     let nobody = read(Uuid::now_v7()).await;
     assert!(nobody.0.unwrap().months.iter().all(|month| (
         month.money_in,
@@ -1201,6 +1218,7 @@ async fn another_company_never_enters_the_charts(pool: PgPool) {
     assert_eq!(nobody.3, []);
     assert_eq!((nobody.4, nobody.5), (Vec::new(), Vec::new()));
     assert_eq!(nobody.6, []);
+    assert_eq!((nobody.7, nobody.8), (BTreeMap::new(), vec![None]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1237,6 +1255,12 @@ async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: Pg
     find_payable_by_category(conn, kit.company_id)
         .await
         .unwrap();
+    find_trades_by_month(conn, kit.company_id, kit.corn.id, None, from, until)
+        .await
+        .unwrap();
+    find_board_prices_by_month(conn, kit.company_id, kit.corn.id, &[], Utc::now())
+        .await
+        .unwrap();
 
     let timeout: String = sqlx::query_scalar("SELECT current_setting('statement_timeout')")
         .fetch_one(&mut *conn)
@@ -1247,10 +1271,11 @@ async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: Pg
         .fetch_all(&mut *conn)
         .await
         .unwrap();
-    assert!(
-        kept.iter()
-            .all(|statement| !statement.contains("moved") && !statement.contains("sums"))
-    );
+    assert!(kept.iter().all(|statement| {
+        !["moved", "sums", "traded_on"]
+            .iter()
+            .any(|custom| statement.contains(custom))
+    }));
 }
 
 fn sorted(partners: &[PartnerAmount]) -> Vec<(Option<Uuid>, i64)> {
@@ -1382,4 +1407,123 @@ async fn what_is_open_by_name_adds_up_to_the_number_cards_without_the_payroll(po
     assert_eq!(of(wages), None);
     assert_eq!(of(repairs).unwrap().amount, 9_000);
     assert_eq!(of(own).unwrap().amount, 50_000);
+}
+
+fn added(one: &mut TradedTotals, other: TradedTotals) {
+    one.quantity += other.quantity;
+    one.priced_quantity += other.priced_quantity;
+    one.priced_value += other.priced_value;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_trades_of_every_month_add_up_to_the_harvest_position(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let (from, until) = window(36);
+    let harvests = [kit.harvest.id, kit.old_harvest.id];
+    let mut conn = pool.acquire().await.unwrap();
+    let position = find_harvest_trade_totals(&mut conn, kit.company_id, &harvests)
+        .await
+        .unwrap();
+
+    for harvest_id in harvests {
+        for product_id in [kit.soybean.id, kit.corn.id] {
+            let harvest = Some(harvest_id);
+            let months =
+                find_trades_by_month(&mut conn, kit.company_id, product_id, harvest, from, until)
+                    .await
+                    .unwrap();
+            let mut total = HarvestTradeTotals::default();
+            for month in months.values() {
+                added(&mut total.bought, month.bought);
+                added(&mut total.sold, month.sold);
+            }
+            assert!(months.len() > 12);
+            assert_eq!(total, position[&harvest_id][&product_id]);
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_month_has_the_trades_of_its_days_in_every_harvest_and_in_none(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let (from, until) = window(12);
+    let mut conn = pool.acquire().await.unwrap();
+    let months = find_trades_by_month(&mut conn, kit.company_id, kit.soybean.id, None, from, until)
+        .await
+        .unwrap();
+
+    let mut month = from;
+    while month < until {
+        let end = next_month(month);
+        let trades = months.get(&month).cloned().unwrap_or_default();
+        for (traded, table, items, id, day, line) in [
+            (
+                trades.bought,
+                "purchases",
+                "purchase_items",
+                "purchase_id",
+                "purchased_on",
+                " AND i.line = 1",
+            ),
+            (trades.sold, "sales", "sale_items", "sale_id", "sold_on", ""),
+        ] {
+            let count = async |sum: &str| {
+                number(
+                    &pool,
+                    format!(
+                        "SELECT COALESCE(SUM({sum}), 0)::bigint FROM finance.{table} t
+                         JOIN finance.{items} i ON i.{id} = t.id{line}
+                         WHERE t.company_id = '{}' AND t.product_id = '{}'
+                           AND t.{day} BETWEEN '{month}' AND '{}'
+                           AND t.status IN ('pending', 'priced')",
+                        kit.company_id,
+                        kit.soybean.id,
+                        end - Days::new(1)
+                    ),
+                )
+                .await
+            };
+            assert_eq!(traded.quantity, i128::from(count("i.quantity").await));
+            assert_eq!(traded.priced_value, i128::from(count("i.value").await));
+        }
+        month = end;
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_lousa_of_each_month_is_the_one_in_effect_at_its_end(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let now = Utc::now();
+    let ends: Vec<DateTime<Utc>> = (0..8)
+        .map(|back| now + Duration::days(5) - Duration::days(6 * back))
+        .rev()
+        .collect();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let prices = find_board_prices_by_month(&mut conn, kit.company_id, kit.soybean.id, &ends, now)
+        .await
+        .unwrap();
+
+    assert_eq!(prices.len(), ends.len());
+    assert_eq!(prices[0], None);
+    for (price, end) in prices.iter().zip(&ends) {
+        let at = now.min(*end - Duration::microseconds(1));
+        let listed = find_board_prices_in_effect(&mut *conn, kit.company_id, &[kit.soybean.id], at)
+            .await
+            .unwrap();
+        let listed = listed
+            .get(&kit.soybean.id)
+            .map(|board| board.price_per_sack);
+        assert_eq!(*price, listed, "{end}");
+    }
+    let edge = number(
+        &pool,
+        format!(
+            "SELECT extract(epoch FROM max(effective_at) - now())::bigint
+             FROM finance.board_prices WHERE company_id = '{}'",
+            kit.company_id
+        ),
+    )
+    .await;
+    assert!(edge > 0);
 }

@@ -551,13 +551,13 @@ pub struct DashboardCardValueData {
 }
 
 impl DashboardCardValueData {
-    pub fn of_chart(id: Uuid) -> Self {
+    pub fn of_chart(id: Uuid, unit: Unit) -> Self {
         Self {
             id,
             state: DashboardCardStateData::Ok,
             value: None,
             reason: None,
-            unit: Some(DashboardUnitData::Brl),
+            unit: Some(unit.into()),
             warnings: Vec::new(),
             harvests: Vec::new(),
             lines: None,

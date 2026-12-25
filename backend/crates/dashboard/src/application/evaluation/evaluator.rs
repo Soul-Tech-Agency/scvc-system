@@ -27,7 +27,7 @@ use crate::enterprise::value_objects::unit::{ResultUnit, Unit};
 
 const CENTS: i128 = 100;
 const GRAMS_PER_KILOGRAM: i128 = 1_000;
-const GRAMS_PER_SACK: i128 = 60_000;
+pub const GRAMS_PER_SACK: i128 = 60_000;
 const GRAMS_PER_TON: i128 = 1_000_000;
 const MILLILITERS_PER_LITER: i128 = 1_000;
 
@@ -522,11 +522,11 @@ pub fn money(cents: i128) -> Result<Amount, ArithmeticError> {
     Amount::fraction(cents, CENTS)
 }
 
-fn sacks(grams: i128) -> Result<Amount, ArithmeticError> {
+pub fn sacks(grams: i128) -> Result<Amount, ArithmeticError> {
     Amount::fraction(grams, GRAMS_PER_SACK)
 }
 
-fn average(traded: Traded) -> Result<Option<Amount>, ArithmeticError> {
+pub fn average(traded: Traded) -> Result<Option<Amount>, ArithmeticError> {
     if traded.priced_quantity == 0 {
         return Ok(None);
     }

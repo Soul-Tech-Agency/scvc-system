@@ -13,7 +13,7 @@ use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
 use super::card_value::{CardState, CardValue, Failure};
-use super::chart::{Chart, Drawing, Missing, Series, SeriesKey};
+use super::chart::{Chart, Chosen, Drawing, Missing, Series, SeriesKey};
 use super::chart_evaluator::account_months;
 use super::evaluator::{evaluate, money};
 use super::reader::SourceReader;
@@ -124,6 +124,8 @@ pub async fn evaluate_history(
     Ok(History {
         today,
         chart: Chart {
+            unit,
+            chosen: Chosen::default(),
             empty: !has_account,
             notes,
             drawing: Drawing::Columns {

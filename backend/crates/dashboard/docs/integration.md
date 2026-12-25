@@ -6,9 +6,9 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category` | `finance` |
+| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month` | `finance` |
 | `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
-| `StockFigures` | `stock`, `negative_balances`, `third_party_grain` | `inventory` |
+| `StockFigures` | `stock`, `negative_balances`, `third_party_grain`; for the charts, `own_stock_by_month`, `third_party_stock_by_month`, `grain_stock` | `inventory` |
 | `HarvestCalendar` | `harvests`, `harvests_in_progress` | `inventory` |
 | `ProductCatalog` | `products`, `grain_products` | `inventory` |
 | `CatalogOptions` | `accounts`, `categories`, `products`, `harvests` | `finance` and `inventory`, on the pool |

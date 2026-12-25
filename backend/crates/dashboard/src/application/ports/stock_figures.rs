@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -12,6 +13,15 @@ pub struct ThirdPartyGrain {
     pub product_id: Uuid,
     pub owner_id: Uuid,
     pub quantity: i64,
+}
+
+/// What the company itself has of a grain in one harvest, or in none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrainStock {
+    pub product_id: Uuid,
+    pub product: String,
+    pub harvest: Option<(Uuid, String)>,
+    pub quantity: i128,
 }
 
 #[async_trait]
@@ -31,4 +41,26 @@ pub trait StockFigures: Send {
         &mut self,
         call: SourceCall,
     ) -> Result<Vec<ThirdPartyGrain>, UseCaseError>;
+
+    /// The company's own stock just before each of `ends`, in their order; of every harvest and
+    /// of none when `harvest_id` is `None`.
+    async fn own_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+    ) -> Result<Vec<i128>, UseCaseError>;
+
+    /// The same of the partners, each balance above zero, without those in `left_out`.
+    async fn third_party_stock_by_month(
+        &mut self,
+        call: SourceCall,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        ends: &[DateTime<Utc>],
+        left_out: &[Uuid],
+    ) -> Result<Vec<i128>, UseCaseError>;
+
+    async fn grain_stock(&mut self, call: SourceCall) -> Result<Vec<GrainStock>, UseCaseError>;
 }

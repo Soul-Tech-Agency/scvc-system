@@ -13,10 +13,11 @@ use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCal
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals,
+    TradesOfMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
-use crate::application::ports::stock_figures::ThirdPartyGrain;
+use crate::application::ports::stock_figures::{GrainStock, ThirdPartyGrain};
 use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::MonthWindow;
 
@@ -383,6 +384,64 @@ impl SourceReader {
 
     pub async fn partner_names(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, Failure> {
         read!(self, "partner names", partner_names(ids))
+    }
+
+    pub async fn trades_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, Failure> {
+        read!(
+            self,
+            "trades by month",
+            trades_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn board_prices_by_month(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<Option<i64>>, Failure> {
+        read!(
+            self,
+            "board prices by month",
+            board_prices_by_month(product_id, &window.ends())
+        )
+    }
+
+    pub async fn board_prices_of(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, Failure> {
+        read!(self, "board prices", board_prices(ids))
+    }
+
+    pub async fn stock_by_month(
+        &mut self,
+        owner: StockOwner,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<i128>, Failure> {
+        let ends = window.ends();
+        match owner {
+            StockOwner::Company => read!(
+                self,
+                "own stock by month",
+                own_stock_by_month(product_id, harvest_id, &ends)
+            ),
+            StockOwner::ThirdParties => {
+                let left_out = self.shareholder_ids().await?;
+                read!(
+                    self,
+                    "third-party stock by month",
+                    third_party_stock_by_month(product_id, harvest_id, &ends, &left_out)
+                )
+            }
+        }
+    }
+
+    pub async fn grain_stock(&mut self) -> Result<Vec<GrainStock>, Failure> {
+        read!(self, "grain stock", grain_stock())
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {
