@@ -44,7 +44,7 @@ import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
@@ -387,8 +387,7 @@ function PaidFields({
   const accountId = useWatch({ control: form.control, name: "paidAccount" });
   const paidOn = useWatch({ control: form.control, name: "paidOn" });
   const touched = useRef(false);
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === accountId) ?? null;
 
   useEffect(() => {

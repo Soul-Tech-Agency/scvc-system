@@ -67,6 +67,20 @@ function serveCardMonth(
   return reads;
 }
 
+function failAccountOnce() {
+  let failing = true;
+  server.use(
+    http.get("/accounts/{id}", ({ response }) =>
+      failing
+        ? response(500).json(errorBody("internal", "Algo deu errado."))
+        : response(200).json({ data: anAccountDetail(aCard({ id: ACCOUNT_ID, has_bills: true })) }),
+    ),
+  );
+  return () => {
+    failing = false;
+  };
+}
+
 function captureClose(refusal?: string) {
   const bodies: unknown[] = [];
   server.use(
@@ -157,5 +171,19 @@ describe("closing a card's month by its bill", () => {
     renderPage(page());
     expect(await screen.findByLabelText("Saldo contado em 31/01/2026")).toBeInTheDocument();
     expect(reads.bill).toBe(0);
+  });
+
+  it("keeps the month on the screen when the card can't be read, and closes only after the retry", async () => {
+    serveCardMonth();
+    const recover = failAccountOnce();
+    renderPage(page());
+    const retry = await screen.findByRole("button", { name: "Tentar de novo" });
+    const close = screen.getByRole("button", { name: CLOSE });
+    expect(close).toBeDisabled();
+    expect(screen.queryByLabelText(/Saldo contado/)).not.toBeInTheDocument();
+    recover();
+    await userEvent.click(retry);
+    await userEvent.type(await screen.findByLabelText(TOTAL), "40000");
+    expect(close).toBeEnabled();
   });
 });

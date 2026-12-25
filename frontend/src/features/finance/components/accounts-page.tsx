@@ -19,7 +19,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
-import { ACCOUNT_PAGE_SIZE, useAccounts, type Account, type AccountPage } from "../api/accounts";
+import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
 import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
@@ -45,7 +45,9 @@ export const ACCOUNTS_TEXTS = {
 };
 
 export function accountsCountText({ total, totals }: AccountPage["meta"]): string {
-  const cards = totals.cards_owed > 0 ? ` · Total devido nos cartões ${formatMoney(totals.cards_owed)}` : "";
+  if (!totals) return accountCountText(total);
+  const owed = totals.cards_owed ?? 0;
+  const cards = owed > 0 ? ` · Total devido nos cartões ${formatMoney(owed)}` : "";
   return `${accountCountText(total)} · Saldo total ${formatMoney(totals.balance)}${cards}`;
 }
 
@@ -59,7 +61,7 @@ function useAccountActions(accountCount: number) {
     ...(canSeeTransactions
       ? [{ kind: "link" as const, label: "Ver lançamentos", href: statementPath(account.id) }]
       : []),
-    ...(canTransfer && accountCount >= 2
+    ...(canTransfer && accountCount >= 2 && !account.has_bills
       ? [
           {
             kind: "link" as const,
@@ -97,7 +99,7 @@ function AccountsList() {
   const pagination = usePaginationParams();
   const accounts = useAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
   const total = accounts.data?.meta.total;
-  const actionsFor = useAccountActions(total ?? 0);
+  const actionsFor = useAccountActions(payableFrom(accounts.data).count ?? 0);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);

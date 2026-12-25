@@ -26,6 +26,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage, ApiError, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost } from "@/lib/api/register-key";
 import { type ApiErrorOptions } from "@/lib/form-errors";
@@ -156,6 +157,7 @@ function RegisterSummary({ values }: { values: CreditCardFormValues }) {
 function CardForm({ card }: { card: Card | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const companyId = useCompanyWhileOpen(true) ?? undefined;
   const register = useRegisterCard();
   const update = useUpdateCard(card?.id ?? "");
   const [current, setCurrent] = useState(card);
@@ -339,6 +341,7 @@ function CardForm({ card }: { card: Card | null }) {
             {...controlProps}
             ref={field.ref}
             kind="bank"
+            companyId={companyId}
             value={field.value}
             onChange={(next) => field.onChange(next)}
             onBlur={field.onBlur}

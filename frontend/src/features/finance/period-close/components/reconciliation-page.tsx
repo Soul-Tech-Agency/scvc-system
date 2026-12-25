@@ -303,7 +303,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     );
   }
 
-  if (query.isError || cardAccount.isError) {
+  if (query.isError) {
     const knownName = monthDetail.data?.accounts.find((row) => row.account.id === accountId)?.account.name;
     return (
       <div className="flex flex-col gap-4">
@@ -318,8 +318,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           }
         />
         <ErrorAlert
-          message={errorMessage(query.error ?? cardAccount.error)}
-          onRetry={() => void (query.isError ? query : cardAccount).refetch()}
+          message={errorMessage(query.error)}
+          onRetry={() => void query.refetch()}
         />
       </div>
     );
@@ -348,7 +348,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const countedCents = hasBills ? printedCents(printed) : typeof counted === "number" ? counted : null;
   let reason: string | null;
   let canClose: boolean;
-  if (closed) {
+  if (closed || cardAccount.isError) {
     reason = null;
     canClose = false;
   } else if (withStatement) {
@@ -647,7 +647,9 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         )
       ) : (
         <>
-          {hasBills ? (
+          {cardAccount.isError ? (
+            <ErrorAlert message={errorMessage(cardAccount.error)} onRetry={() => void cardAccount.refetch()} />
+          ) : hasBills ? (
             <CardBillClosing
               data={reconciliation}
               accountId={accountId}

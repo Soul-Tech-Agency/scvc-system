@@ -249,6 +249,7 @@ function PaymentForm({
               {...controlProps}
               ref={field.ref}
               kind="expense"
+              companyId={companyId}
               value={field.value}
               onChange={(next) => field.onChange(next)}
               onBlur={field.onBlur}

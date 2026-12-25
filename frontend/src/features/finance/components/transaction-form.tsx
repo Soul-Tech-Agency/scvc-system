@@ -35,7 +35,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { plantingKeys } from "@/lib/records/plantings";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { useAccounts, useTransfer, type Account } from "../api/accounts";
+import { payableFrom, useAccounts, useTransfer, type Account } from "../api/accounts";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { REGISTER_TRANSACTION_PATH, useRegisterTransaction } from "../api/transactions";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
@@ -226,13 +226,10 @@ function TransactionForm() {
   const kind = values.kind ?? null;
   const accountId = values.account ?? null;
   const amount = typeof values.amount === "number" ? values.amount : null;
-  const list = accounts.data?.data ?? [];
-  const accountCount = accounts.data ? accounts.data.meta.total : null;
+  const { rows: list, count: accountCount, only: onlyAccount } = payableFrom(accounts.data);
   const account = accountId ? list.find((each) => each.id === accountId) : undefined;
   const transferring = kind === "transferencia";
   const { isSubmitting } = form.formState;
-
-  const onlyAccount = accountCount === 1 ? (accounts.data?.data[0]?.id ?? null) : null;
 
   useEffect(() => {
     if (accountTouched.current || onlyAccount === null) return;

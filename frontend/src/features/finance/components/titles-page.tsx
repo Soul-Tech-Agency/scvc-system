@@ -24,7 +24,7 @@ import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePe
 import { cn } from "@/lib/utils";
 
 import type { TitleListParams } from "../api/keys";
-import type { CardBill } from "../api/card-bills";
+import { printedTotal, type CardBill } from "../api/card-bills";
 import { listsCardBills, useOverdueTitles, useTitleRows, type Title, type TitleRow } from "../api/titles";
 import { billTitle } from "../lib/card-bill-texts";
 import { CARD_TEXTS } from "../lib/card-texts";
@@ -205,7 +205,7 @@ function BillMobileRow({ bill }: { bill: CardBill }) {
       </span>
       <span className="text-sm text-muted-foreground">
         {"de "}
-        <Money value={bill.total} />
+        <Money value={printedTotal(bill)} />
       </span>
       <CardBillStateBadge state={bill.state} />
     </div>
@@ -462,7 +462,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
         const { title, bill } = info.row.original;
         return (
           <span className="flex flex-col items-end">
-            <Money value={bill ? bill.total : title?.amount} />
+            <Money value={bill ? printedTotal(bill) : title?.amount} />
             <span className="text-sm text-muted-foreground lg:hidden">
               <Money value={(bill ?? title)?.open_amount} />
             </span>

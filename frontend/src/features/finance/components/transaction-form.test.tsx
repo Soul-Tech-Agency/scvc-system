@@ -16,6 +16,7 @@ import {
   EXPENSE_ID,
   INCOME_ID,
   PLANTING_ID,
+  aCard,
   aCashBox,
   aCategory,
   aPlanting,
@@ -172,6 +173,15 @@ describe("TransactionFormPage", () => {
       description: "Transferência entre contas",
     });
     expect(success).toHaveBeenCalledWith("Transferência registrada.");
+  });
+
+  it("picks the only account and disables the transfer beside a credit card", async () => {
+    setup([anAccount(), aCard({ has_bills: true })]);
+    renderPage(<TransactionFormPage />, { searchParams: "?tipo=entrada" });
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Conta" })).toHaveTextContent("Sicredi Principal"),
+    );
+    expect(screen.getByRole("radio", { name: "Transferência entre contas" })).toBeDisabled();
   });
 
   it("disables the transfer and picks the only account when the company has one", async () => {

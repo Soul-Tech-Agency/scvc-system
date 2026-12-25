@@ -14,6 +14,7 @@ import {
   ACCOUNT_ID,
   CASH_ID,
   PLANTING_ID,
+  aCard,
   aCashBox,
   aCategory,
   aPlanting,
@@ -178,6 +179,14 @@ describe("TransactionsPage", () => {
     renderPage(<TransactionsPage />);
     await screen.findByRole("table");
     expect(screen.queryByRole("combobox", { name: /^Conta:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Transferir" })).not.toBeInTheDocument();
+  });
+
+  it("offers no transfer beside a credit card, and still filters by account", async () => {
+    setup([fee], [anAccount(), aCard({ has_bills: true })]);
+    renderPage(<TransactionsPage />);
+    await screen.findByRole("table");
+    expect(await screen.findByRole("combobox", { name: /^Conta:/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Transferir" })).not.toBeInTheDocument();
   });
 

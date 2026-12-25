@@ -45,7 +45,7 @@ export function CardPurchasePreview({
   const stale = asked.amount !== amount || asked.settled_on !== settledOn || asked.installments !== installments;
   const bills = preview.data?.bills ?? [];
   return (
-    <div className="flex flex-col gap-2 text-sm">
+    <div aria-live="polite" className="flex flex-col gap-2 text-sm">
       {preview.isError ? (
         <ErrorAlert message={errorMessage(preview.error)} onRetry={() => void preview.refetch()} />
       ) : preview.isPending || stale ? (

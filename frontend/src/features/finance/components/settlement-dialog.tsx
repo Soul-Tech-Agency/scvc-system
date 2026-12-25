@@ -45,7 +45,7 @@ import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { useCards } from "../api/cards";
 import { cardKeys, financeAccountKeys, titleKeys } from "../api/keys";
 import {
@@ -299,10 +299,8 @@ function SettlementForm({
   };
   const [conflict, setConflict] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
-  const listed = accounts.data?.data ?? [];
-  const list = listed.filter((each) => !each.has_bills);
-  const accountCount = accounts.data ? accounts.data.meta.total - (listed.length - list.length) : null;
-  const onlyAccount = accountCount === 1 && !cards.isPending && cardRows.length === 0 ? (list[0]?.id ?? null) : null;
+  const { rows: list, count: accountCount, only } = payableFrom(accounts.data);
+  const onlyAccount = !cards.isPending && cardRows.length === 0 ? only : null;
   const chosen = open.find((installment) => String(installment.number) === values.installment) ?? null;
   const amount = typeof values.amount === "number" ? values.amount : null;
   const interest = typeof values.interest === "number" ? values.interest : 0;

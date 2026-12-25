@@ -56,6 +56,21 @@ describe("card bills in Contas a pagar", () => {
     expect(screen.queryByRole("menuitem", { name: /Dar baixa/ })).not.toBeInTheDocument();
   });
 
+  it("shows the total printed on the bill, without the credit of the bill before", async () => {
+    const printed = aCardBill({ total: 100_000, credit_in: 20_000, open_amount: 30_000 });
+    servePayables([{ type: "card_bill", bill: printed, title: null }]);
+    const { unmount } = renderPage(<TitlesPage kind="payable" />);
+    const row = within((await screen.findByRole("link", { name: BILL })).closest("tr")!);
+    expect(row.getByText(/^R\$\s800,00$/)).toBeInTheDocument();
+    expect(row.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
+    unmount();
+    setViewportWidth(360);
+    renderPage(<TitlesPage kind="payable" />);
+    await screen.findByRole("link", { name: BILL });
+    expect(screen.getByText(/^R\$\s800,00$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
+  });
+
   it("shows a bill on a phone", async () => {
     setViewportWidth(360);
     servePayables(rows());
