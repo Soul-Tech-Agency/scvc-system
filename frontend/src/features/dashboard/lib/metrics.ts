@@ -1,6 +1,6 @@
 import type { Catalog, CatalogHarvest, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
 
-type MetricGroup = "money" | "stock" | "contracts" | "position" | "board";
+export type MetricGroup = "money" | "stock" | "contracts" | "trades" | "position" | "board";
 
 type MetricInfo = {
   name: string;
@@ -14,6 +14,7 @@ export const METRIC_GROUPS: readonly { id: MetricGroup; label: string }[] = [
   { id: "money", label: "Dinheiro" },
   { id: "stock", label: "Estoque" },
   { id: "contracts", label: "Contratos" },
+  { id: "trades", label: "Compras e vendas" },
   { id: "position", label: "Posição da safra" },
   { id: "board", label: "Recebimento e lousa" },
 ];

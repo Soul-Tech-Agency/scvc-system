@@ -5,7 +5,7 @@ import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import type { ChartAnswer, ReadyChart } from "./chart-types";
+import type { ChartAnswer, ChartCard, ReadyChart } from "./chart-types";
 import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
@@ -108,6 +108,18 @@ export function useChartPreview(ready: ReadyChart | null) {
   });
 }
 
+export function useChartPreviews(cards: readonly ChartCard[]) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: cards.map(({ id, ready }) => ({
+      queryKey: [...dashboardKeys.chartPreview(companyId, ready), id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        previewChart(companyId, { card: { id, kind: "chart", title: PREVIEW_TITLE, width: 2, ready } }, signal),
+      ...previewOptions,
+    })),
+  });
+}
+
 export function useDashboard() {
   const companyId = useCompanyId();
   return useQuery({
@@ -140,6 +152,12 @@ export function useCatalog(enabled = true) {
   });
 }
 
+function previewInput({ id, format, formula }: Pick<Card, "id" | "format" | "formula">): Card {
+  return { id, kind: "number", title: PREVIEW_TITLE, width: 1, format, formula };
+}
+
+const previewOptions = { staleTime: 0, gcTime: 0, ...evaluation, ...readOnce } as const;
+
 export function usePreview(formula: Formula | null, format: CardFormat, uses: Card[] = [], cardId = PREVIEW_CARD_ID) {
   const companyId = useCompanyId();
   return useQuery({
@@ -148,24 +166,30 @@ export function usePreview(formula: Formula | null, format: CardFormat, uses: Ca
       previewCard(
         companyId,
         {
-          card: {
-            id: cardId,
-            kind: "number",
-            title: PREVIEW_TITLE,
-            width: 1,
-            format,
-            formula: formula as Formula,
-          },
+          card: previewInput({ id: cardId, format, formula: formula as Formula }),
           ...(uses.length > 0 ? { uses } : {}),
         },
         signal,
       ),
     enabled: formula !== null,
-    staleTime: 0,
-    gcTime: 0,
     placeholderData: keepPreviousData,
-    ...evaluation,
-    ...readOnce,
+    ...previewOptions,
+  });
+}
+
+export function usePreviews(asked: readonly { card: Card; uses: readonly Card[]; enabled: boolean }[]) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: asked.map(({ card, uses, enabled }) => {
+      const used = uses.map(previewInput);
+      return {
+        queryKey: [...dashboardKeys.preview(companyId, card.formula, card.format, used), card.id],
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          previewCard(companyId, { card: previewInput(card), ...(used.length > 0 ? { uses: used } : {}) }, signal),
+        enabled,
+        ...previewOptions,
+      };
+    }),
   });
 }
 

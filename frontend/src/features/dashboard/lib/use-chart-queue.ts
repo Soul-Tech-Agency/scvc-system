@@ -19,7 +19,7 @@ export type ChartRead = {
   dimmed: boolean;
   staleSince: string | null;
   retrying: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 };
 
 function sectionOf(cardId: string): Element | null {
@@ -32,7 +32,7 @@ function distanceToView(cardId: string): number {
   return Math.max(0, -box.bottom, box.top - window.innerHeight);
 }
 
-function useNearCards(cardIds: readonly string[]): ReadonlySet<string> {
+function useNearCards(cardIds: readonly string[], drawnIn: string): ReadonlySet<string> {
   const [near, setNear] = useState<ReadonlySet<string>>(new Set());
   const watched = cardIds.join();
   useEffect(() => {
@@ -57,7 +57,7 @@ function useNearCards(cardIds: readonly string[]): ReadonlySet<string> {
     );
     for (const section of cardOf.keys()) observer.observe(section);
     return () => observer.disconnect();
-  }, [watched]);
+  }, [watched, drawnIn]);
   return near;
 }
 
@@ -67,11 +67,12 @@ export function useChartQueue(
     values,
     isReadingValues,
     layoutVersion,
+    drawnIn,
     onGone,
-  }: { values: DashboardValues | undefined; isReadingValues: boolean; layoutVersion: number; onGone: () => void },
+  }: { values: DashboardValues | undefined; isReadingValues: boolean; layoutVersion: number; drawnIn: string; onGone: () => void },
 ) {
   const queries = useChartQueries(requests);
-  const near = useNearCards(requests.map(({ cardId }) => cardId));
+  const near = useNearCards(requests.map(({ cardId }) => cardId), drawnIn);
   const [round, setRound] = useState(0);
   const [asked, setAsked] = useState<Readonly<Record<string, Asked>>>({});
   const reading = values?.evaluated_at;
@@ -115,13 +116,13 @@ export function useChartQueue(
     const [nearest] = waiting
       .map(({ key, cardId }) => ({ key, distance: distanceToView(cardId) }))
       .sort((one, other) => one.distance - other.distance);
-    if (nearest) ask(nearest.key);
+    if (nearest && nearest.distance < Infinity) ask(nearest.key);
   });
   useEffect(() => {
     if (!waitingIds || isFull) return;
     const timer = setTimeout(() => askNearest(), Math.max(0, freeAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [waitingIds, isFull, freeAt]);
+  }, [waitingIds, isFull, freeAt, near]);
 
   const goneIds = charts
     .filter(({ query }) => isApiError(query.error) && query.error.status === 404)

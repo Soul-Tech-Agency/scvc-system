@@ -1,9 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
+import { cn } from "@/lib/utils";
 
 import { useRetryCard } from "../api/dashboard";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard } from "../api/types";
@@ -11,6 +14,7 @@ import type { Place } from "../lib/grid/geometry";
 import type { CardInPlace } from "../lib/grid/placed-cards";
 import { chartNames } from "../lib/chart-requests";
 import { isKnownChartCard, isKnownHistory } from "../lib/known-chart";
+import type { AskedValue } from "../lib/use-draft-values";
 import { cardName, cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
@@ -20,6 +24,8 @@ import { DashboardCard } from "./dashboard-card";
 import { UnsupportedCard } from "./unsupported-card";
 
 const GRID = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-rows-[5rem] lg:grid-cols-12";
+const GRID_LINES =
+  "[overflow-anchor:none] *:scroll-my-20 lg:select-none lg:[&>section]:cursor-grab lg:bg-[linear-gradient(to_right,transparent_calc(100%-1rem),var(--background)_0),linear-gradient(var(--muted)_5rem,transparent_0)] lg:bg-size-[calc((100%+1rem)/12)_6rem]";
 const SKELETON_CARDS = 3;
 
 export function DashboardGridSkeleton() {
@@ -60,6 +66,9 @@ function GridCard({
   dimmed,
   canRetry,
   history,
+  isIncomplete,
+  onRetryAsked,
+  controls,
   onGone,
   onRemove,
 }: {
@@ -72,14 +81,17 @@ function GridCard({
   dimmed: boolean;
   canRetry: boolean;
   history: ChartRead | undefined;
-  onGone: () => void;
+  isIncomplete?: boolean;
+  onRetryAsked?: () => void;
+  controls?: ReactNode;
+  onGone?: () => void;
   onRemove: () => void;
 }) {
   const retry = useRetryCard();
   const retryCard = () =>
     retry.mutate(card.id, {
       onError: (error) => {
-        if (isApiError(error) && error.status === 404) onGone();
+        if (isApiError(error) && error.status === 404) onGone?.();
         else if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
       },
     });
@@ -91,8 +103,9 @@ function GridCard({
       cards={cards}
       loading={loading}
       dimmed={dimmed || history?.dimmed === true}
-      canEdit
-      onRetry={canRetry ? retryCard : undefined}
+      canEdit={!controls}
+      isIncomplete={isIncomplete}
+      onRetry={controls ? onRetryAsked : canRetry ? retryCard : undefined}
       retrying={retry.isPending}
       place={place}
       history={
@@ -104,7 +117,7 @@ function GridCard({
           onRetry: history.onRetry,
         }
       }
-      menu={<EditableCardMenu card={card} onRemove={onRemove} />}
+      menu={controls ?? <EditableCardMenu card={card} onRemove={onRemove} />}
     />
   );
 }
@@ -116,8 +129,11 @@ export function DashboardGrid({
   fetching,
   failed,
   chartOf,
+  controls,
+  asked,
   onGone,
   onRemove,
+  children,
 }: {
   placed: readonly CardInPlace[];
   values: DashboardValues | undefined;
@@ -125,12 +141,15 @@ export function DashboardGrid({
   fetching: boolean;
   failed: boolean;
   chartOf: (cardId: string) => ChartRead | undefined;
-  onGone: () => void;
-  onRemove: (card: LayoutCard) => void;
+  controls?: (card: CardInPlace) => ReactNode;
+  asked?: ReadonlyMap<string, AskedValue>;
+  onGone?: () => void;
+  onRemove?: (card: LayoutCard) => void;
+  children?: ReactNode;
 }) {
   const cards = placed.map(({ card }) => card);
   return (
-    <div className={GRID} aria-busy={fetching || undefined}>
+    <div className={cn(GRID, controls && GRID_LINES)} data-grid="" aria-busy={fetching || undefined}>
       {placed.map(({ card, ...place }) => {
         const read = chartOf(card.id);
         if (isKnownChartCard(card)) {
@@ -140,9 +159,11 @@ export function DashboardGrid({
               card={card}
               place={place}
               names={chartNames(card, catalog)}
-              canEdit
+              canEdit={!controls}
               {...read}
-              menu={<EditableCardMenu card={card} onRemove={() => onRemove(card)} />}
+              menu={
+                controls?.({ card, ...place }) ?? <EditableCardMenu card={card} onRemove={() => onRemove?.(card)} />
+              }
             />
           );
         }
@@ -154,15 +175,18 @@ export function DashboardGrid({
               title={cardTitle(card, cards)}
               place={place}
               menu={
-                <ActionsMenu
-                  label={CARD_MENU.name(cardName(card, cards))}
-                  entries={[{ kind: "destructive", label: CARD_MENU.remove, onSelect: () => onRemove(card) }]}
-                />
+                controls?.({ card, ...place }) ?? (
+                  <ActionsMenu
+                    label={CARD_MENU.name(cardName(card, cards))}
+                    entries={[{ kind: "destructive", label: CARD_MENU.remove, onSelect: () => onRemove?.(card) }]}
+                  />
+                )
               }
             />
           );
         }
-        const value = values?.cards.find((item) => item.id === card.id);
+        const own = asked?.get(card.id);
+        const value = own ? (own.value ?? undefined) : values?.cards.find((item) => item.id === card.id);
         return (
           <GridCard
             key={card.id}
@@ -171,15 +195,19 @@ export function DashboardGrid({
             place={place}
             value={value}
             catalog={catalog}
-            loading={fetching && !value}
-            dimmed={fetching && value !== undefined}
+            loading={own ? own.loading : fetching && !value}
+            dimmed={!own && fetching && value !== undefined}
+            isIncomplete={own?.isIncomplete}
+            onRetryAsked={own?.retry}
             canRetry={!failed}
             history={read}
+            controls={controls?.({ card, ...place })}
             onGone={onGone}
-            onRemove={() => onRemove(card)}
+            onRemove={() => onRemove?.(card)}
           />
         );
       })}
+      {children}
     </div>
   );
 }

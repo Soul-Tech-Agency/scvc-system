@@ -19,6 +19,16 @@ export type ChartChoice = {
 
 export type ReadableChoices = Readable & { categories: boolean };
 
+export const CHOICE_FIELDS: Partial<Record<string, `choice.${keyof ChartChoice}`>> = {
+  chart: "choice.chart",
+  months: "choice.months",
+  period: "choice.period",
+  account_id: "choice.accountId",
+  category_id: "choice.categoryId",
+  product_id: "choice.productId",
+  harvest: "choice.harvestId",
+};
+
 export const NEW_CHOICE: ChartChoice = {
   chart: null,
   months: "6",
@@ -60,6 +70,16 @@ export function choiceHarvests({ productId, harvestId }: ChartChoice, catalog: C
 export function withFirstProduct(choice: ChartChoice, catalog: Catalog): ChartChoice {
   if (!choice.chart || !choiceFields(choice.chart).product || choice.productId) return choice;
   return { ...choice, productId: grainProducts(catalog).at(0)?.id ?? null };
+}
+
+export function chartDefaults(chart: ChartId, catalog: Catalog, choice = NEW_CHOICE): ChartChoice {
+  const next = withFirstProduct({ ...choice, chart }, catalog);
+  if (!choiceFields(chart).category || next.categoryId) return next;
+  return { ...next, categoryId: catalog.categories.at(0)?.id ?? null };
+}
+
+export function drawableCharts(catalog: Catalog): ChartId[] {
+  return availableCharts(catalog).filter((chart) => choiceToReady(chartDefaults(chart, catalog)) !== null);
 }
 
 export function withHarvestOfProduct(choice: ChartChoice, catalog: Catalog): ChartChoice {

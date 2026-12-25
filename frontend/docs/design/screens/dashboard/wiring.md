@@ -1,31 +1,32 @@
 # Wiring the dashboard, slice by slice
 
-The charts and the past months are on the page. The parts of "Editar" exist and are tested, but the page does not use them. This is the plan to connect them. Rules: `docs/product/features/custom-dashboard-grid.md` and ADR 0030 D14. G7, G12 and G14 are on the page of the card. Delete this file when the last slice below is.
+The charts, the past months and "Editar" are on the page. This is the plan of what is left to connect. Rules: `docs/product/features/custom-dashboard-grid.md` and ADR 0030 D14. G7, G12 and G14 are on the page of the card. Delete this file when the last slice below is.
 
 Paths are under `frontend/src/features/dashboard/`.
 
 ## The user's four decisions
 
+Decided on 2026-12-25: option (a) in all four. "Avisos" stays fixed, the phone edits everything but the size, empty rows close, and formulas come before charts.
+
 | | Question | Changes |
 |---|---|---|
 | D-1 | "Avisos" fixed on top, or cards | nothing here if fixed. As cards, it is a new slice with a server part, not in this plan |
 | D-2 | the phone edits, or only shows | G6 |
-| D-3 | empty rows close, or stay | G3b: one call to `closeEmptyRows` in the save and in each gesture, or none |
+| D-3 | empty rows close, or stay | done: `cardsInPlace` and each gesture call `closeEmptyRows` |
 | D-4 | formulas or charts first | only the order of G7 against G8 and G9 |
 
 ## The slices
 
-Hours are of one agent, with its tests and GitHub runs, without review rounds. They are estimates from one measure: the display half of G10 took about 1 h 15, half of it waiting for the runs. G3b, G4 and G5 are the least certain, because their screens do not exist yet.
+Hours are of one agent, with its tests and GitHub runs, without review rounds. They are estimates from one measure: the display half of G10 took about 1 h 15, half of it waiting for the runs.
 
 | Slice | Ready | To do | Files | Waits for | Alone in a publish? | Hours |
 |---|---|---|---|---|---|---|
-| **G3b** "Editar" | geometry: `arrange`, `moveCard`, `resizeCard`, steps, `boundsOf`; the grid; the server | the mode, its draft and undo, "Mover" and "Tamanho", keyboard and announcements, one save, leave warning, conflict | new `components/edit-grid.tsx` and `lib/grid/use-draft.ts`; `dashboard-section.tsx`, `dashboard-grid.tsx`, `card-frame.tsx`, `lib/texts.ts` | D-3; G1 and G2 in production | only together with G3a | 2.5 |
-| **G4** dragging | `cellAt`, `sizeAt` | pointer events, landing mark, handle for touch, page scroll at the edges, reduced motion | new `components/use-drag.ts`; `edit-grid.tsx` | G3b | yes | 2 |
-| **G5** gallery | `freePlace`, the pickers of today | the panel with groups and search, tap or drag, filters in the panel | new `components/gallery.tsx`; `edit-grid.tsx`, `measure-filters.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
-| **G6** phone | `phoneOrder` | add, change, remove, "Subir" and "Descer"; end "Organizar cards" | `edit-grid.tsx`, `dashboard-section.tsx`; remove `organize-panel.tsx` | D-2; G5 | yes | 1.5 (only showing: 1) |
-| **G7, G12, G14** in the grid | the bar in the page of the card; functions and other cards; the removal that names who uses the card | the bar in the panel of the gallery; the cards not saved yet in `board.unsaved` and in the `uses` of the preview; the removal inside "Editar"; the old addresses lead to "Editar" | `edit-grid.tsx`, `gallery.tsx`, `lib/use-live-result.ts` | G5; the servers of G11 and G13 | with G3b | 1.5 |
-| **G8** charts by month | on the page: the queue, the card, the page of the card | in the gallery, with groups and search; "Gráfico" and larger by changing the size | `gallery.tsx` | G5 | yes | 1 |
-| **G9** bars | on the page, the four by name included | the gallery | `gallery.tsx` | G5 | yes, or with G8 | 0.5 |
+| **G3b** "Editar" | **done**: `home.md`, "Editar" | nothing | `components/edit-grid.tsx`, `lib/grid/use-draft.ts`, `lib/use-leave-guard.ts` | G1 and G2 in production | only together with G3a | |
+| **G4** dragging on the grid | **done**: `home.md`, "Editar". Dragging from the gallery comes with G5 | nothing | `components/use-drag.ts` | G3b | with G3b | |
+| **G5** gallery | **done**: `home.md`, "Editar". A new kind joins with its items in `galleryGroups`, and its options beside `CardPanel` in `edit-grid.tsx` | nothing | `lib/gallery.ts`, `components/gallery.tsx`, `components/card-panel.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
+| **G6** phone | **done**: `home.md`, "Editar", "On the phone" | nothing | `lib/use-wide-grid.ts`, `components/edit-grid.tsx` | G5 | yes | |
+| **G7, G12, G14** in the grid | the bar in the page of the card; functions and other cards; the removal that names who uses the card | the bar in the panel of the gallery; the cards not saved yet in `board.unsaved` and in the `uses` of the preview; the old addresses lead to "Editar" | `edit-grid.tsx`, `gallery.tsx`, `lib/use-live-result.ts` | G5; the servers of G11 and G13 | with G3b | 1.5 |
+| **G8**, **G9** charts | **done**: the page, the page of the card, the gallery and the panel in "Editar" (`home.md`, `charts.md`). A new chart joins with its definition in `lib/chart-model.ts`, its title and, when its group is not "Dinheiro", its line in `CHART_GROUPS` of `lib/gallery.ts` | nothing | `lib/use-draft-charts.ts`, `lib/gallery.ts`, `components/card-panel.tsx` | G5 | yes | |
 | **G10** past months | on the page, for a card with a stored place; "Modelo" in the page of the card | "Modelo" in the element's menu, with "precisa de…" for the ones that do not fit | `edit-grid.tsx` | G3b | yes | 0.5 |
 
 ## Order

@@ -9,14 +9,14 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Menu entry | Dashboard | approve |
 | `h1` | Dashboard | approve |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
-| Section | Cards · Cards · Organizando | approve |
+| Section | Cards | approve |
 | Loading · loading again | Carregando o painel… · Recarregando… | user, 2026-12-24 |
 | Count | 5 de 24 cards | approve |
 | Refresh time | Atualizado às 14:32 | system / spec |
 | Button | Atualizar · pending: Atualizando… | system |
 | Button | Adicionar card | spec |
 | ⋯ menu name | Mais ações do painel | approve |
-| Menu items | Organizar cards · Voltar ao dashboard pronto | approve |
+| Menu items | Voltar ao dashboard pronto | approve |
 | At the limit | O painel tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
 | After the last card left | Na próxima vez que você abrir, o dashboard pronto volta. · Se preferir, volte a ele agora ou adicione um card. | approve |
 | Buttons there | Voltar ao dashboard pronto · Adicionar card | approve |
@@ -42,12 +42,21 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Start over: nothing to suggest · failed (toasts) | Ainda não há números para o dashboard pronto. Seus cards continuam aqui. · Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui. | approve |
 | Start over: failed, and the cards could not be read (toast) | Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards. | approve |
 | Start over: button · pending | Voltar ao dashboard pronto · Montando seu dashboard… | approve |
-| Organize help | Use Subir e Descer para mudar a ordem. | approve |
-| Organize buttons | Salvar ordem · Cancelar | approve |
-| Organize order buttons | Subir o card {título} · Descer o card {título} | system pattern (6.21) |
-| Organize status | {título} movido para a posição 2 de 5. | system pattern |
-| Organize discard | Descartar a nova ordem? · A ordem dos cards volta a ser a de antes. · Voltar · Descartar | approve |
-| Organize toast | Ordem salva. | approve |
+| Edit on the phone, order buttons | Subir o card {título} · Descer o card {título} | system pattern (6.21) |
+| Edit on the phone, status | {título} movido para a posição 2 de 5. · {título}, 5 de 5 | system pattern |
+| Edit on the phone, size | O tamanho se muda no computador. | the user's list in the spec |
+| Edit buttons | Editar · Salvar · Salvando… · Cancelar · Desfazer | spec |
+| Edit help | Pelo teclado: Enter pega o card, as setas movem, Shift com as setas muda o tamanho, Enter solta e Esc desfaz. | approve |
+| Edit, handle of a card | Mover: {título} | approve |
+| Edit, arrows | Mover para a esquerda · Mover para a direita · Mover para cima · Mover para baixo | approve |
+| Edit, size | Tamanho · Pequeno · Médio · Largo · Mais estreito · Mais largo · Mais baixo · Mais alto | the four steps: approve |
+| Edit status | {título}, coluna {n}, linha {n}, {largura} por {altura} | spec |
+| Edit discard | Descartar as alterações? · O que você mudou no dashboard não será salvo. · Voltar · Descartar | the second: approve |
+| Edit, list of elements | Adicionar · Buscar número ou gráfico · Fórmula · Fechar · Nenhum número ou gráfico encontrado. · group "Compras e vendas" · "gráfico" at the right of a chart | |
+| Edit, charts | Detalhes do gráfico | |
+| Edit, panel of an element | Detalhes do número | approve (suggested in place of "Filtros") |
+| Edit, choice missing | Falta escolher o produto em {título}. | the user's list in the spec |
+| Conflict, edit | Se você recarregar, esta edição será perdida. · Voltar · Recarregar | the first: approve |
 | Conflict title | O painel foi alterado em outra tela | approve |
 | Conflict body | O painel foi alterado em outra tela. Recarregue para ver a versão atual. | adr (API message) |
 | Conflict, reorder line | A nova ordem não foi salva. | approve |

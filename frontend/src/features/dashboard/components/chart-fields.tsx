@@ -3,6 +3,7 @@ import { useFormState, type Control } from "react-hook-form";
 import { FormField } from "@/components/shared/form-field";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 
+import type { ChartId } from "../api/chart-types";
 import type { Catalog } from "../api/types";
 import {
   availableCharts,
@@ -20,7 +21,7 @@ import { harvestLine } from "./measure-filters";
 
 const ALL = "all";
 
-type FieldName = `choice.${keyof ChartChoice}`;
+export type FieldName = `choice.${keyof ChartChoice}`;
 
 export function ChartFields({
   control,
@@ -29,6 +30,7 @@ export function ChartFields({
   readable,
   refusalOf,
   onChange,
+  available = availableCharts(catalog),
 }: {
   control: Control<CardForm>;
   choice: ChartChoice;
@@ -36,10 +38,10 @@ export function ChartFields({
   readable: ReadableChoices;
   refusalOf: (name: FieldName) => string | undefined;
   onChange: (name: FieldName, value: string | null) => void;
+  available?: readonly ChartId[];
 }) {
   const { chart, accountId, categoryId, productId, harvestId } = choice;
   const { errors } = useFormState({ control, name: "choice" });
-  const available = availableCharts(catalog);
   const charts = chart && !available.includes(chart) ? [chart, ...available] : available;
   const takes = chart ? choiceFields(chart) : null;
   const gone = goneChoices(choice, catalog, readable);

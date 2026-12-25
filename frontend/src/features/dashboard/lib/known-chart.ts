@@ -64,6 +64,10 @@ export function isKnownChartCard(card: LayoutCard): card is ChartCard {
   );
 }
 
+export function isSameChart(one: LayoutCard, other: LayoutCard): boolean {
+  return isKnownChartCard(one) && isKnownChartCard(other) && JSON.stringify(one.ready) === JSON.stringify(other.ready);
+}
+
 export function isEditableCard(card: LayoutCard): card is Card | ChartCard {
   return isKnownCard(card) || isKnownChartCard(card);
 }

@@ -18,7 +18,7 @@ Data: `GET /dashboard` (the stored card: title, width, format, formula) and `GET
 ```
 
 - `Card` with `CardHeader` (the title, `h3`, `text-sm font-medium`, whole below 1024 px and up to two lines on the grid, and the ⋯ `DropdownMenu`) and `CardContent`. No card inside a card, no shadow, a border (`design-system.md` 1).
-- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks to the width of its card, on one line, down to 12 px. Below that it is shortened with one decimal place ("R$ 1,2 tri", "9,9 bi", "3 mi", "182,3 mil"); the whole number stays for screen readers and in "Ver tudo". A line of a harvest does the same when its value is wider than the card.
+- **The value** is `text-3xl font-semibold tabular-nums`, left-aligned in the card (as the counter card of "Avisos"), unit written after the number (7.2) or before it for R$ (7.1). A long value shrinks to the width of its card, on one line, down to 12 px. Below that it is shortened with one decimal place ("R$ 1,2 tri", "9,9 bi", "3 mi", "182,3 mil"); the whole number stays for screen readers and in "Ver tudo". With larger text (200%) the short number goes on shrinking down to 12 px, and when not even that fits "…" takes its place, with "Ver tudo": a number is never cut. A line of a harvest does the same when its value is wider than the card.
 - **The filters in words** (`text-sm text-muted-foreground`, one to three short lines, from the stored formula and the catalog's names), the member's reminder of what the number is:
 
 | Filter | Words |
@@ -44,7 +44,7 @@ From 1024 px the card has the cells of its place (`home.md`, "The grid") and sho
 | Número | from 3 × 2 | title, value, then the warning or the first line of the filters |
 | Número e explicação | from 4 × 2 | title, value, the warning, and the filters or the calculation in words; one line each with 2 rows, 3 more for each row beyond |
 | Safras | from 4 × 3 | one line per harvest, more as it grows |
-| A state (no permission, failed…) | any | the sentence, then its help; "Tentar de novo" always. With 3 columns, "Editar card" stays only in the ⋯ menu and in "Ver tudo" |
+| A state (no permission, failed…) | any | the sentence, then its help; "Tentar de novo" always. With 3 columns, "Editar card" stays only in the ⋯ menu and in "Ver tudo". In a card narrower than 7rem inside (3 columns with the text at 200%) the title has a row of its own, the icon leaves, the sentence takes two lines with "…", and "Tentar de novo" moves to "Ver tudo" |
 | A card this version does not know | the size it has | its title and its sentence |
 
 - **Nothing is cut in silence.** A line appears whole or not at all. When something doesn't fit, or a text is cut by its number of lines, the card shows "Ver tudo" (`Button` `link`, 24 px high, name "Ver tudo: {título}"), which opens a `Dialog` with the title and the whole content; focus returns to the button. If everything came to fit meanwhile, the button is gone and focus goes to the card's title. A screen reader reads the whole content in the card itself.
@@ -145,7 +145,7 @@ The same state answers a **value** the screen does not fully know, on the panel 
 
 - The title, or "Card sem título" (approve) without one, "Card sem título (posição 2)" (approve) when two or more on the panel have none, the width it has, the icon `CircleHelp` (`aria-hidden`) and the text **"Esta versão do sistema não mostra este card. Recarregue a página. O card continua salvo."** (approved by the user, 2026-12-24). No value and no loading.
 - Without a title the names read "Ações do card sem título", "Remover o card sem título?" and "Subir o card sem título", with the position too when there are two.
-- Its ⋯ menu has only "Remover". It moves in "Organizar cards" like the others.
+- Its ⋯ menu has only "Remover". It moves in "Editar" like the others.
 - `/painel/{id}` of such a card shows its title, the same text and "Voltar ao painel", never the form. The same happens when the card becomes one while it is being edited in another tab; the draft is kept, and the focus goes to that title.
 - Every save sends it back exactly as it was received. Removing it sends the cards without it and, for `kind: "unsupported"`, its id in `remove_unsupported`; without that id the API puts it back. "Card removido." shows only when the answer no longer has the card; otherwise the conflict dialog of `home.md`.
 

@@ -44,7 +44,7 @@ describe("cardsInPlace", () => {
     expect(placesOf(cards).map((place) => place.at(-1))).toEqual([3, 2, 2]);
   });
 
-  it("answers in reading order, whatever the stored order", () => {
+  it("answers in reading order without empty rows, whatever the stored order", () => {
     const cards = [
       titled("A", { grid: { x: 0, y: 4, w: 4, h: 2 } }),
       titled("B", { grid: { x: 6, y: 0, w: 4, h: 2 } }),
@@ -54,16 +54,24 @@ describe("cardsInPlace", () => {
     expect(placesOf(cards)).toEqual([
       ["D", 0, 0, 6, 3],
       ["B", 6, 0, 4, 2],
-      ["A", 0, 4, 4, 2],
-      ["C", 0, 6, 4, 2],
+      ["A", 0, 3, 4, 2],
+      ["C", 0, 5, 4, 2],
     ]);
   });
 
-  it("keeps the place of a card that this version doesn't know", () => {
+  it.each([
+    ["a chart", { ...anUnsupportedCard(1), kind: "chart" }, [8, 3]],
+    ["a number with an unknown function", { ...titled("A"), formula: { fn: "median", args: [ONE_SEASON] } }, [4, 2]],
+    ["a card of an unknown kind", anUnsupportedCard(1), [8, 2]],
+  ])("places %s with the smallest size of its kind", (_, card, size) => {
+    expect(placesOf([card as LayoutCard])[0].slice(3)).toEqual(size);
+  });
+
+  it("keeps the cells of a card that this version doesn't know", () => {
     const card = { ...anUnsupportedCard(9), grid: { x: 10, y: 1, w: 2, h: 11 } };
     expect(placesOf([titled("A"), card])).toEqual([
-      ["Vendas por mês", 10, 1, 2, 11],
-      ["A", 0, 12, 4, 2],
+      ["Vendas por mês", 10, 0, 2, 11],
+      ["A", 0, 11, 4, 2],
     ]);
   });
 });

@@ -29,6 +29,7 @@ import {
 import type { ReadyChart } from "../api/chart-types";
 import type { Catalog, Dashboard, Formula } from "../api/types";
 import {
+  CHOICE_FIELDS,
   choiceToReady,
   goneChoices,
   suggestedChartTitle,
@@ -98,16 +99,6 @@ function previewRefusal(error: unknown, place: "cards" | "format" | "formula"): 
   const last = error.field?.split("/").at(-1);
   return place === (last === "cards" || last === "format" ? last : "formula") ? error.message : null;
 }
-
-const CHOICE_FIELDS: Partial<Record<string, `choice.${keyof ChartChoice}`>> = {
-  chart: "choice.chart",
-  months: "choice.months",
-  period: "choice.period",
-  account_id: "choice.accountId",
-  category_id: "choice.categoryId",
-  product_id: "choice.productId",
-  harvest: "choice.harvestId",
-};
 
 function fieldOf(error: unknown) {
   return isInvalid(error) ? CHOICE_FIELDS[error.field?.split("/").at(-1) ?? ""] : undefined;

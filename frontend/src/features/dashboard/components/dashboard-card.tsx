@@ -1,4 +1,4 @@
-import { Ban, CalendarOff, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarOff, CircleHelp, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -17,13 +17,13 @@ import { isKnownHistory } from "../lib/known-chart";
 import { isKnownValue } from "../lib/known-value";
 import { hasPastValues, numberModel, showsHistory } from "../lib/number-model";
 import { editCardPath } from "../lib/paths";
-import { CARD, RETRY } from "../lib/texts";
+import { CARD, EDITOR, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
 import { StaleTime } from "./chart-lines";
 import { drawnMonths, HistoryLines, WholeHistory } from "./number-history";
-import { UnsupportedBody } from "./unsupported-card";
+import { STATE_ICON, STATE_TEXT, UnsupportedBody } from "./unsupported-card";
 
 const STATE_ICONS: Partial<Record<CardValue["state"], LucideIcon>> = {
   no_permission: Lock,
@@ -62,14 +62,14 @@ export function StateLines({
 }) {
   return (
     <>
-      <div data-card-item="" className="flex items-start gap-2">
-        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <p data-card-clamp="" className="lg:line-clamp-(--state-lines)">
+      <div data-card-item="" className="@container/state flex items-start gap-2">
+        <Icon aria-hidden="true" className={STATE_ICON} />
+        <p data-card-clamp="" className={STATE_TEXT}>
           {main}
         </p>
       </div>
       {help ? (
-        <p data-card-item="" className="pt-1 pl-6 text-muted-foreground">
+        <p data-card-item="" className="pt-1 pl-6 hyphens-auto text-muted-foreground wrap-anywhere">
           {help}
         </p>
       ) : null}
@@ -153,6 +153,7 @@ export type DashboardCardProps = {
   catalog?: Catalog;
   cards?: readonly LayoutCard[];
   loading?: boolean;
+  isIncomplete?: boolean;
   dimmed?: boolean;
   menu?: ReactNode;
   onRetry?: () => void;
@@ -168,6 +169,7 @@ export function DashboardCard({
   catalog,
   cards,
   loading = false,
+  isIncomplete = false,
   dimmed = false,
   menu,
   onRetry,
@@ -176,7 +178,7 @@ export function DashboardCard({
   place,
   history,
 }: DashboardCardProps) {
-  const shown: CardValue | null = loading
+  const shown: CardValue | null = loading || isIncomplete
     ? null
     : (value ?? {
         id: card.id,
@@ -236,7 +238,9 @@ export function DashboardCard({
           : undefined
       }
     >
-      {shown === null ? (
+      {isIncomplete ? (
+        <StateLines icon={CircleHelp} main={EDITOR.previewWaiting} />
+      ) : shown === null ? (
         <LoadingBody card={card} />
       ) : isUnsupported ? (
         <UnsupportedBody />
@@ -253,7 +257,7 @@ export function DashboardCard({
           </span>
         </p>
       ) : null}
-      {!isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
+      {!isIncomplete && !isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
         <Words card={card} value={value} catalog={catalog} cards={cards} />
       ) : null}
       {hasHistory && shown ? (

@@ -20,7 +20,7 @@ function linesFor(h: number): number {
   return h <= 2 ? 1 : 1 + (h - 2) * 3;
 }
 
-function placeStyle({ x, y, w, h }: Place): CSSProperties {
+export function placeStyle({ x, y, w, h }: Place): CSSProperties {
   return {
     "--col": `${x + 1} / span ${w}`,
     "--row": `${y + 1} / span ${h}`,
@@ -57,6 +57,7 @@ export function CardFrame({
   return (
     <section
       ref={ref}
+      data-card-id={id}
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
       data-narrow={place ? place.w < NARROW_WIDTH : undefined}
@@ -67,7 +68,7 @@ export function CardFrame({
         place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
       )}
     >
-      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0">
+      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
         <CardHeader>
           <h3
             id={titleId}
@@ -76,12 +77,17 @@ export function CardFrame({
             data-card-clamp=""
             className={cn(
               "rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "@max-[7rem]/card-header:col-span-full max-lg:group-has-data-[card-order]/card-header:col-span-full",
               place && "lg:line-clamp-2",
             )}
           >
             {title}
           </h3>
-          {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
+          {menu ? (
+            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-mb-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start max-lg:has-data-[card-order]:col-span-full max-lg:has-data-[card-order]:col-start-1 max-lg:has-data-[card-order]:row-start-2 max-lg:has-data-[card-order]:m-0 max-lg:has-data-[card-order]:justify-self-start">
+              {menu}
+            </CardAction>
+          ) : null}
         </CardHeader>
         <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "**:text-muted-foreground!")}>
           <div
@@ -94,9 +100,9 @@ export function CardFrame({
             {children}
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
-            <div className="flex shrink-0 flex-wrap items-center gap-x-3">
+            <div className="@container/action flex shrink-0 flex-wrap items-center gap-x-3">
               {action ? (
-                <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden">
+                <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden lg:@max-[7rem]/action:hidden">
                   {action}
                 </div>
               ) : null}

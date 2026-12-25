@@ -80,13 +80,13 @@ it("starts a second chart when the first takes more than 3 seconds, and never a 
   expect(askedIds(fake)).toEqual([cardId(1), cardId(2)]);
 });
 
-it("draws a chart that was loading when the member organized the cards and gave up", async () => {
+it("draws a chart that was loading when the member opened Editar and gave up", async () => {
   const fake = fakeDashboard([aCard(1), chart(2)]);
   const release = fake.hold("chart");
   const user = open();
   await waitFor(() => expect(askedIds(fake)).toEqual([cardId(2)]));
-  await user.click(screen.getByRole("button", { name: "Mais ações do painel" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Organizar cards" }));
+  await user.click(screen.getByRole("button", { name: "Editar" }));
+  expect(await findRegion("Gráfico 2")).toHaveTextContent("Carregando gráfico…");
   await user.click(await screen.findByRole("button", { name: "Cancelar" }));
   await findRegion("Gráfico 2");
   await act(async () => release());
