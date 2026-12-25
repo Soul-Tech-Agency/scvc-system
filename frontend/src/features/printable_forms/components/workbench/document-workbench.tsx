@@ -866,7 +866,7 @@ export function DocumentWorkbench({
     >
       {selectedCard}
       <Tabs value={designTab} onValueChange={(value) => setDesignTab(value as "style" | "panel")}>
-        <TabsList className="w-full">
+        <TabsList className="w-full max-md:h-auto">
           <TabsTrigger value="style" className="max-md:h-11">{EDITOR_TEXTS.tabStyle}</TabsTrigger>
           <TabsTrigger value="panel" className="max-md:h-11">{EDITOR_TEXTS.tabPanel}</TabsTrigger>
         </TabsList>
