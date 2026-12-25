@@ -196,9 +196,9 @@ pub async fn charge(
         (status = 400, description = "Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The credit card, the category, or a live purchase or charge of this card doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The credit card, the category, or a live purchase or charge of this card doesn't exist in the company, or is a payroll one and `payroll:read` is missing (`not_found`)", body = ErrorBody),
         (status = 409, description = "The card changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "More than what is left of the purchase (`card_refund_over_purchase`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "More than what is left of the purchase (`card_refund_over_purchase`), a date before the purchase (`invalid`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

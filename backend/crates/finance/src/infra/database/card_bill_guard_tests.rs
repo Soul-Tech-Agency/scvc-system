@@ -1258,7 +1258,14 @@ async fn the_refunds_table_goes_back_only_while_it_is_empty(pool: PgPool) {
         include_str!("../../../migrations/20261226100300_add_expense_refunds.down.sql");
     const UP: &str = include_str!("../../../migrations/20261226100300_add_expense_refunds.up.sql");
     let mut tx = started(&pool).await;
-    keep(&mut tx, DOWN.to_string() + UP).await;
+    let view = "SELECT pg_get_viewdef('finance.restricted_documents'::regclass)";
+    let before: String = sqlx::query_scalar(view).fetch_one(&mut *tx).await.unwrap();
+    keep(&mut tx, DOWN.to_string()).await;
+    let older: String = sqlx::query_scalar(view).fetch_one(&mut *tx).await.unwrap();
+    assert!(!older.contains("expense_refunds"), "{older}");
+    keep(&mut tx, UP.to_string()).await;
+    let after: String = sqlx::query_scalar(view).fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(after, before);
     keep(
         &mut tx,
         format!(

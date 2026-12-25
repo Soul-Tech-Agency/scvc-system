@@ -251,6 +251,7 @@ struct EntryViewRow {
     origin: Option<String>,
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
+    payroll: bool,
     refunded: i64,
 }
 
@@ -277,6 +278,7 @@ impl EntryViewRow {
                 .map(|kind| TransactionOrigin::new(&kind, self.origin_id, self.category_id))
                 .transpose()
                 .map_err(corrupt)?,
+            payroll: self.payroll,
             refunded: self.refunded,
             bills,
         })
@@ -398,8 +400,13 @@ macro_rules! select_bill_lines {
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
                 i.amount, s.title_id, s.id AS settlement_id,
-                EXISTS (SELECT 1 FROM finance.payroll_titles p
-                        WHERE p.company_id = $1 AND p.title_id = s.title_id) AS payroll,
+                (EXISTS (SELECT 1 FROM finance.payroll_titles p
+                         WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
+                 OR EXISTS (SELECT 1 FROM finance.categories c
+                            WHERE c.company_id = $1 AND c.is_payroll
+                              AND c.id IN (t.category_id, ft.category_id,
+                                           CASE f.origin WHEN 'category' THEN f.origin_id END)))
+                  AS payroll,
                 e.reversed_at IS NOT NULL AS reversed, b.due_on
          FROM finance.card_installments i
          JOIN finance.card_entries e ON e.id = i.entry_id
@@ -407,6 +414,9 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.transactions t ON t.id = e.transaction_id
          LEFT JOIN finance.settlements s ON t.origin = 'settlement' AND s.id = t.origin_id
          LEFT JOIN finance.titles title ON title.id = s.title_id
+         LEFT JOIN finance.expense_refunds f ON t.origin = 'card_refund' AND f.id = t.origin_id
+         LEFT JOIN finance.settlements fs ON f.origin = 'settlement' AND fs.id = f.origin_id
+         LEFT JOIN finance.transactions ft ON f.origin = 'transaction' AND ft.id = f.origin_id
          LEFT JOIN finance.card_carries r ON r.entry_id = e.id
          LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
@@ -748,6 +758,11 @@ impl CreditCardRepository for PgCreditCardRepository {
                array_agg(b.due_on ORDER BY i.number) AS due_dates,
                t.occurred_on, COALESCE(title.description, t.description) AS description,
                t.origin, t.origin_id, t.category_id,
+               (EXISTS (SELECT 1 FROM finance.payroll_titles p
+                        WHERE p.company_id = $1 AND p.title_id = title.id)
+                OR EXISTS (SELECT 1 FROM finance.categories c
+                           WHERE c.company_id = $1 AND c.id = t.category_id AND c.is_payroll))
+                 AS payroll,
                COALESCE((
                  SELECT SUM(r.amount) FROM finance.expense_refunds r
                  WHERE r.company_id = $1 AND r.reversed_at IS NULL
@@ -1287,22 +1302,23 @@ async fn check_unpaid(conn: &mut PgConnection, entry: &CardEntry) -> Result<(), 
 }
 
 /// A purchase or a charge with a live refund stays.
+pub(super) const IS_REFUNDED: &str = "SELECT EXISTS (
+       SELECT 1 FROM finance.transactions t
+       JOIN finance.expense_refunds r
+         ON r.company_id = t.company_id AND r.reversed_at IS NULL
+        AND r.origin = CASE t.origin WHEN 'settlement' THEN 'settlement' ELSE 'transaction' END
+        AND r.origin_id = CASE t.origin WHEN 'settlement' THEN t.origin_id ELSE t.id END
+       WHERE t.id = $1 AND t.company_id = $2)";
+
 async fn check_not_refunded(
     conn: &mut PgConnection,
     entry: &CardEntry,
 ) -> Result<(), RepositoryError> {
-    let refunded: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM finance.transactions t
-           JOIN finance.expense_refunds r ON r.company_id = t.company_id AND r.reversed_at IS NULL
-            AND (r.origin = 'settlement' AND t.origin = 'settlement' AND r.origin_id = t.origin_id
-                 OR r.origin = 'transaction' AND r.origin_id = t.id)
-           WHERE t.id = $1 AND t.company_id = $2)",
-    )
-    .bind(entry.transaction_id)
-    .bind(entry.company_id)
-    .fetch_one(&mut *conn)
-    .await?;
+    let refunded: bool = sqlx::query_scalar(IS_REFUNDED)
+        .bind(entry.transaction_id)
+        .bind(entry.company_id)
+        .fetch_one(&mut *conn)
+        .await?;
     if refunded {
         return Err(conflict("expense_refunds"));
     }
