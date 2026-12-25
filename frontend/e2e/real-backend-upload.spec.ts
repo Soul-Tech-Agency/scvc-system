@@ -84,7 +84,7 @@ function watch(page: Page): Seen {
       seen.opened.push({ status: response.status(), id: body.data?.id ?? "" });
     } else if (/\/(documents|attachments|replace|files)$/.test(path)) {
       const sent = request.postDataBuffer()?.toString("latin1") ?? "";
-      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('name="upload_id"'), name: /name="file_name"\r\n\r\n([^\r]*)/.exec(sent)?.[1] });
+      seen.targets.push({ path, status: response.status(), body: await response.text(), file: sent.includes('name="file"') || !sent.includes('upload_id"'), name: /name="file_name"\r\n\r\n([^\r]*)/.exec(sent)?.[1] });
     }
   });
   return seen;
