@@ -125,7 +125,7 @@ export function LinesPane({
       {lines.length === 0 ? (
         <PaneEmpty text={RECONCILIATION_TEXTS.nothingMissingInSystem} />
       ) : (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table
             aria-rowcount={virtual.enabled ? lines.length + 1 : undefined}
             className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap"
@@ -264,7 +264,7 @@ export function RowsPane({
       {rows.length === 0 ? (
         <PaneEmpty text={RECONCILIATION_TEXTS.nothingMissingInStatement} />
       ) : (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table
             aria-rowcount={virtual.enabled ? rows.length + 1 : undefined}
             className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap"
@@ -381,7 +381,7 @@ export function MatchBar({
         onClick={() => {
           if (!blocked) onMatch();
         }}
-        className="max-sm:h-11 max-sm:w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="max-sm:w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         <Link2 aria-hidden="true" data-icon="inline-start" />
         {RECONCILIATION_TEXTS.match}
@@ -441,7 +441,7 @@ export function MatchedSection({
         </CollapsibleTrigger>
       </h2>
       <CollapsibleContent>
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-col max-md:[&_td]:border-0">
             <caption className="sr-only">{RECONCILIATION_TEXTS.matchedTitle}</caption>
             <TableHeader>
