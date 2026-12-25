@@ -361,7 +361,7 @@ async fn categories(pool: &PgPool, s: &Ids) {
 }
 
 async fn accounts(pool: &PgPool, s: &Ids) {
-    for (id, name, kind, opening_balance, created_at, deleted_at) in [
+    for (id, name, kind, opening_balance, created_at, deleted_at, restored_at) in [
         (
             s.bank,
             "Banco do Brasil",
@@ -369,6 +369,7 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             1_000_000,
             "2026-03-01T12:10:00Z",
             None,
+            Some("2026-03-25T14:00:00Z"),
         ),
         (
             s.cash,
@@ -377,6 +378,7 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             -5_050,
             "2026-03-01T12:11:00Z",
             Some("2026-03-20T13:00:00Z"),
+            None,
         ),
     ] {
         exec(
@@ -384,8 +386,8 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.accounts
                    (id, company_id, name, kind, opening_balance, opening_on, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, '2026-03-01', $6, $7)",
+                    deleted_at, restored_at)
+                 VALUES ($1, $2, $3, $4, $5, '2026-03-01', $6, $7, $8)",
             )
             .bind(id)
             .bind(s.company)
@@ -393,7 +395,8 @@ async fn accounts(pool: &PgPool, s: &Ids) {
             .bind(kind)
             .bind(opening_balance)
             .bind(at(created_at))
-            .bind(deleted_at.map(at)),
+            .bind(deleted_at.map(at))
+            .bind(restored_at.map(at)),
         )
         .await;
     }
@@ -1748,7 +1751,7 @@ async fn scenario(pool: &PgPool) -> (Ids, Ids) {
 }
 
 const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da conta;Saldo inicial;\
-                               Data do saldo inicial;Criada em;Removida em";
+                               Data do saldo inicial;Criada em;Removida em;Restaurada em";
 const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
                                    Id da origem;Id da categoria;Id do plantio;Criado em;\
                                    Removido em";
@@ -2050,12 +2053,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
-                 01/03/2026 09:10;",
+                 01/03/2026 09:10;;25/03/2026 11:00",
                 s.bank
             ),
             format!(
                 "{};Caixa da balança;Caixa;;;;-50,50;01/03/2026;01/03/2026 09:11;\
-                 20/03/2026 10:00",
+                 20/03/2026 10:00;",
                 s.cash
             ),
         ],

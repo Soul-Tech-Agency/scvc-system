@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clearActiveCompanyId, endSharedSession, setActiveCompanyId } from "@/lib/active-company";
 import { ADDRESS_WAIT_LIMIT_MS, watchAddress } from "@/lib/address-settled";
-import { ApiError } from "@/lib/api/api-error";
+import { ApiError, networkError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import {
   HARNESS_COMPANY,
@@ -50,6 +50,41 @@ describe("a save answered after the form was left", () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(onUrlUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a save refused after the form was left", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearActiveCompanyId();
+  });
+
+  async function refuseAfterLeaving(refusal: ApiError, meanwhile: () => void) {
+    setActiveCompanyId(HARNESS_COMPANY.id);
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    let refuse = () => {};
+    const onSave = vi.fn(() => new Promise<void>((_resolve, reject) => (refuse = () => reject(refusal))));
+    const view = renderStepForm({ onSave, defaults: HARNESS_FILLED });
+    await dirtyAtReview();
+    await userEvent.click(submit());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    view.unmount();
+    meanwhile();
+    await act(async () => refuse());
+    return error;
+  }
+
+  it.each([
+    ["a refused field", new ApiError({ status: 422, code: "invalid", message: "Informe o nome.", field: "name" })],
+    ["no answer", networkError()],
+  ])("tells it once: %s", async (_name, refusal) => {
+    const error = await refuseAfterLeaving(refusal, () => {});
+    expect(error.mock.calls).toEqual([[refusal.message]]);
+  });
+
+  it("says nothing in another company", async () => {
+    const error = await refuseAfterLeaving(networkError(), () => setActiveCompanyId(HARNESS_OTHER_COMPANY.id));
+    expect(error).not.toHaveBeenCalled();
   });
 });
 

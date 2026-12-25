@@ -33,7 +33,7 @@ const ROUNDS = [
 
 type Row = { id: string; name: string; balance: number };
 
-async function setup(page: Page) {
+async function setup(page: Page, kind: "grain_merchant" | "farm" = "grain_merchant") {
   const request = page.context().request;
   const person = await registerViaApi(request, newPerson("retries"));
   await logInViaApi(request, person, person.email, "sign_up");
@@ -44,7 +44,7 @@ async function setup(page: Page) {
         async () => {
           const created = await request.post(`${API_URL}/companies`, {
             headers: { Origin: ORIGIN },
-            data: { name, document: randomCpf(), kind: "grain_merchant" },
+            data: { name, document: randomCpf(), kind },
           });
           if (created.status() === 201) id = ((await created.json()) as { data: Row }).data.id;
           return created.status();
@@ -373,7 +373,7 @@ test("the comprovante of a baixa whose answer was lost goes once, to the baixa s
         mimeType: "application/pdf",
         buffer: Buffer.from(`%PDF-1.4\n${randomUUID()}\n`),
       });
-    await expect(dialog.getByText("pix.pdf")).toBeVisible();
+    await expect(dialog.getByText("pix.pdf", { exact: true })).toBeVisible();
     return submit;
   };
   await open(page, `/financeiro/contas-a-pagar/${titleId}`);
@@ -689,4 +689,445 @@ test("a payment to an employee whose answer was lost is saved once, also after a
   await registerAsNew(page);
   await expect(page.getByText("Pagamento registrado.")).toBeVisible();
   expect(await count()).toEqual({ payments: 3, titles: 3 });
+});
+
+async function atLastStep(page: Page, submit: Locator) {
+  await expect(page.getByRole("button", { name: "Continuar" }).or(submit)).toBeVisible();
+  return submit.isVisible();
+}
+
+const nextStep = (page: Page) => page.getByRole("button", { name: "Continuar" }).click();
+
+type World = Awaited<ReturnType<typeof setup>>;
+
+const quantities = async (world: World) =>
+  (await world.read<{ quantity: number }[]>("/stock-balances?per_page=100")).map((row) => row.quantity);
+
+test("a movement whose answer was lost leaves the stock once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  const productId = await world.create("/products", {
+    name: "Diesel Reenvio",
+    category: "fuel",
+    subcategory: "diesel_s10",
+    unit: "liter",
+  });
+  await world.create("/movements", {
+    kind: "entry",
+    lines: [{ product_id: productId, quantity: 10_000_000, cost: 6_000_000 }],
+  });
+  const exits = async () => (await world.read<Row[]>("/movements?kind=exit&per_page=100")).length;
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/estoque/movimentos/novo");
+    await sendTwice(page, {
+      path: "/movements",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Registrar saída", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await page.getByRole("radio", { name: "Saída" }).click();
+        await nextStep(page);
+        await choose(page, page, "Produto", /^Diesel Reenvio/);
+        await page.getByRole("textbox", { name: "Quantidade" }).fill("1000");
+        return submit;
+      },
+    });
+    expect(await exits()).toBe(saved);
+    expect(await quantities(world)).toEqual([10_000_000 - 1_000_000 * saved]);
+  }
+  await registerAsNew(page);
+  await expect(page.getByText("Saída registrada.")).toBeVisible();
+  expect(await exits()).toBe(3);
+  expect(await quantities(world)).toEqual([7_000_000]);
+});
+
+test("a confirmed movement whose answer was lost leaves the partner's balance once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  await grainRecords(world, "producer");
+  const submit = page.getByRole("button", { name: "Registrar saída", exact: true });
+  const confirm = page.getByRole("button", { name: "Lançar assim" });
+  const fill = async () => {
+    if (await atLastStep(page, submit)) return;
+    await page.getByRole("radio", { name: "Saída" }).click();
+    await nextStep(page);
+    await choose(page, page, "Produto", /^Soja Reenvio/);
+    await choose(page, page, "De quem é o estoque", /^Parceiro do Grão/);
+    await choose(page, page, "Safra", /^Soja Reenvio 2026/);
+    await page.getByRole("textbox", { name: "Quantidade" }).fill("1000");
+  };
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/estoque/movimentos/novo");
+    await fill();
+    await submit.click();
+    await expect(confirm).toBeVisible();
+    const answers = await loseNextAnswer(page, "/movements");
+    await confirm.click();
+    await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
+    expect(answers).toEqual([201]);
+    if (reload) {
+      await page.reload();
+      await waitForHydration(page);
+      await fill();
+    }
+    await submit.click();
+    await expect(page.getByText(reload ? REUSED : ALREADY_SAVED)).toBeVisible();
+    expect(await quantities(world)).toEqual([-1_000_000 * saved]);
+  }
+});
+
+test("a manual ticket whose answer was lost enters the stock once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  await grainRecords(world, "producer");
+  const tickets = async () => (await world.read<Row[]>("/tickets?per_page=100")).length;
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/balanca/tickets/novo");
+    await sendTwice(page, {
+      path: "/manual-tickets",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Registrar ticket", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await page.getByRole("radio", { name: "Entrada" }).click();
+        await choose(page, page, "Produto", /^Soja Reenvio/);
+        await choose(page, page, "Produtor", /^Parceiro do Grão/);
+        await nextStep(page);
+        await page.getByRole("textbox", { name: "Peso bruto" }).fill("32500");
+        await page.getByRole("textbox", { name: "Tara" }).fill("14500");
+        await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
+        await nextStep(page);
+        await page.getByRole("radio", { name: "Pesado em outra balança" }).click();
+        await nextStep(page);
+        await expect(page.getByRole("heading", { level: 2, name: "Transporte e partes (opcional)" })).toBeVisible();
+        await nextStep(page);
+        return submit;
+      },
+    });
+    expect(await tickets()).toBe(saved);
+    await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([18_000_000 * saved]);
+  }
+  await registerAsNew(page);
+  await expect(page.getByText(/^Ticket manual .+ registrado\.$/).first()).toBeVisible();
+  expect(await tickets()).toBe(3);
+  await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([54_000_000]);
+});
+
+async function plantingRecords(world: World) {
+  const propertyId = await world.create("/properties", { name: "Fazenda Reenvio" });
+  const fieldId = await world.create("/fields", { name: "Talhão Reenvio", property_id: propertyId, area_m2: 2_420_000 });
+  const harvestId = await world.create("/harvests", {
+    name: "Soja Reenvio 2026",
+    crop: "soybean",
+    starts_on: "2026-01-01",
+    ends_on: "2027-12-31",
+  });
+  await world.create("/plantings", { field_id: fieldId, harvest_id: harvestId, planted_area_m2: 2_420_000 });
+}
+
+test("a field application whose answer was lost leaves the stock once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page, "farm");
+  await plantingRecords(world);
+  const productId = await world.create("/products", {
+    name: "Herbicida Reenvio",
+    category: "agrochemical",
+    subcategory: "herbicide",
+    unit: "liter",
+  });
+  await world.create("/movements", {
+    kind: "entry",
+    lines: [{ product_id: productId, quantity: 100_000, cost: 500_000 }],
+    occurred_at: "2026-01-02T12:00:00Z",
+  });
+  const applications = async () => (await world.read<Row[]>("/field-applications?per_page=100")).length;
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/lavoura/aplicacoes/nova");
+    await sendTwice(page, {
+      path: "/field-applications",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Registrar aplicação", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await choose(page, page, "Talhão", /^Talhão Reenvio/);
+        await nextStep(page);
+        await choose(page, page, "Produto do item 1", /^Herbicida Reenvio/);
+        await page.getByRole("textbox", { name: "Dose do item 1" }).fill("100");
+        await expect(page.getByRole("textbox", { name: "Quantidade usada do item 1" })).toHaveValue("10");
+        return submit;
+      },
+    });
+    expect(await applications()).toBe(saved);
+    await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([100_000 - 10_000 * saved]);
+  }
+  await registerAsNew(page);
+  await expect(page.getByText("Aplicação registrada.")).toBeVisible();
+  expect(await applications()).toBe(3);
+  await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([70_000]);
+});
+
+test("a harvest record whose answer was lost is saved once, also after a reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  const world = await setup(page, "farm");
+  await plantingRecords(world);
+  const records = async () => (await world.read<Row[]>("/harvest-records?per_page=100")).length;
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/lavoura/colheitas/nova");
+    await sendTwice(page, {
+      path: "/harvest-records",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Registrar colheita", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await choose(page, page, "Talhão", /^Talhão Reenvio/);
+        await nextStep(page);
+        await page.getByRole("textbox", { name: "Peso líquido" }).fill("18000");
+        await page.getByRole("textbox", { name: "Peso final" }).fill("17460");
+        return submit;
+      },
+    });
+    expect(await records()).toBe(saved);
+  }
+  await registerAsNew(page);
+  await expect(page.getByText("Colheita registrada.")).toBeVisible();
+  expect(await records()).toBe(3);
+  expect(await quantities(world)).toEqual([]);
+});
+
+async function shareholderRecords(page: Page, world: World) {
+  const records = await grainRecords(world, "customer");
+  const shareholderId = await world.create("/partners", {
+    name: "Sócio Reenvio",
+    phone: `+55${randomMobile()}`,
+    document: randomCpf(),
+    types: ["producer"],
+  });
+  const settings = await page.context().request.patch(`${API_URL}/finance/settings`, {
+    headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
+    data: { shareholder_ids: [shareholderId] },
+  });
+  expect(settings.status(), await settings.text()).toBe(200);
+  return { ...records, shareholderId };
+}
+
+test("a contract whose answer was lost is saved once, with one number and one commission, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  await grainRecords(world, "customer");
+  await world.create("/partners", {
+    name: "Corretor Reenvio",
+    phone: `+55${randomMobile()}`,
+    document: randomCpf(),
+    types: ["broker"],
+  });
+  const count = async () => {
+    const contracts = await world.read<{ number: string }[]>("/contracts?per_page=100");
+    return { contracts: contracts.length, numbers: new Set(contracts.map((row) => row.number)).size, titles: await world.titles() };
+  };
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/comercial/contratos/novo");
+    await sendTwice(page, {
+      path: "/contracts",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Cadastrar contrato", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await page.getByRole("radio", { name: "Venda" }).click();
+        await choose(page, page, "Comprador", /^Parceiro do Grão/);
+        await choose(page, page, "Produto", /^Soja Reenvio/);
+        await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("Soja Reenvio 2026");
+        await nextStep(page);
+        await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
+        await page.getByRole("textbox", { name: /^Preço por saca/ }).fill("130,00");
+        await nextStep(page);
+        await page.getByRole("radio", { name: "Sobre rodas" }).click();
+        await nextStep(page);
+        await expect(page.getByRole("heading", { level: 2, name: "Troca por insumos (opcional)" })).toBeVisible();
+        await nextStep(page);
+        await expect(page.getByRole("heading", { level: 2, name: "Entrega" })).toBeVisible();
+        await nextStep(page);
+        await page.getByRole("button", { name: "Corretor (opcional)" }).click();
+        await page.getByRole("combobox", { name: /^Corretor/ }).click();
+        await page.getByRole("option", { name: /^Corretor Reenvio/ }).click();
+        await page.getByRole("radio", { name: "Valor fixo" }).click();
+        await page.getByRole("textbox", { name: "Valor da comissão" }).fill("500,00");
+        await page.getByRole("textbox", { name: /Data de pagamento ao corretor/ }).fill("10/12/2026");
+        return submit;
+      },
+    });
+    expect(await count()).toEqual({ contracts: saved, numbers: saved, titles: saved });
+  }
+  await registerAsNew(page);
+  await expect(page.getByText(/^Contrato .+ cadastrado\.$/).first()).toBeVisible();
+  expect(await count()).toEqual({ contracts: 3, numbers: 3, titles: 3 });
+});
+
+test("a partner contract whose answer was lost is saved once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  await shareholderRecords(page, world);
+  const contracts = async () => (await world.read<Row[]>("/partner-contracts?per_page=100")).length;
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/comercial/contratos-de-socios/novo");
+    await sendTwice(page, {
+      path: "/partner-contracts",
+      reload,
+      fill: async () => {
+        await choose(page, page, "Vendedor (sócio)", /^Sócio Reenvio/);
+        await choose(page, page, "Comprador", /^Parceiro do Grão/);
+        await choose(page, page, "Produto", /^Soja Reenvio/);
+        await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("Soja Reenvio 2026");
+        await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
+        await page.getByRole("textbox", { name: "Preço por saca" }).fill("130,00");
+        await page.getByRole("textbox", { name: "De", exact: true }).fill("01/02/2026");
+        await page.getByRole("textbox", { name: "Até", exact: true }).fill("30/06/2027");
+        return page.getByRole("button", { name: "Cadastrar contrato de sócio", exact: true });
+      },
+    });
+    expect(await contracts()).toBe(saved);
+  }
+  await registerAsNew(page);
+  await expect(page.getByText(/^Contrato de sócio .+ cadastrado\.$/).first()).toBeVisible();
+  expect(await contracts()).toBe(3);
+});
+
+test("a service contract whose answer was lost is saved once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  await grainRecords(world, "customer");
+  const count = async () => ({
+    contracts: (await world.read<Row[]>("/service-contracts?per_page=100")).length,
+    categories: (await world.read<Row[]>("/categories?per_page=100")).filter((row) => /^Receita de (limpeza|secagem)$/.test(row.name)).length,
+  });
+  for (const { reload, saved } of ROUNDS) {
+    await open(page, "/comercial/contratos/servico/novo");
+    await sendTwice(page, {
+      path: "/service-contracts",
+      reload,
+      fill: async () => {
+        const submit = page.getByRole("button", { name: "Cadastrar contrato de serviço", exact: true });
+        if (await atLastStep(page, submit)) return submit;
+        await choose(page, page, "Cliente", /^Parceiro do Grão/);
+        await choose(page, page, "Produto", /^Soja Reenvio/);
+        await expect(page.getByRole("combobox", { name: "Safra" })).toContainText("Soja Reenvio 2026");
+        await nextStep(page);
+        await page.getByRole("checkbox", { name: "Limpeza" }).click();
+        await page.getByRole("radio", { name: "Por saca" }).click();
+        await page.getByRole("textbox", { name: /Preço da limpeza/ }).fill("1,50");
+        await nextStep(page);
+        await page.getByRole("radio", { name: /No dia da medição/ }).click();
+        await nextStep(page);
+        await expect(page.getByRole("heading", { level: 2, name: /^Estimativa e observações/ })).toBeVisible();
+        await nextStep(page);
+        return submit;
+      },
+    });
+    expect(await count()).toEqual({ contracts: saved, categories: 2 });
+  }
+  await registerAsNew(page);
+  await expect(page.getByText(/^Contrato de serviço .+ cadastrado\.$/).first()).toBeVisible();
+  expect(await count()).toEqual({ contracts: 3, categories: 2 });
+});
+
+test("a reference price whose answer was lost is saved once, also after a newer one and a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  const { shareholderId, productId, harvestId } = await shareholderRecords(page, world);
+  await world.create("/movements", {
+    kind: "exit",
+    confirm_negative_balance: true,
+    lines: [{ product_id: productId, owner_id: shareholderId, harvest_id: harvestId, quantity: 6_000_000 }],
+  });
+  type Price = { price_per_sack: number; set_at: string } | null;
+  const current = async (): Promise<Price> =>
+    (
+      await world.read<{ shareholder_owes: { grain_debts: { items: { reference_price: Price }[] } } }>(
+        `/shareholder-positions/${shareholderId}`,
+      )
+    ).shareholder_owes.grain_debts.items[0]?.reference_price ?? null;
+  const submit = page.getByRole("button", { name: "Salvar preço" });
+  const fill = async (price: string) => {
+    await page.getByRole("button", { name: /preço de referência do Soja Reenvio$/ }).click();
+    await page.getByRole("textbox", { name: "Preço de referência" }).fill(price);
+  };
+  await open(page, `/financeiro/posicao-de-socios/${shareholderId}`);
+  await fill("60,00");
+  const answers = await loseNextAnswer(page, "/shareholder-reference-prices");
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
+  expect(answers).toEqual([201]);
+
+  await world.create("/shareholder-reference-prices", {
+    partner_id: shareholderId,
+    product_id: productId,
+    price_per_sack: 7_000,
+  });
+  const newest = await current();
+  expect(newest?.price_per_sack).toBe(7_000);
+  await page.reload();
+  await waitForHydration(page);
+  await fill("60,00");
+  await submit.click();
+  await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
+  await expect(page.getByText(/^Preço atual: R\$\s70,00\/sc/)).toBeVisible();
+  expect(await current()).toEqual(newest);
+
+  await registerAsNew(page);
+  await expect(page.getByText("Preço de referência salvo.")).toBeVisible();
+  expect((await current())?.price_per_sack).toBe(6_000);
+});
+
+test("a partner whose answer was lost is saved once, also after a reload", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await setup(page);
+  const partners = async () => (await world.read<Row[]>("/partners?per_page=100")).length;
+  const goOn = page.getByRole("alertdialog").getByRole("button", { name: "Continuar" });
+  const submit = page.getByRole("button", { name: "Cadastrar parceiro", exact: true });
+  const fill = async (name: string) => {
+    await page.getByRole("textbox", { name: "Nome" }).fill(name);
+    await page.getByRole("radio", { name: "Pessoa física" }).click();
+    await page.getByRole("checkbox", { name: "Cliente" }).click();
+    return submit;
+  };
+  await open(page, "/parceiros/novo");
+  await sendTwice(page, { path: "/partners", reload: false, fill: () => fill("Maria Reenvio") });
+  expect(await partners()).toBe(1);
+
+  await open(page, "/parceiros/novo");
+  await fill("José Reenvio");
+  const answers = await loseNextAnswer(page, "/partners");
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
+  expect(answers).toEqual([201]);
+  await page.reload();
+  await waitForHydration(page);
+  await fill("José Reenvio");
+  await submit.click();
+  await goOn.click();
+  await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
+  expect(await partners()).toBe(2);
+  await registerAsNew(page);
+  await goOn.click();
+  await expect(page.getByText("Parceiro cadastrado.")).toBeVisible();
+  expect(await partners()).toBe(3);
+});
+
+test("a new employee whose person's answer was lost is registered once, with one person", async ({ page }) => {
+  test.setTimeout(120_000);
+  const world = await setup(page);
+  const submit = page.getByRole("button", { name: "Cadastrar funcionário", exact: true });
+  await open(page, "/funcionarios/novo");
+  await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(randomCpf());
+  await page.getByRole("textbox", { name: "Nome" }).fill("José Reenvio");
+  await nextStep(page);
+  await page.getByRole("radio", { name: /^Diarista/ }).click();
+  await page.getByRole("textbox", { name: "Função" }).fill("Operador");
+  const answers = await loseNextAnswer(page, "/partners");
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
+  expect(answers).toEqual([201]);
+  await submit.click();
+  await expect(page.getByText("Funcionário cadastrado.")).toBeVisible();
+  expect((await world.read<Row[]>("/partners?per_page=100")).length).toBe(1);
+  expect((await world.read<Row[]>("/employees?status=all&per_page=100")).length).toBe(1);
 });

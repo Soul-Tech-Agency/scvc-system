@@ -4,12 +4,13 @@ import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUser } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -32,7 +33,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -40,8 +43,11 @@ import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
+  REGISTER_PARTNER_CONTRACT_PATH,
   useEligibleSellers,
   useNextPartnerContractNumber,
   usePartnerContract,
@@ -128,6 +134,7 @@ const API_ERRORS: ApiErrorOptions<PartnerContractFormInput> = {
     product_not_grain: "product",
     harvest_crop_mismatch: "harvest",
     conflict: "none",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -529,9 +536,14 @@ export function prefillOf(search: URLSearchParams): Partial<PartnerContractFormI
 type FormShellProps = { contract: PartnerContract | null; sellers: readonly SellerOption[]; prefill?: Partial<PartnerContractFormInput> };
 
 function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellProps) {
-  const router = useRouter();
+  const router = useFormRouter();
   const editing = contract !== null;
   const register = useRegisterPartnerContract();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PARTNER_CONTRACT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canReadContracts = useCan("partner_contract:read");
+  const leavePath = canReadContracts ? PARTNER_CONTRACTS_PATH : "/";
   const update = useUpdatePartnerContract(contract?.id ?? "");
   const [announcement, setAnnouncement] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -540,7 +552,7 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
     defaultValues: defaultsOf(contract, prefill),
   });
   const queryClient = useQueryClient();
-  const back = () => router.push(contract ? partnerContractPath(contract.id) : PARTNER_CONTRACTS_PATH);
+  const back = () => router.push(contract ? partnerContractPath(contract.id) : leavePath);
 
   const onSubmit = async (valid: PartnerContractFormValues) => {
     setConflict(false);
@@ -552,7 +564,8 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
         router.push(partnerContractPath(contract.id));
         return;
       }
-      const created = await register.mutateAsync({
+      const { contract: created, alreadySaved } = await register.mutateAsync({
+        answerLost: answerLost.current,
         ...(valid.number && valid.number !== valid.numberSuggestion ? { number: valid.number } : {}),
         seller_id: valid.seller_id,
         buyer_id: valid.buyer_id,
@@ -564,9 +577,13 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
         delivery_until: valid.delivery_until,
         ...(valid.notes ? { notes: valid.notes } : {}),
       });
-      notify.success(PARTNER_FORM_TEXTS.done(created.number));
-      router.push(partnerContractPath(created.id));
+      outcome.saved(alreadySaved, PARTNER_FORM_TEXTS.done(created.number));
+      const activeCompanyId = getActiveCompanyId();
+      const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+      router.push(canReadContracts && !companyChanged ? partnerContractPath(created.id) : leavePath);
     } catch (error) {
+      if (!contract && outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.status === 409 && error.code === "conflict") setConflict(true);
       throw error;
     }
@@ -592,6 +609,14 @@ function PartnerContractFormBody({ contract, sellers, prefill = {} }: FormShellP
           </AlertDescription>
         </Alert>
       ) : null}
+      <EarlierRecordActions
+        href={canReadContracts ? PARTNER_CONTRACTS_PATH : undefined}
+        label="Ver contratos de sócios"
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       <PartnerContractFields form={form} contract={contract} sellers={sellers} announce={setAnnouncement} />
       <FormActions
         submitLabel={editing ? PARTNER_FORM_TEXTS.save : PARTNER_FORM_TEXTS.submit}
@@ -622,7 +647,8 @@ function NoShareholders() {
 
 export function PartnerContractNewPage() {
   const canCreate = useCan("partner_contract:create");
-  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const company = useActiveCompany()?.company;
+  const isFarm = company?.kind === "farm";
   const search = useSearchParams();
   const sellers = useSellerOptions(canCreate && !isFarm);
   if (isFarm) return <NotAvailableState />;
@@ -644,7 +670,7 @@ export function PartnerContractNewPage() {
       ) : sellers.options.length === 0 ? (
         <NoShareholders />
       ) : (
-        <PartnerContractFormBody contract={null} sellers={sellers.options} prefill={prefill} />
+        <PartnerContractFormBody key={company?.id} contract={null} sellers={sellers.options} prefill={prefill} />
       )}
     </div>
   );

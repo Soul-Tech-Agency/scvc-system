@@ -511,6 +511,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const canReadProducts = useCan("product:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
+  const canReadPurchases = useCan("input_purchase:read");
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -730,7 +731,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           </Alert>
         ) : null}
         <EarlierRecordActions
-          href={OPERATION_PATHS.inputPurchases}
+          href={canReadPurchases ? OPERATION_PATHS.inputPurchases : undefined}
           label="Ver compras de insumos"
           onRegisterAsNew={() => {
             renewKey();

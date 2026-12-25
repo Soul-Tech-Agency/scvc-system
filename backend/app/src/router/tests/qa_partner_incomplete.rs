@@ -280,7 +280,7 @@ async fn an_incomplete_partner_is_listed_and_exported_only_in_its_company(pool: 
 
 /// The DBA's statement on the merged head, after the app ran every workspace migration
 /// from an empty database: every party version is applied and successful, and the last
-/// one is #139's re-sync. Printed with `--nocapture` for the report.
+/// one is the registers' idempotency keys. Printed with `--nocapture` for the report.
 #[sqlx::test]
 async fn the_merged_head_applies_every_party_migration(pool: PgPool) {
     let api = Running::start(pool).await;
@@ -292,7 +292,7 @@ async fn the_merged_head_applies_every_party_migration(pool: PgPool) {
             .unwrap();
 
     eprintln!("party._sqlx_migrations ({} rows): {rows:?}", rows.len());
-    assert_eq!(rows.first(), Some(&(20261216100000, true)), "{rows:?}");
+    assert_eq!(rows.first(), Some(&(20261225140000, true)), "{rows:?}");
     assert!(rows.iter().all(|(_, success)| *success), "{rows:?}");
     let in_binary: Vec<i64> = party_migrations();
     let applied: Vec<i64> = rows.iter().map(|(version, _)| *version).collect();

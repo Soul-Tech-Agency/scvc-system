@@ -189,6 +189,26 @@ impl SharingRepository for FakeFinance {
             .collect())
     }
 
+    async fn live_offers_of_account(
+        &self,
+        account_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Vec<AccountOffer>, RepositoryError> {
+        let mut offers: Vec<AccountOffer> = self
+            .state()
+            .account_offers
+            .iter()
+            .filter(|offer| {
+                offer.account_company_id() == account_company_id
+                    && offer.account_id() == account_id
+                    && !offer.is_withdrawn()
+            })
+            .copied()
+            .collect();
+        offers.sort_by_key(|offer| (offer.link_id(), offer.id()));
+        Ok(offers)
+    }
+
     async fn offer_state(
         &self,
         offered_to_company_id: Uuid,

@@ -144,7 +144,7 @@ mod tests {
         let action = application_action(&world.owner(), "register", None, &application);
         world
             .store
-            .register(&application, &action, &[])
+            .register(&application, &action, &[], None)
             .await
             .unwrap();
         application

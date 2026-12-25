@@ -327,6 +327,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const update = useUpdateFreight(current?.id ?? "");
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
+  const canReadFreights = useCan("freight:read");
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
     ...ticketQueryOptions(current?.ticket_id ?? ""),
@@ -625,7 +626,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
         )
       ) : null}
       <EarlierRecordActions
-        href={OPERATION_PATHS.freights}
+        href={canReadFreights ? OPERATION_PATHS.freights : undefined}
         label="Ver fretes"
         onRegisterAsNew={() => {
           renewKey();

@@ -14,6 +14,7 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, require_write, sha256_hex};
+use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::enterprise::entities::document::NewDocument;
 use crate::enterprise::entities::run::Run;
@@ -38,6 +39,18 @@ async fn attachable_run(
         .find(actor.company_id(), run_id)
         .await?
         .ok_or(UseCaseError::NotFound("payroll_run"))
+}
+
+async fn attached(
+    document_repository: &dyn DocumentRepository,
+    run: &Run,
+    sha256: &str,
+) -> Result<Option<(RunDocument, Document)>, UseCaseError> {
+    Ok(document_repository
+        .run_documents(run.company_id(), run.id())
+        .await?
+        .into_iter()
+        .find(|(_, document)| document.sha256() == sha256 && document.purged_at().is_none()))
 }
 
 fn check_report(bytes: &[u8]) -> Result<MediaType, DomainError> {

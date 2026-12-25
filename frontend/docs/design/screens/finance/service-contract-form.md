@@ -244,7 +244,18 @@ The first service contract a company ever registers also makes two ordinary cate
 | 409 `conflict` | the `Alert` of "A stale form" |
 | 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message; the pickers are refreshed |
 | 404 on a register or update that names other records | `Alert` at the top with the API's message and the pickers refreshed (section 9) |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver contratos de serviço", in another tab (only with `service_contract:read`), and the button "Registrar outro"; what was typed stays |
 | Read-only (only `service_contract:read`, or closed) | the fields as `LabeledValue`s, the `Alert` of 6.3 ("Você pode ver estes dados, mas não pode alterá-los.") or the closed one, and "Voltar" |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/service-contracts`. It is stored apart from the draft of the steps; both stay after a lost answer.
+- After a lost answer or an earlier record the service contracts are read again.
+- Who can't read them gets no link, and goes to the home (`/`) instead of the list or the contract.
 
 ## Responsive
 
@@ -257,6 +268,7 @@ The first service contract a company ever registers also makes two ordinary cate
 - The example line is plain text in a polite region, updated at most once per second, never announced at every key.
 - The payment sentence is `role="status"`. The waiver line is a static `Alert` (no live region): it changes only with the product and the period's end.
 - Locked parts are text, not disabled inputs; each states why. Focus: the first field on new, the title on edit; after an error, the first invalid field.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver contratos de serviço" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

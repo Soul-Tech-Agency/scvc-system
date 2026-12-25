@@ -189,7 +189,7 @@ describe("duplicate-name confirmation", { timeout: 20_000 }, () => {
     expect(bodies).toHaveLength(0);
   });
 
-  it("sends the request again when 'Continuar' failed and the same form is resubmitted", async () => {
+  it("asks and sends again when 'Continuar' was refused and the same form is resubmitted", async () => {
     vi.spyOn(toast, "warning").mockImplementation(() => 1);
     vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveSearch([aPartner({ id: "p9" })]);
@@ -198,7 +198,7 @@ describe("duplicate-name confirmation", { timeout: 20_000 }, () => {
       http.post("/partners", ({ response }) => {
         calls += 1;
         return calls === 1
-          ? response(500).json({ error: { code: "internal", message: "Falha." } })
+          ? response(422).json({ error: { code: "invalid", message: "Falha." } })
           : response(201).json({ data: anIncompletePartner() });
       }),
     );

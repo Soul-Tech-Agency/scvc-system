@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -161,6 +162,16 @@ pub trait MovementRepository: Send + Sync {
         inbox: Option<&InboxEntry>,
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError>;
+
+    /// `register` of one movement, claiming the attempt first.
+    async fn register_attempt(
+        &self,
+        movement: &Movement,
+        attempt: &Attempt,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     /// ADR 0031 D4: the batch route's registration, in one transaction that
     /// waits at most `lock_timeout` for each lock and `deadline` for the work

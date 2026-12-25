@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::*;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
+use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
@@ -163,7 +164,11 @@ async fn api(pool: &PgPool) -> Api {
             plantings.clone(),
             purchase_requests.clone(),
             storage.clone(),
-        ),
+        )
+        .merge(sharing_router(
+            pool.clone(),
+            Arc::new(FakeOwnerDirectory::default()),
+        )),
         shareholders: shareholder_router(
             pool.clone(),
             partners.clone(),
@@ -2071,6 +2076,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/close")
                 && !path.ends_with("/cancel")
                 && !path.ends_with("/reopen")
+                && !path.ends_with("/restore")
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
@@ -2154,6 +2160,10 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/input-purchases",
                     "/fixations",
                     "/freights",
+                    "/contracts",
+                    "/partner-contracts",
+                    "/service-contracts",
+                    "/shareholder-reference-prices",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2180,7 +2190,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 171);
+    assert_eq!(total, 173);
 }
 
 impl Api {
@@ -7913,6 +7923,9 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
 
 #[path = "card_account_qa_tests.rs"]
 mod card_account_qa;
+
+#[path = "removed_account_tests.rs"]
+mod removed_accounts;
 
 #[path = "card_tests.rs"]
 mod card;

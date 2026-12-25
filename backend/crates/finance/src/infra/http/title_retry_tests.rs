@@ -14,7 +14,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{NotChargedPreviewKey, not_charged_router, router};
+use super::{
+    NotChargedPreviewKey, not_charged_router, router, service_contracts_router, shareholder_router,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -79,6 +81,30 @@ impl Http {
             kit.ports.purchase_requests.clone(),
             kit.storage.clone(),
         )
+        .merge(service_contracts_router(
+            pool.clone(),
+            kit.ports.partners.clone(),
+            kit.ports.products.clone(),
+            kit.ports.harvests.clone(),
+            kit.ports.tickets.clone(),
+            kit.ports.stock.clone(),
+            kit.ports.members.clone(),
+            kit.ports.plantings.clone(),
+            kit.ports.purchase_requests.clone(),
+            kit.storage.clone(),
+        ))
+        .merge(shareholder_router(
+            pool.clone(),
+            kit.ports.partners.clone(),
+            kit.ports.products.clone(),
+            kit.ports.harvests.clone(),
+            kit.ports.tickets.clone(),
+            kit.ports.stock.clone(),
+            kit.ports.members.clone(),
+            kit.ports.plantings.clone(),
+            kit.ports.purchase_requests.clone(),
+            kit.storage.clone(),
+        ))
         .merge(not_charged_router(
             pool.clone(),
             kit.ports.partners.clone(),

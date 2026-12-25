@@ -34,24 +34,31 @@ impl PgCompanyStockRepository {
 #[async_trait]
 impl CompanyStockRepository for PgCompanyStockRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyStockCounts, RepositoryError> {
-        let (products, harvests, balances, movements): (i64, i64, i64, i64) =
-            sqlx::query_as(concat!(
-                "SELECT
+        let (products, harvests, balances, movements, write_idempotency): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(concat!(
+            "SELECT
                    (SELECT count(*) FROM inventory.products WHERE company_id = $1),
                    (SELECT count(*) FROM inventory.harvests WHERE company_id = $1),
                    (SELECT count(*) FROM inventory.stock_balances WHERE company_id = $1),
                    (SELECT count(*) FROM inventory.movements m WHERE ",
-                own_movements!(),
-                ")"
-            ))
-            .bind(company_id)
-            .fetch_one(&self.pool)
-            .await?;
+            own_movements!(),
+            "),
+                   (SELECT count(*) FROM inventory.write_idempotency WHERE company_id = $1)"
+        ))
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyStockCounts {
             products,
             harvests,
             balances,
             movements,
+            write_idempotency,
         })
     }
 
@@ -79,30 +86,39 @@ impl CompanyStockRepository for PgCompanyStockRepository {
         .bind(company_id)
         .execute(&mut *tx)
         .await?;
-        let (products, harvests, balances, movements): (i64, i64, i64, i64) =
-            sqlx::query_as(concat!(
-                "WITH actions AS (
+        let (products, harvests, balances, movements, write_idempotency): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(concat!(
+            "WITH actions AS (
                         DELETE FROM inventory.grain_debt_actions WHERE company_id = $1),
                       movements AS (DELETE FROM inventory.movements m WHERE ",
-                own_movements!(),
-                " RETURNING 1),
+            own_movements!(),
+            " RETURNING 1),
                       balances AS (
                         DELETE FROM inventory.stock_balances WHERE company_id = $1 RETURNING 1),
                       harvests AS (
                         DELETE FROM inventory.harvests WHERE company_id = $1 RETURNING 1),
                       products AS (
-                        DELETE FROM inventory.products WHERE company_id = $1 RETURNING 1)
+                        DELETE FROM inventory.products WHERE company_id = $1 RETURNING 1),
+                      keys AS (
+                        DELETE FROM inventory.write_idempotency WHERE company_id = $1 RETURNING 1)
                  SELECT (SELECT count(*) FROM products), (SELECT count(*) FROM harvests),
-                        (SELECT count(*) FROM balances), (SELECT count(*) FROM movements)"
-            ))
-            .bind(company_id)
-            .fetch_one(&mut *tx)
-            .await?;
+                        (SELECT count(*) FROM balances), (SELECT count(*) FROM movements),
+                        (SELECT count(*) FROM keys)"
+        ))
+        .bind(company_id)
+        .fetch_one(&mut *tx)
+        .await?;
         let counts = CompanyStockCounts {
             products,
             harvests,
             balances,
             movements,
+            write_idempotency,
         };
         outbox::enqueue(&mut tx, &record(&counts), &[]).await?;
         tx.commit().await?;
@@ -221,6 +237,7 @@ mod tests {
                 harvests: 1,
                 balances: 1,
                 movements: 1,
+                write_idempotency: 0,
             }
         );
         assert_eq!(first, Some(counts));

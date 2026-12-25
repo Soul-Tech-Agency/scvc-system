@@ -298,7 +298,7 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     .unwrap();
     let record = harvest_record(&s, 30_000_500, 28_500_000);
     PgHarvestRecordRepository::new(pool.clone())
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
 
@@ -377,7 +377,7 @@ async fn colheitas_are_listed_summed_versioned_purged_and_keep_their_plantio_in_
     let mut removed = harvest_record(&s, 1_000, 1_000);
     for record in [&first, &second, &removed] {
         records
-            .register(record, &action(s.company_id, record.id()))
+            .register(record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -477,7 +477,7 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
     let records = PgHarvestRecordRepository::new(pool.clone());
     let kept = harvest_record(&s, 1_000, 900);
     records
-        .register(&kept, &action(s.company_id, kept.id()))
+        .register(&kept, &action(s.company_id, kept.id()), None)
         .await
         .unwrap();
     sqlx::query("UPDATE farming.plantings SET deleted_at = now() WHERE id = $1")
@@ -489,7 +489,7 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
 
     assert!(matches!(
         records
-            .register(&late, &action(s.company_id, late.id()))
+            .register(&late, &action(s.company_id, late.id()), None)
             .await,
         Err(RepositoryError::Conflict(what)) if what == "plantings_active"
     ));
@@ -592,7 +592,7 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
         &on("2026-03-13", "XT-1"),
     ] {
         records
-            .register(record, &action(s.company_id, record.id()))
+            .register(record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -648,7 +648,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
         })
         .unwrap();
         records
-            .register(&record, &action(s.company_id, record.id()))
+            .register(&record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -670,7 +670,7 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
     let records = PgHarvestRecordRepository::new(pool.clone());
     let record = harvest_record(&s, 1_000, 900);
     records
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
     let down =

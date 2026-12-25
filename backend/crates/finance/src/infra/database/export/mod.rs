@@ -303,6 +303,7 @@ struct AccountRow {
     opening_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    restored_at: Option<DateTime<Utc>>,
 }
 
 async fn accounts(
@@ -320,11 +321,12 @@ async fn accounts(
         "Data do saldo inicial",
         "Criada em",
         "Removida em",
+        "Restaurada em",
     ]);
     each_row(
         conn,
         "SELECT a.id, a.name, a.kind, b.bank_code, b.branch, b.number, a.opening_balance,
-                a.opening_on, a.created_at, a.deleted_at
+                a.opening_on, a.created_at, a.deleted_at, a.restored_at
          FROM finance.accounts a
          LEFT JOIN finance.bank_accounts b ON b.account_id = a.id
          WHERE a.company_id = $1 AND a.id > $2
@@ -346,6 +348,7 @@ async fn accounts(
                 CsvField::date(row.opening_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                row.restored_at.map(CsvField::date_time).unwrap_or_default(),
             ]);
             Ok(())
         },
