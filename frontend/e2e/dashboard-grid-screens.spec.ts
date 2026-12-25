@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
 import {
@@ -569,6 +569,7 @@ test.describe("the gallery of Editar (G5)", () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
 
   const NEW = "A receber em aberto";
+  const showTop = (list: Locator) => list.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 110));
   const openGallery = async (page: Page) => {
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
     const gallery = page.getByRole("complementary", { name: "Adicionar" });
@@ -587,7 +588,9 @@ test.describe("the gallery of Editar (G5)", () => {
         await soundAt(page, width);
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
         expect(await wcagViolations(page)).toEqual([]);
+        await showTop(gallery);
         await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-gallery.png`) });
+        await expect(page.locator("[data-grid] p[data-card-item]").filter({ hasText: /^…/ })).toHaveCount(0);
 
         const item = (await gallery.getByRole("button", { name: new RegExp(`^${NEW}`) }).boundingBox())!;
         const grid = (await page.locator("[data-grid]").boundingBox())!;
@@ -666,10 +669,12 @@ test.describe("the gallery of Editar (G5)", () => {
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       };
       await expectRoom("Adicionar");
+      await showTop(gallery);
       await page.screenshot({ path: info.outputPath(`${width}-text-200-gallery.png`) });
       await gallery.getByRole("button", { name: /^Estoque/ }).click();
       await expect(page.getByRole("combobox", { name: "Produto" })).toBeFocused();
       await expectRoom("Detalhes do número");
+      await showTop(page.getByRole("complementary", { name: "Detalhes do número" }));
       await page.screenshot({ path: info.outputPath(`${width}-text-200-panel.png`) });
     });
   }

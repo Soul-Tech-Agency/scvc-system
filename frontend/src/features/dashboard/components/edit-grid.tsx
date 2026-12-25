@@ -55,6 +55,7 @@ const ORDER_BUTTONS = [
   { direction: "up", Icon: ChevronUp },
   { direction: "down", Icon: ChevronDown },
 ] as const;
+type Removal = { card: LayoutCard; cards: readonly LayoutCard[]; open: boolean; focusId: string | null };
 const SIZE_STEPS = ["left", "right", "up", "down"] as const;
 const KEYS: Partial<Record<string, Direction>> = {
   ArrowLeft: "left",
@@ -110,9 +111,8 @@ export function EditGrid({
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [isChecked, setIsChecked] = useState(false);
   const [addedId, setAddedId] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<{ card: LayoutCard; cards: readonly LayoutCard[]; open: boolean } | null>(null);
+  const [removing, setRemoving] = useState<Removal | null>(null);
   const movesFocus = useRef(false);
-  const afterRemoval = useRef<string | null>(null);
   const isWide = useWideGrid();
   const findCard = (cardId: string | null) =>
     document.getElementById(isWide ? handleId(cardId ?? "") : menuId(cardId ?? "")) ?? document.getElementById(ADD_ID);
@@ -257,27 +257,34 @@ export function EditGrid({
     announce(card.id);
     const isAtEnd = target === (direction === "up" ? 0 : ids.length - 1);
     const pressed = isAtEnd ? (direction === "up" ? "down" : "up") : direction;
-    focusNext(() => document.querySelector<HTMLElement>(`[data-card-order="${card.id}:${pressed}"]`));
+    focusNext(() => {
+      const button = document.querySelector<HTMLElement>(`[data-card-order="${card.id}:${pressed}"]`);
+      button?.closest("section")?.scrollIntoView({ block: "nearest" });
+      return button;
+    });
   };
 
   const removeCard = (card: LayoutCard) => {
-    afterRemoval.current = placed[placed.findIndex(({ id }) => id === card.id) + 1]?.id ?? null;
+    const next = placed[placed.findIndex(({ id }) => id === card.id) + 1]?.id ?? null;
     change({ type: "remove", id: card.id });
     announce(card.id);
     if (openedId === card.id) setOpenedId(null);
+    return next;
+  };
+
+  const asksBeforeRemoving = (card: LayoutCard) => {
+    if (!(refills && ordered.length === 1) && cardsUsing(card.id, ordered).length === 0) return false;
+    setRemoving({ card, cards: ordered, open: true, focusId: card.id });
+    return true;
   };
 
   const askToRemove = (card: LayoutCard) => {
     movesFocus.current = true;
     setPanel(null);
     change({ type: "drop" });
-    if ((refills && ordered.length === 1) || cardsUsing(card.id, ordered).length > 0) {
-      afterRemoval.current = card.id;
-      setRemoving({ card, cards: ordered, open: true });
-      return;
-    }
-    removeCard(card);
-    focusNext(() => findCard(afterRemoval.current));
+    if (asksBeforeRemoving(card)) return;
+    const next = removeCard(card);
+    focusNext(() => findCard(next));
   };
 
   const save = () => {
@@ -505,8 +512,8 @@ export function EditGrid({
             stored.some(({ id }) => id === openedCard.id)
               ? undefined
               : () => {
-                  change({ type: "remove", id: openedCard.id });
-                  announce(openedCard.id);
+                  if (asksBeforeRemoving(openedCard)) return;
+                  removeCard(openedCard);
                   closePanel(openedCard.id);
                 }
           }
@@ -603,14 +610,14 @@ export function EditGrid({
       ) : null}
       <div className="@container/edit">
         <div
-          className="flex flex-col gap-4 @min-[44rem]/edit:flex-row-reverse @min-[44rem]/edit:items-start"
+          className="flex flex-col gap-4 @min-[53rem]/edit:flex-row-reverse @min-[53rem]/edit:items-start"
           {...dragProps}
         >
           {asideContent ? (
             <aside
               id={ASIDE_ID}
               aria-label={openedCard ? EDIT_GRID.details : EDIT_GRID.add}
-              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-4 @min-[44rem]/edit:sticky @min-[44rem]/edit:top-20 @min-[44rem]/edit:max-h-[calc(100dvh-6rem)] @min-[44rem]/edit:w-64 @min-[44rem]/edit:shrink-0"
+              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-4 @min-[53rem]/edit:sticky @min-[53rem]/edit:top-20 @min-[53rem]/edit:max-h-[calc(100dvh-6rem)] @min-[53rem]/edit:w-64 @min-[53rem]/edit:shrink-0"
               onKeyDown={(event) => {
                 if (event.key !== "Escape" || event.defaultPrevented) return;
                 if (!event.currentTarget.contains(event.target as Node)) return;
@@ -670,10 +677,12 @@ export function EditGrid({
           cards={removing.cards}
           description={REMOVE.lastDescription}
           canUndo
-          onConfirm={() => removeCard(removing.card)}
+          onConfirm={() => setRemoving({ ...removing, focusId: removeCard(removing.card) })}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            focusElement(findCard(afterRemoval.current));
+            const isKept = openedId !== null && openedId === removing.focusId;
+            const title = isKept ? document.getElementById(ASIDE_ID)?.querySelector<HTMLElement>("input") : null;
+            focusElement(title ?? findCard(removing.focusId));
           }}
         />
       ) : null}

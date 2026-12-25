@@ -120,6 +120,25 @@ describe("the gallery of Editar", () => {
     expect(card("Estoque")).toBeInTheDocument();
   });
 
+  it("asks in the panel too before nothing would be left", async () => {
+    const { user } = await openGallery();
+    await user.click(await screen.findByRole("button", { name: /^Estoque/ }));
+    await user.click(button("Ações do card Saldo"));
+    const menu = await screen.findByRole("dialog", { name: "Ações do card Saldo" });
+    await user.click(within(menu).getByRole("button", { name: "Remover" }));
+    expect(screen.queryByRole("region", { name: "Saldo" })).not.toBeInTheDocument();
+    await user.click(button("Remover"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Estoque?" });
+    expect(dialog).toHaveTextContent("Este é o último card.");
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveFocus());
+    expect(card("Estoque")).toBeInTheDocument();
+    await user.click(button("Remover"));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(button("Adicionar")).toHaveFocus());
+    expect(screen.queryByRole("region", { name: "Estoque" })).not.toBeInTheDocument();
+  });
+
   it("changes the title and the filters of a saved card in the same panel, and asks again only what changed", async () => {
     const usesIt = aCard(2, { title: "Dobro", formula: { op: "mul", args: [{ card: cardId(1) }, { const: "2" }] } });
     const { fake, user } = await openGallery([aCard(1, { title: "Saldo" }), usesIt, aCard(3, { title: "Outro" })]);

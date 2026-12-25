@@ -134,6 +134,7 @@ describe("elements added to the draft", () => {
     const from = run([{ type: "add", card: two }, take(two.id), { type: "place", kind: "number", to: { x: 0, y: 2 } }], start());
     const grown = run([{ type: "edit", card: lines }], from);
     expect(seen(grown)).toEqual([[one.id, 0, 0, 4, 3], [two.id, 0, 3, 4, 2]]);
+    expect(seen(run([{ type: "edit", card: one }], grown))).toEqual([[one.id, 0, 0, 4, 2], [two.id, 0, 2, 4, 2]]);
   });
 
   it("undoes the edits of one element in a row together", () => {
