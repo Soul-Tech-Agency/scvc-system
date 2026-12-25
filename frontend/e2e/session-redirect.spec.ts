@@ -1,0 +1,193 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { aSession, pageOf } from "@/test/factories";
+
+import { COMMISSION_TOTALS, baseWithBrokerage, commissionRows, continueTo, walkToDelivery } from "./finance-brokerage-world";
+import { SHORT, errorBody, worldOf } from "./finance-commerce-world";
+import { holdAddress, prepareHeldAddress, releaseAddress } from "./support/held-address";
+import { waitForHydration } from "./support/hydration";
+import { farm, mockApi, owner, storeActiveCompany, type Handler, type Handlers } from "./support/mock-api";
+import { sessionEndsOnUnauthorized } from "./support/session-ends";
+
+const SIGN_IN = "/entrar";
+const PICKER = "/companhias";
+const LIST = "/financeiro/comissoes";
+const LOST_TEXT = "Sua sessão terminou. Entre de novo para continuar.";
+const LEAVES_WITHIN = 1_000;
+
+const lost = () => ({ status: 401, body: errorBody("unauthenticated", LOST_TEXT) });
+
+async function openHeld(page: Page, path: string, target: string, extra: Handlers) {
+  const world = worldOf(SHORT);
+  const arrivals: string[] = [];
+  const late: string[] = [];
+  let holding = false;
+  let request = () => {};
+  const requested = new Promise<void>((resolve) => (request = resolve));
+  let land = () => {};
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  let sent = 0;
+
+  await prepareHeldAddress(page);
+  await storeActiveCompany(page, owner.id);
+  const calls = await mockApi(page, sessionEndsOnUnauthorized(baseWithBrokerage(world, extra)));
+  await page.route(
+    (url) => url.pathname === target,
+    async (route) => {
+      if (holding) {
+        request();
+        await landed;
+        late.push(...calls.slice(sent));
+      }
+      await route.continue();
+    },
+  );
+  page.on("framenavigated", (frame) => {
+    const url = new URL(frame.url());
+    if (frame === page.mainFrame() && url.pathname === target) arrivals.push(`${url.pathname}${url.search}`);
+  });
+  await page.goto(path);
+  await waitForHydration(page);
+
+  return {
+    world,
+    arrivals,
+    late,
+    hold: async () => {
+      holding = true;
+      await holdAddress(page);
+    },
+    letTheAddressLand: async () => {
+      await Promise.race([requested, page.waitForTimeout(LEAVES_WITHIN)]);
+      sent = calls.length;
+      await releaseAddress(page);
+      land();
+    },
+  };
+}
+
+function commissionPages(third: Handler): Handlers {
+  return {
+    "GET /commissions": (request, params) =>
+      new URL(request.url()).searchParams.get("page") === "3"
+        ? third(request, params)
+        : {
+            status: 200,
+            body: {
+              data: commissionRows(worldOf(SHORT)),
+              meta: { page: 1, per_page: 20, total: 80, totals: COMMISSION_TOTALS },
+            },
+          },
+  };
+}
+
+async function goToThirdPage(page: Page, hold: () => Promise<void>): Promise<void> {
+  const next = page.getByRole("button", { name: "Ir para a próxima página" });
+  await expect(next).toBeEnabled();
+  await hold();
+  await next.click();
+  await expect(page).toHaveURL(/[?&]pagina=2$/);
+  await next.click();
+}
+
+const emptyPage = () => ({ status: 200, body: { data: [], meta: { page: 3, per_page: 20, total: 80, totals: COMMISSION_TOTALS } } });
+
+test.describe("The page always reaches the sign-in when the session ends", () => {
+  test("from a form whose step is still going to the address", async ({ page }) => {
+    test.slow();
+    const { world, arrivals, late, hold, letTheAddressLand } = await openHeld(
+      page,
+      "/comercial/contratos/novo?tipo=sale",
+      SIGN_IN,
+      { "POST /contracts": lost },
+    );
+    await walkToDelivery(page, world.harvest.name);
+    await hold();
+    await page.getByRole("button", { name: "Voltar", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Troca por insumos (opcional)" })).toBeVisible();
+    await continueTo(page, "Entrega");
+    await continueTo(page, "Corretor e classificação (opcional)");
+    const answer = page.waitForResponse((response) => response.status() === 401);
+    await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+    await answer;
+    await letTheAddressLand();
+    await expect(page).toHaveURL(
+      /\/entrar\?retorno=%2Fcomercial%2Fcontratos%2Fnovo%3Ftipo%3Dsale%26etapa%3D6&motivo=sessao$/,
+    );
+    await expect(page.getByText(LOST_TEXT)).toBeVisible();
+    expect(arrivals).toHaveLength(1);
+    expect(late).toEqual([]);
+    expect(
+      await page.evaluate(() =>
+        Object.entries(window.localStorage).some(([key, value]) => key.startsWith("rascunho:") && value.includes("500")),
+      ),
+    ).toBe(true);
+  });
+
+  test("from a list whose page is still going to the address", async ({ page }) => {
+    const { arrivals, late, hold, letTheAddressLand } = await openHeld(
+      page,
+      `${LIST}?situacao=pending`,
+      SIGN_IN,
+      commissionPages(lost),
+    );
+    const answer = page.waitForResponse((response) => response.status() === 401);
+    await goToThirdPage(page, hold);
+    await answer;
+    await letTheAddressLand();
+    await expect(page).toHaveURL(
+      /\/entrar\?retorno=%2Ffinanceiro%2Fcomissoes%3Fsituacao%3Dpending%26pagina%3D3&motivo=sessao$/,
+    );
+    await expect(page.getByText(LOST_TEXT)).toBeVisible();
+    expect(arrivals).toHaveLength(1);
+    expect(late).toEqual([]);
+  });
+
+  test("when the member signs out while the page is still going to the address", async ({ page }) => {
+    const { arrivals, late, hold, letTheAddressLand } = await openHeld(page, "/perfil/sessoes", SIGN_IN, {
+      "GET /auth/sessions": () => ({
+        status: 200,
+        body: { ...pageOf([aSession()]), meta: { page: 1, per_page: 100, total: 400 } },
+      }),
+    });
+    await goToThirdPage(page, hold);
+    await page.getByRole("button", { name: "Sair de todos os dispositivos" }).click();
+    const answer = page.waitForResponse((response) => response.request().method() === "DELETE");
+    await page.getByRole("button", { name: "Sair de todos", exact: true }).click();
+    await answer;
+    await letTheAddressLand();
+    await expect(page).toHaveURL(/\/entrar$/);
+    expect(arrivals).toHaveLength(1);
+    expect(late).toEqual([]);
+  });
+});
+
+test.describe("The page always follows the company", () => {
+  test("when the member changes the company while the page is still going to the address", async ({ page }) => {
+    const { hold, letTheAddressLand } = await openHeld(page, LIST, "/", commissionPages(emptyPage));
+    await goToThirdPage(page, hold);
+    await page.locator("header").getByRole("button", { name: new RegExp(owner.name) }).click();
+    await page.getByRole("button", { name: new RegExp(`^${farm.name}`) }).click();
+    await letTheAddressLand();
+    await expect(page).not.toHaveURL(new RegExp(LIST));
+    await expect(page.locator("header").getByRole("button", { name: new RegExp(farm.name) })).toBeVisible();
+  });
+
+  test("when the company is gone while the page is still going to the address", async ({ page }) => {
+    let gone = false;
+    const { hold, letTheAddressLand } = await openHeld(page, LIST, PICKER, {
+      ...commissionPages(emptyPage),
+      "GET /company": () =>
+        gone
+          ? { status: 404, body: errorBody("not_found", "Registro não encontrado.") }
+          : { status: 200, body: { data: owner } },
+    });
+    await goToThirdPage(page, hold);
+    gone = true;
+    const answer = page.waitForResponse((response) => new URL(response.url()).pathname === "/company" && response.status() === 404);
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await answer;
+    await letTheAddressLand();
+    await expect(page).toHaveURL(/\/companhias\?retorno=%2Ffinanceiro%2Fcomissoes%3Fpagina%3D3$/);
+  });
+});
