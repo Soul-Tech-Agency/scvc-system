@@ -15,9 +15,7 @@ use crate::application::repositories::check_repository::{
     CheckRepository, StoredIssued, StoredVersion, VersionKey,
 };
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
-use crate::enterprise::value_objects::document_definition::{
-    Chip, DocumentDefinition, FreeFieldType,
-};
+use crate::enterprise::value_objects::document_definition::{DocumentDefinition, FreeFieldType};
 use crate::enterprise::value_objects::document_values::{
     DocumentValues, FrozenFreeField, ResolvedVariable,
 };
@@ -45,17 +43,15 @@ fn values_of(
     free_field: impl Fn(&str, FreeFieldType) -> Option<Option<String>>,
 ) -> Option<DocumentValues> {
     let mut variables = BTreeMap::new();
-    for (_, chip) in definition.chips() {
-        if let Chip::Variable(key) = chip {
-            variables.insert(
-                key,
-                ResolvedVariable {
-                    group: String::new(),
-                    label: String::new(),
-                    text: variable(key.as_str())?,
-                },
-            );
-        }
+    for key in definition.printed_variables() {
+        variables.insert(
+            key,
+            ResolvedVariable {
+                group: String::new(),
+                label: String::new(),
+                text: variable(key.as_str())?,
+            },
+        );
     }
     let mut free_fields = BTreeMap::new();
     for field in &definition.free_fields {

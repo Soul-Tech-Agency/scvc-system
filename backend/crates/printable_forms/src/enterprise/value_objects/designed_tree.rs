@@ -1,4 +1,6 @@
-use super::document_design::{DocumentDesign, DocumentStyle, TableColumn, TableLook};
+use super::document_design::{
+    DocumentDesign, DocumentHeader, DocumentStyle, HeaderLogo, TableColumn, TableLook,
+};
 use super::layout_revision::LayoutRevision;
 use super::render_tree::{
     Bounded, CutReason, RenderBlock, RenderSignature, RenderTree, Run, block_weight, cut_block,
@@ -34,8 +36,10 @@ pub struct WidestValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesignedTree {
     style: DocumentStyle,
+    header: Option<DocumentHeader>,
     blocks: Vec<DesignedBlock>,
     signatures: Option<Vec<RenderSignature>>,
+    footer: Vec<Vec<Run>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +105,11 @@ impl DesignedTree {
     ) -> Bounded<DesignedTree> {
         let limits = &TemplateLimits::CURRENT.designed;
         let no_image = !blocks.contains(&DesignedBlock::Image);
-        let drawn = no_image && design.header.is_none() && design.footer.is_none();
+        let no_logo = design
+            .header
+            .as_ref()
+            .is_none_or(|header| header.logo == HeaderLogo::None);
+        let drawn = no_image && no_logo;
         let mut cut = (!drawn).then_some(CutReason::NotDrawnYet);
         let mut remaining = limits.render_budget.weighted_chars;
         if design.header.is_some() {
@@ -144,11 +152,25 @@ impl DesignedTree {
         Bounded::new(
             DesignedTree {
                 style: design.style,
+                header: design.header.clone(),
                 blocks: kept,
                 signatures,
+                footer: Vec::new(),
             },
             cut,
         )
+    }
+
+    pub fn with_footer(self, footer: Vec<Vec<Run>>) -> Self {
+        DesignedTree { footer, ..self }
+    }
+
+    pub fn header(&self) -> Option<&DocumentHeader> {
+        self.header.as_ref()
+    }
+
+    pub fn footer(&self) -> &[Vec<Run>] {
+        &self.footer
     }
 
     pub fn style(&self) -> &DocumentStyle {

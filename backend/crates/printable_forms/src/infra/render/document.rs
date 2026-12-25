@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -89,6 +90,7 @@ impl RenderFailure {
 pub struct PreviewPages {
     pub pages: Vec<String>,
     pub page_count: usize,
+    pub page_starts: Vec<Option<String>>,
     pub narrow_columns: Vec<String>,
 }
 
@@ -156,6 +158,29 @@ pub(crate) fn job_with_markers(
         )
 }
 
+fn page_starts(metadata: &[Value], page_count: usize) -> Vec<Option<String>> {
+    let mut starts = vec![None; page_count];
+    let mut seen = HashSet::new();
+    for entry in metadata {
+        let path = match &entry["block"] {
+            Value::Number(index) => format!("body.{index}"),
+            Value::String(name) if name == "signatures" => name.clone(),
+            _ => continue,
+        };
+        let page = entry["page"]
+            .as_u64()
+            .and_then(|page| usize::try_from(page).ok())
+            .and_then(|page| page.checked_sub(1))
+            .and_then(|page| starts.get_mut(page));
+        if let Some(start) = page
+            && seen.insert(path.clone())
+        {
+            start.get_or_insert(path);
+        }
+    }
+    starts
+}
+
 impl DocumentRenderer {
     pub fn new(typesetter: Typesetter) -> Self {
         DocumentRenderer { typesetter }
@@ -177,14 +202,14 @@ impl DocumentRenderer {
         tree: &impl Printed,
         number_text: &str,
     ) -> Result<PreviewPages, RenderFailure> {
-        let designed = tree.revision() == LayoutRevision::Designed;
-        let mut job = job_with_markers(tree, number_text, true, designed);
+        let mut job = job_with_markers(tree, number_text, true, true);
         job.svg_pages = tree.max_pages();
-        job.metadata_label = designed.then_some("block");
+        job.metadata_label = Some("block");
         let rendered = self.typesetter.render(permit, job).await?;
         Ok(PreviewPages {
             pages: rendered.svg_pages,
             page_count: rendered.page_count,
+            page_starts: page_starts(&rendered.metadata, rendered.page_count),
             narrow_columns: rendered
                 .metadata
                 .iter()

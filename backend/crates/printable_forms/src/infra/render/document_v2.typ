@@ -22,7 +22,9 @@
 #let band-fill = rgb(243, 243, 243)
 
 #let text-width = 160mm
-#let text-height = 247mm
+#let page-margin = 25mm
+#let footer-gap = 4mm
+#let below-footer = 10mm
 #let box-inset = 8pt
 #let narrowest-column = 11mm
 #let widest-glyph = 2.1
@@ -34,19 +36,6 @@
   fill: ink,
 )
 #set par(leading: space.leading, spacing: gap(6pt))
-#set page(
-  paper: "a4",
-  margin: 25mm,
-  footer-descent: 10.9mm,
-  footer: context {
-    set text(size: 8pt, fill: caption-color)
-    grid(
-      columns: (1fr, auto),
-      meta.number_text,
-      [Página #counter(page).display() de #counter(page).final().first()],
-    )
-  },
-)
 
 #let alignment(name) = if name == "center" { center } else if name == "right" { right } else { left }
 
@@ -304,13 +293,13 @@
   paragraph(data, width)
 }
 
-#let section-block(data) = block(
+#let section-block(data, height) = block(
   width: 100%,
   above: gap(12pt),
   below: gap(12pt),
   inset: box-inset,
   stroke: 0.75pt + accent,
-  data.blocks.map(item => body-block(item, text-width - box-inset * 2, text-height - box-inset * 2)).join(),
+  data.blocks.map(item => body-block(item, text-width - box-inset * 2, height - box-inset * 2)).join(),
 )
 
 #let signature-slot(line-data, width) = block(width: 100%)[
@@ -320,22 +309,73 @@
   #align(center, text(size: 7pt, runs(line-data.caption, width: width)))
 ]
 
-#for data in tree.blocks {
-  if data.type == "page_break" {
-    pagebreak()
-  } else if data.type == "section" {
-    section-block(data)
-  } else {
-    body-block(data, text-width, text-height)
+#let page-footer(page-number) = {
+  set text(size: 7.5pt, fill: caption-color)
+  set par(leading: 0.45em, justify: false)
+  for data in tree.footer {
+    block(above: 0pt, below: 0.45em, width: 100%, line-runs(data))
+  }
+  set text(size: 8pt)
+  block(above: if tree.footer.len() > 0 { 4pt } else { 0pt }, below: 0pt, width: 100%, grid(
+    columns: (1fr, auto),
+    meta.number_text, page-number,
+  ))
+}
+
+#let document-header(data) = block(
+  width: 100%,
+  above: 0pt,
+  below: 14pt,
+  stroke: (bottom: 1pt + accent),
+  inset: (bottom: 8pt),
+)[
+  #block(above: 0pt, below: 0pt, width: 100%, text(size: 16pt, fill: accent, line-runs(data.title, bold: true)))
+  #if data.subtitle != none {
+    block(above: 7pt, below: 0pt, width: 100%, text(size: 10pt, fill: caption-color, line-runs(data.subtitle)))
+  }
+]
+
+#let document-body(height) = {
+  if tree.header != none { document-header(tree.header) }
+  for data in tree.blocks {
+    if data.type == "page_break" {
+      pagebreak()
+    } else if data.type == "section" {
+      section-block(data, height)
+    } else {
+      body-block(data, text-width, height)
+    }
+  }
+  if tree.signatures != none {
+    let lines = tree.signatures
+    let width = (text-width - 20pt * (lines.len() - 1)) / lines.len()
+    block(breakable: false, above: 24pt, width: 100%)[
+      #marker("signatures")
+      #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(line-data => signature-slot(line-data, width)))
+      #marker("signatures_end")
+    ]
   }
 }
 
-#if tree.signatures != none {
-  let lines = tree.signatures
-  let width = (text-width - 20pt * (lines.len() - 1)) / lines.len()
-  block(breakable: false, above: 24pt, width: 100%)[
-    #marker("signatures")
-    #grid(columns: (1fr,) * lines.len(), column-gutter: 20pt, ..lines.map(line-data => signature-slot(line-data, width)))
-    #marker("signatures_end")
-  ]
+#let page-number = context [Página #counter(page).display() de #counter(page).final().first()]
+
+#set page(
+  paper: "a4",
+  margin: page-margin,
+  footer-descent: 10.9mm,
+  footer: page-footer(page-number),
+)
+
+#if tree.footer.len() == 0 {
+  document-body(297mm - page-margin * 2)
+} else {
+  context {
+    let footer-height = measure(width: text-width, page-footer([0])).height
+    let bottom = calc.max(page-margin, footer-gap + footer-height + below-footer)
+    set page(
+      margin: (rest: page-margin, bottom: bottom),
+      footer-descent: bottom - footer-height - below-footer,
+    )
+    document-body(297mm - page-margin - bottom)
+  }
 }

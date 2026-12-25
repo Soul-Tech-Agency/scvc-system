@@ -6,7 +6,9 @@ use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
 use crate::enterprise::value_objects::document_definition::{
     BodyBlock, DOCUMENT_FORMAT, DocumentDefinition, FreeFieldId, Inline, Marks, PlainInline,
 };
-use crate::enterprise::value_objects::document_design::{DocumentDesign, TableBlock};
+use crate::enterprise::value_objects::document_design::{
+    DocumentDesign, DocumentFooter, FooterCompanyItem, TableBlock,
+};
 use crate::enterprise::value_objects::document_values::DocumentValues;
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::{
@@ -17,6 +19,15 @@ use crate::enterprise::value_objects::variable_key::VariableKey;
 
 pub const FREE_FIELDS_GROUP_LABEL: &str = "Campos livres";
 const REMOVED_FREE_FIELD_LABEL: &str = "?";
+const FOOTER_LINES: [&[(FooterCompanyItem, &str)]; 3] = [
+    &[(FooterCompanyItem::Name, "")],
+    &[
+        (FooterCompanyItem::Document, "CPF/CNPJ: "),
+        (FooterCompanyItem::StateRegistration, "Inscrição estadual: "),
+    ],
+    &[(FooterCompanyItem::Address, "")],
+];
+const FOOTER_SEPARATOR: &str = " · ";
 
 #[derive(Debug, Clone, Copy)]
 pub enum RenderValues<'a> {
@@ -206,6 +217,49 @@ impl Builder<'_> {
         }
     }
 
+    fn footer_line(
+        &self,
+        footer: &DocumentFooter,
+        items: &[(FooterCompanyItem, &str)],
+    ) -> Vec<Run> {
+        let plain = Marks::default();
+        let mut line = Vec::new();
+        for (item, label) in items {
+            if !footer.company.contains(item) {
+                continue;
+            }
+            let value = self.variable(item.variable(), plain);
+            if !value.iter().any(|run| matches!(run, Run::Text { .. })) {
+                continue;
+            }
+            let separator = if line.is_empty() {
+                ""
+            } else {
+                FOOTER_SEPARATOR
+            };
+            let label = format!("{separator}{label}");
+            if !label.is_empty() {
+                line.push(text_run(label, plain, false));
+            }
+            line.extend(value);
+        }
+        line
+    }
+
+    fn footer(&self, footer: &DocumentFooter) -> Vec<Vec<Run>> {
+        let typed = footer
+            .text
+            .iter()
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| vec![text_run(text.clone(), Marks::default(), false)]);
+        FOOTER_LINES
+            .iter()
+            .map(|items| self.footer_line(footer, items))
+            .filter(|line| !line.is_empty())
+            .chain(typed)
+            .collect()
+    }
+
     fn signatures(&self) -> Option<Vec<RenderSignature>> {
         self.definition.signatures.as_ref().map(|lines| {
             lines
@@ -242,7 +296,12 @@ fn build_designed_tree(
         .enumerate()
         .map(|(index, block)| builder.designed_block(index, block))
         .collect();
-    DesignedTree::bound(design, blocks, builder.signatures())
+    let footer = design
+        .footer
+        .as_ref()
+        .map(|footer| builder.footer(footer))
+        .unwrap_or_default();
+    DesignedTree::bound(design, blocks, builder.signatures()).map(|tree| tree.with_footer(footer))
 }
 
 pub fn build_render_tree(
@@ -581,6 +640,88 @@ mod tests {
                     ],
                 ]
             })
+        );
+    }
+
+    #[test]
+    fn the_footer_prints_the_registered_items_in_order_and_leaves_out_the_missing_ones() {
+        let definition = DocumentDefinition {
+            body: vec![paragraph(vec![t("a")])],
+            design: Some(DocumentDesign {
+                footer: Some(DocumentFooter {
+                    company: FooterCompanyItem::ALL.to_vec(),
+                    text: Some("Telefone (64) 3000-0000".to_string()),
+                }),
+                ..DocumentDesign::CLASSICO
+            }),
+            ..DocumentDefinition::empty()
+        };
+        let lines = |values: RenderValues<'_>| -> Vec<String> {
+            let tree = build_document_tree(&definition, values)
+                .into_whole()
+                .unwrap();
+            let DocumentTree::Designed(tree) = tree else {
+                panic!("the first layout");
+            };
+            tree.footer()
+                .iter()
+                .map(|line| {
+                    line.iter()
+                        .map(|run| match run {
+                            Run::Text { text, .. } => text.as_str(),
+                            other => panic!("not a text: {other:?}"),
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        assert_eq!(
+            lines(RenderValues::Bracketed),
+            [
+                "[Empresa › Nome]",
+                "CPF/CNPJ: [Empresa › CPF/CNPJ] · Inscrição estadual: [Empresa › Inscrição estadual]",
+                "[Empresa › Endereço completo]",
+                "Telefone (64) 3000-0000",
+            ]
+        );
+
+        let mut values = issued(
+            &definition,
+            &RecordPrint::None,
+            CheckedFreeValues::default(),
+        );
+        assert_eq!(values.variables.len(), 4);
+        for key in [
+            VariableKey::CompanyStateRegistration,
+            VariableKey::CompanyAddress,
+        ] {
+            values.variables.get_mut(&key).unwrap().text = None;
+        }
+        let name = values.variables[&VariableKey::CompanyName]
+            .text
+            .clone()
+            .unwrap();
+        let document = values.variables[&VariableKey::CompanyDocument]
+            .text
+            .clone()
+            .unwrap();
+        assert_eq!(
+            lines(RenderValues::Resolved(&values)),
+            [
+                name,
+                format!("CPF/CNPJ: {document}"),
+                "Telefone (64) 3000-0000".to_string(),
+            ]
+        );
+        assert_eq!(
+            crate::enterprise::services::document_snapshot::missing_labels(
+                &definition,
+                &values.variables
+            ),
+            [
+                "Empresa › Inscrição estadual",
+                "Empresa › Endereço completo"
+            ]
         );
     }
 

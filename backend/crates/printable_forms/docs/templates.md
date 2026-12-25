@@ -30,7 +30,10 @@
 - **Tables:** looks "Linhas", "Grade" and "Faixas"; the first row, when it is a header, takes the accent color and repeats on every page unless it is taller than a third of the page. A column's width is its share of the text's width, never under 11 mm. A row that fits on a page is kept whole; a taller one continues on the next.
 - **Long words:** `designed_tree_json.rs` marks the words that could pass their width and the program measures them. Only one that passes it gets break opportunities between its characters: a zero space between letters and digits, which leaves no character in the PDF, and a zero-width space beside punctuation and in a text whose long words pass 500 bytes. A CPF, CNPJ, number, money or date that fits its line alone stays whole.
 - **Column check:** the bracketed tree carries the widest accepted value (`widest_value.rs`) of each document, number, money and date in a table. The preview answers the ones that don't fit (`PreviewPages::narrow_columns`) and publish refuses them with "Coluna estreita demais para {campo}. Aumente a largura.".
-- **Not drawn yet:** images, header and footer. They weigh in the budget (a cell 60 plus its text, an image 500, the header 200), and a tree that holds one is never whole (`CutReason::NotDrawnYet`).
+- **Header:** title and subtitle above the text of the first page, in the page's flow.
+- **Footer:** the lines come from `render_tree_builder.rs`: name; CPF/CNPJ and inscrição estadual; address; typed text. An item missing in the register is left out, with no blank line. The program measures the block and raises the bottom margin from 25 mm as needed. The items are frozen with the variables of the text (`DocumentDefinition::printed_variables`), so `missing_labels` lists them.
+- **Page starts:** the preview answers, for each page, the path of the first block that begins on it (`body.<i>` or `signatures`), or none (`PreviewPages::page_starts`), in both layouts. No route sends it yet.
+- **Not drawn yet:** images and the header's logo. In the budget a cell weighs 60 plus its text, an image 500 and the header 200. A tree with an image or a logo is never whole (`CutReason::NotDrawnYet`).
 - Reference files: `tests/golden/documents/revision_2/`, the definition and the tree of each ready-made style, from invented data.
 
 ## Usecases and routes

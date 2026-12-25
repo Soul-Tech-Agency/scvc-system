@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(variable(VariableKey::ContractDeliveryPeriod), "00/00/0000");
         assert_eq!(widest_of_variable(VariableKey::PartnerName), None);
 
-        let free = |field_type| widest_of_free_field(field_type);
+        let free = widest_of_free_field;
         assert_eq!(
             free(FreeFieldType::Number { decimals: 0 }).unwrap(),
             "100.000.000.000"

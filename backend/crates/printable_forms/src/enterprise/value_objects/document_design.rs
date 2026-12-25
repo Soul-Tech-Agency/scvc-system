@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 use super::document_definition::{Align, Inline};
+use super::variable_key::VariableKey;
 
 macro_rules! closed_set {
     ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
@@ -62,6 +63,17 @@ closed_set!(FooterCompanyItem {
     StateRegistration => "state_registration",
     Address => "address",
 });
+
+impl FooterCompanyItem {
+    pub fn variable(self) -> VariableKey {
+        match self {
+            FooterCompanyItem::Name => VariableKey::CompanyName,
+            FooterCompanyItem::Document => VariableKey::CompanyDocument,
+            FooterCompanyItem::StateRegistration => VariableKey::CompanyStateRegistration,
+            FooterCompanyItem::Address => VariableKey::CompanyAddress,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AccentColor([u8; 3]);

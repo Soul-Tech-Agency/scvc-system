@@ -31,6 +31,7 @@ impl DocumentPages for DocumentRenderer {
         Ok(PreviewPages {
             pages: pages.pages,
             page_count: pages.page_count,
+            page_starts: pages.page_starts,
             narrow_columns: pages.narrow_columns,
         })
     }

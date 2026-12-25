@@ -22,9 +22,10 @@ use crate::enterprise::value_objects::document_definition::{
     SignatureLine,
 };
 use crate::enterprise::value_objects::document_design::{
-    DocumentDesign, DocumentFont, SectionLook, Spacing, StylePreset, TableBlock, TableColumn,
-    TableLook,
+    DocumentDesign, DocumentFont, DocumentFooter, DocumentHeader, FooterCompanyItem, HeaderLogo,
+    SectionLook, Spacing, StylePreset, TableBlock, TableColumn, TableLook,
 };
+use crate::enterprise::value_objects::render_tree::Run;
 use crate::enterprise::value_objects::variable_key::VariableKey;
 
 const LEFT_EDGE: f64 = 25.0 / 25.4 * 72.0;
@@ -586,14 +587,15 @@ async fn the_preview_names_the_fields_whose_widest_value_does_not_fit_the_column
         )
     };
     let renderer = DocumentRenderer::new(typesetter());
-    for (widths, expected) in [
-        (&[2_u32, 1, 1][..], &[][..]),
+    let cases: [(&'static [u32], &[&str]); 3] = [
+        (&[2, 1, 1], &[]),
         (&[1, 1, 1, 1, 1], &["body.1.rows.1.0.content.0"]),
         (
             &[1, 1, 1, 1, 1, 12],
             &["body.1.rows.1.0.content.0", "body.1.rows.1.1.content.0"],
         ),
-    ] {
+    ];
+    for (widths, expected) in cases {
         let permit = renderer
             .permit(Uuid::now_v7(), RenderWait::Preview)
             .await
@@ -604,6 +606,141 @@ async fn the_preview_names_the_fields_whose_widest_value_does_not_fit_the_column
             .unwrap();
         assert_eq!(preview.narrow_columns, expected, "{widths:?}");
     }
+}
+
+fn header(title: &str, subtitle: Option<&str>) -> Option<DocumentHeader> {
+    Some(DocumentHeader {
+        logo: HeaderLogo::None,
+        title: title.to_string(),
+        subtitle: subtitle.map(str::to_string),
+    })
+}
+
+#[test]
+fn the_header_prints_above_the_text_on_the_first_page_only() {
+    let body = vec![
+        paragraph("Primeiro parágrafo."),
+        BodyBlock::PageBreak,
+        paragraph("Outro."),
+    ];
+    let long = "TÍTULO COMPRIDO ".repeat(4);
+    let definition = styled(body, |design| {
+        design.header = header(long.trim(), Some("Safra 2026/2027"));
+    });
+    let pages = page_texts(document_job(&tree(&definition), "Nº 0001", false)).unwrap();
+    assert_eq!(pages.len(), 2);
+    let (before, _) = pages[0].split_once("Primeiro parágrafo.").unwrap();
+    assert_eq!(before.matches("COMPRIDO").count(), 4);
+    assert!(before.lines().count() > 2 && before.contains("Safra 2026/2027"));
+    assert!(pages[1].starts_with("Outro."), "{}", pages[1]);
+}
+
+fn with_footer_lines(body: Vec<BodyBlock>, font: DocumentFont, lines: &[&str]) -> DocumentTree {
+    let definition = styled(body, |design| design.style.font = font);
+    let DocumentTree::Designed(tree) = tree(&definition) else {
+        panic!("the first layout");
+    };
+    let run = |line: &&str| {
+        vec![Run::Text {
+            text: line.to_string(),
+            bold: false,
+            italic: false,
+            underline: false,
+            highlight: false,
+        }]
+    };
+    DocumentTree::Designed(tree.with_footer(lines.iter().map(run).collect()))
+}
+
+#[test]
+fn the_footer_with_every_item_at_its_longest_never_covers_the_text() {
+    let word = "B".repeat(60);
+    let name = format!("{word} {}", "Fazenda ".repeat(7));
+    let address = format!("{word} {}", "Rua Exemplo ".repeat(12));
+    let numbers = "CPF/CNPJ: 12.345.678/0001-95 · Inscrição estadual: 10.123.456-7";
+    let typed = "Telefone (64) 3000-0000 ".repeat(5);
+    let lines = [name.trim(), numbers, address.trim(), typed.trim()];
+    for font in DocumentFont::ALL {
+        let tree = with_footer_lines(fillers(120), *font, &lines);
+        let pages = page_spans(document_job(&tree, "Nº 0001", false)).unwrap();
+        assert!(pages.len() > 2);
+        for spans in pages {
+            let text_foot = spans
+                .iter()
+                .filter(|span| span.text.starts_with("Linha"))
+                .map(|span| span.top)
+                .fold(0.0, f64::max);
+            let footer: Vec<TextSpan> = spans
+                .iter()
+                .filter(|span| span.top > text_foot + 0.1)
+                .cloned()
+                .collect();
+            let printed = squeezed(&footer);
+            for line in lines {
+                assert!(printed.contains(&line.replace(' ', "")), "{font:?} {line}");
+            }
+            assert!(printed.contains("Nº0001Página"), "{font:?} {printed}");
+            let first = footer.iter().map(|span| span.top).fold(f64::MAX, f64::min);
+            let last = footer.iter().map(|span| span.top).fold(0.0, f64::max);
+            assert!(first - text_foot > 11.0, "{font:?}");
+            assert!(last < (297.0 - 9.0) / 25.4 * 72.0, "{font:?}");
+            assert!(first > (297.0 - 45.0) / 25.4 * 72.0, "{font:?} {first}");
+            assert!(footer.iter().all(|span| span.right < RIGHT_EDGE + 0.1));
+        }
+    }
+}
+
+#[test]
+fn the_footer_of_the_builder_preview_names_the_items_of_the_company() {
+    let definition = styled(vec![paragraph("Texto.")], |design| {
+        design.footer = Some(DocumentFooter {
+            company: vec![FooterCompanyItem::Name],
+            text: Some("Telefone (64) 3000-0000".to_string()),
+        });
+    });
+    let pages = page_texts(document_job(&tree(&definition), "Nº 0001", true)).unwrap();
+    assert_eq!(
+        pages,
+        ["Texto.\n[Empresa › Nome]\nTelefone (64) 3000-0000\nNº 0001 Página 1 de 1"]
+    );
+}
+
+#[tokio::test]
+async fn the_preview_answers_the_first_block_that_begins_on_each_page() {
+    let mut rows = vec![cells(&["Item", "Informação"])];
+    rows.extend((0..150).map(|index| cells(&[&format!("Linha {index}"), "Valor"])));
+    let definition = DocumentDefinition {
+        signatures: Some(vec![SignatureLine {
+            label: vec![PlainInline::Text("VENDEDOR".to_string())],
+            caption: Vec::new(),
+        }]),
+        ..styled(
+            vec![
+                paragraph("Texto."),
+                BodyBlock::Table(table(TableLook::Bands, &[1, 2], rows)),
+                BodyBlock::PageBreak,
+                paragraph("Outro."),
+                BodyBlock::PageBreak,
+            ],
+            |design| design.header = header("Contrato", None),
+        )
+    };
+    let renderer = DocumentRenderer::new(typesetter());
+    let permit = renderer
+        .permit(Uuid::now_v7(), RenderWait::Preview)
+        .await
+        .unwrap();
+    let preview = renderer
+        .preview(permit, &tree(&definition), "Nº ____")
+        .await
+        .unwrap();
+    let starts: Vec<Option<&str>> = preview.page_starts.iter().map(Option::as_deref).collect();
+    assert_eq!(starts.len(), preview.page_count);
+    assert!(starts.len() > 4, "{starts:?}");
+    let (table_pages, rest) = starts.split_at(starts.len() - 2);
+    assert_eq!(table_pages[0], Some("body.0"));
+    assert!(table_pages[1..].iter().all(Option::is_none), "{starts:?}");
+    assert_eq!(rest, [Some("body.3"), Some("signatures")]);
 }
 
 #[tokio::test]

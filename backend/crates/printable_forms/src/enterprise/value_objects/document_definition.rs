@@ -408,6 +408,19 @@ impl DocumentDefinition {
         body.chain(signatures).collect()
     }
 
+    pub fn printed_variables(&self) -> Vec<VariableKey> {
+        let chips = self.chips().into_iter().filter_map(|(_, chip)| match chip {
+            Chip::Variable(key) => Some(key),
+            Chip::FreeField(_) => None,
+        });
+        let footer = self
+            .design
+            .iter()
+            .filter_map(|design| design.footer.as_ref())
+            .flat_map(|footer| footer.company.iter().map(|item| item.variable()));
+        chips.chain(footer).collect()
+    }
+
     pub fn body_chars(&self) -> usize {
         let design = self.design.as_ref().map_or(0, DocumentDesign::chars);
         let body: usize = self

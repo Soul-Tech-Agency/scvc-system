@@ -9,7 +9,7 @@ use super::document_validation::unprintable_offset;
 use super::free_values::{CheckedFreeValues, normalize_line_feeds, printed_text};
 use crate::enterprise::format;
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
-use crate::enterprise::value_objects::document_definition::{Chip, DataSource, DocumentDefinition};
+use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::document_values::{
     DocumentValues, FrozenFreeField, RecordRef, ResolvedVariable,
 };
@@ -266,10 +266,7 @@ pub fn resolve_variables(
     let catalog = DocumentCatalog::CURRENT;
     let mut variables = BTreeMap::new();
     let mut errors = Vec::new();
-    for (_, chip) in definition.chips() {
-        let Chip::Variable(key) = chip else {
-            continue;
-        };
+    for key in definition.printed_variables() {
         if variables.contains_key(&key) {
             continue;
         }
@@ -405,10 +402,7 @@ pub fn missing_labels(
     variables: &BTreeMap<VariableKey, ResolvedVariable>,
 ) -> Vec<String> {
     let mut labels: Vec<String> = Vec::new();
-    for (_, chip) in definition.chips() {
-        let Chip::Variable(key) = chip else {
-            continue;
-        };
+    for key in definition.printed_variables() {
         if let Some(variable) = variables
             .get(&key)
             .filter(|variable| variable.text.is_none())

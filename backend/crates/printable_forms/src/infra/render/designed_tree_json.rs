@@ -6,7 +6,7 @@ use crate::enterprise::value_objects::document_design::SectionLook;
 use crate::enterprise::value_objects::render_tree::{RenderBlock, Run};
 
 const NO_BREAK_SPACE: char = '\u{a0}';
-const LONG_WORD_IN_TEXT: usize = 15;
+const LONG_WORD_IN_TEXT: usize = 13;
 const LONG_WORD_IN_SIGNATURE: usize = 6;
 const LONG_WORD_IN_CELL: usize = 3;
 const LONGEST_KEPT_WHOLE: usize = 22;
@@ -193,6 +193,17 @@ fn block_json(index: usize, block: &RenderBlock) -> Value {
     }
 }
 
+fn plain_json(text: &str) -> Value {
+    let run = Run::Text {
+        text: text.to_string(),
+        bold: false,
+        italic: false,
+        underline: false,
+        highlight: false,
+    };
+    runs_json(&[run], LONG_WORD_IN_TEXT)
+}
+
 fn blocks_json(tree: &DesignedTree) -> Vec<Value> {
     let boxed = tree.style().section == SectionLook::Boxed;
     let mut nodes = Vec::new();
@@ -236,7 +247,18 @@ pub fn designed_tree_json(tree: &DesignedTree) -> Value {
             "section": style.section.as_str(),
             "spacing": style.spacing.as_str(),
         },
+        "header": tree.header().map(|header| {
+            json!({
+                "title": plain_json(&header.title),
+                "subtitle": header.subtitle.as_deref().map(plain_json),
+            })
+        }),
         "blocks": blocks_json(tree),
+        "footer": tree
+            .footer()
+            .iter()
+            .map(|line| runs_json(line, LONG_WORD_IN_TEXT))
+            .collect::<Vec<_>>(),
         "signatures": tree.signatures().map(|lines| {
             lines
                 .iter()

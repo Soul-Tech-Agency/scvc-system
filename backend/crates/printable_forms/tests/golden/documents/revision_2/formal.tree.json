@@ -5,6 +5,7 @@
     "section": "ruled",
     "spacing": "wide"
   },
+  "header": null,
   "blocks": [
     {
       "type": "paragraph",
@@ -39,7 +40,14 @@
           1
         ],
         [
-          "R$ 120,00 por saca, no total de R$ 120.000,00.",
+          [
+            "R$ 120,00 por saca, no total de ",
+            [
+              "R$ 120.000,00.",
+              7,
+              true
+            ]
+          ],
           0
         ],
         0,
@@ -52,7 +60,13 @@
           8
         ],
         [
-          ", CEP 75901-000.",
+          [
+            ", ",
+            [
+              "CEP 75901-000.",
+              16
+            ]
+          ],
           0
         ]
       ]
@@ -192,5 +206,6 @@
       ],
       "caption": []
     }
-  ]
+  ],
+  "footer": []
 }
