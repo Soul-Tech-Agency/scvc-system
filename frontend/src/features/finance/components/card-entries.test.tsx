@@ -350,6 +350,40 @@ describe("carrying the rest of a bill", () => {
   });
 });
 
+describe("a payroll line", () => {
+  const permissions = ["title:read", "account:read", "transaction:create", "settlement:update"];
+  const moves = ["Mover para a próxima fatura", "Mover para a fatura anterior"];
+
+  it.each([
+    ["without payroll:read has no refund", permissions, moves],
+    ["with payroll:read has it", [...permissions, "payroll:read"], ["Lançar reembolso", ...moves]],
+  ])("%s", async (_name, granted, items) => {
+    lines = [aCardBillLine({ description: "Pagamento de pessoal" })];
+    renderPage(<CardBillPage id={CARD_BILL_ID} />, { membership: restrictedTo(...granted) });
+    expect(await menuOf("Pagamento de pessoal")).toEqual(items);
+  });
+});
+
+describe("a card removed that the member can't read", () => {
+  it.each([
+    ["Adicionar encargo", "Valor"],
+    ["Lançar reembolso", "Valor do reembolso"],
+  ])("shows the API's refusal in %s", async (action, amount) => {
+    const message = "O cartão desta fatura foi removido. Nada mais muda nela.";
+    acceptWrites({ status: 422, code: "card_removed", message });
+    renderPage(<CardBillPage id={CARD_BILL_ID} />, {
+      membership: restrictedTo("title:read", "transaction:create", "category:read"),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = await screen.findByRole("dialog", { name: action });
+    if (action === "Adicionar encargo") await userEvent.click(within(dialog).getByRole("radio", { name: "IOF" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: amount }), "4500");
+    await chooseCategory(dialog);
+    await press(dialog, action);
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+});
+
 describe("who can change a bill", () => {
   const expectNothing = async () => {
     expect((await screen.findAllByText("Energia"))[0]).toBeInTheDocument();

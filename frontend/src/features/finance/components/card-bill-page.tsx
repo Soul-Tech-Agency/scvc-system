@@ -368,6 +368,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const canReadReceipts = useCan("settlement:read");
   const canReadCard = useCan("account:read");
   const canRefund = useCan("transaction:create") && CREDIT_CARDS_OFFERED;
+  const canSeePayroll = useCan("payroll:read");
   const canReverseMoney = useCan("transaction:delete") && CREDIT_CARDS_OFFERED;
   const canMove = useCan("settlement:update") && CREDIT_CARDS_OFFERED;
   const changesCard = canRefund || canReverseMoney || canMove;
@@ -410,10 +411,11 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const actionsOf = (line: CardBillLine): RowAction[] => {
     if (line.reversed || cardRemoved) return [];
     const bought = line.kind === "purchase" || line.kind === "charge";
+    const hiddenPayroll = !canSeePayroll && line.description === CARD_BILL_TEXTS.payrollLine;
     const movable = canMove && (bought || line.kind === "credit");
     const reversible = line.kind === "carry" ? canMove : canReverseMoney && (line.kind === "charge" || line.kind === "credit");
     return [
-      ...(canRefund && bought
+      ...(canRefund && bought && !hiddenPayroll
         ? [
             {
               kind: "select" as const,

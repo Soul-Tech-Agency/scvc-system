@@ -51,7 +51,7 @@ All of it is shown only while `CREDIT_CARDS_OFFERED` is on (`cards.md`), with th
 | Mover para a próxima fatura · Mover para a fatura anterior | a purchase, a charge or a refund, up to one bill from the one its date gives | `settlement:update` |
 | Estornar | a charge or a refund; the rest of another bill | `transaction:delete`; `settlement:update` |
 
-A purchase is reversed on its conta. A reversed line, and what was already owed, have no menu.
+A payroll line ("Pagamento de pessoal") has no refund without `payroll:read`. A purchase is reversed on its conta. A reversed line, and what was already owed, have no menu.
 
 - **Adicionar encargo** (`Dialog`, described by the card): "O que é" (Juros, Anuidade, IOF, Outro; "Escolha o que é o encargo."), "Descrição" with Outro only ("Informe a descrição.", up to 200 characters), "Valor", "Data do encargo" (today; "A data diz em qual fatura ele entra."), "Categoria da despesa". The API has one `description`: the choice's name, or what was typed. With `settlement:create`, the bill it enters and the warnings of a purchase, said of the charge (`settlement-dialog.md`). Toast "Encargo adicionado na fatura que vence em {data}.".
 - **Lançar reembolso:** from a line, described by "Reembolso de {descrição}" (`entry_id`), with "Até o valor da compra, menos o que já foi reembolsado."; from the button, for a purchase that is not in the system, with "Categoria da despesa" (`category_id`) and a text that says where to refund one that is. "Valor do reembolso", "Data do reembolso" (today). 422 `card_refund_over_purchase` shows on the value. Toast "Reembolso lançado na fatura que vence em {data}.".
