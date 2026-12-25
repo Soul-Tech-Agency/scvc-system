@@ -7,10 +7,12 @@ use uuid::Uuid;
 use super::area_repository::PgAreaRepository;
 use super::export::export_company_page;
 use super::observation_repository::PgObservationRepository;
+use super::queries::{find_task_responsibles, find_task_summaries};
 use super::sector_repository::PgSectorRepository;
 use super::task_repository::PgTaskRepository;
 use super::testing::{actions, migrate};
 use super::unit_of_work::PgUnitOfWork;
+use crate::application::queries::task::{TaskResponsible, TaskSummary};
 use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::application::repositories::traits::observation_repository::{
     ObservationFilter, ObservationRepository, RecordKind,
@@ -1881,5 +1883,82 @@ async fn a_sectors_caretakers_are_found_by_sector_id_through_an_index(pool: PgPo
     assert!(
         plan.contains("sector_caretakers_sector_user_key"),
         "no index on sector_id:\n{plan}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_public_queries_answer_the_companys_tasks_and_their_responsibles(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let other = db.other();
+    let area = db.area("Geral").await;
+    let (joao, partner) = (Uuid::now_v7(), Uuid::now_v7());
+    let cameras = db
+        .task(
+            &area,
+            "Cotação das câmeras",
+            &[joao],
+            None,
+            Priority::Medium,
+        )
+        .await;
+    let new = task_with(&db, &area, "Trocar a lona", &[PersonRef::Employee(partner)]);
+    let tarp = new.task.id();
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let theirs = other
+        .task(
+            &other.area("Geral").await,
+            "De outra companhia",
+            &[joao],
+            None,
+            Priority::Medium,
+        )
+        .await;
+    let ids = [tarp, theirs.id(), cameras.id(), Uuid::now_v7()];
+
+    let summaries = find_task_summaries(&pool, db.company_id, &ids)
+        .await
+        .unwrap();
+    let responsibles = find_task_responsibles(&pool, db.company_id, &ids)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        summaries,
+        [
+            TaskSummary {
+                id: cameras.id(),
+                number: 1,
+                title: "Cotação das câmeras".to_string(),
+            },
+            TaskSummary {
+                id: tarp,
+                number: 2,
+                title: "Trocar a lona".to_string(),
+            },
+        ]
+    );
+    assert_eq!(
+        responsibles,
+        [
+            TaskResponsible::Member {
+                task_id: cameras.id(),
+                user_id: joao,
+            },
+            TaskResponsible::Employee {
+                task_id: tarp,
+                partner_id: partner,
+            },
+        ]
+    );
+    assert!(
+        find_task_summaries(&pool, db.company_id, &[])
+            .await
+            .unwrap()
+            .is_empty()
     );
 }

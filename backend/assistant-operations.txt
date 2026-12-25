@@ -501,11 +501,13 @@ procurement_purchase_request_cancel        write      soft     Cancelar pedido d
 procurement_purchase_request_choose        write      -        Escolher cotação do pedido de compra
 procurement_purchase_request_get           read       -        Consultar pedido de compra
 procurement_purchase_request_list          read       -        Listar pedidos de compra
+procurement_purchase_request_mark          write      -        Marcar cotação como escolhida
 procurement_purchase_request_person_names  full_read  -        Listar nomes de pessoas dos pedidos de compra
 procurement_purchase_request_register      write      -        Cadastrar pedido de compra
 procurement_purchase_request_reject        write      -        Rejeitar pedido de compra
 procurement_purchase_request_undo_buy      write      physical Desfazer compra do pedido
 procurement_purchase_request_undo_choice   write      physical Desfazer escolha da cotação
+procurement_purchase_request_unmark        write      -        Tirar a escolha da cotação
 procurement_purchase_request_update        write      -        Atualizar pedido de compra
 procurement_quote_register                 write      -        Cadastrar cotação
 procurement_quote_remove                   write      physical Remover cotação

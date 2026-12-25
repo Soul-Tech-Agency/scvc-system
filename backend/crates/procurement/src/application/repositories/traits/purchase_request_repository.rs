@@ -42,11 +42,20 @@ pub trait PurchaseRequestRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<PurchaseRequest>, RepositoryError>;
 
+    async fn list_of_task(
+        &self,
+        company_id: Uuid,
+        task_id: Uuid,
+        filter: &PurchaseRequestFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PurchaseRequest>, RepositoryError>;
+
     async fn register(
         &self,
         request: &PurchaseRequest,
+        task_limit: Option<i64>,
         audit: &Audit<'_>,
-    ) -> Result<PurchaseRequest, RepositoryError>;
+    ) -> Result<Option<PurchaseRequest>, RepositoryError>;
 
     async fn save(
         &self,

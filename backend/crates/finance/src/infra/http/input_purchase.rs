@@ -49,6 +49,8 @@ pub struct RegisterInputPurchaseBody {
     items: Vec<InputPurchaseItemBody>,
     installments: Option<Vec<InstallmentBody>>,
     paid_from: Option<PaidFromBody>,
+    /// The bought purchase request this input purchase is the expense of
+    purchase_request_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -86,6 +88,11 @@ pub struct InputPurchaseData {
     title: TitleSummaryData,
     #[schema(required = true)]
     barter_contract_id: Option<Uuid>,
+    /// The purchase request this input purchase is the expense of
+    #[schema(required = true)]
+    purchase_request_id: Option<Uuid>,
+    #[schema(required = true, example = "012/2026")]
+    purchase_request_number: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -122,6 +129,11 @@ impl InputPurchaseData {
                 .collect(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
             barter_contract_id,
+            purchase_request_id: purchase.purchase_request_id(),
+            purchase_request_number: purchase
+                .purchase_request_id()
+                .and_then(|id| labels.purchase_request_number(id))
+                .map(str::to_string),
             created_at: purchase.created_at(),
         }
     }
@@ -171,9 +183,9 @@ pub struct InputPurchaseListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The supplier, a product, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category or the account was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 404, description = "The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -205,6 +217,7 @@ pub async fn register(
                         account_id: paid.account_id,
                         settled_on: paid.settled_on,
                     }),
+                    purchase_request_id: body.purchase_request_id,
                 },
             )
             .await?;

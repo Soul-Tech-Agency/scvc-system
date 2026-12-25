@@ -24,7 +24,7 @@ pub mod text;
 pub mod typeset;
 pub mod value_objects;
 
-pub use actor::{Actor, AssistantConfirmation, Caller, CallerKind, Origin};
+pub use actor::{Actor, AssistantConfirmation, AssistantReach, Caller, CallerKind, Origin};
 pub use clock::now;
 pub use error::{
     Detailed, DetailedStatus, DomainError, ErrorOpenAccount, PathMessage, PeriodScope,

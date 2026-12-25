@@ -494,6 +494,9 @@ async fn list_read_operations_follows_the_permissions_and_company_kind() {
         .collect();
     assert!(ids.contains(&"party_partner_list".to_owned()));
     assert!(!ids.contains(&"finance_title_list".to_owned()));
+    assert!(ids.contains(&"tasks_task_get".to_owned()));
+    assert!(ids.contains(&"tasks_observation_get".to_owned()));
+    assert!(!ids.contains(&"tasks_task_list".to_owned()));
     assert!(
         !ids.iter()
             .any(|id| id.starts_with("weighing_") || id.starts_with("staff_"))

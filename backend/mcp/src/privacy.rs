@@ -80,8 +80,9 @@ impl Employees {
         }
     }
 
-    /// The company's payroll titles and their settlements (`payroll_record_ids`), and its
-    /// payroll categories (`payroll_category_ids`), as `GET /assistant/employees` gives them.
+    /// The company's payroll titles, the input purchases that generated them and their
+    /// settlements (`payroll_record_ids`), and its payroll categories
+    /// (`payroll_category_ids`), as `GET /assistant/employees` gives them.
     pub fn add_payroll(&mut self, records: &[Value], categories: &[Value]) {
         let ids = |values: &[Value]| -> HashSet<String> {
             values
