@@ -30,9 +30,9 @@ pub(crate) const PARTNER_NAMES: [&str; 13] = [
     "recipient_name",
 ];
 /// The query fields that search texts, and in each list that has one, the answered fields it looks
-/// into, at any depth; an empty name is the item itself. The search of
-/// `printable_forms_issued_form_list` also looks into fields its answer doesn't carry, so that
-/// list can't be opened to the assistant as it is.
+/// into, at any depth; an empty name is the item itself.
+/// `printable_forms_issued_form_list` isn't open to the assistant; its line is reviewed before
+/// it opens.
 const SEARCHES: [&str; 2] = ["q", "search"];
 const SEARCHED: [(&str, &[&str]); 22] = [
     ("drying_dryer_list", &["name"]),

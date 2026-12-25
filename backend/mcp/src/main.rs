@@ -58,6 +58,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
         directory: Directory::default(),
+        search_time: api::TIMEOUT,
     })
 }
 

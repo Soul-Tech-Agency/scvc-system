@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::api::{
     Api, ApiError, Identity, MAX_RESPONSE_BYTES, REFUSED, TOO_LARGE, TOO_MANY, ToolFailure,
+    UNANSWERED,
 };
 use crate::attach;
 use crate::catalog::{Catalog, Operation};
@@ -53,6 +54,8 @@ pub struct State {
     pub writes: Limiter,
     pub rejected: Rejected,
     pub directory: Directory,
+    /// The most time all the reads of one text search take together.
+    pub search_time: Duration,
 }
 
 #[derive(Clone)]
@@ -480,9 +483,12 @@ impl Assistant {
         }
         let terms = privacy::search_terms(&query);
         if !terms.is_empty() && operation.has_query("page") {
-            return self
-                .search(identity, operation, &path, &query, &employees, full)
-                .await;
+            return tokio::time::timeout(
+                self.state.search_time,
+                self.search(identity, operation, &path, &query, &employees, full),
+            )
+            .await
+            .unwrap_or_else(|_| Err(ToolFailure::new(UNANSWERED)));
         }
         let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
         self.refuse_payroll_title(
@@ -499,7 +505,7 @@ impl Assistant {
     }
 
     /// A text search in a paged list: reads it from the first page, filters it, and only then cuts
-    /// the caller's page, so neither the page nor `meta` depends on what was left out.
+    /// the caller's page and counts `meta`.
     async fn search(
         &self,
         identity: &Identity,
@@ -514,11 +520,15 @@ impl Assistant {
         let wanted = start.saturating_add(per_page);
         let sized = operation.has_query("per_page");
         let terms = privacy::search_terms(query);
-        let filters: Vec<(String, String)> = query
+        let mut filters: Vec<(String, String)> = query
             .iter()
             .filter(|(key, _)| key != "page" && key != "per_page")
             .cloned()
             .collect();
+        if operation.id == "finance_title_list" && !filters.iter().any(|(key, _)| key == "payroll")
+        {
+            filters.push(("payroll".to_owned(), "false".to_owned()));
+        }
         let mut size = if sized { SEARCH_PAGE } else { DEFAULT_PAGE };
         let mut offset = 0;
         let mut visible = Vec::new();

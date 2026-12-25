@@ -751,13 +751,13 @@ async fn a_change_whose_record_is_not_found_is_refused_without_a_confirmation() 
                 )
                 .fallback_service(write_api(resource, shared))
         },
-        |catalog| {
+        |state| {
             let mut document: Value = serde_json::from_str(OPENAPI).unwrap();
             document["paths"]["/titles/{id}"]
                 .as_object_mut()
                 .unwrap()
                 .remove("get");
-            *catalog = Catalog::from_openapi(&document, Operations::embedded().unwrap());
+            state.catalog = Catalog::from_openapi(&document, Operations::embedded().unwrap());
         },
     )
     .await;
@@ -787,6 +787,7 @@ async fn a_change_whose_record_is_not_found_is_refused_without_a_confirmation() 
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);
 }
 
+/// If `LinkableContractData` is ever opened to the assistant, `seller_id` and `buyer_id` come first.
 #[test]
 fn every_partner_name_in_the_spec_has_its_id_beside_it() {
     let openapi: Value = serde_json::from_str(crate::catalog::OPENAPI).unwrap();

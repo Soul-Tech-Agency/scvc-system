@@ -7,9 +7,11 @@ use axum::routing::get;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::writes::{Shared, write_api};
-use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_with};
+use super::{EMPLOYEE, FULL, TOKEN, WRITER, server_over};
+use crate::api::{TIMEOUT, UNANSWERED};
 use crate::catalog::OPENAPI;
 use crate::privacy::{Employees, drop_hidden_matches, searched_operations};
 
@@ -65,7 +67,16 @@ async fn server() -> super::Server {
 type Reads = Arc<Mutex<Vec<(usize, usize)>>>;
 
 async fn server_of(titles: Vec<Value>, reads: Reads) -> super::Server {
-    server_with(move |resource| {
+    server_slow(titles, reads, Duration::ZERO, TIMEOUT).await
+}
+
+async fn server_slow(
+    titles: Vec<Value>,
+    reads: Reads,
+    delay: Duration,
+    search_time: Duration,
+) -> super::Server {
+    let fake = move |resource| {
         Router::new()
             .route(
                 "/assistant/employees",
@@ -85,15 +96,18 @@ async fn server_of(titles: Vec<Value>, reads: Reads) -> super::Server {
                             .lock()
                             .unwrap()
                             .push((number("page"), number("per_page")));
+                        tokio::time::sleep(delay).await;
                         let term = query.get("q").cloned().unwrap_or_default().to_lowercase();
                         let data: Vec<Value> = titles
                             .into_iter()
                             .filter(|title| {
-                                title["description"]
-                                    .as_str()
-                                    .unwrap()
-                                    .to_lowercase()
-                                    .contains(&term)
+                                let wanted = query.get("payroll").map(|wanted| wanted == "true");
+                                wanted.is_none_or(|wanted| (title["payroll"] == true) == wanted)
+                                    && title["description"]
+                                        .as_str()
+                                        .unwrap()
+                                        .to_lowercase()
+                                        .contains(&term)
                             })
                             .collect();
                         page_of(data, &query)
@@ -101,8 +115,8 @@ async fn server_of(titles: Vec<Value>, reads: Reads) -> super::Server {
                 ),
             )
             .fallback_service(write_api(resource, Shared::default()))
-    })
-    .await
+    };
+    server_over(fake, |state| state.search_time = search_time).await
 }
 
 #[tokio::test]
@@ -311,4 +325,53 @@ async fn a_search_over_the_answer_limit_reads_smaller_pages() {
     let (is_error, text) = search(&server, json!({ "q": "silva", "per_page": 5 })).await;
     assert!(is_error);
     assert!(text.contains("Refine a busca."), "{text}");
+}
+
+#[tokio::test]
+async fn a_title_search_asks_for_no_payroll_title() {
+    let mut titles = many("Frete Silva", 600);
+    titles
+        .iter_mut()
+        .for_each(|title| title["payroll"] = json!(true));
+    let shown = many("Frete Silva", 601).pop().unwrap();
+    titles.push(shown.clone());
+    for token in [TOKEN, WRITER, FULL] {
+        let reads = Reads::default();
+        let server = server_of(titles.clone(), reads.clone()).await;
+        for query in [
+            json!({ "q": "silva" }),
+            json!({ "q": "silva", "payroll": false }),
+            json!({ "q": "silva", "payroll": null }),
+        ] {
+            reads.lock().unwrap().clear();
+            let (is_error, text) = server
+                .call_as(
+                    token,
+                    "read",
+                    json!({ "operation_id": "finance_title_list", "query": query }),
+                )
+                .await;
+            assert!(!is_error, "{text}");
+            let body: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(body["data"].as_array().unwrap().len(), 1, "{query}");
+            assert_eq!(body["data"][0]["id"], shown["id"]);
+            assert_eq!(reads.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_reads_of_a_search_share_one_deadline() {
+    let reads = Reads::default();
+    let server = server_slow(
+        many(&format!("Vale de {NAME}"), 450),
+        reads.clone(),
+        Duration::from_millis(400),
+        Duration::from_secs(1),
+    )
+    .await;
+    let (is_error, text) = search(&server, json!({ "q": "silva" })).await;
+    assert!(is_error);
+    assert!(text.contains(UNANSWERED), "{text}");
+    assert!((1..5).contains(&reads.lock().unwrap().len()));
 }
