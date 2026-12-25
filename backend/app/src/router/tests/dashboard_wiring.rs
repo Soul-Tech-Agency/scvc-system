@@ -1610,3 +1610,163 @@ async fn the_grain_scale_loss_and_input_charts_read_each_modules_own_records(poo
         assert!(!hidden.to_string().contains("Segredo"), "{hidden}");
     }
 }
+
+#[sqlx::test]
+async fn the_crops_of_a_chart_are_the_ones_a_harvest_can_have(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let mut kept: Vec<String> = sqlx::query_scalar(
+        "SELECT (regexp_matches(pg_get_constraintdef(oid), $re$'([a-z_]+)'$re$, 'g'))[1]
+         FROM pg_constraint
+         WHERE conrelid = 'inventory.harvests'::regclass AND contype = 'c'
+           AND pg_get_constraintdef(oid) LIKE '%crop%'",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    let mut listed = dashboard::CROPS.to_vec();
+
+    kept.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(kept, listed);
+}
+
+#[sqlx::test]
+async fn the_field_charts_equal_the_farms_own_lists_and_need_their_permission(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let farm = json!({
+        "name": "Fazenda Boa Vista", "document": "11.222.333/0001-81", "kind": "farm"
+    });
+    let (status, _, created) = api
+        .call("POST", "/companies", Some(&token), None, Some(farm))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let desk = Desk {
+        api: &api,
+        token,
+        company: created["data"]["id"].as_str().unwrap().to_string(),
+    };
+    let (company, today) = (&desk.company, brasilia_today());
+    let harvest = desk.harvest_in_progress("soybean").await;
+    let category = desk.category("Serviços", "expense", false, None).await;
+    let account = desk.account(0).await;
+    for (number, area, grams, cost, paid) in [
+        (
+            1,
+            2_420_000_i64,
+            871_200_000_i64,
+            60_000_000_i64,
+            5_340_000_i64,
+        ),
+        (2, 30_000, 7_000_000, 100, 7),
+        (3, 1_234_567, 0, 0, 0),
+    ] {
+        let field = Uuid::now_v7();
+        let planting = Uuid::now_v7();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO farming.fields (id, company_id, name, area_m2, created_at)
+               VALUES ('{field}', '{company}', 'Segredo {number}', {area}, now());
+             INSERT INTO farming.plantings
+               (id, company_id, field_id, harvest_id, planted_area_m2, created_at)
+               VALUES ('{planting}', '{company}', '{field}', '{harvest}', {area}, now());
+             INSERT INTO farming.harvest_records
+               (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at)
+               SELECT gen_random_uuid(), '{company}', '{planting}', '{today}', 87120000,
+                      least({grams} - n * 87120000, 87120000), now()
+               FROM generate_series(0, 9) n WHERE {grams} > n * 87120000;
+             INSERT INTO farming.applications
+               (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at)
+               VALUES ('{planting}', '{company}', '{planting}', '{today}', 10000, 'posted', now());
+             INSERT INTO farming.application_items
+               (application_id, product_id, position, dose_per_area, dose_area_unit, quantity,
+                movement_id, cost)
+               VALUES ('{planting}', gen_random_uuid(), 0, 1, 'hectare', 1, gen_random_uuid(), {cost});
+             INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                category_id, planting_id, created_at)
+               SELECT gen_random_uuid(), '{company}', '{account}', 'out', {paid}, '{today}',
+                      'Serviço', 'manual', '{category}', '{planting}', now()
+               WHERE {paid} > 0;"
+        )))
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+    let by_month = chart(
+        "harvested_by_month",
+        json!({ "crop": "soybean", "months": 6 }),
+    );
+    let by_field = chart("field_cost_per_hectare", json!({ "harvest": harvest }));
+    let report = desk
+        .ok(
+            "GET",
+            &format!("/farming/reports/harvest?harvest_id={harvest}"),
+            None,
+        )
+        .await;
+
+    let harvested = desk.chart(&by_month).await;
+    let costs = desk.chart(&by_field).await;
+
+    assert_eq!(harvested["unit"], "sc", "{harvested}");
+    assert_eq!(points_of(&harvested, "harvested").last(), Some(&"14636.67"));
+    assert_eq!(costs["unit"], "brl_per_ha", "{costs}");
+    let reais = |cents: &Value| -> String {
+        let cents = cents.as_i64().unwrap();
+        format!("{}.{:02}", cents / 100, cents % 100)
+    };
+    let text = report.to_string();
+    let mut listed: Vec<(i64, String, String)> = report["data"]["rows"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{text}"))
+        .iter()
+        .map(|row| {
+            (
+                row["cost_per_hectare"].as_i64().unwrap(),
+                row["field_name"].as_str().unwrap().to_string(),
+                reais(&row["cost_per_hectare"]),
+            )
+        })
+        .collect();
+    listed.sort_by_key(|(cents, ..)| -cents);
+    let drawn: Vec<(String, String)> = costs["chart"]["bars"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bar| {
+            (
+                bar["name"]["text"].as_str().unwrap().to_string(),
+                bar["value"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let listed: Vec<(String, String)> = listed
+        .into_iter()
+        .map(|(_, name, value)| (name, value))
+        .collect();
+    assert_eq!(listed[0].1, "2700.00");
+    assert_eq!(drawn, listed);
+    assert_eq!(costs["chart"]["total"], Value::Null);
+
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &desk.token, &desk.company).await;
+    let member: Uuid = member.parse().unwrap();
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: desk.company.clone(),
+    };
+    for (card, needed, other) in [
+        (&by_month, "field_harvest:read", "field_cost:read"),
+        (&by_field, "field_cost:read", "field_harvest:read"),
+    ] {
+        ana.allow_only(member, &[needed]).await;
+        let allowed = ana.chart(card).await;
+        assert_eq!(allowed["state"], "ok", "{allowed}");
+        assert!(!allowed.to_string().contains("Safra atual"), "{allowed}");
+        ana.allow_only(member, &[other]).await;
+        let hidden = ana.chart(card).await;
+        assert_hidden(&hidden);
+        assert!(!hidden.to_string().contains("Segredo"), "{hidden}");
+    }
+}

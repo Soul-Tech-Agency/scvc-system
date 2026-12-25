@@ -324,7 +324,91 @@ pub async fn evaluate_chart(
             let columns = past_months(window, reader.today());
             Ok(drawn_columns(columns, Vec::new(), Unit::Brl, series))
         }
+        ReadyChart::HarvestedByMonth {
+            crop,
+            harvest,
+            months,
+        } => {
+            let (harvest, harvest_ids) = match harvest {
+                Some(id) => (
+                    Some(chosen_harvest(reader, actor, id, Some(crop.as_str())).await?),
+                    vec![id],
+                ),
+                None => (None, reader.harvests_of_crop(crop.as_str()).await?),
+            };
+            let window = MonthWindow::ending(reader.today(), months);
+            let harvested = reader.harvested_by_month(&harvest_ids, window).await?;
+            let harvested = harvested.iter().map(|month| (month.month, month.amount));
+            let series = vec![(SeriesKey::Harvested, by_month(window, harvested, sacks))];
+            let columns = past_months(window, reader.today());
+            Ok(Chart {
+                chosen: Chosen {
+                    product: None,
+                    harvest,
+                },
+                ..drawn_columns(columns, Vec::new(), Unit::Sack, series)
+            })
+        }
+        ReadyChart::FieldCostPerHectare { harvest } => {
+            let chosen = Chosen {
+                product: None,
+                harvest: Some(chosen_harvest(reader, actor, harvest, None).await?),
+            };
+            let plantings = reader.planting_costs(harvest).await?;
+            let ids: Vec<Uuid> = plantings
+                .iter()
+                .map(|planting| planting.planting_id)
+                .collect();
+            let expenses = reader.planting_expenses(&ids).await?;
+            let costs = plantings
+                .into_iter()
+                .map(|planting| {
+                    let expenses = expenses.get(&planting.planting_id).copied();
+                    let cost =
+                        total([planting.applications, expenses.unwrap_or_default()].into_iter())?;
+                    Ok(Ranked {
+                        amount: cents_per_hectare(cost, planting.planted_area_m2.into())
+                            .ok_or(CardState::TooLarge)?,
+                        key: planting.planting_id.to_string(),
+                        name: BarName::Text(planting.field_name),
+                    })
+                })
+                .collect::<Result<_, CardState>>()?;
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(
+                    costs,
+                    MONEY_PER_HECTARE,
+                    None,
+                    Vec::new(),
+                    Totals::DoNotAddUp,
+                )?
+            })
+        }
     }
+}
+
+/// The harvest's name; one of another crop than the asked is not found.
+async fn chosen_harvest(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    id: Uuid,
+    crop: Option<&str>,
+) -> Result<BarName, CardState> {
+    reader.load_harvests(vec![id]).await;
+    let harvest = reader
+        .harvest(id)?
+        .filter(|harvest| crop.is_none_or(|crop| harvest.crop == crop))
+        .ok_or(CardState::Unavailable(Unavailable::NotFound))?;
+    Ok(named(actor, "harvest:read", harvest.name.clone()))
+}
+
+/// Rounded half up to the cent once, as the harvest comparison does.
+fn cents_per_hectare(cents: i128, area_m2: i128) -> Option<i128> {
+    cents
+        .checked_mul(20_000)?
+        .checked_add(area_m2)?
+        .checked_div(area_m2.checked_mul(2)?)
 }
 
 /// One point per month of the window; a month that was not read is zero.
@@ -362,12 +446,7 @@ async fn chosen_grain(
         return Err(not_found);
     };
     let harvest = match harvest_id {
-        Some(id) => {
-            reader.load_harvests(vec![id]).await;
-            let harvest = reader.harvest(id)?.filter(|harvest| harvest.crop == crop);
-            let harvest = harvest.ok_or(not_found)?;
-            Some(named(actor, "harvest:read", harvest.name.clone()))
-        }
+        Some(id) => Some(chosen_harvest(reader, actor, id, Some(&crop)).await?),
         None => None,
     };
     Ok(Chosen {
@@ -838,6 +917,10 @@ struct Scale {
 
 const MONEY: Scale = Scale {
     unit: Unit::Brl,
+    divisor: CENTS,
+};
+const MONEY_PER_HECTARE: Scale = Scale {
+    unit: Unit::BrlPerHectare,
     divisor: CENTS,
 };
 const SACKS: Scale = Scale {

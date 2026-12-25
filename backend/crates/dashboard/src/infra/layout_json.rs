@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::amount::Constant;
 use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, OptionField, PREVIEW};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
+use crate::enterprise::value_objects::crop::Crop;
 use crate::enterprise::value_objects::formula::{
     Aggregate, Comparator, Comparison, Formula, HarvestChoice, MAX_DEPTH, MetricLeaf, Params,
     Places, QuantityUnit, SeasonChoice, StockOwner, invalid, too_deep,
@@ -288,7 +289,7 @@ fn chart_options(
             ChartOption::CategoryId => set(&mut options.category_id, id()),
             ChartOption::ProductId => set(&mut options.product_id, id()),
             ChartOption::Harvest => set(&mut options.harvest, id()),
-            ChartOption::Crop => false,
+            ChartOption::Crop => set(&mut options.crop, text.and_then(Crop::parse)),
         };
         if !read {
             return Err(invalid(field, "Não foi possível ler esta opção do gráfico.").into());
@@ -742,6 +743,7 @@ mod tests {
             options[option.as_str()] = match option {
                 ChartOption::Months => json!(12),
                 ChartOption::Period => json!("last_month"),
+                ChartOption::Crop => json!("soybean"),
                 _ => json!(Uuid::now_v7()),
             };
         }
@@ -815,6 +817,18 @@ mod tests {
             ("expected_cash", json!({ "harvest": "current" }), "harvest"),
             ("expected_cash", json!({ "product_id": id }), "product_id"),
             ("expected_cash", json!({ "crop": "soybean" }), "crop"),
+            ("harvested_by_month", json!({ "months": 6 }), "crop"),
+            (
+                "harvested_by_month",
+                json!({ "months": 6, "crop": "soja" }),
+                "crop",
+            ),
+            ("field_cost_per_hectare", json!({}), "harvest"),
+            (
+                "field_cost_per_hectare",
+                json!({ "harvest": "current" }),
+                "harvest",
+            ),
         ] {
             let expected = format!("cards/1/ready/options/{name}");
             let cards = json!([

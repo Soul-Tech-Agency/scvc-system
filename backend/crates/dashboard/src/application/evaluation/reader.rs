@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
+use crate::application::ports::field_figures::PlantingCost;
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
@@ -499,6 +500,33 @@ impl SourceReader {
             "weighed by month",
             weighed_by_month(product_id, window)
         )
+    }
+
+    pub async fn harvests_of_crop(&mut self, crop: &str) -> Result<Vec<Uuid>, Failure> {
+        read!(self, "harvests of a crop", harvests_of_crop(crop))
+    }
+
+    pub async fn harvested_by_month(
+        &mut self,
+        harvest_ids: &[Uuid],
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "harvested by month",
+            harvested_by_month(harvest_ids, window)
+        )
+    }
+
+    pub async fn planting_costs(&mut self, harvest_id: Uuid) -> Result<Vec<PlantingCost>, Failure> {
+        read!(self, "planting costs", planting_costs(harvest_id))
+    }
+
+    pub async fn planting_expenses(
+        &mut self,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, Failure> {
+        read!(self, "planting expenses", planting_expenses(planting_ids))
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {

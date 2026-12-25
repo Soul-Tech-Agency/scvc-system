@@ -9,6 +9,7 @@ use super::harvest_record_repository::PgHarvestRecordRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
+use crate::application::queries::planting::PlantingCost;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::harvest_record_repository::{
@@ -22,6 +23,7 @@ use crate::enterprise::entities::harvest_record::{
 };
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
+use crate::infra::database::dashboard_queries::{find_harvested_by_month, find_planting_costs};
 use crate::infra::database::export::export_company;
 use crate::infra::database::queries::find_plantings;
 
@@ -704,4 +706,140 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
         .await
         .unwrap();
     assert!(table_exists().await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_harvested_grams_of_each_month_equal_the_list_of_colheitas(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = seed(&pool).await;
+    let date = |text: &str| -> chrono::NaiveDate { text.parse().unwrap() };
+    let (safra, second_safra) = (s.planting.harvest_id(), Uuid::now_v7());
+    let second = planting(&s.field, second_safra);
+    PgPlantingRepository::new(pool.clone())
+        .register(&second, &action(s.company_id, second.id()))
+        .await
+        .unwrap();
+    for (seed, planting_id, on, removed, final_grams) in [
+        (&s, s.planting.id(), "2026-01-31", false, 9_000),
+        (&s, s.planting.id(), "2026-02-01", false, 60_000),
+        (&s, s.planting.id(), "2026-02-28", false, 1_500),
+        (&s, s.planting.id(), "2026-04-30", false, 700),
+        (&s, s.planting.id(), "2026-05-01", false, 9_000),
+        (&s, s.planting.id(), "2026-02-10", true, 9_000),
+        (&s, second.id(), "2026-02-10", false, 20),
+        (&other, other.planting.id(), "2026-02-10", false, 9_000),
+    ] {
+        sqlx::query(
+            "INSERT INTO farming.harvest_records
+               (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at,
+                deleted_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 1000000, $4, now(),
+                     CASE WHEN $5 THEN now() END)",
+        )
+        .bind(seed.company_id)
+        .bind(planting_id)
+        .bind(date(on))
+        .bind(final_grams)
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (from, until) = (date("2026-02-01"), date("2026-05-01"));
+    let mut conn = pool.acquire().await.unwrap();
+
+    let one = find_harvested_by_month(&mut conn, s.company_id, &[safra], from, until)
+        .await
+        .unwrap();
+    let both = [safra, second_safra, other.planting.harvest_id()];
+    let both = find_harvested_by_month(&mut conn, s.company_id, &both, from, until)
+        .await
+        .unwrap();
+    let none = find_harvested_by_month(&mut conn, s.company_id, &[], from, until)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        one,
+        [(date("2026-02-01"), 61_500), (date("2026-04-01"), 700)]
+    );
+    assert_eq!(both[0].1, 61_520);
+    assert!(none.is_empty());
+    let listed = PgHarvestRecordRepository::new(pool.clone())
+        .list(
+            s.company_id,
+            &HarvestRecordFilter {
+                harvest_id: Some(safra),
+                harvested_from: Some(from),
+                harvested_to: Some(date("2026-04-30")),
+                ..HarvestRecordFilter::default()
+            },
+            &shared_kernel::PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        one.iter().map(|(_, grams)| grams).sum::<i64>(),
+        listed
+            .items
+            .iter()
+            .map(HarvestRecord::final_grams)
+            .sum::<i64>()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_planting_costs_count_only_the_posted_applications_of_the_safra(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = seed(&pool).await;
+    for (seed, status, cost) in [
+        (&s, "posted", Some(1_000)),
+        (&s, "posted", Some(234)),
+        (&s, "requested", None),
+        (&s, "canceled", Some(9_000)),
+        (&other, "posted", Some(9_000)),
+    ] {
+        sqlx::query(
+            "WITH application AS (
+               INSERT INTO farming.applications
+                 (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at)
+               VALUES (gen_random_uuid(), $1, $2, '2026-01-10', 10000, $3, now()) RETURNING id
+             )
+             INSERT INTO farming.application_items
+               (application_id, product_id, position, dose_per_area, dose_area_unit, quantity,
+                movement_id, cost)
+             SELECT id, gen_random_uuid(), 0, 1, 'hectare', 1,
+                    CASE WHEN $4::bigint IS NOT NULL THEN gen_random_uuid() END, $4
+             FROM application",
+        )
+        .bind(seed.company_id)
+        .bind(seed.planting.id())
+        .bind(status)
+        .bind(cost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let safra = s.planting.harvest_id();
+    let mut conn = pool.acquire().await.unwrap();
+
+    let costs = find_planting_costs(&mut conn, s.company_id, safra)
+        .await
+        .unwrap();
+    let elsewhere = find_planting_costs(&mut conn, other.company_id, safra)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        costs,
+        [PlantingCost {
+            planting_id: s.planting.id(),
+            field_name: "Talhão A".to_string(),
+            planted_area_m2: 1_210_000,
+            applications: 1_234,
+        }]
+    );
+    assert!(elsewhere.is_empty());
 }

@@ -51,5 +51,5 @@ None of its own: `pub const PERMISSIONS` is empty. Editing one's own dashboard n
 
 ## Pending (do not implement until defined)
 
-1. The other charts of S2d (28, withdrawals by month, waits for the user: does one whose charge was canceled still count?; 32 to 34, the fields) and "Monte o seu gráfico" (`series`) (ADR 0030 S2d and S2c), dashboards built by the assistant, and dashboards the owner offers to members (S3 to S5).
+1. The other charts of S2d (28, withdrawals by month, waits for the user: does one whose charge was canceled still count?; 33, the yield by talhão, waits too: does a talhão without colheita stay out?) and "Monte o seu gráfico" (`series`) (ADR 0030 S2d and S2c), dashboards built by the assistant, and dashboards the owner offers to members (S3 to S5).
 2. Of the new model asked by the user on 2026-12-25, only what D-1 to D-4 decide still waits for the user: "Avisos" as cards, editing on the phone, empty spaces on the grid, and the order of the slices after G6. The rest is ADR 0030 D14; its server half is built for the grid, the chart sizes, the functions, a card used in another, and the past months of a balance. See [custom-dashboard-grid](../../../docs/product/features/custom-dashboard-grid.md).

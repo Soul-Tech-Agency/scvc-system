@@ -87,6 +87,7 @@ pub fn options_state(ready: &ReadyChart) -> Value {
         ("category_id", given.category_id.map(|id| json!(id))),
         ("product_id", given.product_id.map(|id| json!(id))),
         ("harvest", given.harvest.map(|id| json!(id))),
+        ("crop", given.crop.map(|crop| json!(crop.as_str()))),
     ]
     .into_iter()
     .filter_map(|(name, value)| Some((name.to_string(), value?)))

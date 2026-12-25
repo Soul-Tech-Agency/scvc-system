@@ -6,8 +6,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
     CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow, OpenByDue,
-    OpenContracts, OpenSchedule, OpenSide, PartnerAmount, Position, Product, ReceivingCapacity,
-    SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded, TradesOfMonth, WeighedMonth,
+    OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, Position, Product,
+    ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
+    TradesOfMonth, WeighedMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -345,6 +346,18 @@ impl dashboard::FinanceFigures for Snapshot {
             .collect())
     }
 
+    async fn planting_expenses(
+        &mut self,
+        call: SourceCall,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
+        let read = source_call!(self, call, finance::find_totals_of_plantings, planting_ids)?;
+        Ok(read
+            .into_iter()
+            .map(|(id, amount)| (id, amount.into()))
+            .collect())
+    }
+
     async fn bought_by_producer(
         &mut self,
         call: SourceCall,
@@ -458,6 +471,43 @@ fn month_amount((month, amount): (NaiveDate, i64)) -> MonthAmount {
     MonthAmount {
         month,
         amount: amount.into(),
+    }
+}
+
+#[async_trait]
+impl dashboard::FieldFigures for Snapshot {
+    async fn harvested_by_month(
+        &mut self,
+        call: SourceCall,
+        harvest_ids: &[Uuid],
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError> {
+        let read = source_call!(
+            self,
+            call,
+            farming::find_harvested_by_month,
+            harvest_ids,
+            window.from,
+            window.until
+        )?;
+        Ok(read.into_iter().map(month_amount).collect())
+    }
+
+    async fn planting_costs(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingCost>, UseCaseError> {
+        let read = source_call!(self, call, farming::find_planting_costs, harvest_id)?;
+        Ok(read
+            .into_iter()
+            .map(|planting| PlantingCost {
+                planting_id: planting.planting_id,
+                field_name: planting.field_name,
+                planted_area_m2: planting.planted_area_m2,
+                applications: planting.applications.into(),
+            })
+            .collect())
     }
 }
 
@@ -613,6 +663,14 @@ impl dashboard::HarvestCalendar for Snapshot {
     ) -> Result<Vec<Harvest>, UseCaseError> {
         let harvests = source_call!(self, call, inventory::find_harvests, ids)?;
         Ok(harvests.into_iter().map(harvest).collect())
+    }
+
+    async fn harvests_of_crop(
+        &mut self,
+        call: SourceCall,
+        crop: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        source_call!(self, call, inventory::find_harvest_ids_of_crop, crop)
     }
 
     async fn harvests_in_progress(

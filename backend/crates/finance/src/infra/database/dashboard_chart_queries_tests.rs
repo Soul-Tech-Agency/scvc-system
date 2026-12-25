@@ -9,7 +9,7 @@ use super::dashboard_chart_queries::{
     PartnerAmount, find_account_balances, find_account_months, find_board_prices_by_month,
     find_bought_by_producer, find_categories_by_month, find_category_by_month,
     find_input_purchases_by_month, find_open_by_due, find_open_by_partner, find_paid_by_partner,
-    find_payable_by_category, find_sold_by_buyer, find_trades_by_month,
+    find_payable_by_category, find_sold_by_buyer, find_totals_of_plantings, find_trades_by_month,
 };
 use super::dashboard_queries::{
     HarvestTradeTotals, TradedTotals, find_account_balance_total, find_harvest_trade_totals,
@@ -33,6 +33,7 @@ use crate::application::usecases::sale::list::{ListSalesRequest, ListSalesUseCas
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::infra::database::queries::find_planting_expenses;
 
 fn next_month(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap()
@@ -1701,4 +1702,46 @@ async fn the_input_purchases_of_each_month_equal_the_list(pool: PgPool) {
             listed.iter().map(|purchase| purchase.total()).sum::<i64>()
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
+    let kit = prepare(&pool).await;
+    let other = Uuid::now_v7();
+    seed(&pool, other, &kit, 120).await;
+    let plantings: Vec<Uuid> = (0..3).map(|_| Uuid::now_v7()).collect();
+    let [one, two, unused] = plantings[..] else {
+        unreachable!("three plantings");
+    };
+    for table in ["titles", "transactions"] {
+        run(
+            &pool,
+            &format!(
+                "UPDATE finance.{table}
+                 SET planting_id = CASE get_byte(uuid_send(id), 15) % 3
+                                     WHEN 0 THEN '{one}'::uuid WHEN 1 THEN '{two}'::uuid END"
+            ),
+        )
+        .await;
+    }
+    let mut conn = pool.acquire().await.unwrap();
+
+    let found = find_totals_of_plantings(&mut conn, kit.company_id, &plantings)
+        .await
+        .unwrap();
+    let elsewhere = find_totals_of_plantings(&mut conn, Uuid::now_v7(), &plantings)
+        .await
+        .unwrap();
+
+    let mut listed: BTreeMap<Uuid, i64> = BTreeMap::new();
+    for expense in find_planting_expenses(&pool, kit.company_id, &plantings)
+        .await
+        .unwrap()
+    {
+        *listed.entry(expense.planting_id).or_default() += expense.amount;
+    }
+    assert_eq!(listed.len(), 2);
+    assert!(!listed.contains_key(&unused));
+    assert_eq!(found.into_iter().collect::<BTreeMap<_, _>>(), listed);
+    assert!(elsewhere.is_empty());
 }

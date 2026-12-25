@@ -3,6 +3,7 @@ use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
 use super::card_field::OptionField;
+use super::crop::Crop;
 use super::formula::invalid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub enum ChartId {
     ScaleMovementByMonth,
     GrainLossesByMonth,
     InputPurchasesByMonth,
+    HarvestedByMonth,
+    FieldCostPerHectare,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,13 +88,6 @@ impl ChartOption {
             .copied()
             .find(|option| option.as_str() == text)
     }
-
-    pub fn is_required(self) -> bool {
-        matches!(
-            self,
-            Self::Months | Self::Period | Self::CategoryId | Self::ProductId
-        )
-    }
 }
 
 impl ChartId {
@@ -126,6 +122,8 @@ impl ChartId {
         Self::ScaleMovementByMonth,
         Self::GrainLossesByMonth,
         Self::InputPurchasesByMonth,
+        Self::HarvestedByMonth,
+        Self::FieldCostPerHectare,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -160,6 +158,8 @@ impl ChartId {
             Self::ScaleMovementByMonth => "scale_movement_by_month",
             Self::GrainLossesByMonth => "grain_losses_by_month",
             Self::InputPurchasesByMonth => "input_purchases_by_month",
+            Self::HarvestedByMonth => "harvested_by_month",
+            Self::FieldCostPerHectare => "field_cost_per_hectare",
         }
     }
 
@@ -183,13 +183,14 @@ impl ChartId {
             | Self::StockByHarvest
             | Self::StockAtBoardPrice
             | Self::PurchasesByProducer
-            | Self::SalesByBuyer => Shape::Bars,
+            | Self::SalesByBuyer
+            | Self::FieldCostPerHectare => Shape::Bars,
             _ => Shape::Columns,
         }
     }
 
     pub fn options(self) -> &'static [ChartOption] {
-        use ChartOption::{AccountId, CategoryId, Harvest, Months, Period, ProductId};
+        use ChartOption::{AccountId, CategoryId, Crop, Harvest, Months, Period, ProductId};
         match self {
             Self::MoneyInAndOut | Self::AccountBalanceByMonth | Self::MoneyLeftByMonth => {
                 &[Months, AccountId]
@@ -216,11 +217,21 @@ impl ChartId {
             Self::PurchasesByProducer | Self::SalesByBuyer => &[ProductId, Period],
             Self::BoardPriceByMonth | Self::ScaleMovementByMonth => &[ProductId, Months],
             Self::StockByHarvest => &[ProductId],
+            Self::HarvestedByMonth => &[Crop, Harvest, Months],
+            Self::FieldCostPerHectare => &[Harvest],
         }
     }
 }
 
 impl ChartId {
+    pub fn requires(self, option: ChartOption) -> bool {
+        match option {
+            ChartOption::Harvest => self == Self::FieldCostPerHectare,
+            ChartOption::AccountId => false,
+            _ => self.options().contains(&option),
+        }
+    }
+
     pub fn served_to(self, kind: CompanyKind) -> bool {
         match self {
             Self::GrainTradesByMonth
@@ -231,7 +242,9 @@ impl ChartId {
             | Self::StockAtBoardPrice
             | Self::PurchasesByProducer
             | Self::ScaleMovementByMonth => kind == CompanyKind::GrainMerchant,
-            Self::FarmSalesByMonth => kind == CompanyKind::Farm,
+            Self::FarmSalesByMonth | Self::HarvestedByMonth | Self::FieldCostPerHectare => {
+                kind == CompanyKind::Farm
+            }
             _ => true,
         }
     }
@@ -289,6 +302,7 @@ pub struct ChartOptions {
     pub category_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
     pub harvest: Option<Uuid>,
+    pub crop: Option<Crop>,
 }
 
 /// One product, in every harvest and sem safra unless one is chosen.
@@ -366,6 +380,14 @@ pub enum ReadyChart {
     GrainLossesByMonth(GrainMonths),
     InputPurchasesByMonth {
         months: Months,
+    },
+    HarvestedByMonth {
+        crop: Crop,
+        harvest: Option<Uuid>,
+        months: Months,
+    },
+    FieldCostPerHectare {
+        harvest: Uuid,
     },
 }
 
@@ -457,6 +479,18 @@ impl ReadyChart {
             },
             ChartId::GrainLossesByMonth => Self::GrainLossesByMonth(grain()?),
             ChartId::InputPurchasesByMonth => Self::InputPurchasesByMonth { months: months()? },
+            ChartId::HarvestedByMonth => Self::HarvestedByMonth {
+                crop: options
+                    .crop
+                    .ok_or_else(|| invalid(field.crop, "Escolha a cultura."))?,
+                harvest: options.harvest,
+                months: months()?,
+            },
+            ChartId::FieldCostPerHectare => Self::FieldCostPerHectare {
+                harvest: options
+                    .harvest
+                    .ok_or_else(|| invalid(field.harvest, "Escolha a safra."))?,
+            },
         })
     }
 
@@ -492,6 +526,8 @@ impl ReadyChart {
             Self::ScaleMovementByMonth { .. } => ChartId::ScaleMovementByMonth,
             Self::GrainLossesByMonth(_) => ChartId::GrainLossesByMonth,
             Self::InputPurchasesByMonth { .. } => ChartId::InputPurchasesByMonth,
+            Self::HarvestedByMonth { .. } => ChartId::HarvestedByMonth,
+            Self::FieldCostPerHectare { .. } => ChartId::FieldCostPerHectare,
         }
     }
 
@@ -545,6 +581,16 @@ impl ReadyChart {
                 options.months = Some(months);
             }
             Self::StockByHarvest { product_id } => options.product_id = Some(product_id),
+            Self::HarvestedByMonth {
+                crop,
+                harvest,
+                months,
+            } => {
+                options.crop = Some(crop);
+                options.harvest = harvest;
+                options.months = Some(months);
+            }
+            Self::FieldCostPerHectare { harvest } => options.harvest = Some(harvest),
             Self::PurchasesByProducer { product_id, period }
             | Self::SalesByBuyer { product_id, period } => {
                 options.product_id = Some(product_id);
@@ -562,7 +608,7 @@ mod tests {
 
     #[test]
     fn the_ids_and_the_options_are_read_back_by_their_names() {
-        assert_eq!(ChartId::ALL.len(), 30);
+        assert_eq!(ChartId::ALL.len(), 32);
         for chart in ChartId::ALL {
             assert_eq!(ChartId::parse(chart.as_str()), Some(*chart));
         }
@@ -583,6 +629,7 @@ mod tests {
             category_id: Some(Uuid::now_v7()),
             product_id: Some(Uuid::now_v7()),
             harvest: Some(Uuid::now_v7()),
+            crop: Crop::parse("soybean"),
         };
         for chart in ChartId::ALL {
             let takes = |option| chart.options().contains(&option);
@@ -597,12 +644,13 @@ mod tests {
                     category_id: given.category_id.filter(|_| takes(ChartOption::CategoryId)),
                     product_id: given.product_id.filter(|_| takes(ChartOption::ProductId)),
                     harvest: given.harvest.filter(|_| takes(ChartOption::Harvest)),
+                    crop: given.crop.filter(|_| takes(ChartOption::Crop)),
                 }
             );
             let first_required = chart
                 .options()
                 .iter()
-                .find(|option| option.is_required())
+                .find(|option| chart.requires(**option))
                 .map(|option| format!("cards/3/ready/options/{}", option.as_str()));
             let refused = ReadyChart::new(*chart, ChartOptions::default(), field)
                 .err()
@@ -639,7 +687,11 @@ mod tests {
         );
         assert_eq!(
             only(CompanyKind::Farm, CompanyKind::GrainMerchant),
-            ["farm_sales_by_month"]
+            [
+                "farm_sales_by_month",
+                "harvested_by_month",
+                "field_cost_per_hectare"
+            ]
         );
     }
 }

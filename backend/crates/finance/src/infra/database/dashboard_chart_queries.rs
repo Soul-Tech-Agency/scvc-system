@@ -282,6 +282,21 @@ pub(super) const INPUT_PURCHASES_BY_MONTH: &str =
      GROUP BY 1
      ORDER BY 1";
 
+pub(super) const TOTALS_OF_PLANTINGS: &str =
+    "SELECT expense.planting_id, SUM(expense.amount)::bigint
+     FROM (
+       SELECT t.planting_id, i.amount
+       FROM finance.titles t
+       JOIN finance.installments i ON i.title_id = t.id
+       WHERE t.company_id = $1 AND t.planting_id = ANY($2) AND t.deleted_at IS NULL
+       UNION ALL
+       SELECT x.planting_id, x.amount
+       FROM finance.transactions x
+       WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
+         AND x.origin = 'manual'
+     ) expense
+     GROUP BY 1";
+
 pub(super) const TRADES_BY_MONTH: &str = concat!(
     "SELECT date_trunc('month', traded_on)::date, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
@@ -577,6 +592,20 @@ pub async fn find_input_purchases_by_month(
         .bind(company_id)
         .bind(from)
         .bind(until)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// The cents of the expenses `find_planting_expenses` lists, of each plantio with one.
+pub async fn find_totals_of_plantings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    planting_ids: &[Uuid],
+) -> Result<Vec<(Uuid, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(TOTALS_OF_PLANTINGS)
+        .persistent(false)
+        .bind(company_id)
+        .bind(planting_ids)
         .fetch_all(conn)
         .await?)
 }

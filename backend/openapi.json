@@ -75081,7 +75081,9 @@
           "sales_by_buyer",
           "scale_movement_by_month",
           "grain_losses_by_month",
-          "input_purchases_by_month"
+          "input_purchases_by_month",
+          "harvested_by_month",
+          "field_cost_per_hectare"
         ]
       },
       "DashboardChartKindData": {
@@ -75208,7 +75210,7 @@
       },
       "DashboardChartOptionsData": {
         "type": "object",
-        "description": "Only what the chart takes. `months`, `period`, `category_id` and `product_id` are required where\nthey apply; without `account_id` the chart is of every account, and without `harvest` of every\nharvest and of none.",
+        "description": "Only what the chart takes. The catalog says which are required; without `account_id` the chart is\nof every account, and without an optional `harvest` of every harvest and of none.",
         "properties": {
           "account_id": {
             "type": "string",
@@ -75217,6 +75219,10 @@
           "category_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "crop": {
+            "type": "string",
+            "description": "A crop, as in the catalog's products and harvests."
           },
           "harvest": {
             "type": "string",
@@ -75372,7 +75378,8 @@
           "weighed_in",
           "weighed_out",
           "lost",
-          "inputs"
+          "inputs",
+          "harvested"
         ]
       },
       "DashboardChartShapeData": {
@@ -76191,6 +76198,7 @@
           "brl_per_sc",
           "brl_per_kg",
           "brl_per_t",
+          "brl_per_ha",
           "none"
         ]
       },

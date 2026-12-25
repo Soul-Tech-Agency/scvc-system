@@ -59,6 +59,8 @@ pub enum DashboardChartIdData {
     ScaleMovementByMonth,
     GrainLossesByMonth,
     InputPurchasesByMonth,
+    HarvestedByMonth,
+    FieldCostPerHectare,
 }
 
 #[derive(ToSchema)]
@@ -70,9 +72,8 @@ pub enum DashboardChartPeriodData {
     ThisYear,
 }
 
-/// Only what the chart takes. `months`, `period`, `category_id` and `product_id` are required where
-/// they apply; without `account_id` the chart is of every account, and without `harvest` of every
-/// harvest and of none.
+/// Only what the chart takes. The catalog says which are required; without `account_id` the chart is
+/// of every account, and without an optional `harvest` of every harvest and of none.
 #[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -91,6 +92,9 @@ pub struct DashboardChartOptionsData {
     /// A harvest id; `current` is refused.
     #[schema(nullable = false)]
     harvest: Option<Uuid>,
+    /// A crop, as in the catalog's products and harvests.
+    #[schema(nullable = false)]
+    crop: Option<String>,
 }
 
 #[derive(ToSchema)]
@@ -360,6 +364,7 @@ pub enum DashboardChartSeriesKeyData {
     WeighedOut,
     Lost,
     Inputs,
+    Harvested,
 }
 
 impl From<SeriesKey> for DashboardChartSeriesKeyData {
@@ -383,6 +388,7 @@ impl From<SeriesKey> for DashboardChartSeriesKeyData {
             SeriesKey::WeighedOut => Self::WeighedOut,
             SeriesKey::Lost => Self::Lost,
             SeriesKey::Inputs => Self::Inputs,
+            SeriesKey::Harvested => Self::Harvested,
         }
     }
 }
@@ -749,7 +755,7 @@ impl From<ChartId> for DashboardCatalogChartData {
                 .iter()
                 .map(|option| DashboardChartOptionData {
                     name: option.as_str(),
-                    required: option.is_required(),
+                    required: chart.requires(*option),
                 })
                 .collect(),
             customizable: false,

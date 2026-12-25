@@ -11,6 +11,7 @@ pub enum Unit {
     BrlPerSack,
     BrlPerKilogram,
     BrlPerTon,
+    BrlPerHectare,
     None,
 }
 

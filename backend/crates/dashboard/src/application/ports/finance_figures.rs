@@ -269,4 +269,11 @@ pub trait FinanceFigures: Send {
         call: SourceCall,
         window: MonthWindow,
     ) -> Result<Vec<MonthAmount>, UseCaseError>;
+
+    /// The cents of the expenses of each plantio that has one.
+    async fn planting_expenses(
+        &mut self,
+        call: SourceCall,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
 }

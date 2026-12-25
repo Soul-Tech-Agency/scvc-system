@@ -11,6 +11,7 @@ pub use application::ports::catalog_options::{
 pub use application::ports::evaluation_sources::{
     EvaluationSession, EvaluationSources, SourceCall,
 };
+pub use application::ports::field_figures::{FieldFigures, PlantingCost};
 pub use application::ports::finance_figures::{
     AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
     CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSchedule, OpenSide,
@@ -22,6 +23,7 @@ pub use application::ports::product_catalog::{Product, ProductCatalog, ProductMe
 pub use application::ports::stock_figures::{GrainStock, StockFigures, ThirdPartyGrain};
 pub use application::ports::weighing_figures::{WeighedMonth, WeighingFigures};
 pub use application::queries::company_dashboard::CompanyDashboard;
+pub use enterprise::value_objects::crop::CROPS;
 pub use enterprise::value_objects::formula::StockOwner;
 pub use enterprise::value_objects::month_window::MonthWindow;
 pub use infra::database::company_dashboards::find_company_dashboards;

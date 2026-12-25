@@ -11,6 +11,7 @@ const PER: Partial<Record<FigureUnit, string>> = {
   brl_per_sc: "/sc",
   brl_per_kg: "/kg",
   brl_per_t: "/t",
+  brl_per_ha: "/ha",
 };
 const SUFFIX: Partial<Record<FigureUnit, string>> = { sc: "sc", kg: "kg", t: "t" };
 const UNIT_NAMES: Record<Exclude<FigureUnit, "product_unit">, string> = {
@@ -21,6 +22,7 @@ const UNIT_NAMES: Record<Exclude<FigureUnit, "product_unit">, string> = {
   brl_per_sc: "R$/sc",
   brl_per_kg: "R$/kg",
   brl_per_t: "R$/t",
+  brl_per_ha: "R$/ha",
   count: "quantidade",
   none: "sem unidade",
 };

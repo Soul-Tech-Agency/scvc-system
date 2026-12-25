@@ -17,6 +17,8 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Query | Returns | Used by |
 |---|---|---|
 | `find_plantings(company_id, ids)` | `Vec<PlantingSummary>` (`id`, `field_id`, `field_name`, `property_name`, `harvest_id`, `removed`) of the plantios that exist, removed and purged ones included (a purge is soft) | `finance`, through its `PlantingDirectory` port: it refuses a `removed` plantio when it checks an expense's plantio, and uses the name otherwise, so a removed expense keeps its `planting_name` |
+| `find_harvested_by_month(company_id, harvest_ids, from, until)` | the final grams of the colheitas not removed of these safras, per month of `harvested_on` with one. `until` is not included. It checks no permission | `dashboard`, through `app` (ADR 0030 D13) |
+| `find_planting_costs(company_id, harvest_id)` | `Vec<PlantingCost>` (`planting_id`, `field_name`, `planted_area_m2`, `applications`): the plantios of a safra as the comparison reads them, with the cents of their `Posted` applications. It checks no permission | `dashboard`, through `app` (ADR 0030 D13) |
 | `export_company(company_id)` | the company's files for its data export, in `lavoura/`: `propriedades.csv`, `talhoes.csv` (the area in hectares, with 4 decimals), `plantios.csv`, `aplicacoes.csv` (with the stock status in words, as the screen shows it), `itens_das_aplicacoes.csv` (the dose with its unit, the quantity in the product's smallest unit, the cost), and `colheitas.csv` (weights in kg), removed and canceled records included, in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company; none for a company without propriedades or talhões | `data_export`, through its `CompanyDataSource` port |
 
 ## Events

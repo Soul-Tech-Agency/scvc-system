@@ -129,6 +129,8 @@ impl ChartId {
             Self::ScaleMovementByMonth => &["ticket:read"],
             Self::GrainLossesByMonth => &["movement:read"],
             Self::InputPurchasesByMonth => &["input_purchase:read"],
+            Self::HarvestedByMonth => &["field_harvest:read"],
+            Self::FieldCostPerHectare => &["field_cost:read"],
         }
     }
 
@@ -142,7 +144,8 @@ impl ChartId {
     pub fn offered_to(self, actor: &Actor, kind: CompanyKind) -> bool {
         self.served_to(kind)
             && self.readable_by(actor)
-            && (!self.options().contains(&ChartOption::ProductId) || actor.has("product:read"))
+            && (!self.requires(ChartOption::ProductId) || actor.has("product:read"))
+            && (!self.requires(ChartOption::Harvest) || actor.has("harvest:read"))
     }
 }
 

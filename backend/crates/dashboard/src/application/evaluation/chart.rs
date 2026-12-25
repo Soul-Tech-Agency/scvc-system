@@ -69,6 +69,7 @@ pub enum SeriesKey {
     WeighedOut,
     Lost,
     Inputs,
+    Harvested,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

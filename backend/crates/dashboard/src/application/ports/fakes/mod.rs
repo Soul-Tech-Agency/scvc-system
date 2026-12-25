@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, ProductOption};
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
+use super::field_figures::{FieldFigures, PlantingCost};
 use super::finance_figures::{
     AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
     FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
@@ -60,6 +61,10 @@ pub struct Figures {
     pub input_purchases: Vec<MonthAmount>,
     pub losses: Vec<MonthAmount>,
     pub weighed: Vec<WeighedMonth>,
+    pub harvested: Vec<MonthAmount>,
+    pub harvests_asked: Vec<Vec<Uuid>>,
+    pub planting_costs: Vec<PlantingCost>,
+    pub planting_expenses: HashMap<Uuid, i128>,
     pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
     pub owners_left_out: Vec<Uuid>,
     pub ends: Vec<DateTime<Utc>>,
@@ -351,6 +356,22 @@ impl FinanceFigures for FakeSources {
         .await
     }
 
+    async fn planting_expenses(
+        &mut self,
+        call: SourceCall,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
+        self.answer("planting_expenses", call, |figures| {
+            figures
+                .planting_expenses
+                .iter()
+                .filter(|(id, _)| planting_ids.contains(id))
+                .map(|(id, amount)| (*id, *amount))
+                .collect()
+        })
+        .await
+    }
+
     async fn bought_by_producer(
         &mut self,
         call: SourceCall,
@@ -444,6 +465,37 @@ impl PartnerNames for FakeSources {
                 .filter(|(id, _)| ids.contains(id))
                 .map(|(id, name)| (*id, name.clone()))
                 .collect()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl FieldFigures for FakeSources {
+    async fn harvested_by_month(
+        &mut self,
+        call: SourceCall,
+        harvest_ids: &[Uuid],
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, UseCaseError> {
+        self.change(|figures| {
+            figures.windows.push(window);
+            figures.harvests_asked.push(harvest_ids.to_vec());
+        });
+        self.answer("harvested_by_month", call, |figures| {
+            figures.harvested.clone()
+        })
+        .await
+    }
+
+    async fn planting_costs(
+        &mut self,
+        call: SourceCall,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingCost>, UseCaseError> {
+        self.change(|figures| figures.harvests_asked.push(vec![harvest_id]));
+        self.answer("planting_costs", call, |figures| {
+            figures.planting_costs.clone()
         })
         .await
     }
@@ -575,6 +627,22 @@ impl HarvestCalendar for FakeSources {
                 .iter()
                 .filter(|harvest| ids.contains(&harvest.id))
                 .cloned()
+                .collect()
+        })
+        .await
+    }
+
+    async fn harvests_of_crop(
+        &mut self,
+        call: SourceCall,
+        crop: &str,
+    ) -> Result<Vec<Uuid>, UseCaseError> {
+        self.answer("harvests_of_crop", call, |figures| {
+            figures
+                .harvests
+                .iter()
+                .filter(|harvest| harvest.crop == crop)
+                .map(|harvest| harvest.id)
                 .collect()
         })
         .await

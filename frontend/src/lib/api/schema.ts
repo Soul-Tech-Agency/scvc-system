@@ -9017,7 +9017,7 @@ export interface components {
          * @description Permanent ids.
          * @enum {string}
          */
-        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month" | "paid_by_supplier" | "receivable_by_client" | "payable_by_supplier" | "payable_by_category" | "grain_trades_by_month" | "own_stock_by_month" | "stock_by_product" | "grain_trade_values_by_month" | "grain_average_prices_by_month" | "board_price_by_month" | "third_party_stock_by_month" | "stock_by_harvest" | "stock_at_board_price" | "farm_sales_by_month" | "purchases_by_producer" | "sales_by_buyer" | "scale_movement_by_month" | "grain_losses_by_month" | "input_purchases_by_month";
+        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month" | "paid_by_supplier" | "receivable_by_client" | "payable_by_supplier" | "payable_by_category" | "grain_trades_by_month" | "own_stock_by_month" | "stock_by_product" | "grain_trade_values_by_month" | "grain_average_prices_by_month" | "board_price_by_month" | "third_party_stock_by_month" | "stock_by_harvest" | "stock_at_board_price" | "farm_sales_by_month" | "purchases_by_producer" | "sales_by_buyer" | "scale_movement_by_month" | "grain_losses_by_month" | "input_purchases_by_month" | "harvested_by_month" | "field_cost_per_hectare";
         /** @enum {string} */
         DashboardChartKindData: "chart";
         DashboardChartMeta: {
@@ -9049,15 +9049,16 @@ export interface components {
         /** @enum {string} */
         DashboardChartOptionNameData: "months" | "period" | "account_id" | "category_id" | "product_id" | "harvest";
         /**
-         * @description Only what the chart takes. `months`, `period`, `category_id` and `product_id` are required where
-         *     they apply; without `account_id` the chart is of every account, and without `harvest` of every
-         *     harvest and of none.
+         * @description Only what the chart takes. The catalog says which are required; without `account_id` the chart is
+         *     of every account, and without an optional `harvest` of every harvest and of none.
          */
         DashboardChartOptionsData: {
             /** Format: uuid */
             account_id?: string;
             /** Format: uuid */
             category_id?: string;
+            /** @description A crop, as in the catalog's products and harvests. */
+            crop?: string;
             /**
              * Format: uuid
              * @description A harvest id; `current` is refused.
@@ -9107,7 +9108,7 @@ export interface components {
             points: components["schemas"]["DashboardChartPointData"][];
         };
         /** @enum {string} */
-        DashboardChartSeriesKeyData: "money_in" | "money_out" | "balance" | "to_receive" | "to_pay" | "left" | "expected" | "expenses" | "category" | "value" | "bought" | "sold" | "stock" | "price" | "weighed_in" | "weighed_out" | "lost" | "inputs";
+        DashboardChartSeriesKeyData: "money_in" | "money_out" | "balance" | "to_receive" | "to_pay" | "left" | "expected" | "expenses" | "category" | "value" | "bought" | "sold" | "stock" | "price" | "weighed_in" | "weighed_out" | "lost" | "inputs" | "harvested";
         /** @enum {string} */
         DashboardChartShapeData: "columns" | "bars";
         DashboardChartTotalData: {
@@ -9362,7 +9363,7 @@ export interface components {
             truncated: boolean;
         };
         /** @enum {string} */
-        DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "none";
+        DashboardUnitData: "brl" | "kg" | "sc" | "t" | "product_unit" | "count" | "brl_per_sc" | "brl_per_kg" | "brl_per_t" | "brl_per_ha" | "none";
         /** @description A stored card this version cannot read: kept as it is and never evaluated. */
         DashboardUnsupportedCardData: {
             grid?: components["schemas"]["DashboardGridData"];

@@ -338,6 +338,22 @@ pub async fn find_harvests_by_crop(
     Ok(rows.into_iter().map(harvest_summary).collect())
 }
 
+/// The ids of a crop's harvests, the removed ones too: what was recorded in them still counts.
+pub async fn find_harvest_ids_of_crop(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    crop: &str,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM inventory.harvests WHERE company_id = $1 AND crop = $2")
+            .persistent(false)
+            .bind(company_id)
+            .bind(crop)
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
 pub async fn find_current_harvests(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -1850,5 +1866,35 @@ mod tests {
         assert_eq!(counts[..13], [1; 13]);
         assert_eq!(counts[13], 0);
         assert_eq!(timeout, "7s");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_harvests_of_a_crop_keep_the_removed_ones_and_no_other_companys(pool: PgPool) {
+        let seed = seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+        let every: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory.harvests WHERE company_id = $1 AND crop = 'soybean' ORDER BY id",
+        )
+        .bind(seed.company_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE inventory.harvests SET deleted_at = now() WHERE id = $1")
+            .bind(seed.current.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut found = find_harvest_ids_of_crop(&mut conn, seed.company_id, "soybean")
+            .await
+            .unwrap();
+        let elsewhere = find_harvest_ids_of_crop(&mut conn, Uuid::now_v7(), "soybean")
+            .await
+            .unwrap();
+
+        found.sort_unstable();
+        assert!(found.contains(&seed.current.id()));
+        assert_eq!(found, every);
+        assert!(elsewhere.is_empty());
     }
 }

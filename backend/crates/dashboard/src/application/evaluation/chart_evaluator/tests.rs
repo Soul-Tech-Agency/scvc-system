@@ -6,6 +6,7 @@ use tokio::time::Instant;
 use super::*;
 use crate::application::evaluation::card_value::Failure;
 use crate::application::ports::evaluation_sources::EvaluationSources;
+use crate::application::ports::field_figures::PlantingCost;
 use crate::application::ports::finance_figures::{
     AccountBalance, AccountMonths, CategoryAmount, CategoryOpen, MonthAmount, OpenByDue,
     TradesOfMonth,
@@ -14,6 +15,7 @@ use crate::application::ports::stock_figures::GrainStock;
 use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::application::usecases::fixtures::World;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
+use crate::enterprise::value_objects::crop::Crop;
 use crate::enterprise::value_objects::ready_chart::ChartId;
 
 const SIX: Months = Months::Six;
@@ -201,7 +203,7 @@ fn expenses(world: &World, categories: Vec<CategoryMonths>) {
     });
 }
 
-fn all_charts(category_id: Uuid, product_id: Uuid) -> [ReadyChart; 30] {
+fn all_charts(category_id: Uuid, product_id: Uuid, harvest: Uuid) -> [ReadyChart; 32] {
     let grain = GrainMonths {
         product_id,
         harvest: None,
@@ -258,6 +260,12 @@ fn all_charts(category_id: Uuid, product_id: Uuid) -> [ReadyChart; 30] {
         },
         ReadyChart::GrainLossesByMonth(grain),
         ReadyChart::InputPurchasesByMonth { months: SIX },
+        ReadyChart::HarvestedByMonth {
+            crop: Crop::parse("soybean").unwrap(),
+            harvest: None,
+            months: SIX,
+        },
+        ReadyChart::FieldCostPerHectare { harvest },
     ]
 }
 
@@ -717,9 +725,9 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         .sources
         .change(|figures| figures.account_months = Some(first_table()));
     let freight = category("Frete", &[]);
-    let charts = all_charts(freight.id, world.soy);
+    let charts = all_charts(freight.id, world.soy, world.soy_harvest);
     expenses(&world, vec![freight]);
-    let needed: [&[&str]; 30] = [
+    let needed: [&[&str]; 32] = [
         &["transaction:read"],
         &["account:read", "transaction:read"],
         &["title:read"],
@@ -750,6 +758,8 @@ async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
         &["ticket:read"],
         &["movement:read"],
         &["input_purchase:read"],
+        &["field_harvest:read"],
+        &["field_cost:read"],
     ];
     let mut every: Vec<&str> = needed.concat();
     every.extend(["payroll:read", "payroll_summary:read"]);
@@ -810,9 +820,11 @@ async fn an_unknown_account_is_unavailable_and_a_source_that_fails_hides_the_cha
             "weighed_by_month",
             "losses_by_month",
             "input_purchases_by_month",
+            "harvested_by_month",
+            "planting_costs",
         ]);
     });
-    for chart in all_charts(Uuid::now_v7(), world.soy) {
+    for chart in all_charts(Uuid::now_v7(), world.soy, world.soy_harvest) {
         assert_eq!(
             evaluated(&world, &world.owner(), chart).await,
             Err(CardState::Failed(Failure::Source)),
@@ -1436,4 +1448,97 @@ async fn the_scale_the_losses_and_the_inputs_fill_their_months() {
         (Unit::Sack, Unit::Sack, Unit::Brl)
     );
     assert_eq!(inputs.chosen, Chosen::default());
+}
+
+#[tokio::test]
+async fn the_harvested_grain_is_of_one_crop_in_one_harvest_or_in_all_of_them() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.harvested = vec![MonthAmount {
+            month: day("2026-10-01"),
+            amount: grams(100) + 30_000,
+        }];
+    });
+    let of = |crop, harvest| ReadyChart::HarvestedByMonth {
+        crop: Crop::parse(crop).unwrap(),
+        harvest,
+        months: SIX,
+    };
+
+    let every = of_owner(&world, of("soybean", None)).await;
+    let calls = world.sources.calls().len();
+    let one = of_owner(&world, of("soybean", Some(world.soy_harvest))).await;
+    let asked = world.sources.read(|figures| figures.harvests_asked.clone());
+
+    assert_eq!(calls, 2);
+    assert_eq!(
+        points(&every, SeriesKey::Harvested),
+        ["0.00", "0.00", "0.00", "0.00", "100.50", "0.00"]
+    );
+    assert_eq!((every.unit, every.chosen), (Unit::Sack, Chosen::default()));
+    assert!(asked[0].contains(&world.soy_harvest));
+    assert_eq!(asked[1], [world.soy_harvest]);
+    assert!(matches!(one.chosen.harvest, Some(BarName::Text(_))));
+    for (crop, harvest) in [("corn", world.soy_harvest), ("soybean", Uuid::now_v7())] {
+        assert_eq!(
+            evaluated(&world, &world.owner(), of(crop, Some(harvest))).await,
+            Err(CardState::Unavailable(Unavailable::NotFound))
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_cost_of_each_field_is_per_hectare_and_never_added_up() {
+    let world = World::new();
+    let planting = |name: &str, planted_area_m2, applications| PlantingCost {
+        planting_id: Uuid::now_v7(),
+        field_name: name.to_string(),
+        planted_area_m2,
+        applications,
+    };
+    let mut plantings = vec![
+        planting("Talhão A", 2_420_000, 60_000_000),
+        planting("Terço", 30_000, 100),
+        planting("Meio", 20_000, 101),
+        planting("Sem custo", 10_000, 0),
+    ];
+    plantings.extend((1..=6).map(|cents| planting("Igual", 10_000, cents * 100)));
+    let first = plantings[0].planting_id;
+    world.sources.change(|figures| {
+        figures.planting_expenses = HashMap::from([(first, 5_340_000)]);
+        figures.planting_costs = plantings;
+    });
+    let harvest = world.soy_harvest;
+
+    let chart = of_owner(&world, ReadyChart::FieldCostPerHectare { harvest }).await;
+    let unknown = ReadyChart::FieldCostPerHectare {
+        harvest: Uuid::now_v7(),
+    };
+
+    assert_eq!(world.sources.calls().len(), 3);
+    assert_eq!(chart.unit, Unit::BrlPerHectare);
+    assert!(matches!(chart.chosen.harvest, Some(BarName::Text(_))));
+    let drawn = bars(&chart);
+    let values: Vec<&str> = drawn.bars.iter().map(|(_, value)| *value).collect();
+    assert_eq!(
+        values,
+        [
+            "2700.00", "6.00", "5.00", "4.00", "3.00", "2.00", "1.00", "0.51"
+        ]
+    );
+    assert_eq!(names(&chart)[0], BarName::Text("Talhão A".to_string()));
+    let Drawing::Bars {
+        rest,
+        total,
+        left_out,
+        ..
+    } = &chart.drawing
+    else {
+        unreachable!("bars");
+    };
+    assert_eq!((rest, total, *left_out), (&None, &None, 2));
+    assert_eq!(
+        evaluated(&world, &world.owner(), unknown).await,
+        Err(CardState::Unavailable(Unavailable::NotFound))
+    );
 }

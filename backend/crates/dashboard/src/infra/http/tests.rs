@@ -2114,7 +2114,9 @@ async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: 
             "farm_sales_by_month",
             "sales_by_buyer",
             "grain_losses_by_month",
-            "input_purchases_by_month"
+            "input_purchases_by_month",
+            "harvested_by_month",
+            "field_cost_per_hectare"
         ]
     );
     assert_eq!(
