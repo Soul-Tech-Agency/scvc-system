@@ -1,12 +1,13 @@
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, require_partner, require_planting,
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_partner,
+    require_planting,
 };
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -48,11 +49,7 @@ impl RegisterTitleUseCase {
         request: RegisterTitleRequest,
     ) -> Result<RegisterTitleResponse, UseCaseError> {
         actor.require("title:create")?;
-        let attempt = request
-            .retry
-            .clone()
-            .map(|retry| Attempt::new(actor, retry))
-            .transpose()?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(
             attempt.as_ref(),
@@ -68,11 +65,7 @@ impl RegisterTitleUseCase {
                     .titles
                     .find(actor.company_id(), id)
                     .await?
-                    .ok_or_else(|| DomainError::Rule {
-                        code: "idempotency_record_removed",
-                        message: "Este registro já tinha sido salvo e depois foi removido."
-                            .to_string(),
-                    })?;
+                    .ok_or_else(record_removed)?;
                 self.respond(actor, title, true).await
             }
         }
@@ -151,6 +144,8 @@ impl RegisterTitleUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
+
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
 

@@ -3677,6 +3677,7 @@ mod tests {
         .handle(
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                retry: None,
                 title_id: receivable.id(),
                 version: None,
                 installment_number: 1,

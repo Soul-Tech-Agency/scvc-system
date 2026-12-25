@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -262,28 +262,31 @@ pub struct TransactionListQuery {
     operation_id = "finance_transaction_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per transaction, sent again with every retry of the same request. For 7 days, the same key and body answer the transaction the first request saved, and save nothing")),
     request_body = RegisterTransactionBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the transaction the first request saved, as it is now with `transaction:read`; without it, as it was registered and with `balance_after` `null`; nothing is saved", body = TransactionBody),
         (status = 201, description = "The manual transaction, with the account's balance after it", body = TransactionBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`)", body = ErrorBody),
+        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterTransactionBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTransactionBody>,
 ) -> Result<(StatusCode, Json<TransactionBody>), UseCaseError> {
     let response =
         RegisterTransactionUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterTransactionRequest {
+                    retry,
                     account_id: body.account_id,
                     direction: body.direction,
                     amount: body.amount,
@@ -294,10 +297,18 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TransactionBody {
-            data: TransactionData::new(&response.data, &response.labels),
+            data: TransactionData {
+                balance_after: (!response.hides_balance).then_some(response.data.balance_after),
+                ..TransactionData::new(&response.data, &response.labels)
+            },
         }),
     ))
 }

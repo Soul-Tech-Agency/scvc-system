@@ -2135,7 +2135,15 @@ fn every_operation_documents_the_responses_it_can_give() {
                     continue;
                 }
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
-                let replay = path == "/titles" && method == "post" && status == "200";
+                let replay = [
+                    "/titles",
+                    "/settlements",
+                    "/transactions",
+                    "/intercompany-payments",
+                ]
+                .contains(&path.as_str())
+                    && method == "post"
+                    && status == "200";
                 if status != success && !same_bytes && !revalidated && !replay {
                     assert_eq!(
                         response["content"]["application/json"]["schema"]["$ref"],

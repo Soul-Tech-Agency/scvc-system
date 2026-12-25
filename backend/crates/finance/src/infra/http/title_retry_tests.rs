@@ -40,7 +40,7 @@ fn audited() -> Changes {
     ))
 }
 
-fn user(user_id: Uuid, company_id: Uuid, granted: &[&str]) -> Actor {
+pub(super) fn user(user_id: Uuid, company_id: Uuid, granted: &[&str]) -> Actor {
     Actor::user(None, user_id, company_id, false, permissions(granted))
 }
 
@@ -48,7 +48,7 @@ fn permissions(granted: &[&str]) -> BTreeSet<String> {
     granted.iter().map(|name| name.to_string()).collect()
 }
 
-async fn read(response: Response) -> (StatusCode, Value) {
+pub(super) async fn read(response: Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (
@@ -57,14 +57,14 @@ async fn read(response: Response) -> (StatusCode, Value) {
     )
 }
 
-struct Http {
-    pool: PgPool,
-    kit: Kit,
-    router: Router,
+pub(super) struct Http {
+    pub(super) pool: PgPool,
+    pub(super) kit: Kit,
+    pub(super) router: Router,
 }
 
 impl Http {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let kit = Kit::new();
         let router = router(
@@ -113,11 +113,11 @@ impl Http {
         user(Uuid::now_v7(), self.kit.company_id, &["title:create"])
     }
 
-    fn body(&self) -> Value {
+    pub(super) fn body(&self) -> Value {
         payable(&self.kit)
     }
 
-    async fn send(
+    pub(super) async fn send(
         &self,
         method: Method,
         uri: &str,
@@ -147,7 +147,7 @@ impl Http {
         .await
     }
 
-    async fn count(&self, sql: &'static str) -> i64 {
+    pub(super) async fn count(&self, sql: &'static str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
     }
 
@@ -155,7 +155,7 @@ impl Http {
         self.count("SELECT count(*) FROM finance.titles").await
     }
 
-    async fn keys(&self) -> i64 {
+    pub(super) async fn keys(&self) -> i64 {
         self.count("SELECT count(*) FROM finance.write_idempotency")
             .await
     }
@@ -168,12 +168,12 @@ impl Http {
         .await
     }
 
-    async fn events(&self) -> i64 {
+    pub(super) async fn events(&self) -> i64 {
         self.count("SELECT count(*) FROM outbox.events").await
     }
 
     /// Lets every lookup through and makes every claim wait until the transaction ends.
-    async fn hold_claims(&self) -> Transaction<'static, Postgres> {
+    pub(super) async fn hold_claims(&self) -> Transaction<'static, Postgres> {
         let mut held = self.pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE finance.write_idempotency IN SHARE MODE")
             .execute(&mut *held)
@@ -182,7 +182,7 @@ impl Http {
         held
     }
 
-    async fn until_waiting(&self, requests: i64) {
+    pub(super) async fn until_waiting(&self, requests: i64) {
         let waiting = async {
             while self
                 .count(
@@ -425,7 +425,7 @@ async fn without_the_header_every_request_saves_a_title(pool: PgPool) {
     assert_eq!(http.keys().await, 0);
 }
 
-async fn owner_posts(http: &Http, owner: &Actor, uri: &str, body: Value) -> Value {
+pub(super) async fn owner_posts(http: &Http, owner: &Actor, uri: &str, body: Value) -> Value {
     let (status, body) = read(http.send(Method::POST, uri, owner, None, body).await).await;
     assert!(status.is_success(), "{uri} {status} {body}");
     body["data"].clone()

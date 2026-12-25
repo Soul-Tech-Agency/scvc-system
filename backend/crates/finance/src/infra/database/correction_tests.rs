@@ -149,6 +149,7 @@ impl Pg {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -405,6 +406,7 @@ async fn a_correction_racing_another_settlement_of_the_title_gets_a_conflict_or_
             register.handle(
                 &owner,
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,

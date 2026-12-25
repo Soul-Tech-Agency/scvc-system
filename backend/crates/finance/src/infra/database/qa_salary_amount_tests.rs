@@ -201,6 +201,7 @@ impl Pg {
             .handle(
                 &self.owner,
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,

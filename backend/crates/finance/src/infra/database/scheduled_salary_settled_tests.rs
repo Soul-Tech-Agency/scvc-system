@@ -137,6 +137,7 @@ impl Pg {
             .handle(
                 &self.kit.owner(),
                 RegisterSettlementRequest {
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,

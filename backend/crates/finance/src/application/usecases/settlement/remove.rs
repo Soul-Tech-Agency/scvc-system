@@ -145,6 +145,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        retry: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,
@@ -209,6 +210,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        retry: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,
