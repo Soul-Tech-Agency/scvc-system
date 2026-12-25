@@ -187,10 +187,20 @@ describe("the steps of a task (AC-25, AC-26)", () => {
     state.steps = [aStep("Cotar"), { ...aStep("Medir"), text: "Medir o vão" }];
     state.refuse = () => HttpResponse.json(errorJson("conflict", "Este registro foi alterado por outra pessoa."), { status: 409 });
     await menu("Medir", action);
-    if (action === "Renomear") await userEvent.type(await screen.findByRole("textbox", { name: "Passo" }), " tudo{Enter}");
-    await waitFor(() => expect(names()).toEqual(["Cotar", "Medir o vão"]));
+    if (action === "Renomear") {
+      const field = await screen.findByRole("textbox", { name: "Passo" });
+      await userEvent.type(field, " tudo{Enter}");
+      expect(await screen.findByText("Nome atual: Medir o vão")).toBeInTheDocument();
+      expect(field).toHaveValue("Medir tudo");
+      state.refuse = null;
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(state.sent.at(-1)?.body).toEqual({ text: "Medir tudo", seen_text: "Medir o vão" });
+      expect(names()).toEqual(["Cotar", "Medir tudo"]);
+    } else {
+      await waitFor(() => expect(names()).toEqual(["Cotar", "Medir o vão"]));
+    }
     expect(notify.error).toHaveBeenCalledExactlyOnceWith("Este registro foi alterado por outra pessoa.");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByText(/^Passo \d/)).not.toBeInTheDocument();
   });
 

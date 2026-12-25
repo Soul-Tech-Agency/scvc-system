@@ -45,6 +45,10 @@ export function stepPlaceText(place: number, total: number): string {
   return `Passo ${place} de ${total}`;
 }
 
+export function currentNameText(name: string): string {
+  return `Nome atual: ${name}`;
+}
+
 export function stepsLeftText(left: number): string {
   return left === 1 ? "Falta 1 passo." : `Faltam ${left} passos.`;
 }
@@ -129,7 +133,9 @@ function AddStep({ onChange }: { onChange: Change }) {
   );
 }
 
-function RenameForm({ step, onChange, onClose }: { step: TaskStep; onChange: Change; onClose: () => void }) {
+function RenameForm({ step, current, onChange, onClose }: { step: TaskStep; current: string; onChange: Change; onClose: () => void }) {
+  const [conflicted, setConflicted] = useState(false);
+  const seen = conflicted ? current : step.text;
   const form = useStepForm(step.text);
   return (
     <Form
@@ -138,10 +144,10 @@ function RenameForm({ step, onChange, onClose }: { step: TaskStep; onChange: Cha
       className="gap-4"
       onSubmit={async ({ text }) => {
         try {
-          if (text !== step.text) await onChange({ kind: "update", id: step.id, body: { text, seen_text: step.text } });
+          if (text !== seen) await onChange({ kind: "update", id: step.id, body: { text, seen_text: seen } });
         } catch (error) {
-          if (!isApiError(error) || error.code !== "conflict") throw error;
-          notify.error(errorMessage(error));
+          if (isApiError(error) && error.code === "conflict") setConflicted(true);
+          throw error;
         }
         onClose();
       }}
@@ -154,6 +160,7 @@ function RenameForm({ step, onChange, onClose }: { step: TaskStep; onChange: Cha
           <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} />
         )}
       />
+      {conflicted ? <p className="text-sm wrap-anywhere text-muted-foreground">{currentNameText(current)}</p> : null}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
           {CANCEL_LABEL}
@@ -303,7 +310,14 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
           <DialogHeader>
             <DialogTitle>{STEPS_TEXTS.renameTitle}</DialogTitle>
           </DialogHeader>
-          {renaming ? <RenameForm step={renaming} onChange={run} onClose={() => setRenaming(null)} /> : null}
+          {renaming ? (
+            <RenameForm
+              step={renaming}
+              current={rows.find(({ id }) => id === renaming.id)?.text ?? renaming.text}
+              onChange={run}
+              onClose={() => setRenaming(null)}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
       <ConfirmDialog
