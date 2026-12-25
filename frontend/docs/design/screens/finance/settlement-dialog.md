@@ -86,7 +86,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ### With a credit card
 
-On a conta a pagar, "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber and "Editar a baixa" offer debit cards only, and a card's own account is in no account picker. When a credit card is chosen:
+On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber and "Editar a baixa" offer debit cards only, and a card's own account is in no account picker. When a credit card is chosen:
 
 - "Parcelas no cartão" (1 to 99, starts at 1; "Informe de 1 a 99 parcelas.") comes under the picker, `installments`; the payment sends the card's own account as `account_id`.
 - The bills it enters come from `GET /cards/{id}/purchase-bills`, never from a rule of the screen: "Entra na fatura que vence em {data}.", or one line per installment, "1 de 3 · fatura que vence em {data} · {valor}". On a paid bill: "Esta fatura já foi paga. A compra vai deixar {valor} em aberto nela.". With `refused`: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.". Above the limit left: "Esta compra passa do limite do cartão.". They warn and don't block: the server decides.

@@ -24,6 +24,13 @@ import { TitlePage } from "./title-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
+const offered = vi.hoisted(() => ({ value: true }));
+vi.mock("../lib/credit-cards", () => ({
+  get CREDIT_CARDS_OFFERED() {
+    return offered.value;
+  },
+}));
+
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -84,6 +91,7 @@ const submit = (dialog: HTMLElement) =>
   userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
 beforeEach(() => {
+  offered.value = true;
   serveAccounts([anAccount(), aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: true })]);
   serveCards([aCreditCard({}, { available: null }), aDebitCard()]);
 });
@@ -145,6 +153,13 @@ describe("paying an account with a credit card", () => {
         expect.stringContaining(message),
       ),
     );
+  });
+
+  it("offers only debit cards to pay while credit cards are not offered", async () => {
+    offered.value = false;
+    await openWithCard();
+    expect(await screen.findByRole("option", { name: /Cartão da oficina/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Cartão Exemplo/ })).not.toBeInTheDocument();
   });
 
   it("offers only debit cards to receive", async () => {

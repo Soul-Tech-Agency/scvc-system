@@ -56,6 +56,7 @@ import {
 } from "../api/settlements";
 import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import { CARD_TEXTS, reversePurchaseText } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
@@ -586,7 +587,7 @@ function SettlementForm({
                 ref={field.ref}
                 offered={allowOffered}
                 cards
-                creditCards={kind === "payable"}
+                creditCards={CREDIT_CARDS_OFFERED && kind === "payable"}
                 companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {
