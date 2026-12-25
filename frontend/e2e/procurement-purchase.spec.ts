@@ -1,0 +1,138 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
+import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
+import { aChoice, aMark, cameras } from "@/features/procurement/test/factories";
+import { aTask } from "@/features/tasks/test/factories";
+import { aPartner, errorBody, pageOf } from "@/test/factories";
+
+import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+
+const REQUEST = "/comercial/compras/pedidos/request-20";
+
+const bought = (overrides: Partial<PurchaseRequest> = {}) =>
+  cameras({
+    status: "bought",
+    pending_expense: true,
+    mark: aMark(),
+    choice: aChoice({ quote_id: "cam-a", store_name: "Loja A", amount: 208000, reason: null }),
+    bought: { bought_on: "2026-10-14", bought_by: "Ana" },
+    version: 5,
+    ...overrides,
+  });
+
+async function open(page: Page, path: string, request: () => PurchaseRequest, handlers: Handlers = {}) {
+  await page.clock.setFixedTime(new Date("2026-10-14T10:00:00-03:00"));
+  await storeActiveCompany(page, owner.id);
+  await mockApi(page, {
+    ...handlers,
+    ...signedIn(),
+    "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
+    "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: ["Loja A"] } }),
+    "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: ["Ana"] } }),
+    "GET /purchase-requests/*": () => ({ status: 200, body: { data: request() } }),
+    "GET /purchase-requests": () => {
+      const row = request();
+      return { status: 200, body: pageOf([{ ...row, quotes_count: row.quotes?.length ?? null }]) };
+    },
+    "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
+    "GET /partners": () => ({ status: 200, body: pageOf([aPartner({ id: PARTNER_ID, name: "Loja A Eletrônicos", types: ["supplier"] })]) }),
+  });
+  await page.goto(path);
+  await waitForHydration(page);
+}
+
+async function expectAccessible(page: Page) {
+  expect(await wcagViolations(page)).toEqual([]);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+}
+
+test("chooses a quote from the task by keyboard", { tag: "@visual" }, async ({ page }) => {
+  let body: unknown = null;
+  let request = cameras();
+  const task = aTask({ id: "task-1", title: "Cotação das câmeras", status: "in_progress" });
+  await open(page, "/tarefas/task-1", () => request, {
+    "GET /tasks/*": () => ({ status: 200, body: { data: task } }),
+    "GET /observations": () => ({ status: 200, body: pageOf([]) }),
+    "POST /purchase-requests/*/mark": (sent) => {
+      body = sent.postDataJSON();
+      request = cameras({ mark: aMark(), version: 4 });
+      return { status: 200, body: { data: request } };
+    },
+  });
+  await expect(page.getByRole("heading", { level: 3, name: "Câmera externa" })).toBeVisible();
+  await expect(page.getByText("R$ 2.080,00").first()).toBeVisible();
+  await expectAccessible(page);
+
+  const choose = page.getByRole("button", { name: "Escolher a Loja A" }).first();
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Escolher esta" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Cotação escolhida.")).toBeVisible();
+  expect(body).toEqual({ quote_id: "cam-a", version: 3 });
+  await expect(page.getByRole("button", { name: "Transformar em compra" })).toBeVisible();
+});
+
+test("shows the quotes of a request and opens its links safely", { tag: "@visual" }, async ({ page }) => {
+  await open(page, REQUEST, () => cameras({ mark: aMark() }));
+  const link = page.getByRole("link", { name: "Link da Loja A: loja-a.example (abre em outra aba)" });
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Adicionar cotação" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Adicionar cotação" })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("launches the expense of a bought request", { tag: "@visual" }, async ({ page }) => {
+  let body: unknown = null;
+  let request = bought();
+  await open(page, REQUEST, () => request, {
+    "POST /titles": (sent) => {
+      body = sent.postDataJSON();
+      request = bought({
+        pending_expense: false,
+        expense: { origin: "title", origin_id: "title-1", amount: 208000, recorded: true, payment: "open" },
+        version: 6,
+      });
+      return { status: 201, body: { data: aTitle() } };
+    },
+  });
+  await expect(page.getByRole("heading", { level: 2, name: "Falta lançar" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Lançar despesa" }).first().click();
+
+  await expect(page.getByText("Despesa do pedido 020/2026")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.080,00");
+  await expectAccessible(page);
+  await page.getByRole("combobox", { name: "Pagar a" }).click();
+  await page.getByRole("option", { name: /^Loja A Eletrônicos/ }).click();
+  await page.getByRole("combobox", { name: "Categoria" }).click();
+  await page.getByRole("option", { name: /^Energia/ }).click();
+  await page.getByRole("button", { name: "Registrar conta a pagar" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`${REQUEST}$`));
+  await expect(page.getByText(/^Despesa lançada: R\$\s2\.080,00 · Loja A/)).toBeVisible();
+  await expectAccessible(page);
+  expect(body).toMatchObject({ category_id: EXPENSE_ID, partner_id: PARTNER_ID, purchase_request_id: "request-20" });
+});
+
+test("reads the request again when someone changed it meanwhile", async ({ page }) => {
+  let request = cameras();
+  await open(page, REQUEST, () => request, {
+    "POST /purchase-requests/*/mark": () => {
+      request = cameras({ mark: aMark({ quote_id: "cam-b" }), version: 4 });
+      return { status: 409, body: errorBody("purchase_request_version_conflict", "O pedido foi alterado por outra pessoa.") };
+    },
+  });
+  await page.getByRole("button", { name: "Ações da cotação Loja A" }).first().click();
+  await page.getByRole("menuitem", { name: "Escolher esta" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Escolher esta" }).click();
+  await expect(page.getByText("O pedido foi alterado por outra pessoa.").first()).toBeVisible();
+});
