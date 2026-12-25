@@ -38,9 +38,9 @@ import {
 export const SETTINGS_SECTION_TEXTS = {
   shareholdersTitle: "Sócios",
   shareholdersSentence:
-    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na capacidade de recebimento nem no fechamento de safra.",
+    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros no fechamento de safra.",
   farmShareholdersSentence:
-    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na capacidade de recebimento nem na posição da safra.",
+    "O grão guardado para os sócios é da casa, como o da própria companhia: não conta como de terceiros na posição da safra.",
   noShareholders: "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros.",
   noShareholdersReadOnly: "Nenhum sócio informado.",
   addShareholder: "Adicionar sócio",
@@ -110,7 +110,7 @@ export function shareholdersConfirmText(
   const entering = next.filter((item) => !storedIds.has(item.partner_id));
   const leaving = stored.filter((item) => !nextIds.has(item.partner_id));
   const where = grainMerchant
-    ? "na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros do fechamento de safra"
+    ? "na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra"
     : "na linha Terceiros da posição da safra";
   const consequence =
     leaving.length === 0

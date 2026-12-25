@@ -153,7 +153,7 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   printable_form:
     "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
   finance_report:
-    "Inclui o fechamento de safra e, no Resumo, os cartões que usam os relatórios. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
+    "Inclui o fechamento de safra e os cards que usam os relatórios. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
 
 export type ExtraPermission = {
