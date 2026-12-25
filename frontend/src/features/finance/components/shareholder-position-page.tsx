@@ -342,7 +342,11 @@ function PositionView({
         }}
         partnerId={position.partner_id}
         partnerName={position.partner_name}
-        line={pricing}
+        line={
+          owes.grain_debts.items.find(
+            (line) => line.product_id === pricing?.product_id && line.harvest_id === pricing.harvest_id,
+          ) ?? pricing
+        }
         lines={pricing ? owes.grain_debts.items.filter((line) => line.product_id === pricing.product_id) : []}
       />
       <UnmarkBillDialog

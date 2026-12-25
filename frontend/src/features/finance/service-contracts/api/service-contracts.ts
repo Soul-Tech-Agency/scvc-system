@@ -8,7 +8,8 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 
 import { categoryKeys, titleKeys, withdrawalKeys } from "../../api/keys";
 import { serviceContractKeys, serviceStatementKeys, shortfallChargeKeys } from "./keys";
@@ -31,6 +32,7 @@ import type {
   UpdateServiceContractBody,
 } from "./types";
 
+export const REGISTER_SERVICE_CONTRACT_PATH = "/service-contracts";
 export const LINKS_PAGE_SIZE = 20;
 export const SUGGESTIONS_LIMIT = 100;
 export const STATEMENTS_PAGE_SIZE = 100;
@@ -148,20 +150,35 @@ function refreshStatements(queryClient: QueryClient) {
   ]);
 }
 
+async function registerServiceContract(body: RegisterServiceContractBody, key: string, companyId?: string) {
+  const result = await api.POST(REGISTER_SERVICE_CONTRACT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { contract: dataOf(result).data, alreadySaved: result.response.status === 200 };
+}
+
 export function useRegisterServiceContract() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_SERVICE_CONTRACT_PATH);
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }),
+      queryClient.invalidateQueries({ queryKey: serviceContractKeys.nextNumber() }),
+      queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
+    ]);
   return useMutation({
-    mutationFn: async (body: RegisterServiceContractBody) =>
-      dataOf(await api.POST("/service-contracts", { body })).data,
-    onSuccess: (contract) => {
-      queryClient.setQueryData(serviceContractKeys.detail(contract.id), contract);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: serviceContractKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: serviceContractKeys.nextNumber() }),
-        queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
-      ]);
+    mutationFn: ({ answerLost, ...body }: RegisterServiceContractBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerServiceContract(body, key, companyId), answerLost)),
+    onSuccess: ({ contract, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(serviceContractKeys.detail(contract.id), contract);
+      return refresh();
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

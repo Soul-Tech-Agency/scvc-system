@@ -197,7 +197,7 @@ mod tests {
             "application",
             application.id(),
         );
-        ApplicationRepository::register(world.store.as_ref(), &application, &action, &[])
+        ApplicationRepository::register(world.store.as_ref(), &application, &action, &[], None)
             .await
             .unwrap();
         assert!(application.posted(&[PostedItem {

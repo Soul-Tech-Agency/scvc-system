@@ -121,6 +121,12 @@ pub trait ShareholderRepository: Send + Sync {
         limit: usize,
     ) -> Result<PositionSnapshot, RepositoryError>;
 
+    async fn price(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError>;
+
     /// The latest price of that sócio and product, by `(created_at, id)`.
     async fn current_price(
         &self,

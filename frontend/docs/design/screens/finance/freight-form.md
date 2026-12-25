@@ -128,7 +128,7 @@ The register body is `ticket_id`, `carrier_id` (required without a ticket; defau
 | No permission | `ForbiddenState` |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver fretes", in another tab, and the button "Registrar outro"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver fretes", in another tab (only with `freight:read`), and the button "Registrar outro"; what was typed stays |
 | Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
 

@@ -98,7 +98,7 @@ The transfer, desktop:
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (`title-form.md`, "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab, and the button "Registrar outro" |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab (only with `transaction:read`), and the button "Registrar outro" |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toasts above |

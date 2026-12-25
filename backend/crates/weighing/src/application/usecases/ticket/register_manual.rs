@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
@@ -48,11 +49,14 @@ pub struct RegisterManualTicketRequest {
     pub reason_text: Option<String>,
     pub source_document: Option<String>,
     pub weight_confirmed: bool,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterManualTicketResponse {
     pub data: Ticket,
     pub labels: TicketLabels,
+    /// The ticket an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterManualTicketUseCase {
@@ -225,6 +229,7 @@ fn admission_error(error: DomainError) -> UseCaseError {
 fn admit(
     actor: &Actor,
     user_id: Uuid,
+    ticket_id: Uuid,
     draft: &ManualDraft,
     slot: &ManualSlot<'_>,
 ) -> Result<Admission, DomainError> {
@@ -253,6 +258,7 @@ fn admit(
         .collect::<Result<Vec<_>, _>>()?;
     let code = manual_code(slot.number);
     let mut ticket = Ticket::new_manual(
+        ticket_id,
         TicketDraft {
             company_id: actor.company_id(),
             scale_id: slot.scale.id(),
@@ -325,7 +331,60 @@ impl RegisterManualTicketUseCase {
     ) -> Result<RegisterManualTicketResponse, UseCaseError> {
         actor.require(MANUAL_TICKET_PERMISSION)?;
         let user_id = actor.user_id().ok_or(UseCaseError::Forbidden("user"))?;
-        let draft = shape(&request)?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.ticket_repository.find_attempt(attempt),
+            self.save(actor, user_id, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => self.replay(actor, &request, id).await,
+        }
+    }
+
+    async fn replay(
+        &self,
+        actor: &Actor,
+        request: &RegisterManualTicketRequest,
+        id: Uuid,
+    ) -> Result<RegisterManualTicketResponse, UseCaseError> {
+        let company_id = actor.company_id();
+        let mut ticket = self
+            .ticket_repository
+            .find_by_id(company_id, id)
+            .await?
+            .ok_or_else(record_removed)?;
+        let reads = actor.has("ticket:read");
+        if ticket.is_corrected() && !reads {
+            return Err(key_reused());
+        }
+        let labels = TicketLabels::load(&self.sources, company_id, &[&ticket]).await?;
+        if !reads {
+            let links = labels.aliases().links(&ticket);
+            ticket = ticket.without_stock_answers(request.harvest_id, &links);
+        }
+        Ok(RegisterManualTicketResponse {
+            data: ticket,
+            labels,
+            replayed: true,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: &RegisterManualTicketRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterManualTicketResponse, UseCaseError> {
+        let draft = shape(request)?;
         check_weights_and_times(&draft, (self.clock)())?;
         if needs_weight_confirmation(draft.gross_weight_kg, request.weight_confirmed) {
             return Err(UseCaseError::FieldRule {
@@ -345,13 +404,19 @@ impl RegisterManualTicketUseCase {
             partners: draft.partners.clone(),
             own_stock: draft.own_stock,
         };
+        let ticket_id = Uuid::now_v7();
         let failure: Mutex<Option<DomainError>> = Mutex::new(None);
         let admission = |slot: &ManualSlot<'_>| {
-            admit(actor, user_id, &draft, slot).inspect_err(|error| keep(&failure, error))
+            admit(actor, user_id, ticket_id, &draft, slot)
+                .inspect_err(|error| keep(&failure, error))
         };
         let result = self
             .ticket_repository
-            .register_manual(&choices, &admission)
+            .register_manual(
+                &choices,
+                attempt.map(|attempt| (attempt, ticket_id)),
+                &admission,
+            )
             .await;
         let ticket = match (result, failure.into_inner().ok().flatten()) {
             (Ok(ticket), _) => ticket,
@@ -367,6 +432,7 @@ impl RegisterManualTicketUseCase {
         Ok(RegisterManualTicketResponse {
             data: ticket,
             labels,
+            replayed: false,
         })
     }
 
@@ -460,6 +526,7 @@ mod tests {
 
     fn manual(world: &World) -> RegisterManualTicketRequest {
         RegisterManualTicketRequest {
+            retry: None,
             direction: "inbound".to_string(),
             product_id: world.soybean,
             partners: vec![

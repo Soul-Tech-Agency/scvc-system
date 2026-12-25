@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -424,20 +424,11 @@ where
     type Rejection = Response;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let mut headers = request.headers().get_all("idempotency-key").iter();
-        let Some(header) = headers.next() else {
+        let Some(key) = idempotency_key(request.headers()).map_err(|()| bad_request())? else {
             let ApiJson(value) =
                 <ApiJson<T> as FromRequest<S>>::from_request(request, state).await?;
             return Ok(Self(value, None));
         };
-        if headers.next().is_some() {
-            return Err(bad_request());
-        }
-        let key = header
-            .to_str()
-            .ok()
-            .and_then(|header| Uuid::try_parse(header).ok())
-            .ok_or_else(bad_request)?;
         let (parts, body) = request.into_parts();
         let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
             .await
@@ -450,6 +441,42 @@ where
         .await?;
         Ok(Self(value, Some(RequestKey { key, request_hash })))
     }
+}
+
+/// The optional `Idempotency-Key` header, a UUID, of a route that reads no body: any body sent is
+/// ignored and leaves the hash as it is.
+#[derive(Debug, Clone)]
+pub struct IdempotentRequest(pub Option<RequestKey>);
+
+impl<S> FromRequestParts<S> for IdempotentRequest
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let Some(key) = idempotency_key(&parts.headers).map_err(|()| bad_request())? else {
+            return Ok(Self(None));
+        };
+        let request_hash = request_hash(parts, b"null").map_err(|_| bad_request())?;
+        Ok(Self(Some(RequestKey { key, request_hash })))
+    }
+}
+
+fn idempotency_key(headers: &HeaderMap) -> Result<Option<Uuid>, ()> {
+    let mut headers = headers.get_all("idempotency-key").iter();
+    let Some(header) = headers.next() else {
+        return Ok(None);
+    };
+    if headers.next().is_some() {
+        return Err(());
+    }
+    header
+        .to_str()
+        .ok()
+        .and_then(|header| Uuid::try_parse(header).ok())
+        .map(Some)
+        .ok_or(())
 }
 
 fn request_hash(parts: &Parts, body: &[u8]) -> serde_json::Result<String> {
@@ -1283,6 +1310,24 @@ mod tests {
         let echoed = body_of(response).await;
         assert_eq!(echoed["input"], json!({ "b": 1 }));
         assert_eq!(echoed["key"], json!(KEY));
+    }
+
+    #[tokio::test]
+    async fn an_idempotent_request_reads_the_key_and_ignores_the_body() {
+        let read = async |uri: &str, key: &str, body: &str| {
+            let (mut parts, _) = idempotent("POST", uri, key, body).into_parts();
+            IdempotentRequest::from_request_parts(&mut parts, &()).await
+        };
+
+        let first = read("/punches", KEY, "").await.unwrap().0.unwrap();
+        let again = read("/punches", KEY, "not json").await.unwrap().0.unwrap();
+        let elsewhere = read("/others", KEY, "").await.unwrap().0.unwrap();
+        let refused = read("/punches", "not-a-uuid", "").await.unwrap_err();
+
+        assert_eq!(first.key.to_string(), KEY);
+        assert_eq!(first, again);
+        assert_ne!(first.request_hash, elsewhere.request_hash);
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

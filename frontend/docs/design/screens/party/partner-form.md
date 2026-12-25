@@ -209,7 +209,20 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 | Read-only (edit without `partner:update`) | the read-only view above: the fields as `LabeledValue`s, the address with one row per field, no buttons except "Voltar" (and "Remover parceiro" with `partner:delete`), and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
 | Error loading | `Alert` destructive with "Tentar de novo" |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the form, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the form, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver parceiros", in another tab (only with `partner:read`), and the button "Registrar outro"; what was typed stays |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/partners`.
+- The question about a partner with the same name isn't asked again when the same data is sent after a lost answer.
+- "Registrar outro" after "Salvar e cadastrar outro" clears the form for another; otherwise it goes to the list.
+- After a lost answer or an earlier record the partners are read again.
+- Who can't read them gets no link, and goes to the home (`/`) instead of the list.
 
 ## Responsive
 
@@ -222,6 +235,7 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 - The `Collapsible` trigger is a button with `aria-expanded`; its title is "Endereço (opcional)".
 - The municipality combobox is a `combobox` with a listbox, arrow keys, and type-ahead; the chosen value is read out.
 - Tab order follows the visual order; after "Salvar e cadastrar outro" focus lands on "Nome" and a polite status says "Parceiro cadastrado. Formulário limpo."
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver parceiros" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

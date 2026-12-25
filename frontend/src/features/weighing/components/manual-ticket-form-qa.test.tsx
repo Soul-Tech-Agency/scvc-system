@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { API_URL } from "@/test/msw/http";
@@ -485,29 +486,25 @@ describe("ManualTicketPage QA", () => {
       for (const call of error.mock.calls) expect(String(call[0])).not.toContain("ABC1D23");
     });
 
-    it("keeps the review and the typed values after a 500, with a toast", async () => {
-      const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    it("keeps the review and the typed values after a 500, and says the answer was lost", async () => {
       serveManual();
       server.use(rawHttp.post(`${API_URL}/manual-tickets`, () => HttpResponse.json({ error: { code: "internal", message: "Erro interno." } }, { status: 500 })));
       renderManual(<ManualTicketPage />);
       await reachReview({ plate: "ABC1D23" });
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
-      await waitFor(() => expect(error).toHaveBeenCalled());
+      expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
       expect(screen.getByRole("heading", { level: 2, name: "Conferir" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Registrar ticket" })).toBeEnabled();
       expect(router.push).not.toHaveBeenCalled();
     });
 
-    it("toasts the connection message on a network failure and keeps the review", async () => {
-      const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    it("says the answer was lost on a network failure and keeps the review", async () => {
       serveManual();
       server.use(rawHttp.post(`${API_URL}/manual-tickets`, () => HttpResponse.error()));
       renderManual(<ManualTicketPage />);
       await reachReview();
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
-      await waitFor(() =>
-        expect(error).toHaveBeenCalledWith("Sem conexão com o servidor. Confira a internet e tente de novo."),
-      );
+      expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
       expect(screen.getByRole("heading", { level: 2, name: "Conferir" })).toBeInTheDocument();
     });
 

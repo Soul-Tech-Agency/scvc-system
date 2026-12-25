@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -25,6 +26,7 @@ pub struct FakePartnerRepository {
     partners: Mutex<Vec<Partner>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
+    attempts: Mutex<Vec<(Attempt, Uuid)>>,
 }
 
 impl FakePartnerRepository {
@@ -156,6 +158,39 @@ impl PartnerRepository for FakePartnerRepository {
         drop(partners);
         self.record(action, &[]);
         Ok(())
+    }
+
+    async fn register_attempt(
+        &self,
+        partner: &Partner,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        if self.find_attempt(attempt).await?.is_some() {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
+        self.register(partner, action).await?;
+        self.attempts
+            .lock()
+            .unwrap()
+            .push((attempt.clone(), partner.id()));
+        Ok(())
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
     }
 
     async fn save(

@@ -12,6 +12,7 @@ import { ownEmployeeKeys } from "@/lib/account/employee-link";
 import { ACCESS_CHECK_INTERVAL } from "@/lib/account/queries";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isApiError } from "@/lib/api/api-error";
+import { mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { partnerKeys, partnerQueryOptions, type Partner, type PartnerType } from "@/lib/records/partners";
 
@@ -27,6 +28,8 @@ export type UpdateEmployeeBody = components["schemas"]["UpdateEmployeeBody"];
 export type EmployeeWithLaunches = Employee;
 export type Member = components["schemas"]["MemberDetailsData"];
 
+export const REGISTER_PARTNER_PATH = "/partners";
+export const EMPLOYEE_PARTNER_FORM = "employee";
 export const NOT_ADMITTED_YET = "not_admitted_yet";
 export const EMPLOYEES_PAGE_SIZE = 100;
 
@@ -97,14 +100,18 @@ function useStaffMutation<TVariables, TResult>(mutationFn: (variables: TVariable
 }
 
 export function useRegisterEmployee() {
+  const companyId = useActiveCompany()?.company.id;
   return useStaffMutation(
-    async (body: RegisterEmployeeBody) => dataOf(await api.POST("/employees", { body })).data,
+    async (body: RegisterEmployeeBody) =>
+      dataOf(await api.POST("/employees", { body, headers: companyHeaders(companyId) })).data,
   );
 }
 
-export function useUpdateEmployee(id: string) {
+export function useUpdateEmployee(id: string, companyId?: string) {
   return useStaffMutation(async (body: UpdateEmployeeBody) => {
-    const answer = dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body }));
+    const answer = dataOf(
+      await api.PATCH("/employees/{id}", { params: { path: { id } }, body, headers: companyHeaders(companyId) }),
+    );
     return { employee: answer.data, change: salaryChangeOf(answer.data) };
   });
 }
@@ -141,28 +148,52 @@ export function usePartnerOf(partnerId: string, { enabled = true } = {}) {
   return useQuery({ ...partnerQueryOptions(partnerId), enabled });
 }
 
-export async function findPartnerByDocument(document: string, signal?: AbortSignal): Promise<Partner | null> {
-  const page = dataOf(await api.GET("/partners", { params: { query: { search: document, per_page: 5 } }, signal }));
+export async function findPartnerByDocument(
+  document: string,
+  companyId: string | undefined,
+  signal?: AbortSignal,
+): Promise<Partner | null> {
+  const page = dataOf(
+    await api.GET("/partners", {
+      params: { query: { search: document, per_page: 5 } },
+      headers: companyHeaders(companyId),
+      signal,
+    }),
+  );
   return page.data.find((partner) => partner.document?.toUpperCase() === document) ?? null;
 }
 
 export function useSavePartner() {
   const queryClient = useQueryClient();
+  const { companyId, send, renew } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
   return useMutation({
     mutationFn: async (input: { existing: Partner | null; document: string; name: string; phone: string | null }) => {
       if (!input.existing) {
         const body = { document: input.document, name: input.name, ...(input.phone ? { phone: input.phone } : {}), types: ["employee" as PartnerType] };
-        return dataOf(await api.POST("/partners", { body })).data;
+        return send(async (key) =>
+          dataOf(
+            await api.POST(REGISTER_PARTNER_PATH, {
+              body,
+              params: { header: { "Idempotency-Key": key } },
+              headers: companyHeaders(companyId),
+            }),
+          ).data,
+        );
       }
+      renew();
       if (input.existing.types.includes("employee")) return input.existing;
       return dataOf(
         await api.PATCH("/partners/{id}", {
           params: { path: { id: input.existing.id } },
           body: { types: [...input.existing.types, "employee"] },
+          headers: companyHeaders(companyId),
         }),
       ).data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
+    },
   });
 }
 

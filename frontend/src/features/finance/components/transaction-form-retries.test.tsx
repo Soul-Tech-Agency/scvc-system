@@ -10,7 +10,7 @@ import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { financeAccountKeys, transactionKeys } from "../api/keys";
 import { ACCOUNT_ID, INCOME_ID, aCashBox, aCategory, aTransaction, anAccount } from "../test/factories";
@@ -163,6 +163,20 @@ describe("TransactionFormPage: sending again", () => {
     await press("Registrar outro");
     await waitFor(() => expect(success).toHaveBeenCalledWith("Entrada registrada."));
     expect(world.saved.size).toBe(2);
+  });
+
+  it("offers no list to who can't open it", async () => {
+    const world = serveTransactions();
+    world.resent = true;
+    renderPage(<TransactionFormPage />, {
+      searchParams: URL_PARAMS,
+      membership: restrictedTo("transaction:create", "account:read", "category:read"),
+    });
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Ver lançamentos/ })).not.toBeInTheDocument();
   });
 
   it("keeps 'adicionar outro' and says in the cleared form that it was already saved", async () => {

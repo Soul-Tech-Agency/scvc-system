@@ -37,6 +37,7 @@ pub fn drying_line() -> ServiceLineInput {
 
 pub fn request(kit: &Kit) -> RegisterServiceContractRequest {
     RegisterServiceContractRequest {
+        retry: None,
         number: None,
         partner_id: kit.producer,
         product_id: kit.soybean.id,

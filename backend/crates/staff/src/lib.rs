@@ -21,6 +21,7 @@ pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
     find_employee_salary_flags,
 };
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router_with_finance};
 pub use infra::jobs::{launch_salaries, publish_terminations};

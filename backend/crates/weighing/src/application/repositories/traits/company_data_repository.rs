@@ -10,6 +10,7 @@ pub struct CompanyDataCounts {
     pub participant_aliases: i64,
     pub product_aliases: i64,
     pub discount_aliases: i64,
+    pub write_idempotency: i64,
 }
 
 impl CompanyDataCounts {
@@ -19,6 +20,7 @@ impl CompanyDataCounts {
             && self.participant_aliases == 0
             && self.product_aliases == 0
             && self.discount_aliases == 0
+            && self.write_idempotency == 0
     }
 }
 

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -38,6 +39,7 @@ pub struct FakeMovementRepository {
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
+    attempts: Mutex<Vec<(Attempt, Uuid)>>,
 }
 
 fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
@@ -492,6 +494,43 @@ impl MovementRepository for FakeMovementRepository {
         self.actions.lock().unwrap().extend(written.actions);
         self.events.lock().unwrap().extend(written.events);
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_attempt(
+        &self,
+        movement: &Movement,
+        attempt: &Attempt,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError> {
+        if self.find_attempt(attempt).await?.is_some() {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
+        let registration = self
+            .register(std::slice::from_ref(movement), None, records)
+            .await?;
+        if matches!(registration, Registration::Registered(..)) {
+            self.attempts
+                .lock()
+                .unwrap()
+                .push((attempt.clone(), movement.id()));
+        }
+        Ok(registration)
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
     }
 
     async fn register_batch(

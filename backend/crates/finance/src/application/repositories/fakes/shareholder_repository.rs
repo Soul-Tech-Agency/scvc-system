@@ -219,6 +219,19 @@ impl ShareholderRepository for FakeFinance {
         })
     }
 
+    async fn price(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_prices
+            .iter()
+            .find(|price| price.company_id() == company_id && price.id() == id)
+            .cloned())
+    }
+
     async fn current_price(
         &self,
         company_id: Uuid,

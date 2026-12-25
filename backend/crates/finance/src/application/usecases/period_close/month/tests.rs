@@ -612,6 +612,7 @@ async fn a_removed_account_no_longer_required_is_not_found() {
             version: gone.version(),
             created_at: gone.created_at(),
             deleted_at: Some(start_of(date("2026-06-15"))),
+            restored_at: None,
         })
         .unwrap();
     });

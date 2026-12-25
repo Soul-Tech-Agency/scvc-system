@@ -6,6 +6,7 @@ The same request sent again with the same `Idempotency-Key` answers the record t
 
 ```rust
 pub struct IdempotentJson<T>(pub T, pub Option<RequestKey>); // http
+pub struct IdempotentRequest(pub Option<RequestKey>); // http, for a route that reads no body
 
 pub mod idempotency {
     pub const CLAIMED: &str;
@@ -14,6 +15,7 @@ pub mod idempotency {
     pub struct Stored { pub request_hash: String, pub record_id: Uuid }
     pub enum Outcome<T> { Saved(T), Replayed(Uuid) }
     pub fn key_reused() -> UseCaseError; // 422 `idempotency_key_reused`
+    pub fn record_removed() -> UseCaseError; // 422 `idempotency_record_removed`
 
     impl Attempt { pub fn new(actor: &Actor, request: RequestKey) -> Result<Self, UseCaseError>; }
 
@@ -32,6 +34,7 @@ pub mod idempotency {
 ```
 
 - `IdempotentJson` reads the body as `ApiJson` does. Without the header the key is `None` and nothing else changes; a header that isn't a UUID, or more than one header, is 400 `bad_request`. `request_hash` is the lowercase hex SHA-256 of the method, the path and the JSON with its keys sorted at every level, so the order of the keys and the spaces don't matter.
+- `IdempotentRequest` reads only the header, with the same 400s; its hash is of the method and the path, and any body sent is ignored.
 - An `Attempt` is a key within its company and caller (`user` or `integration`, and its id): the same key of another company, user or integration key is independent. `System` and an anonymous caller have no attempts.
 
 ## The table of each module
@@ -53,6 +56,7 @@ CREATE INDEX write_idempotency_created_idx ON <module>.write_idempotency (create
 ```
 
 - **Life:** 7 days. The module calls `sweep` in a daily job; it deletes the older keys of every company. After that, the same key saves a new record.
+- **Known limit:** the wait of `claim` has no `lock_timeout` of its own, so while a slow register runs, each retry of it holds a pool connection until it ends.
 - **Company purge:** the module's purge of a company deletes its rows here too.
 
 ## Rules
@@ -64,4 +68,4 @@ CREATE INDEX write_idempotency_created_idx ON <module>.write_idempotency (create
 5. On any error of `write`, `once` looks the key up again and replays what it finds. If it finds nothing, or that lookup fails, it returns the original error.
 6. A key found with another `request_hash`, in either lookup, is 422 `idempotency_key_reused` ("O registro anterior já foi salvo. Confira na lista antes de registrar outro."), never the conflict.
 7. `Outcome::Replayed` carries only the record's id. The module loads the record and shows only what the creation shows to that caller; it also decides what to answer when the record was removed since. A replay answers 200, and a new record 201.
-8. The OpenAPI of each route that uses `IdempotentJson` documents the optional `Idempotency-Key` header, the 200 of a replay beside the 201, and the 422 `idempotency_key_reused`.
+8. The OpenAPI of each route that uses `IdempotentJson` or `IdempotentRequest` documents the optional `Idempotency-Key` header, the 200 of a replay beside the 201, and the 422 `idempotency_key_reused`.

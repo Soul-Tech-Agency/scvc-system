@@ -132,7 +132,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
 | Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
 | Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
-| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab, and the button "Registrar outro"; what was typed stays |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab (only with `employee_payment:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toast above |
@@ -144,7 +144,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - The pending key is of the path `/employee-payments`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
 - The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, and otherwise goes to the payment.
 - After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
-- **Automatic salary:** a repeated payment taken as a success says only that it was already saved, and goes to the list instead of the payment. The answer of a repeated one doesn't tell whether an automatic salary was canceled, so nothing is said about it; the list shows it.
+- **Automatic salary:** a repeated payment taken as a success says that it was already saved, and goes to the list instead of the payment. When its answer warns that an automatic salary of that month still stands, the warning shows as in a first answer, also after "Registrar e adicionar outro", before "Formulário limpo." Otherwise nothing is said about the automatic salary: the answer doesn't tell whether one was canceled, and the list shows it.
 - **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
 
 ## Responsive

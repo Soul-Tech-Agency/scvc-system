@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -86,8 +87,7 @@ async function chooseBroker() {
 beforeEach(() => resetNavigation());
 
 describe("Registering a contract: what the API answers", () => {
-  it("toasts a 500, keeps the broker and the typed number, and lets the person send again", async () => {
-    const error = vi.spyOn(notify, "error");
+  it("says the answer of a 500 was lost, keeps the broker and the typed number, and lets the person send again", async () => {
     const { bodies } = setupContractForm();
     let fail = true;
     server.use(
@@ -101,7 +101,7 @@ describe("Registering a contract: what the API answers", () => {
     await reachSaleExtras();
     await chooseBroker();
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: /Comissão por saca/ })).toHaveValue("0,10");
     expect(screen.getByRole("button", { name: "Cadastrar contrato" })).toBeEnabled();
@@ -111,7 +111,7 @@ describe("Registering a contract: what the API answers", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/contratos/${SALE_CONTRACT_ID}`));
   });
 
-  it("toasts a 403 with the API's message and a lost connection, without losing the commission", async () => {
+  it("toasts a 403 with the API's message and says a lost connection, without losing the commission", async () => {
     const error = vi.spyOn(notify, "error");
     setupContractForm();
     server.use(
@@ -128,7 +128,7 @@ describe("Registering a contract: what the API answers", () => {
 
     server.use(http.post("/contracts", () => Response.error()));
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Comissão por saca/ })).toHaveValue("0,10");
   });
 

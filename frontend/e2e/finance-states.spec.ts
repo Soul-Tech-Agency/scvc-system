@@ -140,7 +140,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByText(
-        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Esta ação não pode ser desfeita.",
+        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
       ),
     ).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
