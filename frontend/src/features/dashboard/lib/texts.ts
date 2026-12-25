@@ -148,6 +148,7 @@ export const CARD = {
   cardRemoved: "O card usado nesta fórmula foi removido.",
   cardNotUsable:
     "Esta fórmula usa um card que não funciona nesta versão do sistema. Escolha outro card na fórmula ou tente mais tarde.",
+  cardHasBills: "Este cartão agora tem faturas. Use Total devido nos cartões.",
   unavailable: "Este dado não está disponível agora.",
   unavailableHelp: "O produto ou a safra pode ter sido removido, ou falta a lousa do produto. Edite o card.",
   notFound: "Produto ou safra não encontrado.",

@@ -28,6 +28,7 @@ const METRICS: Readonly<Record<string, MetricInfo>> = {
   "finance.payable_open": { name: "A pagar em aberto", group: "money", params: ["due_until"] },
   "finance.receivable_overdue": { name: "Vencidos a receber", group: "money", params: [] },
   "finance.payable_overdue": { name: "Vencidos a pagar", group: "money", params: [] },
+  "finance.cards_owed": { name: "Total devido nos cartões", group: "money", params: [] },
   "inventory.stock": {
     name: "Estoque",
     group: "stock",

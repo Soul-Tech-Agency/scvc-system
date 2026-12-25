@@ -15,6 +15,7 @@ describe("isKnownValue", () => {
     ["mixed units", { unit: "none", warnings: [{ code: "mixed_units", units: ["brl", "sc"] }] }],
     ["a state without a value", { ...NOTHING, state: "no_permission" }],
     ["a reason", { ...NOTHING, state: "failed", reason: { code: "deadline" } }],
+    ["a card with bills", { ...NOTHING, state: "unavailable", reason: { code: "card_has_bills" } }],
   ])("knows an answer with %s", (_, change) => {
     expect(isKnownValue(aValue(change))).toBe(true);
   });

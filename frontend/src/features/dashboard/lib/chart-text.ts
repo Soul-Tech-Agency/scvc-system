@@ -112,6 +112,7 @@ export function emptyText({ ready }: ChartCard, chart: ChartData): string {
 
 export function unavailableText({ ready }: ChartCard, reason: string | undefined): string {
   if (reason === "not_served") return CARD.unavailable;
+  if (reason === "card_has_bills") return CARD.cardHasBills;
   return CHART_DEFINITIONS[ready.chart].takesProduct ? CARD.notFound : CARD.recordGone;
 }
 
