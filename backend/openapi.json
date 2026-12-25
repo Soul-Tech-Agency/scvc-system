@@ -73198,6 +73198,7 @@
           "closes_on",
           "due_on",
           "amount",
+          "open_amount",
           "paid",
           "closed"
         ],
@@ -73228,9 +73229,15 @@
             "type": "string",
             "example": "2026-01"
           },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the whole bill has open after the purchase, less the credit it receives",
+            "example": 40000
+          },
           "paid": {
             "type": "boolean",
-            "description": "The bill holds something and nothing of it is open: the purchase opens it again"
+            "description": "The bill holds something and nothing of it is open before the purchase"
           }
         }
       },
@@ -109829,7 +109836,7 @@
           },
           "target": {
             "type": "object",
-            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\", id }],\ntype }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, and `{ run_id }` for `payroll_run_document`"
+            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\" |\n\"card_bill_payment\", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, and `{ run_id }` for `payroll_run_document`"
           }
         },
         "additionalProperties": false

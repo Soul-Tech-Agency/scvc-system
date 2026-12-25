@@ -276,6 +276,30 @@ async fn the_bills_shown_before_a_purchase_are_the_ones_it_enters(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_open_amount_shown_is_what_the_purchase_leaves_with_a_credit_passed_on(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.bought(&card, 100, "2026-01-20", 1).await;
+    api.bought(&card, 300, "2026-02-20", 1).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    credit_on(&api, &card, &bill, 1_000, "2026-01-22").await;
+
+    for (amount, installments) in [(400, 1), (900, 3), (1_500, 2)] {
+        let shown = api.preview(&card, amount, "2026-01-20", installments).await;
+        api.bought(&card, amount, "2026-01-20", installments).await;
+        let after = api.bills(&card).await;
+        for bill in shown["bills"].as_array().unwrap() {
+            let (_, _, open) = after
+                .iter()
+                .find(|(due_on, _, _)| bill["due_on"] == due_on.as_str())
+                .unwrap();
+            assert_eq!(bill["open_amount"], *open, "{amount}: {bill}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_bills_shown_say_which_is_paid_and_which_is_closed(pool: PgPool) {
     let api = api(&pool).await;
     let bank = api.paying_bank().await;
@@ -295,9 +319,11 @@ async fn the_bills_shown_say_which_is_paid_and_which_is_closed(pool: PgPool) {
         json!({
             "bills": [
                 { "installment": 1, "month": "2026-01", "closes_on": "2026-01-25",
-                  "due_on": "2026-02-05", "amount": 100, "paid": true, "closed": false },
+                  "due_on": "2026-02-05", "amount": 100, "open_amount": 100,
+                  "paid": true, "closed": false },
                 { "installment": 2, "month": "2026-02", "closes_on": "2026-02-25",
-                  "due_on": "2026-03-05", "amount": 100, "paid": false, "closed": false }
+                  "due_on": "2026-03-05", "amount": 100, "open_amount": 100,
+                  "paid": false, "closed": false }
             ],
             "refused": false
         })

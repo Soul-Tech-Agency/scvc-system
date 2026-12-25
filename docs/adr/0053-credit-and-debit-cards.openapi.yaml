@@ -405,13 +405,14 @@ components:
               type: array
               items:
                 type: object
-                required: [installment, month, closes_on, due_on, amount, paid, closed]
+                required: [installment, month, closes_on, due_on, amount, open_amount, paid, closed]
                 properties:
                   installment: { type: integer }
                   month: { type: string, example: "2026-01" }
                   closes_on: { type: string, format: date }
                   due_on: { type: string, format: date }
                   amount: { $ref: '#/components/schemas/Money' }
+                  open_amount: { type: integer, format: int64, description: "what the whole bill has open after the purchase, less the credit it receives" }
                   paid: { type: boolean, description: "it holds something and nothing of it is open" }
                   closed: { type: boolean, description: "its month was already checked against the printed bill" }
     PayBill:

@@ -429,7 +429,10 @@ pub struct CardPurchaseBillData {
     due_on: NaiveDate,
     #[schema(example = 40_000)]
     amount: i64,
-    /// The bill holds something and nothing of it is open: the purchase opens it again
+    /// What the whole bill has open after the purchase, less the credit it receives
+    #[schema(example = 40_000)]
+    open_amount: i64,
+    /// The bill holds something and nothing of it is open before the purchase
     paid: bool,
     /// The month was already checked against the printed bill: the purchase is refused
     closed: bool,
@@ -461,6 +464,7 @@ impl From<GetPurchaseBillsResponse> for CardPurchaseBillsData {
                     closes_on: bill.closes_on,
                     due_on: bill.due_on,
                     amount: bill.amount,
+                    open_amount: bill.open_amount,
                     paid: bill.paid,
                     closed: bill.closed,
                 })

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::capped_money;
@@ -108,6 +110,26 @@ impl BillFigures {
             BillState::Closed
         }
     }
+}
+
+/// What each month's bill has open once `entry` enters, by the rule of
+/// `finance.card_bill_figures`: a credit left in a bill reduces the next ones, in order.
+pub fn open_after(bills: &[BillFigures], entry: &CardEntry) -> BTreeMap<NaiveDate, i64> {
+    let mut owed: BTreeMap<NaiveDate, i64> = BTreeMap::new();
+    for figures in bills {
+        *owed.entry(figures.bill.month).or_default() +=
+            figures.total - figures.paid - figures.taken;
+    }
+    for part in &entry.installments {
+        *owed.entry(part.month).or_default() += part.amount;
+    }
+    let mut credit = 0;
+    for amount in owed.values_mut() {
+        let left = *amount - credit;
+        credit = (-left).max(0);
+        *amount = left.max(0);
+    }
+    owed
 }
 
 /// A credit card's bills: its account, the day they start, the optional limit and the days, from

@@ -7883,7 +7883,13 @@ export interface components {
             installment: number;
             /** @example 2026-01 */
             month: string;
-            /** @description The bill holds something and nothing of it is open: the purchase opens it again */
+            /**
+             * Format: int64
+             * @description What the whole bill has open after the purchase, less the credit it receives
+             * @example 40000
+             */
+            open_amount: number;
+            /** @description The bill holds something and nothing of it is open before the purchase */
             paid: boolean;
         };
         CardPurchaseBillsBody: {
@@ -19844,8 +19850,8 @@ export interface components {
              */
             size_bytes: number;
             /**
-             * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement", id }],
-             *     type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
+             * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement" |
+             *     "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
              *     attachments, and `{ run_id }` for `payroll_run_document`
              */
