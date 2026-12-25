@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { randomCpf, randomMobile } from "./documents";
 import { API_URL } from "./mock-api";
@@ -80,6 +80,20 @@ export async function requestLoginCode(
   }
 }
 
+const LIMIT_WINDOW_MS = 61_000;
+const LIMITED_REQUEST =
+  /^(\S+) .*(?:method=(?!OPTIONS)\S+ route=\/auth\/|method=POST route=\/(?:users|members|me\/contact-changes)\}).*request handled/gm;
+const LIMITED_AT_START = 8;
+
+export async function waitForAuthLimit(): Promise<void> {
+  const text = readFileSync(BACKEND_LOG ?? "", "utf8").replace(ANSI, "");
+  const times = [...text.matchAll(LIMITED_REQUEST)].map((match) => Date.parse(match[1])).sort((a, b) => a - b);
+  const wait = (times.at(-LIMITED_AT_START - 1) ?? 0) + LIMIT_WINDOW_MS - Date.now();
+  if (wait <= 0) return;
+  test.setTimeout(test.info().timeout + wait);
+  await new Promise((resolve) => setTimeout(resolve, wait));
+}
+
 export function newPerson(label: string): Person {
   const suffix = `${label}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const mobile = randomMobile();
@@ -94,6 +108,7 @@ export function newPerson(label: string): Person {
 }
 
 export async function registerViaApi(request: APIRequestContext, person: Person): Promise<Person> {
+  await waitForAuthLimit();
   const response = await request.post(`${API_URL}/users`, {
     data: {
       name: person.name,
