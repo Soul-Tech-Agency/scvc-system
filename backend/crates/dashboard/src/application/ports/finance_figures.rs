@@ -104,6 +104,26 @@ pub struct CategoryMonths {
 
 pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 
+/// `partner_id` is `None` for what has no partner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerAmount {
+    pub partner_id: Option<Uuid>,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryOpen {
+    pub id: Uuid,
+    pub name: String,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenSide {
+    ToReceive,
+    ToPay,
+}
+
 #[async_trait]
 pub trait FinanceFigures: Send {
     async fn account_balance(
@@ -181,4 +201,21 @@ pub trait FinanceFigures: Send {
         category_id: Uuid,
         window: MonthWindow,
     ) -> Result<Option<CategoryMonths>, UseCaseError>;
+
+    async fn paid_by_partner(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    async fn open_by_partner(
+        &mut self,
+        call: SourceCall,
+        side: OpenSide,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError>;
+
+    async fn payable_by_category(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<CategoryOpen>, UseCaseError>;
 }

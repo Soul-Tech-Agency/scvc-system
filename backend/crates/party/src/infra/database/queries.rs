@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::partner_repository::{AddressRow, partner_types};
@@ -44,7 +44,7 @@ struct ContactRow {
 }
 
 pub async fn find_partners(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<PartnerSummary>, RepositoryError> {
@@ -54,7 +54,7 @@ pub async fn find_partners(
     )
     .bind(company_id)
     .bind(ids)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?;
 
     rows.into_iter()

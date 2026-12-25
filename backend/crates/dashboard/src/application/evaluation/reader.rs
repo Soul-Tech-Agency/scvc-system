@@ -11,8 +11,8 @@ use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
 use crate::application::ports::finance_figures::{
-    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, OpenByDue,
-    OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
+    OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
@@ -364,6 +364,25 @@ impl SourceReader {
             "category by month",
             category_by_month(category_id, window)
         )
+    }
+
+    pub async fn paid_by_partner(
+        &mut self,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "paid by partner", paid_by_partner(window))
+    }
+
+    pub async fn open_by_partner(&mut self, side: OpenSide) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "open by partner", open_by_partner(side))
+    }
+
+    pub async fn payable_by_category(&mut self) -> Result<Vec<CategoryOpen>, Failure> {
+        read!(self, "payable by category", payable_by_category())
+    }
+
+    pub async fn partner_names(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, Failure> {
+        read!(self, "partner names", partner_names(ids))
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {

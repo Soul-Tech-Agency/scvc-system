@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::finance_figures::FinanceFigures;
 use super::harvest_calendar::HarvestCalendar;
+use super::partner_names::PartnerNames;
 use super::product_catalog::ProductCatalog;
 use super::stock_figures::StockFigures;
 
@@ -17,12 +18,12 @@ pub struct SourceCall {
 }
 
 pub trait EvaluationSession:
-    FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog
+    FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog + PartnerNames
 {
 }
 
 impl<T> EvaluationSession for T where
-    T: FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog
+    T: FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog + PartnerNames
 {
 }
 

@@ -9008,7 +9008,7 @@ export interface components {
             name: string;
         };
         DashboardChartBarData: {
-            /** @description The id, or `personnel`. */
+            /** @description The id, `personnel`, or `no_partner`. */
             key: string;
             name: components["schemas"]["DashboardChartNameData"];
             /** @example 45000.00 */
@@ -9078,7 +9078,7 @@ export interface components {
          * @description Permanent ids.
          * @enum {string}
          */
-        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month";
+        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month" | "paid_by_supplier" | "receivable_by_client" | "payable_by_supplier" | "payable_by_category";
         /** @enum {string} */
         DashboardChartKindData: "chart";
         DashboardChartMeta: {
@@ -9091,12 +9091,12 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        DashboardChartMissingData: "no_account" | "too_large";
+        DashboardChartMissingData: "no_account" | "division_by_zero" | "too_large";
         DashboardChartNameByCodeData: {
             code: components["schemas"]["DashboardChartNameCodeData"];
         };
         /** @enum {string} */
-        DashboardChartNameCodeData: "personnel";
+        DashboardChartNameCodeData: "personnel" | "no_partner" | "removed_partner";
         DashboardChartNameData: components["schemas"]["DashboardChartNameTextData"] | components["schemas"]["DashboardChartNameByCodeData"];
         DashboardChartNameTextData: {
             text: string;
@@ -9135,13 +9135,14 @@ export interface components {
              */
             value: string | null;
         };
+        DashboardChartPreviewCardInput: components["schemas"]["DashboardChartCardInput"] | components["schemas"]["DashboardCardInput"];
         /** @description Exactly one of the two. */
         DashboardChartPreviewInput: {
-            /** @description An unsaved chart. */
-            card?: components["schemas"]["DashboardChartCardInput"];
+            /** @description An unsaved chart, or a number card for its past months. */
+            card?: components["schemas"]["DashboardChartPreviewCardInput"];
             /**
              * Format: uuid
-             * @description A stored chart of the member's layout.
+             * @description A stored chart or number card of the member's layout.
              */
             card_id?: string;
             /** @description The unsaved cards a number card uses. A chart uses none: with one, it is refused. */
@@ -9159,7 +9160,7 @@ export interface components {
             points: components["schemas"]["DashboardChartPointData"][];
         };
         /** @enum {string} */
-        DashboardChartSeriesKeyData: "money_in" | "money_out" | "balance" | "to_receive" | "to_pay" | "left" | "expected" | "expenses" | "category";
+        DashboardChartSeriesKeyData: "money_in" | "money_out" | "balance" | "to_receive" | "to_pay" | "left" | "expected" | "expenses" | "category" | "value";
         /** @enum {string} */
         DashboardChartShapeData: "columns" | "bars";
         DashboardChartTotalData: {
@@ -9174,6 +9175,7 @@ export interface components {
         };
         DashboardChartValueData: components["schemas"]["DashboardCardValueData"] & {
             chart: components["schemas"]["DashboardChartData"] | null;
+            comparison: components["schemas"]["DashboardLastMonthData"] | null;
         };
         DashboardColumnsChartData: {
             chosen: components["schemas"]["DashboardChartChosenData"];
@@ -9271,6 +9273,18 @@ export interface components {
              */
             version: number;
         };
+        /** @description The end of last month, in the card's format. */
+        DashboardLastMonthData: {
+            /**
+             * @description Today's value less this one, subtracted exactly and rounded once.
+             * @example 10000.00
+             */
+            difference: string;
+            /** @example 2026-10 */
+            month: string;
+            /** @example 110000.00 */
+            value: string;
+        };
         DashboardLayoutCardData: components["schemas"]["DashboardCardData"] | components["schemas"]["DashboardChartCardData"] | components["schemas"]["DashboardUnsupportedCardData"];
         DashboardLayoutCardInput: components["schemas"]["DashboardCardInput"] | components["schemas"]["DashboardChartCardInput"] | components["schemas"]["DashboardUnsupportedCardInput"];
         DashboardLineData: {
@@ -9285,6 +9299,8 @@ export interface components {
             /** @example Saldo das contas */
             name: string;
             params: components["schemas"]["DashboardParamData"][];
+            /** @description What it has a value of: `now`, and `month_end` when the member may read its past months. */
+            reads: components["schemas"]["DashboardMetricReadData"][];
             unit: components["schemas"]["DashboardCatalogUnitData"];
         };
         DashboardMetricFormulaData: {
@@ -9315,6 +9331,8 @@ export interface components {
             /** @description Grain products only; `sc` by default. */
             unit?: components["schemas"]["DashboardQuantityUnitData"];
         };
+        /** @enum {string} */
+        DashboardMetricReadData: "now" | "month_end";
         DashboardOperationFormulaData: {
             /** @description 2 to 8 for `add` and `mul`, exactly 2 for `sub` and `div`. */
             args: components["schemas"]["DashboardFormulaData"][];
@@ -28467,7 +28485,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart */
+            /** @description One chart, or the past months of one number card whose figures are all `finance.account_balance`, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for a number), `no_permission` and no chart */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28512,7 +28530,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Both or neither of `card` and `card_id`, a number card, `uses` with a chart, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`) */
+            /** @description Both or neither of `card` and `card_id`, a number card with a figure that has no past months or with none (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`) */
             422: {
                 headers: {
                     [name: string]: unknown;

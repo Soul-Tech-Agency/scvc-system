@@ -5,6 +5,9 @@
     clippy::panic
 )]
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use shared_kernel::Actor;
 use uuid::Uuid;
@@ -17,7 +20,7 @@ use super::chart::{
 use super::reader::SourceReader;
 use crate::application::catalog::reads_payroll;
 use crate::application::ports::finance_figures::{
-    AccountMonth, CategoryKind, CategoryMonths, OpenSchedule,
+    AccountMonth, CategoryKind, CategoryMonths, OpenSchedule, OpenSide, PartnerAmount,
 };
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
 use crate::enterprise::value_objects::card_format::CardFormat;
@@ -28,6 +31,7 @@ use crate::enterprise::value_objects::unit::Unit;
 const CENTS: i128 = 100;
 const MAX_BARS: usize = 8;
 const PERSONNEL: &str = "personnel";
+const NO_PARTNER: &str = "no_partner";
 
 type Cents = Result<i128, Missing>;
 
@@ -104,6 +108,35 @@ pub async fn evaluate_chart(
             months,
             category_id,
         } => category_by_month(reader, actor, months, category_id).await,
+        ReadyChart::PaidBySupplier { period } => {
+            let window = MonthWindow::of(reader.today(), period);
+            let paid = reader.paid_by_partner(window).await?;
+            let amounts = by_partner(reader, paid).await?;
+            let notes = vec![
+                Note::PayrollLeftOut,
+                Note::GrainAndWithheldLeftOut,
+                Note::OffsetsIncluded,
+            ];
+            bars_chart(amounts, Some(window), notes, true)
+        }
+        ReadyChart::ReceivableByClient => {
+            let open = reader.open_by_partner(OpenSide::ToReceive).await?;
+            bars_chart(by_partner(reader, open).await?, None, Vec::new(), false)
+        }
+        ReadyChart::PayableBySupplier => {
+            let open = reader.open_by_partner(OpenSide::ToPay).await?;
+            let amounts = by_partner(reader, open).await?;
+            bars_chart(amounts, None, vec![Note::PayrollLeftOut], true)
+        }
+        ReadyChart::PayableByCategory => {
+            let open = reader.payable_by_category().await?;
+            let amounts = open.into_iter().map(|category| Ranked {
+                key: category.id.to_string(),
+                name: BarName::Text(category.name),
+                amount: category.amount,
+            });
+            bars_chart(amounts.collect(), None, vec![Note::PayrollLeftOut], true)
+        }
     }
 }
 
@@ -114,7 +147,7 @@ fn accounts_note(account_id: Option<Uuid>) -> Note {
     }
 }
 
-async fn account_months(
+pub async fn account_months(
     reader: &mut SourceReader,
     months: Months,
     account_id: Option<Uuid>,
@@ -357,6 +390,56 @@ struct Ranked {
     amount: i128,
 }
 
+/// Names only the partners that may be drawn: those with one of the first bars and their ties.
+async fn by_partner(
+    reader: &mut SourceReader,
+    read: Vec<PartnerAmount>,
+) -> Result<Vec<Ranked>, CardState> {
+    let mut sizes: Vec<u128> = read
+        .iter()
+        .map(|partner| partner.amount.unsigned_abs())
+        .collect();
+    sizes.sort_unstable_by_key(|size| Reverse(*size));
+    let smallest = bars_drawn(sizes.len())
+        .checked_sub(1)
+        .and_then(|last| sizes.get(last))
+        .copied()
+        .unwrap_or_default();
+    let drawn: Vec<Uuid> = read
+        .iter()
+        .filter(|partner| partner.amount.unsigned_abs() >= smallest)
+        .filter_map(|partner| partner.partner_id)
+        .collect();
+    let mut names = if drawn.is_empty() {
+        HashMap::new()
+    } else {
+        reader.partner_names(&drawn).await?
+    };
+    Ok(read
+        .into_iter()
+        .map(|partner| Ranked {
+            key: partner
+                .partner_id
+                .map_or_else(|| NO_PARTNER.to_string(), |id| id.to_string()),
+            name: match partner.partner_id {
+                Some(id) => names
+                    .remove(&id)
+                    .map_or(BarName::RemovedPartner, BarName::Text),
+                None => BarName::NoPartner,
+            },
+            amount: partner.amount,
+        })
+        .collect())
+}
+
+fn bars_drawn(count: usize) -> usize {
+    if count > MAX_BARS {
+        MAX_BARS.saturating_sub(1)
+    } else {
+        count
+    }
+}
+
 fn own_categories(read: &[CategoryMonths]) -> Result<Vec<Ranked>, CardState> {
     read.iter()
         .filter(|category| !category.outside)
@@ -391,11 +474,7 @@ fn bars_chart(
             .then_with(|| bar_text(&one.name).cmp(bar_text(&other.name)))
             .then_with(|| one.key.cmp(&other.key))
     });
-    let shown = if amounts.len() > MAX_BARS {
-        MAX_BARS.saturating_sub(1)
-    } else {
-        amounts.len()
-    };
+    let shown = bars_drawn(amounts.len());
     let sum_of = |ranked: &[Ranked]| total(ranked.iter().map(|ranked| ranked.amount));
     let whole = shown_money(sum_of(&amounts)?)?;
     let rest = amounts.split_off(shown);
@@ -439,6 +518,7 @@ fn bar_text(name: &BarName) -> &str {
     match name {
         BarName::Text(text) => text,
         BarName::Personnel => "Pessoal",
+        BarName::NoPartner | BarName::RemovedPartner => "",
     }
 }
 

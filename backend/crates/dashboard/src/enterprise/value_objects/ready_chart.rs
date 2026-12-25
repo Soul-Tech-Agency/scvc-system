@@ -17,6 +17,10 @@ pub enum ChartId {
     IncomeByCategory,
     ExpensesByMonth,
     CategoryByMonth,
+    PaidBySupplier,
+    ReceivableByClient,
+    PayableBySupplier,
+    PayableByCategory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +88,10 @@ impl ChartId {
         Self::IncomeByCategory,
         Self::ExpensesByMonth,
         Self::CategoryByMonth,
+        Self::PaidBySupplier,
+        Self::ReceivableByClient,
+        Self::PayableBySupplier,
+        Self::PayableByCategory,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -99,6 +107,10 @@ impl ChartId {
             Self::IncomeByCategory => "income_by_category",
             Self::ExpensesByMonth => "expenses_by_month",
             Self::CategoryByMonth => "category_by_month",
+            Self::PaidBySupplier => "paid_by_supplier",
+            Self::ReceivableByClient => "receivable_by_client",
+            Self::PayableBySupplier => "payable_by_supplier",
+            Self::PayableByCategory => "payable_by_category",
         }
     }
 
@@ -111,9 +123,13 @@ impl ChartId {
 
     pub fn shape(self) -> Shape {
         match self {
-            Self::ExpensesByCategory | Self::BalanceByAccount | Self::IncomeByCategory => {
-                Shape::Bars
-            }
+            Self::ExpensesByCategory
+            | Self::BalanceByAccount
+            | Self::IncomeByCategory
+            | Self::PaidBySupplier
+            | Self::ReceivableByClient
+            | Self::PayableBySupplier
+            | Self::PayableByCategory => Shape::Bars,
             _ => Shape::Columns,
         }
     }
@@ -124,13 +140,16 @@ impl ChartId {
             Self::MoneyInAndOut | Self::AccountBalanceByMonth | Self::MoneyLeftByMonth => {
                 &[Months, AccountId]
             }
-            Self::ExpensesByCategory | Self::IncomeByCategory => &[Period],
+            Self::ExpensesByCategory | Self::IncomeByCategory | Self::PaidBySupplier => &[Period],
             Self::ExpensesByMonth => &[Months],
             Self::CategoryByMonth => &[CategoryId, Months],
             Self::OpenByDueMonth
             | Self::ExpectedCash
             | Self::BalanceByAccount
-            | Self::OverdueByDelay => &[],
+            | Self::OverdueByDelay
+            | Self::ReceivableByClient
+            | Self::PayableBySupplier
+            | Self::PayableByCategory => &[],
         }
     }
 }
@@ -218,6 +237,12 @@ pub enum ReadyChart {
         months: Months,
         category_id: Uuid,
     },
+    PaidBySupplier {
+        period: ChartPeriod,
+    },
+    ReceivableByClient,
+    PayableBySupplier,
+    PayableByCategory,
 }
 
 impl ReadyChart {
@@ -263,6 +288,10 @@ impl ReadyChart {
                     .ok_or_else(|| invalid(field.category_id, "Escolha a categoria."))?,
                 months: months()?,
             },
+            ChartId::PaidBySupplier => Self::PaidBySupplier { period: period()? },
+            ChartId::ReceivableByClient => Self::ReceivableByClient,
+            ChartId::PayableBySupplier => Self::PayableBySupplier,
+            ChartId::PayableByCategory => Self::PayableByCategory,
         })
     }
 
@@ -279,6 +308,10 @@ impl ReadyChart {
             Self::IncomeByCategory { .. } => ChartId::IncomeByCategory,
             Self::ExpensesByMonth { .. } => ChartId::ExpensesByMonth,
             Self::CategoryByMonth { .. } => ChartId::CategoryByMonth,
+            Self::PaidBySupplier { .. } => ChartId::PaidBySupplier,
+            Self::ReceivableByClient => ChartId::ReceivableByClient,
+            Self::PayableBySupplier => ChartId::PayableBySupplier,
+            Self::PayableByCategory => ChartId::PayableByCategory,
         }
     }
 
@@ -291,7 +324,9 @@ impl ReadyChart {
                 options.months = Some(months);
                 options.account_id = account_id;
             }
-            Self::ExpensesByCategory { period } | Self::IncomeByCategory { period } => {
+            Self::ExpensesByCategory { period }
+            | Self::IncomeByCategory { period }
+            | Self::PaidBySupplier { period } => {
                 options.period = Some(period);
             }
             Self::ExpensesByMonth { months } => options.months = Some(months),
@@ -305,7 +340,10 @@ impl ReadyChart {
             Self::OpenByDueMonth
             | Self::ExpectedCash
             | Self::BalanceByAccount
-            | Self::OverdueByDelay => {}
+            | Self::OverdueByDelay
+            | Self::ReceivableByClient
+            | Self::PayableBySupplier
+            | Self::PayableByCategory => {}
         }
         options
     }
@@ -318,7 +356,7 @@ mod tests {
 
     #[test]
     fn the_ids_and_the_options_are_read_back_by_their_names() {
-        assert_eq!(ChartId::ALL.len(), 11);
+        assert_eq!(ChartId::ALL.len(), 15);
         for chart in ChartId::ALL {
             assert_eq!(ChartId::parse(chart.as_str()), Some(*chart));
         }

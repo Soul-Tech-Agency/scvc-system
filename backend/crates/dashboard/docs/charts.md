@@ -1,6 +1,6 @@
 # Ready-made charts
 
-ADR 0030 D13, slice S2a: the 11 charts of money. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
+ADR 0030 D13, slices S2a and S2d: the 15 charts of money. The definitions are in `enterprise/value_objects/ready_chart.rs`, the permissions in `application/catalog.rs` and the drawing data in `application/evaluation/chart_evaluator.rs`.
 
 ## Stored card
 
@@ -27,6 +27,10 @@ ADR 0030 D13, slice S2a: the 11 charts of money. The definitions are in `enterpr
 | `income_by_category` | `period` | `finance_report:read` | `offsets_included` |
 | `expenses_by_month` | `months` | `finance_report:read` | those of `expenses_by_category` |
 | `category_by_month` | `category_id`, `months` | `finance_report:read`, `category:read` | `payroll_left_out` for an ordinary category, `offsets_included` |
+| `paid_by_supplier` | `period` | `finance_report:read`, `title:read` | `payroll_left_out`, `grain_and_withheld_left_out`, `offsets_included` |
+| `receivable_by_client` | none | `title:read` | none |
+| `payable_by_supplier` | none | `title:read` | `payroll_left_out` |
+| `payable_by_category` | none | `title:read`, `category:read` | `payroll_left_out` |
 
 Every chart serves both company kinds. `money_dated_ahead` goes on the first, second and fifth when a counted account has an entry or an opening after the window. Notes about payroll depend on the chart and on the permission, never on whether there was an amount.
 
@@ -42,13 +46,38 @@ Every chart serves both company kinds. `money_dated_ahead` goes on the first, se
 - In `expenses_by_category` and `expenses_by_month` every payroll amount, of an inter-company category too, goes into one `personnel` bar or into the month, and the category is never named. Without the permission it is dropped before any sum, `total.kind` is `without_personnel` and the note `payroll_hidden` is always there.
 - `category_by_month` of an ordinary category drops its payroll amounts for everyone. A payroll category without the permission is `no_permission`, without its name.
 
+- The four charts by client, supplier and open category drop every payroll title and entry before any sum, for everyone, the owner included. `total.kind` is `without_personnel`, except in `receivable_by_client`, which has no payroll.
+
+## People
+
+- `paid_by_supplier` is the suppliers of the expense report, "Sem fornecedor" included: its bars and `rest` add up to that report's total less personnel. Inter-company categories are out.
+- The three open charts count what `GET /titles` counts as open, inter-company titles included. The clients add up to the "a receber" of the numbers. The suppliers, and the categories, add up to the "a pagar" of the numbers less the open payroll titles.
+- `PartnerNames` is asked once, after the ranking, only for the partners that may be drawn: those of the first bars and their ties. Nobody under `rest` is read. Partners with the same name are bars of their own.
+- What has no partner is the bar `no_partner`, with that key. A partner removed or purged is `removed_partner`, with its id as the key, and its amount stays. A name that cannot be read fails the chart. No name is stored, logged, audited or exported.
+
 ## Answer
 
-- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, or `too_large`, which does not touch the other points.
+- Columns: one point per column in every series. A point without a value has a reason: `no_account` before the first opening, or `too_large`, which does not touch the other points. In the history of a number, `division_by_zero` too.
 - Bars: ranked by size without the sign, ties by name. Up to 8; with more, the first 7 and `rest`. `rest` and `total` are summed exactly and rounded once.
 - `empty` when every point is zero or missing. A balance is a value even at zero: the two balance charts are empty only without an account.
 - Any other state than `ok` has no `chart` at all.
 
 ## Route
 
-`POST /dashboard/charts/preview` answers one chart, unsaved (`card`) or stored (`card_id`), with the `version` of the layout it was read from. A number there, or a chart in `POST /dashboard/preview`, is 422, and so is any card in `uses`: a chart uses none, and the field is for the history of a number (G10). Each chart is one evaluation, in its own read-only transaction, and without the permission no transaction is opened.
+`POST /dashboard/charts/preview` answers one chart, unsaved (`card`) or stored (`card_id`), with the `version` of the layout it was read from. A number card there answers its history (below). A chart in `POST /dashboard/preview` is 422, and so is any card in `uses` with a chart: it uses none. Each chart is one evaluation, in its own read-only transaction, and without the permission no transaction is opened.
+
+## History of a number
+
+ADR 0030 D14.5, slice G10, in `application/evaluation/history.rs`. `POST /dashboard/charts/preview` with a number card answers what `/dashboard/preview` does, plus:
+
+- `chart`: columns of the last 6 months, the current one `in_progress`, in one series with key `value`, and at most the note `money_dated_ahead`;
+- `comparison`: `{ month, value, difference }` with the end of last month, or `null` when it has no value. It is never taken as zero. `difference` is today less that month, subtracted exactly and rounded once, in the card's format.
+
+Rules:
+
+- **Which cards:** every figure, those of the cards it uses included, has a value at the end of a month, and there is at least one. Today only `finance.account_balance`; any other is 422 on `card/formula` or `card_id`. The catalog says it in `reads` (`now`, `month_end`). `model` is not checked against this: a save takes any, and the screen offers only those the card can answer.
+- **Permissions:** `account:read` and `transaction:read`, because the difference of two months tells what came in and went out. Without one, the state is `no_permission`, nothing is read and nothing is shown. `GET /dashboard/values` needs only `account:read` and keeps today's number; the same when the past cannot be read (`failed`).
+- **Each month** has the whole formula applied to its balances, with functions and used cards. A month without a balance in any figure, also of a side not chosen or inside `if_error`, is `no_account`. A division by zero or a value too large is of its month only.
+- **The same balance** as `account_balance_by_month`: it is the same query. The current month's point is the balance at its end, and `value` is today's, which counts everything dated ahead: they differ by what is dated after the month, and the note says so. A removed account keeps its balance in the past months of the card of every account; a card of that account is `unavailable`, and a restored one has its months back.
+- **Calls:** two per distinct account (today's and the months'), at most 24, in the charts' caps and log.
+- `uses` works as in `/dashboard/preview`. Nothing is stored.

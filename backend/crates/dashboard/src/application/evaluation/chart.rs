@@ -2,6 +2,7 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use super::card_value::CardState;
+use super::history::History;
 use crate::enterprise::value_objects::amount::ArithmeticError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub enum Column {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     NoAccount,
+    DivisionByZero,
     TooLarge,
 }
 
@@ -50,6 +52,7 @@ pub enum SeriesKey {
     Expected,
     Expenses,
     Category,
+    Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +65,8 @@ pub struct Series {
 pub enum BarName {
     Text(String),
     Personnel,
+    NoPartner,
+    RemovedPartner,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,11 +118,20 @@ pub struct Chart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChartValue {
     pub id: Uuid,
-    pub chart: Result<Chart, CardState>,
+    pub drawn: Result<Drawn, CardState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drawn {
+    Chart(Chart),
+    History(Box<History>),
 }
 
 impl From<ArithmeticError> for Missing {
-    fn from(_: ArithmeticError) -> Self {
-        Self::TooLarge
+    fn from(error: ArithmeticError) -> Self {
+        match error {
+            ArithmeticError::DivisionByZero => Self::DivisionByZero,
+            ArithmeticError::TooLarge => Self::TooLarge,
+        }
     }
 }

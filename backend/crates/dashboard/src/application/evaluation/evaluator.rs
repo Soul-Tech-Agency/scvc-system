@@ -518,7 +518,7 @@ fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
     }
 }
 
-fn money(cents: i128) -> Result<Amount, ArithmeticError> {
+pub fn money(cents: i128) -> Result<Amount, ArithmeticError> {
     Amount::fraction(cents, CENTS)
 }
 

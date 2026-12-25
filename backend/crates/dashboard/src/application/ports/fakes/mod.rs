@@ -10,10 +10,12 @@ use uuid::Uuid;
 use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, ProductOption};
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
 use super::finance_figures::{
-    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, FinanceFigures,
-    OpenByDue, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
+    FinanceFigures, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
+    TitlesTotals,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
+use super::partner_names::PartnerNames;
 use super::product_catalog::{Product, ProductCatalog};
 use super::stock_figures::{StockFigures, ThirdPartyGrain};
 use crate::enterprise::value_objects::formula::StockOwner;
@@ -43,6 +45,11 @@ pub struct Figures {
     pub open_by_due: OpenByDue,
     pub categories: Vec<(CategoryKind, CategoryMonths)>,
     pub category_options: Vec<CategoryOption>,
+    pub paid_by_partner: Vec<PartnerAmount>,
+    pub open_by_partner: Vec<(OpenSide, PartnerAmount)>,
+    pub payable_by_category: Vec<CategoryOpen>,
+    pub partner_names: HashMap<Uuid, String>,
+    pub names_asked: Vec<Uuid>,
     pub windows: Vec<MonthWindow>,
     pub contracts: HashMap<(Uuid, Uuid), OpenContracts>,
     pub unsigned: i64,
@@ -289,6 +296,64 @@ impl FinanceFigures for FakeSources {
                 .iter()
                 .find(|(_, category)| category.id == category_id)
                 .map(|(_, category)| category.clone())
+        })
+        .await
+    }
+
+    async fn paid_by_partner(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        self.change(|figures| figures.windows.push(window));
+        self.answer("paid_by_partner", call, |figures| {
+            figures.paid_by_partner.clone()
+        })
+        .await
+    }
+
+    async fn open_by_partner(
+        &mut self,
+        call: SourceCall,
+        side: OpenSide,
+    ) -> Result<Vec<PartnerAmount>, UseCaseError> {
+        self.answer("open_by_partner", call, |figures| {
+            figures
+                .open_by_partner
+                .iter()
+                .filter(|(of, _)| *of == side)
+                .map(|(_, partner)| *partner)
+                .collect()
+        })
+        .await
+    }
+
+    async fn payable_by_category(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<CategoryOpen>, UseCaseError> {
+        self.answer("payable_by_category", call, |figures| {
+            figures.payable_by_category.clone()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl PartnerNames for FakeSources {
+    async fn partner_names(
+        &mut self,
+        call: SourceCall,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        self.change(|figures| figures.names_asked = ids.to_vec());
+        self.answer("partner_names", call, |figures| {
+            figures
+                .partner_names
+                .iter()
+                .filter(|(id, _)| ids.contains(id))
+                .map(|(id, name)| (*id, name.clone()))
+                .collect()
         })
         .await
     }

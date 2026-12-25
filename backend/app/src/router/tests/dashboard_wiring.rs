@@ -707,7 +707,7 @@ fn chart(id: &str, options: Value) -> Value {
     })
 }
 
-fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 11] {
+fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 15] {
     let months = json!({ "months": 6 });
     let period = json!({ "period": "this_year" });
     [
@@ -727,12 +727,28 @@ fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]
         ("expected_cash", json!({}), &["account:read", "title:read"]),
         ("balance_by_account", json!({}), &["account:read"]),
         ("overdue_by_delay", json!({}), &["title:read"]),
-        ("income_by_category", period, &["finance_report:read"]),
+        (
+            "income_by_category",
+            period.clone(),
+            &["finance_report:read"],
+        ),
         ("expenses_by_month", months, &["finance_report:read"]),
         (
             "category_by_month",
             json!({ "months": 6, "category_id": category }),
             &["finance_report:read", "category:read"],
+        ),
+        (
+            "paid_by_supplier",
+            period,
+            &["finance_report:read", "title:read"],
+        ),
+        ("receivable_by_client", json!({}), &["title:read"]),
+        ("payable_by_supplier", json!({}), &["title:read"]),
+        (
+            "payable_by_category",
+            json!({}),
+            &["title:read", "category:read"],
         ),
     ]
 }
@@ -1147,4 +1163,155 @@ async fn payroll_in_an_inter_company_category_is_personnel_and_never_named(pool:
         json!({ "kind": "without_personnel", "value": "1000.00" })
     );
     assert_eq!(without["chart"]["notes"][0], "payroll_hidden");
+}
+
+#[sqlx::test]
+async fn the_past_months_of_a_balance_are_those_of_the_accounts(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let kept = desk.account(500_000).await;
+    let removed = desk
+        .created(
+            "/accounts",
+            json!({
+                "name": "Antiga", "kind": "cash", "opening_balance": 90_000,
+                "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+    let income = desk.category("Vendas", "income", false, None).await;
+    let expense = desk.category("Frete", "expense", false, None).await;
+    desk.entry(&kept, income, "in", 100_001).await;
+    desk.entry(&removed, expense, "out", 90_000).await;
+    desk.entry(&kept, income, "in", 3_000).await;
+    sqlx::query("UPDATE finance.transactions SET occurred_on = $1 WHERE amount = 3000")
+        .bind(brasilia_today() + chrono::Days::new(40))
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let all = balance_card("Saldo");
+    let of_removed = card(
+        "Antiga",
+        "finance.account_balance",
+        json!({ "account_id": removed }),
+    );
+    desk.save(0, &[all.clone(), of_removed.clone()]).await;
+    let history = async |card: &Value| {
+        let body = Some(json!({ "card_id": card["id"] }));
+        let answer = desk.ok("POST", "/dashboard/charts/preview", body).await;
+        answer["data"].clone()
+    };
+    let before = history(&all).await;
+    desk.ok("DELETE", &format!("/accounts/{removed}"), None)
+        .await;
+
+    let found = history(&all).await;
+
+    assert_eq!(found, before);
+    assert_eq!(found["value"], "6030.01", "{found}");
+    assert_eq!(found["value"], desk.values().await[0]["value"]);
+    assert_eq!(found["comparison"]["value"], "5900.00");
+    assert_eq!(found["comparison"]["difference"], "130.01");
+    assert_eq!(found["chart"]["notes"], json!(["money_dated_ahead"]));
+    let by_month = chart("account_balance_by_month", json!({ "months": 6 }));
+    let by_month = desk.chart(&by_month).await;
+    assert_eq!(points_of(&found, "value"), points_of(&by_month, "balance"));
+    assert_eq!(points_of(&found, "value")[4..], ["5900.00", "6000.01"]);
+    let accounts = desk.ok("GET", "/accounts", None).await;
+    assert_eq!(accounts["data"][0]["balance"], 603_001, "{accounts}");
+    assert_eq!(history(&of_removed).await["state"], "unavailable");
+
+    sqlx::query("UPDATE finance.accounts SET deleted_at = NULL WHERE id = $1::uuid")
+        .bind(&removed)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let restored = history(&of_removed).await;
+    assert_eq!(points_of(&restored, "value")[4..], ["900.00", "0.00"]);
+    assert_eq!(restored["comparison"]["difference"], "-900.00");
+    assert_eq!(history(&all).await, found);
+}
+
+#[sqlx::test]
+async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let owner = desk(&api).await;
+    let bank = owner.account(1_000_000).await;
+    let freight = owner.category("Frete", "expense", false, None).await;
+    let wages = owner.category("Folha", "expense", true, None).await;
+    let sales = owner.category("Vendas", "income", false, None).await;
+    for (category, kind, amount) in [
+        (freight, "payable", 40_000),
+        (freight, "payable", 30_000),
+        (wages, "payable", 777_700),
+        (sales, "receivable", 20_000),
+    ] {
+        owner.title(category, kind, "manual", &[(5, amount)]).await;
+    }
+    for (amount, name, removed) in [
+        (40_000_i64, "Oficina Central", false),
+        (30_000, "Loja fechada", true),
+        (777_700, "Pessoa da folha", false),
+        (20_000, "Cliente Novo", false),
+    ] {
+        sqlx::query(
+            "WITH partner AS (
+               INSERT INTO party.partners
+                 (id, company_id, name, normalized_name, phone, person_kind, types,
+                  created_at, deleted_at)
+               VALUES (gen_random_uuid(), $1::uuid, $2, lower($2), '+5514999999999',
+                       'company', '{customer}', now(), CASE WHEN $3 THEN now() END)
+               RETURNING id)
+             UPDATE finance.titles t SET partner_id = partner.id
+             FROM partner, finance.installments i
+             WHERE i.title_id = t.id AND i.amount = $4 AND t.company_id = $1::uuid",
+        )
+        .bind(&owner.company)
+        .bind(name)
+        .bind(removed)
+        .bind(amount)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    }
+    let bars = |answer: &Value| -> Vec<Value> {
+        answer["chart"]["bars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|bar| json!([bar["name"], bar["value"]]))
+            .collect()
+    };
+
+    let suppliers = chart("payable_by_supplier", json!({}));
+    let to_pay = owner.chart(&suppliers).await;
+    assert_eq!(
+        bars(&to_pay),
+        [
+            json!([{ "text": "Oficina Central" }, "400.00"]),
+            json!([{ "code": "removed_partner" }, "300.00"]),
+        ]
+    );
+    assert_eq!(
+        to_pay["chart"]["total"],
+        json!({ "kind": "without_personnel", "value": "700.00" })
+    );
+    let clients = owner.chart(&chart("receivable_by_client", json!({}))).await;
+    assert_eq!(
+        bars(&clients),
+        [json!([{ "text": "Cliente Novo" }, "200.00"])]
+    );
+    let categories = owner.chart(&chart("payable_by_category", json!({}))).await;
+    assert_eq!(bars(&categories), [json!([{ "text": "Frete" }, "700.00"])]);
+
+    owner.pay_everything(&bank).await;
+    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+    assert_eq!(bars(&owner.chart(&paid).await), bars(&to_pay));
+    let nothing = owner.chart(&suppliers).await;
+    assert_eq!(nothing["chart"]["empty"], true, "{nothing}");
+    assert_eq!(bars(&nothing), Vec::<Value>::new());
+
+    for text in [to_pay, clients, categories].map(|answer| answer.to_string().to_lowercase()) {
+        assert!(!text.contains("folha") && !text.contains("7777"), "{text}");
+    }
 }

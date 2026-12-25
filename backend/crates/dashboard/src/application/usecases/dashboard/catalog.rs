@@ -18,8 +18,13 @@ pub struct GetDashboardCatalogRequest {
     pub company_kind: CompanyKind,
 }
 
+pub struct OfferedMetric {
+    pub metric: Metric,
+    pub reads_month_end: bool,
+}
+
 pub struct DashboardCatalog {
-    pub metrics: Vec<Metric>,
+    pub metrics: Vec<OfferedMetric>,
     pub charts: Vec<ChartId>,
     pub categories: Vec<CategoryOption>,
     pub accounts: Vec<AccountOption>,
@@ -52,6 +57,10 @@ impl GetDashboardCatalogUseCase {
             .iter()
             .copied()
             .filter(|metric| metric.offered_to(actor, request.company_kind))
+            .map(|metric| OfferedMetric {
+                metric,
+                reads_month_end: metric.month_end_readable_by(actor),
+            })
             .collect();
         let charts = ChartId::ALL
             .iter()

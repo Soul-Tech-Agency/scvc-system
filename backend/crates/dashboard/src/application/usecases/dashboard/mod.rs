@@ -57,7 +57,7 @@ fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
     }
 }
 
-/// A chart sent to the preview of a number, or a number to the preview of a chart.
+/// A chart sent to the preview of a number.
 pub fn wrong_kind(field: &'static str) -> DomainError {
     invalid(field, "Este tipo de card não é calculado aqui.")
 }
