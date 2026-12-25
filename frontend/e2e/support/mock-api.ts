@@ -28,8 +28,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const cors = {
       "access-control-allow-origin": origin,
       "access-control-allow-credentials": "true",
-      "access-control-allow-headers": "content-type, x-company-id",
-      "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+      "access-control-allow-headers": "content-type, x-company-id, idempotency-key, part-sha256",
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: cors });

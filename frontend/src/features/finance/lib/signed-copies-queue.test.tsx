@@ -13,6 +13,10 @@ import {
 } from "./signed-copies-queue";
 
 vi.mock("../api/contract-attachments", () => ({ sendContractAttachment: vi.fn() }));
+vi.mock("@/lib/media", async (original) => ({
+  ...(await original<typeof import("@/lib/media")>()),
+  reducePhoto: async () => new File(["jpeg"], "foto.jpg", { type: "image/jpeg" }),
+}));
 
 const send = vi.mocked(sendContractAttachment);
 
@@ -64,6 +68,16 @@ describe("useSignedCopiesQueue", () => {
       resolvers[0]();
     });
     expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a reduced photo's own name, as a JPEG", async () => {
+    send.mockResolvedValue(anAttachment());
+    const { result } = setup();
+
+    await act(async () => result.current.add([new File(["png"], "contrato assinado.png", { type: "image/png" })]));
+    await act(async () => result.current.send());
+
+    expect(send.mock.calls[0][1]).toMatchObject({ name: "contrato assinado.jpg", type: "image/jpeg" });
   });
 
   it("puts a busy file back to waiting and retries after 5 s, then fails after the retries", async () => {

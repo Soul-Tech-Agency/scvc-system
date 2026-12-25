@@ -2,13 +2,14 @@ pub mod clear_purged_partner;
 pub mod get;
 pub mod get_own;
 pub mod list;
+pub mod publish_terminations;
 pub mod purge;
 pub mod register;
 pub mod remove;
 pub mod terminate;
 pub mod update;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -19,7 +20,7 @@ use uuid::Uuid;
 use super::{conflict, rule, unique};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::FinanceDirectory;
-use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
@@ -50,7 +51,8 @@ const ACCOUNT_IN_USE: &str = "Esta conta já está ligada a outro funcionário."
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmployeeLabels {
     partners: HashMap<Uuid, DirectoryPartner>,
-    phones: HashMap<Uuid, String>,
+    members: HashMap<Uuid, DirectoryMember>,
+    rehired: HashSet<Uuid>,
     today: NaiveDate,
     personal_hidden: bool,
     salary_visible: bool,
@@ -59,6 +61,7 @@ pub struct EmployeeLabels {
 
 impl EmployeeLabels {
     pub async fn load(
+        records: &dyn EmployeeRepository,
         partners: &dyn PartnerDirectory,
         memberships: &dyn MembershipDirectory,
         company_id: Uuid,
@@ -72,14 +75,27 @@ impl EmployeeLabels {
         } else {
             partners.find(company_id, &partner_ids).await?
         };
-        let phones = if user_ids.is_empty() {
+        let members = if user_ids.is_empty() {
             HashMap::new()
         } else {
-            memberships.phones(company_id, &user_ids).await?
+            memberships.members(company_id, &user_ids).await?
+        };
+        let terminated: Vec<Uuid> = employees
+            .iter()
+            .filter(|employee| employee.terminated_on().is_some() && employee.user_id().is_some())
+            .map(|employee| employee.id())
+            .collect();
+        let rehired = if terminated.is_empty() {
+            HashSet::new()
+        } else {
+            records
+                .keeping_access(company_id, &terminated, today)
+                .await?
         };
         Ok(Self {
             partners,
-            phones,
+            members,
+            rehired,
             today,
             personal_hidden: false,
             salary_visible: false,
@@ -142,14 +158,29 @@ impl EmployeeLabels {
     }
 
     pub fn user_phone(&self, user_id: Uuid) -> Option<&str> {
-        self.phones
+        self.members
             .get(&user_id)
-            .map(String::as_str)
+            .map(|member| member.phone.as_str())
             .filter(|_| !self.personal_hidden)
     }
 
     pub fn user_is_member(&self, user_id: Uuid) -> bool {
-        self.phones.contains_key(&user_id)
+        self.members.contains_key(&user_id)
+    }
+
+    pub fn user_is_owner(&self, user_id: Uuid) -> bool {
+        self.members
+            .get(&user_id)
+            .is_some_and(|member| member.owner)
+    }
+
+    /// The terminated employee's account is linked to another record that keeps the access.
+    pub fn user_rehired(&self, employee_id: Uuid) -> bool {
+        self.rehired.contains(&employee_id)
+    }
+
+    pub fn user_member_since(&self, user_id: Uuid) -> Option<NaiveDate> {
+        self.members.get(&user_id).map(|member| member.since)
     }
 
     pub fn today(&self) -> NaiveDate {

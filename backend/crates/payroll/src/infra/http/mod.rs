@@ -10,6 +10,7 @@ mod provision_opening;
 mod revenue_code;
 mod rubric;
 mod run;
+mod staged;
 
 #[cfg(test)]
 mod names_tests;
@@ -19,6 +20,8 @@ mod qa_http_tests;
 mod qa_p4_tests;
 #[cfg(test)]
 mod qa_p4d1_tests;
+#[cfg(test)]
+mod staged_tests;
 #[cfg(test)]
 mod tests;
 
@@ -30,7 +33,7 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use shared_kernel::Actor;
-use shared_kernel::storage::FileStorage;
+use shared_kernel::storage::{FileStorage, StagedUploads};
 use sqlx::PgPool;
 use utoipa::openapi::{Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{Modify, OpenApi};
@@ -67,8 +70,10 @@ use crate::application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
 use crate::application::usecases::document::attach::AttachRunDocumentUseCase;
+use crate::application::usecases::document::attach_staged::AttachStagedRunDocumentUseCase;
 use crate::application::usecases::document::detach::DetachRunDocumentUseCase;
 use crate::application::usecases::document::get_file::GetDocumentFileUseCase;
+use crate::application::usecases::document::precheck::RunDocumentPrecheck;
 use crate::application::usecases::employee_names::ResolveEmployeeNamesUseCase;
 use crate::application::usecases::guide::record::RecordGuideUseCase;
 use crate::application::usecases::guide::remove::RemoveGuideUseCase;
@@ -107,6 +112,7 @@ use crate::infra::database::provision_opening_repository::PgProvisionOpeningRepo
 use crate::infra::database::revenue_code_repository::PgRevenueCodeRepository;
 use crate::infra::database::rubric_repository::PgRubricRepository;
 use crate::infra::database::run_repository::PgRunRepository;
+use staged::NoStagedUploads;
 
 pub const DOCUMENT_BODY_LIMIT: usize = 21 * 1024 * 1024;
 pub const IMPORT_BODY_LIMIT: usize = 6 * 1024 * 1024;
@@ -142,6 +148,7 @@ pub(crate) struct UseCases {
     pub correct_run: CorrectRunUseCase,
     pub reverse_run: ReverseRunUseCase,
     pub attach_document: AttachRunDocumentUseCase,
+    pub attach_staged_document: AttachStagedRunDocumentUseCase,
     pub detach_document: DetachRunDocumentUseCase,
     pub get_document_file: GetDocumentFileUseCase,
     pub validate_import: ValidateImportUseCase,
@@ -180,7 +187,12 @@ async fn ensure_defaults(State(usecases): PayrollState, request: Request, next: 
     next.run(request).await
 }
 
-pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> UseCases {
+pub(crate) fn usecases(
+    pool: PgPool,
+    ports: Ports,
+    uploads: Arc<dyn StagedUploads>,
+    clock: Arc<dyn Clock>,
+) -> UseCases {
     let profiles: Arc<dyn ChargeProfileRepository> =
         Arc::new(PgChargeProfileRepository::new(pool.clone()));
     let rubrics: Arc<dyn RubricRepository> = Arc::new(PgRubricRepository::new(pool.clone()));
@@ -238,6 +250,13 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
             runs.clone(),
             documents.clone(),
             ports.storage.clone(),
+            clock.clone(),
+        ),
+        attach_staged_document: AttachStagedRunDocumentUseCase::new(
+            runs.clone(),
+            documents.clone(),
+            ports.storage.clone(),
+            uploads,
             clock.clone(),
         ),
         detach_document: DetachRunDocumentUseCase::new(documents.clone()),
@@ -302,8 +321,24 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
     }
 }
 
+/// The routes without a staging area: every `upload_id` answers 404.
 pub fn router(pool: PgPool, ports: Ports) -> Router {
-    routes(Arc::new(usecases(pool, ports, Arc::new(SystemClock))))
+    router_with_uploads(pool, ports, Arc::new(NoStagedUploads))
+}
+
+/// The routes with the files sent in parts (ADR 0029).
+pub fn router_with_uploads(pool: PgPool, ports: Ports, uploads: Arc<dyn StagedUploads>) -> Router {
+    routes(Arc::new(usecases(
+        pool,
+        ports,
+        uploads,
+        Arc::new(SystemClock),
+    )))
+}
+
+/// The precheck of `UploadPurpose::PayrollRunDocument`, for `POST /uploads`.
+pub fn run_document_precheck(pool: PgPool) -> RunDocumentPrecheck {
+    RunDocumentPrecheck::new(Arc::new(PgRunRepository::new(pool)))
 }
 
 pub(crate) fn routes(state: Arc<UseCases>) -> Router {

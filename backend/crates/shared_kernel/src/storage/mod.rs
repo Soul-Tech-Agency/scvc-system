@@ -1,6 +1,9 @@
 mod media;
 mod memory;
+mod memory_staged;
 mod original_name;
+mod purpose;
+mod staged;
 
 use std::fmt;
 
@@ -15,7 +18,13 @@ pub use media::{
     XML_LIMIT,
 };
 pub use memory::InMemoryFileStorage;
+pub use memory_staged::{InMemoryStagedUploads, StagedContent, StagedUploadState};
 pub use original_name::{ORIGINAL_NAME_MAX_CHARS, OriginalName};
+pub use purpose::UploadPurpose;
+pub use staged::{
+    StagedClaim, StagedFile, StagedRefusal, StagedUploads, UploadPrecheck, UploadTargetKey,
+    upload_member,
+};
 
 pub type ByteStream = BoxStream<'static, Result<Bytes, UseCaseError>>;
 

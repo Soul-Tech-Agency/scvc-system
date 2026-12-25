@@ -34,6 +34,7 @@ mod settlement;
 mod shareholder;
 mod sharing;
 mod shortfall_charge;
+mod staged_upload;
 mod statement;
 mod title;
 pub mod title_from_fiscal_note;
@@ -61,13 +62,16 @@ use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::document::{DocumentPorts, Documents};
+use crate::application::usecases::staged_upload::{RoutePrecheck, StagedRoute};
 use crate::documents::nfe::KernelNfeReader;
 use crate::infra::database::repositories;
 use common::Finance;
 use shared_kernel::nfe::TrustAnchors;
+use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
 
 pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
@@ -528,6 +532,50 @@ pub fn shareholder_router(
             post(shareholder::unmark_bill_mark),
         )
         .with_state(Arc::new(finance))
+}
+
+/// The checks before the body of each route that takes a file sent in parts, one per purpose:
+/// `app` runs them when an upload is opened (ADR 0029 D2). The arguments are
+/// `documents_router`'s.
+#[allow(clippy::too_many_arguments)]
+pub fn upload_prechecks(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    trust_anchors: TrustAnchors,
+) -> Vec<(UploadPurpose, Arc<dyn UploadPrecheck>)> {
+    let documents = Documents {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+        },
+        file_storage,
+        document_ports: DocumentPorts {
+            fiscal_notes,
+            nfe: Arc::new(KernelNfeReader::new(trust_anchors)),
+        },
+    };
+    StagedRoute::ALL
+        .into_iter()
+        .map(|route| {
+            let precheck: Arc<dyn UploadPrecheck> =
+                Arc::new(RoutePrecheck::new(route, documents.clone()));
+            (route.purpose(), precheck)
+        })
+        .collect()
 }
 
 /// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
@@ -1300,6 +1348,8 @@ mod qa_service_tests;
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
+#[cfg(test)]
+mod staged_upload_tests;
 #[cfg(test)]
 mod statement_http_tests;
 #[cfg(test)]

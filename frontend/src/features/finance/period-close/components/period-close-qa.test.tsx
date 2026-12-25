@@ -166,7 +166,7 @@ describe("period close dialogs: errors and states", () => {
     const dialog = await screen.findByRole("dialog", { name: "Enviar extrato" });
     await user.upload(within(dialog).getByLabelText("Arquivo do extrato"), sampleOfxFile());
     await user.click(within(dialog).getByRole("button", { name: "Substituir extrato" }));
-    expect(await within(dialog).findByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.")).toBeInTheDocument();
     expect(within(dialog).getAllByText(/sicredi-2026-07-single-fee\.ofx/).length).toBeGreaterThan(0);
   });
 

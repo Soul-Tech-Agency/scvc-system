@@ -11,7 +11,7 @@ The contract is signed on paper. The system keeps a copy of that paper (a PDF sc
 Decisions that shape the screen:
 
 - Up to **10 files** per contract, each **PDF or photo, up to 20 MB** (Q-A, Q-B). A PDF goes as it is; a photo is reduced on the device like the observations' photos (6.17).
-- **The system names the file** `contrato-<número>-<n>.<ext>` (D-1). The device's file name is never shown, sent, or stored, so the queue says "PDF 1" and "Foto 1", and the saved list shows the system's name (`file_name`).
+- **The system names the file** `contrato-<número>-<n>.<ext>` (D-1). The device's file name is sent and kept as `original_name` (ADR 0016 Decision 14; a photo reduced on the device keeps its name with `.jpg`), never shown on this screen, so the queue says "PDF 1" and "Foto 1", and the saved list shows the system's name (`file_name`).
 - Each file goes in its own request, so one that fails is sent again alone without touching the others (AC-44). A file is never partly attached.
 - A **closed** contract still receives and shows files (AC-42): the paper often arrives after closing.
 

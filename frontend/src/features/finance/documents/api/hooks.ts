@@ -35,7 +35,8 @@ export function useUnlinkDocument() {
 export function useLinkDocument() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, links }: { id: string; links: DocumentTarget[] }) => linkDocument(id, links),
+    mutationFn: ({ id, links, companyId }: { id: string; links: DocumentTarget[]; companyId?: string }) =>
+      linkDocument(id, links, companyId),
     onSuccess: () => refreshAfterDocumentChange(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -44,8 +45,17 @@ export function useLinkDocument() {
 export function useUpdateDocumentFields() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, version, fields }: { id: string; version: number; fields: Record<string, string | number | null> }) =>
-      updateDocumentFields(id, { version, fields }),
+    mutationFn: ({
+      id,
+      version,
+      fields,
+      companyId,
+    }: {
+      id: string;
+      version: number;
+      fields: Record<string, string | number | null>;
+      companyId?: string;
+    }) => updateDocumentFields(id, { version, fields }, companyId),
     onSuccess: () => refreshAfterDocumentChange(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });

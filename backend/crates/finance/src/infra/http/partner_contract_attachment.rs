@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::storage::UploadPurpose;
 use shared_kernel::{Actor, UseCaseError};
 use tokio::sync::mpsc;
 use utoipa::ToSchema;
@@ -16,6 +17,7 @@ use super::contract_attachment::{
     AttachmentMemberData, CHUNKS_IN_FLIGHT, Upload, bad_request, file_response, forward, received,
     too_large, too_slow,
 };
+use super::staged_upload::{RequestUploads, StagedSource, Staging};
 use crate::application::usecases::contract_attachment::send::FileNameCell;
 use crate::application::usecases::partner_contract::attachment::PartnerAttachmentView;
 use crate::application::usecases::partner_contract::attachment::get_file::{
@@ -30,6 +32,7 @@ use crate::application::usecases::partner_contract::attachment::remove::{
 use crate::application::usecases::partner_contract::attachment::send::{
     SendPartnerAttachmentRequest, SendPartnerAttachmentUseCase,
 };
+use crate::application::usecases::staged_upload::record_key;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerContractAttachmentData {
@@ -129,8 +132,10 @@ fn required_nullable<'de, D: serde::Deserializer<'de>>(
         (status = 400, description = "Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner_contract:update`, an integration key, or an assistant connection (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such partner contract in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)", body = ErrorBody),
+        (status = 404, description = "No such partner contract in the company, or it was removed (`not_found`), or no such upload of the caller (`not_found` on `upload_id`)", body = ErrorBody),
+        (status = 409, description = "The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`)", body = ErrorBody),
+        (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
+        (status = 422, description = "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -139,13 +144,15 @@ fn required_nullable<'de, D: serde::Deserializer<'de>>(
 pub async fn send(
     State(finance): FinanceState,
     actor: Actor,
+    staging: Staging,
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
+    let uploads = RequestUploads::new(staging);
     let usecase = SendPartnerAttachmentUseCase::new(
         finance.repositories.clone(),
         finance.ports.clone(),
-        finance.file_storage.clone(),
+        uploads.storage(finance.file_storage.clone()),
     );
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
@@ -154,9 +161,15 @@ pub async fn send(
     let Ok(mut multipart) = multipart else {
         return bad_request();
     };
+    let staged = StagedSource {
+        uploads: &uploads,
+        actor: &actor,
+        purpose: UploadPurpose::FinancePartnerContractAttachment,
+        target: record_key(UploadPurpose::FinancePartnerContractAttachment, id),
+    };
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
     let discarded_name = FileNameCell::default();
-    let (result, upload) = tokio::join!(
+    let (result, (upload, claim)) = tokio::join!(
         usecase.handle(
             &actor,
             SendPartnerAttachmentRequest {
@@ -164,8 +177,11 @@ pub async fn send(
                 body: received(receiver),
             },
         ),
-        forward(&mut multipart, sender, &discarded_name),
+        forward(&mut multipart, sender, &discarded_name, &staged),
     );
+    if let Some(claim) = claim {
+        claim.finish(result.is_ok()).await;
+    }
     match (result, upload) {
         (Ok(response), _) => (
             if response.created {

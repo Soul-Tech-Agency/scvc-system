@@ -2706,6 +2706,50 @@ mod settled {
         assert_eq!(kit.due(), ["2026-11", "2026-12"]);
     }
 
+    /// The company whose employees can't be read comes first; the next one is still launched.
+    #[tokio::test]
+    async fn one_companys_failure_is_counted_and_the_others_go_on() {
+        let broken = Kit::new();
+        let kit = Kit::new();
+        assert!(broken.world.company_id < kit.world.company_id);
+        kit.world
+            .store
+            .add_employee(broken.carlos("2026-11-04").await);
+        kit.world.store.fail_employees_of(broken.world.company_id);
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        let counts = LaunchSalariesUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.finance()),
+            Arc::new(
+                kit.world
+                    .companies()
+                    .with(broken.world.company_id, "Fazenda Boa Vista", ""),
+            ),
+            clock("2026-12-01"),
+        )
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(
+            (
+                counts.failed,
+                counts.companies,
+                counts.employees,
+                counts.launched
+            ),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+        let run = kit.world.store.actions().pop().unwrap();
+        assert_eq!(run.action, "staff.salary_launch_run");
+        assert_eq!(run.after.unwrap()["failed"], 1);
+    }
+
     fn settled_payment(
         kit: &Kit,
         launch_month: &str,

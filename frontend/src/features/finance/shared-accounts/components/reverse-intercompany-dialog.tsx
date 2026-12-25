@@ -14,6 +14,7 @@ import { REVERSE_TEXTS, otherOwnerHint } from "../texts";
 export type ReverseIntercompanyProps = {
   side: "expense" | "account";
   paymentId: string | null;
+  companyId?: string;
   company: string;
   title: string;
   description: string;
@@ -27,6 +28,7 @@ export type ReverseIntercompanyProps = {
 export function ReverseIntercompanyDialog({
   side,
   paymentId,
+  companyId,
   company,
   title,
   description,
@@ -36,7 +38,7 @@ export function ReverseIntercompanyDialog({
   onRefresh,
   onCloseAutoFocus,
 }: ReverseIntercompanyProps) {
-  const remove = useRemoveIntercompanyPayment();
+  const remove = useRemoveIntercompanyPayment(companyId);
   const canSeeTitles = useCan("title:read");
   const expense = side === "expense";
   const settlementLink =

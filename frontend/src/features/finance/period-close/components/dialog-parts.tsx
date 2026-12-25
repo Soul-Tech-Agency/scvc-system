@@ -7,7 +7,7 @@ import { useWatch, type Control } from "react-hook-form";
 import { FormField } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
-import { ApiError, isApiError, isNetworkError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 
 import { usePoliteText } from "@/features/finance/lib/use-polite-text";
 
@@ -21,7 +21,6 @@ export function isConflict(error: unknown): boolean {
 }
 
 export function dialogMessage(error: unknown): string {
-  if (isNetworkError(error)) return DIALOG_TEXTS.network;
   if (isConflict(error)) return DIALOG_TEXTS.conflict;
   if (isApiError(error)) return error.message;
   return DIALOG_TEXTS.network;
