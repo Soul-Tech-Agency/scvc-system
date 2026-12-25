@@ -30,6 +30,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useSavedAccountState } from "../api/accounts";
@@ -251,9 +252,7 @@ function EditForm({
   const hasReceipts = (settlement.documents_count ?? 0) > 0;
   const apiAlert = Boolean(errors.root?.api);
 
-  useEffect(() => {
-    form.setFocus(removed ? "date" : "amount");
-  }, [form, removed]);
+  useInitialFocus(true, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
     if (conflict) conflictRef.current?.focus();
