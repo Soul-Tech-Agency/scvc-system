@@ -93,7 +93,7 @@ describe("TaskQuotes", () => {
     expect(recorded).toEqual([{ quote_id: "cam-a", version: 3 }]);
     expect(screen.queryByRole("button", { name: "Transformar em compra" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Pedido 020/2026" })).not.toBeInTheDocument();
-    expect(onChange).toHaveBeenLastCalledWith({ nextStep: false, openRequests: ["020/2026"] });
+    expect(onChange).toHaveBeenLastCalledWith({ nextStep: false });
 
     await userEvent.click(screen.getByRole("button", { name: "Loja A" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Loja A" }));
@@ -101,10 +101,17 @@ describe("TaskQuotes", () => {
     expect(sheet.getByText("Total com frete")).toBeInTheDocument();
   });
 
-  it("shows nothing and asks nothing to who can't see prices", async () => {
+  it("shows nothing and asks nothing to who can't see prices, and everything once he can", async () => {
     const queries = serveTaskRequests(() => [cameras()]);
+    const seeing = renderQuotes({ membership: ["purchase_request:read", "quote:read", "task:read"] });
+    expect(await screen.findByRole("heading", { name: "Cotações" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Loja A" })).toBeInTheDocument();
+    expect(queries).toHaveLength(1);
+    seeing.unmount();
+    queries.length = 0;
+
     const { onChange } = renderQuotes({ membership: ["purchase_request:read", "task:read"] });
-    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ nextStep: false }));
     expect(screen.queryByRole("heading", { name: "Cotações" })).not.toBeInTheDocument();
     expect(queries).toEqual([]);
   });
@@ -114,7 +121,7 @@ describe("TaskQuotes", () => {
     const recorded = servePost("buy", cameras({ status: "bought", version: 4 }));
     const { onChange } = renderQuotes();
     await userEvent.click(await screen.findByRole("button", { name: "Transformar em compra" }));
-    expect(onChange).toHaveBeenLastCalledWith({ nextStep: true, openRequests: ["020/2026"] });
+    expect(onChange).toHaveBeenLastCalledWith({ nextStep: true });
     const dialog = within(await screen.findByRole("dialog", { name: "Marcar compra na Loja A?" }));
     expect(dialog.getByText("Há uma mais barata: Loja B, Modelo 2, R$ 1.800,00.")).toBeInTheDocument();
     expect(dialog.getByRole("textbox", { name: "Por que não é o menor preço?" })).toHaveValue("Entrega antes");

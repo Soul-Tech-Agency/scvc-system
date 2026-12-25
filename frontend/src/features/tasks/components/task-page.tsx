@@ -48,6 +48,7 @@ import {
   isResponsible,
   statusActionsFor,
   statusAnnouncement,
+  type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
 import { TextLink } from "@/components/shared/text-link";
@@ -64,10 +65,10 @@ export const TASK_PAGE_TEXTS = {
   actionsGroup: "Ações da tarefa",
 };
 
-export type TaskPurchases = { nextStep: boolean; openRequests: readonly string[] };
+export type TaskPurchases = { nextStep: boolean };
 export type RenderPurchases = (task: Task, onChange: (purchases: TaskPurchases) => void) => ReactNode;
 
-const NO_PURCHASES: TaskPurchases = { nextStep: false, openRequests: [] };
+const NO_PURCHASES: TaskPurchases = { nextStep: false };
 
 const OBSERVATIONS_PAGE = 20;
 
@@ -250,10 +251,12 @@ function TaskView({
   task,
   onRefresh,
   renderPurchases,
+  renderPurchaseNotice,
 }: {
   task: Task;
   onRefresh: () => void;
   renderPurchases?: RenderPurchases;
+  renderPurchaseNotice?: RenderPurchaseNotice;
 }) {
   const canRead = useCan("task:read");
   const canUpdate = useCan("task:update");
@@ -351,7 +354,7 @@ function TaskView({
       ) : null}
       <TaskStatusDialogs
         task={task}
-        notices={purchases.openRequests.map((number) => `O pedido de compra ${number} continua aberto em Compras.`)}
+        purchaseNotice={renderPurchaseNotice?.(task)}
         dialog={dialog}
         onClose={() => setDialog(null)}
         onChanged={(next, action) => {
@@ -385,7 +388,15 @@ function TaskSkeleton() {
   );
 }
 
-export function TaskPage({ id, renderPurchases }: { id: string; renderPurchases?: RenderPurchases }) {
+export function TaskPage({
+  id,
+  renderPurchases,
+  renderPurchaseNotice,
+}: {
+  id: string;
+  renderPurchases?: RenderPurchases;
+  renderPurchaseNotice?: RenderPurchaseNotice;
+}) {
   const task = useTask(id);
   if (task.isPending) return <TaskSkeleton />;
   if (isApiError(task.error) && (task.error.status === 403 || task.error.status === 404)) return <ForbiddenState />;
@@ -396,5 +407,5 @@ export function TaskPage({ id, renderPurchases }: { id: string; renderPurchases?
       </div>
     );
   }
-  return <TaskView task={task.data} onRefresh={() => void task.refetch()} renderPurchases={renderPurchases} />;
+  return <TaskView task={task.data} onRefresh={() => void task.refetch()} renderPurchases={renderPurchases} renderPurchaseNotice={renderPurchaseNotice} />;
 }

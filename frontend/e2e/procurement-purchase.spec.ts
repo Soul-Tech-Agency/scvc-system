@@ -128,7 +128,7 @@ test("launches the expense of a bought request", { tag: "@visual" }, async ({ pa
   expect(body).toMatchObject({ category_id: EXPENSE_ID, partner_id: PARTNER_ID, purchase_request_id: "request-20" });
 });
 
-test("reads the request again when someone changed it meanwhile", async ({ page }) => {
+test("reads the request again when someone changed it meanwhile", { tag: "@visual" }, async ({ page }) => {
   let request = cameras();
   await open(page, REQUEST, () => request, {
     "POST /purchase-requests/*/mark": () => {
@@ -140,4 +140,24 @@ test("reads the request again when someone changed it meanwhile", async ({ page 
   await page.getByRole("menuitem", { name: "Escolher esta" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Escolher esta" }).click();
   await expect(page.getByText("O pedido foi alterado por outra pessoa.").first()).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Escolher a Loja A?" });
+  await dialog.getByRole("textbox").fill("Entrega antes");
+  await dialog.getByRole("button", { name: "Atualizar" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("O pedido mudou. O que você digitou continua aqui.")).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveValue("Entrega antes");
+  await expectAccessible(page);
+});
+
+test("warns about an open request when a task ends in Minhas tarefas", { tag: "@visual" }, async ({ page }) => {
+  const task = aTask({ id: "task-1", title: "Cotação das câmeras", status: "in_progress", caller_is_responsible: true });
+  await open(page, "/tarefas/minhas", () => cameras(), {
+    "GET /tasks/mine": () => ({ status: 200, body: pageOf([task]) }),
+  });
+  await page.getByRole("button", { name: /^Concluir a tarefa/ }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("O pedido de compra 020/2026 continua aberto em Compras.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
+  await expectAccessible(page);
 });

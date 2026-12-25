@@ -63,6 +63,10 @@ export function isRequestStatus(value: string): value is RequestStatus {
   return Object.hasOwn(STATUS_LABELS, value);
 }
 
+export function isRequestOpen(status: string): boolean {
+  return status !== "bought" && status !== "canceled";
+}
+
 export function unitLabel(unit: string): string {
   return PURCHASE_UNITS.find((option) => option.value === unit)?.label ?? unit;
 }

@@ -133,10 +133,11 @@ describe("TaskPage", () => {
       <TaskPage
         id={TASK_ID}
         renderPurchases={(task, onChange) => (
-          <button type="button" onClick={() => onChange({ nextStep: true, openRequests: ["020/2026"] })}>
+          <button type="button" onClick={() => onChange({ nextStep: true })}>
             {`Compras da ${task.number}`}
           </button>
         )}
+        renderPurchaseNotice={(task) => <p>{`Aviso da ${task.number}`}</p>}
       />,
     );
 
@@ -147,7 +148,7 @@ describe("TaskPage", () => {
     expect(conclude).toHaveAttribute("data-variant", "outline");
     await userEvent.click(conclude);
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("O pedido de compra 020/2026 continua aberto em Compras.")).toBeInTheDocument();
+    expect(dialog.getByText("Aviso da 12")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Concluir tarefa" })).toBeEnabled();
   });
 });

@@ -37,11 +37,10 @@ import { QuoteSheet, type QuoteAction } from "./quote-sheet";
 import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { ExpenseLine, useExpenseRights } from "./request-expense";
 
-export type TaskPurchases = { nextStep: boolean; openRequests: readonly string[] };
+export type TaskPurchases = { nextStep: boolean };
 
 const HEADING_ID = "task-quotes";
 const INVITE = "Precisa comprar algo para esta tarefa? Registre o preço de cada loja e compare os totais aqui.";
-const CLOSED = ["bought", "canceled"];
 const EDITABLE = ["quoting", "rejected"];
 const DECIDED = ["awaiting_approval", "approved", "rejected", "bought", "canceled"];
 
@@ -283,7 +282,8 @@ function ItemCard({
     }
   };
 
-  const sheetQuote = quoteOf("sheet");
+  const clicked = quoteOf("sheet");
+  const sheetQuote = quotes.find((quote) => quote.id === clicked?.id) ?? clicked;
   const sheetRow = rows.find((row) => row.quote.id === sheetQuote?.id);
   const actions: QuoteAction[] = [];
   if (sheetQuote && editable && rights.edit) {
@@ -419,14 +419,10 @@ export function TaskQuotes({
   const requests = list.requests ?? [];
   const firstStep = requests.find((request) => nextStepOf(request, rights, approvalRequired) !== null)?.id;
   const nextStep = firstStep !== undefined;
-  const openNumbers = requests
-    .filter((request) => !CLOSED.includes(request.status))
-    .map((request) => request.number)
-    .join(",");
 
   useEffect(() => {
-    onChange?.({ nextStep, openRequests: openNumbers === "" ? [] : openNumbers.split(",") });
-  }, [onChange, nextStep, openNumbers]);
+    onChange?.({ nextStep });
+  }, [onChange, nextStep]);
 
   if (!canSee || (isApiError(list.error) && list.error.status === 403)) return null;
 

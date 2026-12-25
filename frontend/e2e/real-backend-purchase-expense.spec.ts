@@ -15,10 +15,13 @@ type Row = {
   status: string;
   pending_expense: boolean;
   lowest_total: number | null;
+  number: string;
+  version: number;
+  quotes: { id: string; store_name: string }[];
   expense: { origin: string; amount: number; payment: string | null } | null;
 };
 
-async function call<T>(request: APIRequestContext, method: "post" | "get", companyId: string, path: string, data?: unknown): Promise<T> {
+async function call<T>(request: APIRequestContext, method: "post" | "get" | "patch", companyId: string, path: string, data?: unknown): Promise<T> {
   const response = await request[method](`${API_URL}${path}`, {
     headers: { Origin: ORIGIN, "X-Company-Id": companyId },
     data,
@@ -95,8 +98,28 @@ test("from a task's request to its paid expense", async ({ page }) => {
   await expect(page.getByText("R$ 2.160,00").first()).toBeVisible();
   expect((await read()).lowest_total).toBe(208_000);
 
+  await page.goto("/tarefas/minhas");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: /^Iniciar a tarefa/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Iniciar" }).click();
+  await page.getByRole("button", { name: /^Concluir a tarefa/ }).click();
+  const ending = page.getByRole("dialog");
+  await expect(ending.getByText(`O pedido de compra ${(await read()).number} continua aberto em Compras.`)).toBeVisible();
+  await ending.getByRole("button", { name: "Cancelar" }).click();
+  await page.goto(`/tarefas/${task.id}`);
+  await waitForHydration(page);
+
   await page.getByRole("button", { name: "Escolher a Loja Um" }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Escolher esta" }).click();
+  const marking = page.getByRole("dialog", { name: "Escolher a Loja Um?" });
+  await expect(marking).toBeVisible();
+  const before = await read();
+  const other = before.quotes.find((quote) => quote.store_name === "Loja Dois");
+  await call(request, "patch", company, `/purchase-requests/${purchase.id}/quotes/${other?.id}`, { product_unit_price: 28_000, version: before.version });
+  await marking.getByRole("button", { name: "Escolher esta" }).click();
+  await marking.getByRole("button", { name: "Atualizar" }).click();
+  await expect(marking.getByText("O pedido mudou. O que você digitou continua aqui.")).toBeVisible();
+  await expect(marking.getByText("R$ 2.240,00")).toBeVisible();
+  await marking.getByRole("button", { name: "Escolher esta" }).click();
   await expect(page.getByText("Cotação escolhida.")).toBeVisible();
   await page.getByRole("button", { name: "Transformar em compra" }).click();
   const buy = page.getByRole("dialog", { name: "Marcar compra na Loja Um?" });
