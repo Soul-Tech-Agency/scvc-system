@@ -9,7 +9,7 @@ import {
 
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { useRegisterKey } from "@/lib/api/register-key";
+import { isLostAnswer, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -144,7 +144,10 @@ export function useRegisterTitle(kind: RegisterTitleBody["kind"]) {
       keepTitle(queryClient, title, companyId);
       return queryClient.invalidateQueries({ queryKey: titleKeys.lists() });
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (isLostAnswer(error)) void queryClient.invalidateQueries({ queryKey: titleKeys.lists() });
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

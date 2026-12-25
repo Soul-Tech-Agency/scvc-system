@@ -115,9 +115,14 @@ Registering sends the header `Idempotency-Key`, so the same conta sent again is 
 - **Kept:** the key is stored in `sessionStorage` before the request goes, under `chave_envio:{company}:{user}:{path}:{form}`, with the path of the request (`/titles`) and the kind of the form (`payable` or `receivable`), so a pagar and a receber never share a pending key. If the storage is refused or full, it stays in memory. Only the key is stored, never what was typed.
 - **After a lost answer** the same key goes again, also when the member edits the fields, reloads the page, or leaves and comes back. A refusal of that new attempt (session, permission, validation) keeps it too, since it doesn't say what happened to the first one.
 - **Renewed** by a 201 or a 200, by a refusal of a first attempt, and by "Registrar como novo", which sends the form at once with a new key and keeps the choice of "Registrar e cadastrar outra".
+- **Two requests with the same key** (the member left while the first was going, came back and sent again): the key is renewed only when both are answered, so a lost one always keeps it. After "Registrar como novo", an older request still going changes nothing in the new key.
+- **The form was left** (the menu, Back, another company) before the answer: a lost answer or an earlier record is told in an error toast, with the same text.
 - **Two tabs** have a key each. A request goes to the company on the screen; if another tab changed the company before the answer, the member goes to the list instead of the conta's page, and the form starts clean in the new company.
 - Without a connection the request fails at once, and is never sent later by itself.
-- **Known limit:** the API keeps a key for 7 days. In a tab restored after that, sending a pending conta again registers it as a new one.
+- **Known limits:**
+  - The API keeps a key for 7 days. In a tab restored after that, sending a pending conta again registers it as a new one.
+  - The key belongs to the tab: closing it, or reloading it when the storage is refused or full, loses the pending key, and the conta sent again is registered as a new one.
+  - While a key is pending, a second conta identical to the first on purpose is taken as the first sent again ("Este registro já tinha sido salvo. Nada foi duplicado."). Sending it once more registers it.
 
 ## Responsive
 

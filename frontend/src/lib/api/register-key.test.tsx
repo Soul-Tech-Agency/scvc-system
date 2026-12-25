@@ -6,7 +6,7 @@ import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { aCompany } from "@/test/factories";
 
 import { ApiError, networkError } from "./api-error";
-import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, useRegisterKey } from "./register-key";
+import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, REGISTER_KEY_ERRORS, useRegisterKey } from "./register-key";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -34,6 +34,34 @@ async function sendAndGet(register: ReturnType<typeof keyFor>, error?: unknown):
     })
     .catch(() => undefined);
   return used;
+}
+
+type Ending = "saved" | "lost" | "refused";
+
+function start() {
+  let used = "";
+  let resolve: () => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const sent = keyFor()
+    .send((key) => {
+      used = key;
+      return new Promise<void>((onSaved, onError) => {
+        resolve = onSaved;
+        reject = onError;
+      });
+    })
+    .then(
+      () => ({ code: null }),
+      (error: ApiError) => ({ code: error.code }),
+    );
+  return {
+    key: used,
+    end(ending: Ending) {
+      if (ending === "saved") resolve();
+      else reject(ending === "lost" ? networkError() : refused(422));
+      return sent;
+    },
+  };
 }
 
 describe("useRegisterKey", () => {
@@ -104,15 +132,73 @@ describe("useRegisterKey", () => {
     expect(await sendAndGet(keyFor())).not.toBe(lost);
   });
 
-  it("leaves a newer key alone when an older request is answered late", async () => {
-    let answer: () => void = () => undefined;
-    const late = keyFor().send(() => new Promise<void>((resolve) => (answer = resolve)));
-    keyFor().renew();
-    const newer = await sendAndGet(keyFor(), networkError());
-    answer();
-    await late;
+  describe("two requests with the same key at once", () => {
+    const SAME = "the same key";
+    const NEW = "a new key";
 
-    expect(await sendAndGet(keyFor())).toBe(newer);
+    it.each<[string, Ending, string, Ending, string]>([
+      ["A", "saved", "B", "saved", NEW],
+      ["B", "saved", "A", "saved", NEW],
+      ["A", "saved", "B", "lost", SAME],
+      ["B", "lost", "A", "saved", SAME],
+      ["A", "lost", "B", "saved", SAME],
+      ["B", "saved", "A", "lost", SAME],
+      ["A", "lost", "B", "lost", SAME],
+      ["B", "lost", "A", "lost", SAME],
+      ["A", "saved", "B", "refused", SAME],
+      ["B", "refused", "A", "saved", SAME],
+      ["A", "refused", "B", "saved", NEW],
+      ["B", "saved", "A", "refused", NEW],
+      ["A", "refused", "B", "lost", SAME],
+      ["B", "lost", "A", "refused", SAME],
+      ["A", "lost", "B", "refused", SAME],
+      ["B", "refused", "A", "lost", SAME],
+      ["A", "refused", "B", "refused", SAME],
+      ["B", "refused", "A", "refused", SAME],
+    ])("%s %s, then %s %s: the next one takes %s", async (first, firstEnding, _second, secondEnding, next) => {
+      const a = start();
+      const b = start();
+      expect(b.key).toBe(a.key);
+      const [one, two] = first === "A" ? [a, b] : [b, a];
+      await one.end(firstEnding);
+      await two.end(secondEnding);
+
+      expect((await sendAndGet(keyFor())) === a.key ? SAME : NEW).toBe(next);
+      expect(await sendAndGet(keyFor())).not.toBe(a.key);
+    });
+
+    it("gives the same key to a third one sent before the second ends", async () => {
+      const a = start();
+      const b = start();
+      await a.end("saved");
+      const c = start();
+      expect(c.key).toBe(a.key);
+      await b.end("lost");
+      await c.end("saved");
+
+      expect(await sendAndGet(keyFor())).toBe(a.key);
+    });
+  });
+
+  describe("a new key asked for while the older request is still going", () => {
+    it.each<Ending>(["saved", "refused", "lost"])("keeps the newer pending key when the older ends %s", async (ending) => {
+      const older = start();
+      keyFor().renew();
+      const newer = await sendAndGet(keyFor(), networkError());
+      await older.end(ending);
+
+      expect(newer).not.toBe(older.key);
+      expect(await sendAndGet(keyFor())).toBe(newer);
+    });
+
+    it("does not bring the older key back, nor ask to send again, when its answer is lost", async () => {
+      const older = start();
+      keyFor().renew();
+      await sendAndGet(keyFor());
+
+      expect(REGISTER_KEY_ERRORS).toHaveProperty([String((await older.end("lost")).code)], "none");
+      expect(await sendAndGet(keyFor())).not.toBe(older.key);
+    });
   });
 
   it("keeps the key in memory when the storage is full", async () => {

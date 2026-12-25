@@ -1,29 +1,52 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { PARTNER_ID, TITLE_ID, aCategory, aTitle, anAccount } from "@/features/finance/test/factories";
-import { aPartner, errorBody, pageOf } from "@/test/factories";
+import { aPartner, aSession, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handler } from "./support/mock-api";
 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar conta a pagar";
 
-async function openForm(page: Page, saved = new Map<string, string>(), dropFirst = true) {
+const sessionEnded = () => ({
+  status: 401,
+  body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar."),
+});
+
+async function openForm(
+  page: Page,
+  saved = new Map<string, string>(),
+  { dropFirst = true, session = { open: true } } = {},
+) {
+  const signed = signedIn({ companies: [owner] });
+  const whileOpen =
+    (handler: Handler): Handler =>
+    (request, params) =>
+      session.open ? handler(request, params) : sessionEnded();
   let dropped = !dropFirst;
   const partner = aPartner({ id: PARTNER_ID, name: "CPFL" });
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
-    ...signedIn(),
+    ...signed,
+    "GET /me": whileOpen(signed["GET /me"]),
+    "GET /companies": whileOpen(signed["GET /companies"]),
+    "GET /company": whileOpen(signed["GET /company"]),
+    "POST /auth/codes": () => ({ status: 202, body: { data: { status: "accepted" } } }),
+    "POST /auth/sessions": () => {
+      session.open = true;
+      return { status: 201, body: { data: aSession() } };
+    },
     "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory() } }),
     "GET /partners": () => ({ status: 200, body: pageOf([partner]) }),
     "GET /partners/*": () => ({ status: 200, body: { data: partner } }),
     "GET /titles/*": () => ({ status: 200, body: { data: aTitle() } }),
-    "POST /titles": (request) => {
+    "POST /titles": whileOpen((request) => {
       const key = request.headers()["idempotency-key"] ?? "";
       const body = request.postData() ?? "";
       const earlier = saved.get(key);
@@ -31,7 +54,7 @@ async function openForm(page: Page, saved = new Map<string, string>(), dropFirst
       if (earlier === undefined) return { status: 201, body: { data: aTitle() } };
       if (earlier !== body) return { status: 422, body: errorBody("idempotency_key_reused", REUSED) };
       return { status: 200, body: { data: aTitle() } };
-    },
+    }),
   });
   await page.route("**/titles", async (route) => {
     const request = route.request();
@@ -80,6 +103,28 @@ test.describe("Registering a conta again after the answer was lost", () => {
     expect(saved.size).toBe(1);
   });
 
+  test("saves one record when the session ends in between and the member signs in again", async ({ page }) => {
+    const session = { open: true };
+    const saved = await openForm(page, new Map(), { session });
+    await fill(page, "Energia de setembro");
+    await page.getByRole("button", { name: SUBMIT }).click();
+    await expectFocusedAlert(page, LOST);
+
+    session.open = false;
+    await page.getByRole("button", { name: SUBMIT }).click();
+    await expect(page).toHaveURL(/\/entrar\?retorno=.*motivo=sessao$/);
+    await waitForHydration(page);
+    await page.getByRole("textbox", { name: "E-mail ou celular" }).fill("ana@fazenda.com.br");
+    await page.getByRole("button", { name: "Receber código" }).click();
+    await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("012345");
+    await expect(page).toHaveURL(/\/financeiro\/contas-a-pagar\/nova/);
+
+    await fill(page, "Energia de setembro");
+    await page.getByRole("button", { name: SUBMIT }).click();
+    await expect(page.getByText("Este registro já tinha sido salvo. Nada foi duplicado.")).toBeVisible();
+    expect(saved.size).toBe(1);
+  });
+
   test("gives each tab a key of its own", async ({ page, context }) => {
     const saved = await openForm(page);
     await fill(page, "Energia de setembro");
@@ -87,7 +132,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
     await expectFocusedAlert(page, LOST);
 
     const other = await context.newPage();
-    await openForm(other, saved, false);
+    await openForm(other, saved, { dropFirst: false });
     await fill(other, "Energia de outubro");
     await other.getByRole("button", { name: SUBMIT }).click();
     await expect(other.getByText("Conta a pagar registrada.")).toBeVisible();

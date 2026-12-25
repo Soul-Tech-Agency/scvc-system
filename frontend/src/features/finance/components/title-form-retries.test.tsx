@@ -69,6 +69,32 @@ function open(kind: "payable" | "receivable" = "payable") {
   );
 }
 
+function inCompany(id: string) {
+  return (
+    <NuqsTestingAdapter searchParams={`?parceiro=${PARTNER_ID}`}>
+      <ActiveCompanyProvider
+        value={{ company: aCompany({ id }), membership: { member_id: "m1", role: "owner", permissions: [] }, userId: "u1" }}
+      >
+        <TitleCreatePage kind="payable" />
+      </ActiveCompanyProvider>
+    </NuqsTestingAdapter>
+  );
+}
+
+function hangTitles(answer: () => Response = () => HttpResponse.error()) {
+  let sent = 0;
+  let drop: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => (drop = resolve));
+  server.use(
+    http.post("/titles", async ({ response }) => {
+      sent += 1;
+      await waiting;
+      return response.untyped(answer());
+    }),
+  );
+  return { sent: () => sent, drop: () => drop() };
+}
+
 async function fill(description = "Energia de setembro", partner = "Pagar a (opcional)", category = /^Energia/) {
   await waitFor(() => expect(screen.getByRole("combobox", { name: partner })).toHaveTextContent("CPFL"));
   await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), description);
@@ -189,17 +215,25 @@ describe("TitleCreatePage: sending again", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("says the record was removed and offers to register it as new", async () => {
-    serveTitles();
-    server.use(
-      http.post("/titles", ({ response }) => response(422).json(errorBody("idempotency_record_removed", REMOVED))),
-    );
+  it("says the record was removed and registers it as new", async () => {
+    const world = serveTitles();
+    const success = vi.spyOn(notify, "success");
     open();
     await fill();
+    await loseAnswer(world);
+    server.use(
+      http.post(
+        "/titles",
+        ({ response }) => response(422).json(errorBody("idempotency_record_removed", REMOVED)),
+        { once: true },
+      ),
+    );
     await press(SUBMIT);
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REMOVED));
-    expect(screen.getByRole("button", { name: "Registrar como novo" })).toBeEnabled();
+    await press("Registrar como novo");
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta a pagar registrada."));
+    expect(world.sent[1].key).not.toBe(world.sent[0].key);
   });
 
   it("uses a new key for each conta of 'cadastrar outra'", async () => {
@@ -226,7 +260,7 @@ describe("TitleCreatePage: sending again", () => {
     expect(await screen.findByText(`${ALREADY_SAVED} Formulário limpo.`)).toBeInTheDocument();
   });
 
-  it("sends once on a double click", async () => {
+  it("guard of the shared form: sends once on two clicks at the same moment", async () => {
     const world = serveTitles();
     open();
     await fill();
@@ -276,21 +310,60 @@ describe("TitleCreatePage: sending again", () => {
     expect(world.sent[0].company).toBe("c1");
   });
 
-  it("starts a clean form when the company of the screen changes", async () => {
+  it("starts a clean form when the company of the screen changes, and tells of a lost answer in a toast", async () => {
     serveTitles();
-    const membership = { member_id: "m1", role: "owner" as const, permissions: [] };
-    const page = (id: string) => (
-      <NuqsTestingAdapter searchParams="">
-        <ActiveCompanyProvider value={{ company: aCompany({ id }), membership, userId: "u1" }}>
-          <TitleCreatePage kind="payable" />
-        </ActiveCompanyProvider>
-      </NuqsTestingAdapter>
-    );
-    const { rerender } = renderInCompany(page("c1"));
-    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
-    rerender(page("c2"));
-
+    const hanging = hangTitles();
+    const error = vi.spyOn(notify, "error");
+    const { rerender } = renderInCompany(inCompany("c1"));
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    rerender(inCompany("c2"));
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("");
+    hanging.drop();
+
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(LOST));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tells of a lost answer in a toast after the member left by the menu", async () => {
+    serveTitles();
+    const hanging = hangTitles();
+    const error = vi.spyOn(notify, "error");
+    const { unmount } = open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    unmount();
+    hanging.drop();
+
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(LOST));
+  });
+
+  it("tells of an earlier record in a toast after the member left by the menu", async () => {
+    serveTitles();
+    const hanging = hangTitles(() => Response.json(errorBody("idempotency_key_reused", REUSED), { status: 422 }));
+    const error = vi.spyOn(notify, "error");
+    const { unmount } = open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(hanging.sent()).toBe(1));
+    unmount();
+    hanging.drop();
+
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(REUSED));
+  });
+
+  it("shows a lost answer only in the form while it is open, and reads the lists again", async () => {
+    const world = serveTitles();
+    const error = vi.spyOn(notify, "error");
+    const { queryClient } = open();
+    queryClient.setQueryData(titleKeys.lists(), []);
+    await fill();
+    await loseAnswer(world);
+
+    expect(error).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState(titleKeys.lists())?.isInvalidated).toBe(true);
   });
 
   it("uses the company on the screen even when the stored one is already another", async () => {
@@ -302,5 +375,6 @@ describe("TitleCreatePage: sending again", () => {
 
     await waitFor(() => expect(world.sent).toHaveLength(1));
     expect(world.sent[0].company).toBe("c1");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas-a-pagar"));
   });
 });

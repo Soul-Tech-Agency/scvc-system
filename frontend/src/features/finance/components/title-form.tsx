@@ -30,6 +30,7 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
+  LOST_ANSWER_CODE,
   REGISTER_AS_NEW_LABEL,
   REGISTER_KEY_ERRORS,
   isEarlierRecordError,
@@ -220,7 +221,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     defaultValues: defaultsOf(mode, url.parceiro, today),
   });
   const register = useRegisterTitle(kind);
-  const { renew: renewKey } = useRegisterKey(REGISTER_TITLE_PATH, kind);
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   const update = useUpdateTitle(current?.id ?? "");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
@@ -228,6 +229,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
   const lastAnother = useRef(false);
+  const mounted = useRef(false);
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
   const [status, setStatus] = useState("");
@@ -242,6 +244,13 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     ...(!editing && kind === "receivable" && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
     ...(!canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
   ];
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!editing) form.setFocus("description");
@@ -304,7 +313,6 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       router.push(titleHref(current.id, kind));
       return;
     }
-    const sentFrom = getActiveCompanyId();
     let created: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
       created = await register.mutateAsync({
@@ -317,12 +325,16 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       });
     } catch (error) {
       handleError(error);
+      if (!mounted.current && isApiError(error) && (error.code === LOST_ANSWER_CODE || isEarlierRecordError(error.code))) {
+        notify.error(error.message);
+      }
       throw error;
     }
     const { title, alreadySaved } = created;
     if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     else notify.success(formTexts.done);
-    if (getActiveCompanyId() !== sentFrom) {
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(titleListPath(kind));
       return;
     }
