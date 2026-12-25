@@ -28,7 +28,7 @@ import {
 } from "../api/dashboard";
 import type { ReadyChart } from "../api/chart-types";
 import type { Catalog, Dashboard, Formula } from "../api/types";
-import { choiceToReady, suggestedChartTitle, type ChartChoice } from "../lib/chart-choice";
+import { choiceToReady, goneChoices, suggestedChartTitle, type ChartChoice, type ReadableChoices } from "../lib/chart-choice";
 import { chartModel, chartModels } from "../lib/chart-model";
 import type { CardDraft } from "../lib/card-draft";
 import { requestCardFocus } from "../lib/focus-card";
@@ -48,7 +48,6 @@ import { cardLabel, cardsUsing, titleOf, type Board } from "../lib/references";
 import { BACK_TO_PANEL, CHART_FIELDS, EDITOR, FORMATS, FULL_PANEL, MODELS, SIZES } from "../lib/texts";
 import { suggestedTitle, titleLength } from "../lib/title";
 import { useLiveResult } from "../lib/use-live-result";
-import type { Readable } from "../lib/validation";
 import { OptionSelect } from "./builder-field";
 import { CardPreview, ChartPreview, type PreviewProblem } from "./card-preview";
 import { ChartFields } from "./chart-fields";
@@ -133,7 +132,7 @@ export function CardEditorForm({
   draft: CardDraft;
   layout: Dashboard;
   catalog: Catalog;
-  readable: Readable;
+  readable: ReadableChoices;
   onForbidden: () => void;
 }) {
   const router = useRouter();
@@ -141,7 +140,7 @@ export function CardEditorForm({
   const save = useSaveDashboard();
   const opening = start.draft ?? start.saved;
   const form = useForm<CardForm>({
-    resolver: zodResolver(cardFormSchema),
+    resolver: zodResolver(cardFormSchema((choice) => goneChoices(choice, catalog, readable))),
     defaultValues: start.saved,
     mode: "onTouched",
     shouldFocusError: false,
@@ -381,10 +380,9 @@ export function CardEditorForm({
             {isChart ? (
               <ChartFields
                 control={control}
-                chart={choice.chart}
-                accountId={choice.accountId}
+                choice={choice}
                 catalog={catalog}
-                canReadAccounts={readable.accounts}
+                readable={readable}
                 refusalOf={(name) => (fieldOf(chartError) === name ? errorMessage(chartError) : undefined)}
                 onChange={changeChoice}
               />

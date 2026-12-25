@@ -69,24 +69,26 @@ export function formToChart(id: string, { title, width }: NumberLook, ready: Rea
   return { id, kind: "chart", title: title.trim(), width: WIDTHS[width], ready };
 }
 
-export const cardFormSchema = z
-  .object({
-    title: z
-      .string()
-      .trim()
-      .min(1, EDITOR.titleRequired)
-      .refine((title) => titleLength(title) <= MAX_TITLE, EDITOR.titleTooLong),
-    width: z.enum(["1", "2", "3"]),
-    format: z.enum(["auto", "number", "integer", "percent"]),
-    formula: z.custom<TypedFormula>(),
-    kind: z.enum(["number", "chart"]),
-    choice: z.custom<ChartChoice>(),
-    model: z.string().nullable(),
-  })
-  .superRefine(({ kind, formula, choice }, context) => {
+const cardFields = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, EDITOR.titleRequired)
+    .refine((title) => titleLength(title) <= MAX_TITLE, EDITOR.titleTooLong),
+  width: z.enum(["1", "2", "3"]),
+  format: z.enum(["auto", "number", "integer", "percent"]),
+  formula: z.custom<TypedFormula>(),
+  kind: z.enum(["number", "chart"]),
+  choice: z.custom<ChartChoice>(),
+  model: z.string().nullable(),
+});
+
+export const cardFormSchema = (goneOf: (choice: ChartChoice) => Partial<Record<keyof ChartChoice, string>>) =>
+  cardFields.superRefine(({ kind, formula, choice }, context) => {
     const refuse = (path: string[], message: string) => context.addIssue({ code: "custom", path, message });
     if (kind === "number") {
       if (formula.tree === null) refuse(["formula"], EDITOR.invalid);
     } else if (!choice.chart) refuse(["choice", "chart"], CHART_FIELDS.none);
     else if (!choiceToReady(choice)) refuse(["choice", "categoryId"], CHART_FIELDS.chooseCategory);
+    else for (const [name, message] of Object.entries(goneOf(choice))) refuse(["choice", name], message);
   });

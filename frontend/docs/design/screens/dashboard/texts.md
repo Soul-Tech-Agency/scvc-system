@@ -154,6 +154,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Which chart | Qual gráfico | approve |
 | Nothing to offer | Não há gráficos para o que você pode ver agora. | spec |
 | Category | Categoria · Escolha a categoria. | spec |
+| Category that no longer exists | Esta categoria não existe mais. Escolha outra. | approve |
 | Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano | spec |
 | Suggested title | {gráfico} · {conta} · {categoria} por mês | spec |
 | Model | Modelo · Só o número · Número e explicação · Número e comparação · Número e gráfico · Resumido · Gráfico · Gráfico e tabela · Maiores · Barras | spec |

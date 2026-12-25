@@ -268,8 +268,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       if (state === "preparing") return READY.pending;
       if (state === "no_values") return READY.noValues.title;
     }
-    if (!hasCards || values.isFetching || !values.data) return "";
-    return PANEL.updatedStatus(formatTime(values.data.evaluated_at));
+    if (!hasCards || values.isFetching || !evaluatedAt) return "";
+    return PANEL.updatedStatus(formatTime(evaluatedAt));
   };
 
   const valuesFailed = values.isError && !values.isFetching && !(keepsOld && values.data);

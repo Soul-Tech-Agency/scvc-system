@@ -143,7 +143,7 @@ describe("the texts of a chart", () => {
     });
     expect(chartSubtitle(all, {})).toBe("Todas as contas · Últimos 6 meses");
     expect(chartSubtitle(one, { account: "Banco Exemplo" })).toBe("Conta: Banco Exemplo · Últimos 12 meses");
-    expect(chartSubtitle(one, {})).toBe("Últimos 12 meses");
+    expect(chartSubtitle(one, {})).toBe("Conta: nome oculto · Últimos 12 meses");
     expect(chartSubtitle(aChartCard("expected_cash"), {})).toBeNull();
   });
 

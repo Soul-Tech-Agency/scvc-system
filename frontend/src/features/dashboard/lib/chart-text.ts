@@ -87,7 +87,7 @@ export function restName(count: number, { ready }: ChartCard): string {
 }
 
 export function accountName({ options }: ChartCard["ready"], { account }: ChartNames): string | null {
-  if (!options.account_id || account === undefined) return null;
+  if (!options.account_id) return null;
   return WORDS.account(account ?? CHART.hiddenName);
 }
 

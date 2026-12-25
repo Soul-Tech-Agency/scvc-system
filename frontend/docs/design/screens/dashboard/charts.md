@@ -8,8 +8,9 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 
 - `GET /dashboard/values` has no charts, so the numbers never wait for them. Each chart is one request, by the card's id.
 - **The queue** (`lib/use-chart-queue.ts`): one at a time, the nearest to the screen first. A second one starts only when the first took more than 3 s and the numbers are not being read; never a third. Only charts on the screen, or at most one row away from it, are asked for. One that leaves before its turn is not asked for; one already asked keeps its answer.
-- Busy: one more try after 2 s by itself, then the card's message and "Tentar de novo", which keeps the message while it tries.
-- "Atualizar" asks again for the charts near the screen. The hour of the panel is the oldest of the answers shown.
+- Busy: one more try after 2 s by itself, then the card's message and "Tentar de novo", which waits for its turn in the queue and keeps the message while it does.
+- "Atualizar" asks again for the charts near the screen. The others are asked when they come near; until then they are dimmed and a screen reader reads their own "Atualizado às {hora}". The hour of the panel, shown and announced, is the oldest of the other answers.
+- A request given up when the panel is organized is asked again on the way back.
 - An answer of a newer version of the panel is not drawn: the panel is read again first.
 - The menu has "Editar" and "Remover", as in a number.
 - With the sizes of today a chart without a place is always "Resumido" or "Maiores". The larger models need a stored place.
@@ -71,7 +72,7 @@ The table of values is always there for a screen reader, after one sentence abou
 | Partner that no longer exists | Parceiro removido |
 | Bars without a person | Sem fornecedor informado · Sem cliente informado |
 | The rest of the people | Outros (1 nome) · Outros ({n} nomes) |
-| Account whose name the member cannot see | Conta: nome oculto |
+| Account whose name cannot be shown | Conta: nome oculto |
 | Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
 | Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
 | Sentence for the screen reader, bars | {título}, {período ou hoje}. Os valores estão na lista abaixo. |

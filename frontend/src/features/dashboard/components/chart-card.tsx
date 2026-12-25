@@ -17,7 +17,7 @@ import { useWidth } from "../lib/use-overflow";
 import { CardFrame } from "./card-frame";
 import { FigureLine, FigureNumber } from "./card-value";
 import { BarsWhole, PeriodLine, TopBars } from "./chart-bars";
-import { ChartLine, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
+import { ChartLine, ChartNotes, PayrollNotice, StaleTime, type Drawn } from "./chart-lines";
 import { ChartPlot, Swatch } from "./chart-plot";
 import { ChartTable, HiddenTable, PLOT_HEIGHT, PlotWithTable } from "./chart-table";
 import { stateAction, StateLines } from "./dashboard-card";
@@ -197,6 +197,7 @@ export type ChartCardProps = {
   problem?: "failed" | "busy" | null;
   names?: ChartNames;
   dimmed?: boolean;
+  staleSince?: string | null;
   menu?: ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
@@ -210,6 +211,7 @@ export function ChartCard({
   problem = null,
   names = {},
   dimmed = false,
+  staleSince = null,
   menu,
   onRetry,
   retrying = false,
@@ -265,6 +267,7 @@ export function ChartCard({
           : undefined
       }
     >
+      <StaleTime since={staleSince} />
       {body()}
     </CardFrame>
   );

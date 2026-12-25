@@ -17,6 +17,7 @@ export type ChartRead = {
   value?: ChartValue;
   problem: Problem | null;
   dimmed: boolean;
+  staleSince: string | null;
   retrying: boolean;
   onRetry: () => void;
 };
@@ -80,7 +81,8 @@ export function useChartQueue(
     const last = asked[request.key];
     const isRunning = query.fetchStatus !== "idle";
     const today = values?.cards.find((card) => card.id === request.cardId)?.value;
-    const isAnswered = last?.round === round;
+    const answeredAt = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
+    const isAnswered = last?.round === round && (isRunning || answeredAt >= last.at);
     const isAnotherToday =
       request.isHistory && isAnswered && query.data?.data.state === "ok" && query.data.data.value !== today;
     const canAsk = !isRunning && !(request.isHistory && isReadingValues);
@@ -98,7 +100,7 @@ export function useChartQueue(
   const ask = useEffectEvent((key: string) => {
     const chart = charts.find((item) => item.key === key);
     if (!chart) return;
-    const next: Asked = { at: Date.now(), round, retried: chart.last?.round === round ? chart.last.retried : undefined };
+    const next: Asked = { ...(chart.last?.round === round ? chart.last : {}), at: Date.now(), round };
     if (chart.isAnotherToday) next.reading = reading;
     setAsked((current) => ({ ...current, [key]: next }));
     void chart.query.refetch();
@@ -136,18 +138,19 @@ export function useChartQueue(
     if (!chart) return undefined;
     const { key, query, last, isRunning, isAnswered } = chart;
     const answer = isAhead(query.data?.meta.version) ? undefined : query.data;
-    const retrying = isRunning && last?.retried !== undefined;
+    const retrying = last?.retried !== undefined && (isRunning || (last.round === round && !isAnswered));
+    const dimmed = answer !== undefined && (!isAnswered || isRunning);
     const error: Problem | null = query.isError ? (isBusy(query.error) ? "busy" : "failed") : null;
     const problem = retrying && !answer ? (last.retried ?? null) : error;
     return {
       value: answer?.data,
       problem,
-      dimmed: answer !== undefined && (!isAnswered || isRunning),
+      dimmed,
+      staleSince: dimmed ? answer.meta.evaluated_at : null,
       retrying,
       onRetry: () => {
         if (isRunning) return;
         setAsked((current) => ({ ...current, [key]: { at: Date.now(), round, reading, retried: error ?? "failed" } }));
-        void query.refetch();
       },
     };
   };
@@ -156,7 +159,7 @@ export function useChartQueue(
     readOf,
     isBehind: charts.some(({ query }) => isAhead(query.data?.meta.version)),
     evaluatedAt: charts
-      .filter(({ query, isAnswered }) => isAnswered && query.isSuccess)
+      .filter(({ query, isAnswered, isRunning }) => isAnswered && !isRunning && query.isSuccess)
       .map(({ query }) => query.data?.meta.evaluated_at ?? "")
       .filter(Boolean),
     askAgain: () => setRound((current) => current + 1),

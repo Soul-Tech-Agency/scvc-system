@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
 import { TooLargeValue } from "@/components/shared/too-large-value";
+import { formatTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 import type { ChartCard, ChartData, ChartNames, FigureStyle } from "../api/chart-types";
 import { MONEY } from "../lib/chart-scale";
 import { noteTexts } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
-import { CARD, CHART_NOTES } from "../lib/texts";
+import { CARD, CHART_NOTES, PANEL } from "../lib/texts";
 import { CHARACTER_WIDTH, SMALLEST_TEXT } from "./card-value";
 
 export type Drawn<Chart extends ChartData> = { card: ChartCard; chart: Chart; names: ChartNames };
@@ -17,6 +18,15 @@ export function ChartLine({ children, className }: { children: ReactNode; classN
     <p data-card-item="" className={cn("text-sm wrap-anywhere text-muted-foreground", className)}>
       {children}
     </p>
+  );
+}
+
+export function StaleTime({ since }: { since: string | null | undefined }) {
+  if (!since) return null;
+  return (
+    <div className="relative">
+      <p className="sr-only">{PANEL.updatedAt(formatTime(since))}</p>
+    </div>
   );
 }
 

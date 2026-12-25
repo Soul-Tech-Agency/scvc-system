@@ -18,12 +18,11 @@ import { useCatalog, useDashboard } from "../api/dashboard";
 import type { Catalog, Dashboard } from "../api/types";
 import { cardDraft } from "../lib/card-draft";
 import { cardToForm, newCardForm } from "../lib/form-values";
-import { availableCharts } from "../lib/chart-choice";
+import { availableCharts, type ReadableChoices } from "../lib/chart-choice";
 import { cardTitle } from "../lib/known-card";
 import { isEditableCard } from "../lib/known-chart";
 import { DASHBOARD_PATH } from "../lib/paths";
 import { BACK_TO_PANEL, CARD, CATALOG_FAILED, EDITOR, LAYOUT_FAILED, NOTHING_TO_READ, PANEL } from "../lib/texts";
-import type { Readable } from "../lib/validation";
 import { CardEditorForm, type CardFormStart } from "./card-form";
 
 function BackToPanel() {
@@ -77,9 +76,10 @@ function OpenedEditor({
   const accounts = useCan("account:read");
   const products = useCan("product:read");
   const harvests = useCan("harvest:read");
-  const readable = useMemo<Readable>(
-    () => ({ accounts, products, harvests }),
-    [accounts, products, harvests],
+  const categories = useCan("category:read");
+  const readable = useMemo<ReadableChoices>(
+    () => ({ accounts, products, harvests, categories }),
+    [accounts, products, harvests, categories],
   );
   const userId = active?.userId;
   const companyId = active?.company.id;

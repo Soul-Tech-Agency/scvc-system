@@ -90,7 +90,7 @@ function GridCard({
       catalog={catalog}
       cards={cards}
       loading={loading}
-      dimmed={dimmed}
+      dimmed={dimmed || history?.dimmed === true}
       canEdit
       onRetry={canRetry ? retryCard : undefined}
       retrying={retry.isPending}
@@ -99,6 +99,7 @@ function GridCard({
         history && {
           answer: history.value && isKnownHistory(history.value) ? history.value : undefined,
           failed: history.problem !== null || (history.value !== undefined && !isKnownHistory(history.value)),
+          staleSince: history.staleSince,
           retrying: history.retrying,
           onRetry: history.onRetry,
         }

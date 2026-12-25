@@ -223,6 +223,7 @@ export const CHART_FIELDS = {
   ],
   category: "Categoria",
   chooseCategory: "Escolha a categoria.",
+  categoryGone: "Esta categoria não existe mais. Escolha outra.",
   ofCategory: (category: string) => `${category} por mês`,
   model: "Modelo",
 } as const;

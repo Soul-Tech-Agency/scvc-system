@@ -46,6 +46,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it("draws the charts one at a time, by the card's id, and never waits for them to show the numbers", async () => {
@@ -77,6 +78,52 @@ it("starts a second chart when the first takes more than 3 seconds, and never a 
   await waitFor(() => expect(askedIds(fake)).toHaveLength(2));
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(askedIds(fake)).toEqual([cardId(1), cardId(2)]);
+});
+
+it("draws a chart that was loading when the member organized the cards and gave up", async () => {
+  const fake = fakeDashboard([aCard(1), chart(2)]);
+  const release = fake.hold("chart");
+  const user = open();
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(2)]));
+  await user.click(screen.getByRole("button", { name: "Mais ações do painel" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Organizar cards" }));
+  await user.click(await screen.findByRole("button", { name: "Cancelar" }));
+  await findRegion("Gráfico 2");
+  await act(async () => release());
+  await waitFor(() => expect(region("Gráfico 2")).toHaveTextContent("Entradas"));
+});
+
+it("asks first for the chart nearest to the screen", async () => {
+  const tops: Record<string, number> = { "Gráfico 1": -2_000, "Gráfico 2": 5_000, "Gráfico 3": 100 };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return new DOMRect(0, tops[this.querySelector("h3")?.textContent ?? ""] ?? 0, 300, 200);
+  });
+  const fake = fakeDashboard([chart(1), chart(2), chart(3)]);
+  open();
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(3), cardId(1), cardId(2)]));
+});
+
+it("asks one at a time while the numbers are being read, however slow", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const fake = fakeDashboard([aCard(1), chart(2), chart(3)]);
+  const releaseValues = fake.hold("values");
+  fake.hold("chart");
+  open();
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(2)]));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(askedIds(fake)).toEqual([cardId(2)]);
+  await act(async () => releaseValues());
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(2), cardId(3)]));
+});
+
+it("reads the panel again when a chart is no longer there", async () => {
+  const fake = fakeDashboard([aCard(1, { title: "Saldo" }), chart(2)]);
+  open();
+  await findRegion("Gráfico 2");
+  fake.dashboard = { version: 3, cards: [aCard(1, { title: "Saldo" })] };
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Gráfico 2" })).not.toBeInTheDocument());
+  expect(region("Saldo")).toBeInTheDocument();
+  expect(fake.callsTo("layout")).toHaveLength(2);
 });
 
 it("asks nothing for a chart out of the screen until it comes near", async () => {
@@ -123,6 +170,43 @@ it("keeps the problem on the screen while it tries again", async () => {
   await act(async () => release());
 });
 
+it("tries again in its turn, after the chart that is loading", async () => {
+  const fake = fakeDashboard([chart(1), chart(2)]);
+  fake.fail("chart", { status: 500, code: "internal", message: "Erro.", times: 1 });
+  const user = open();
+  const retry = await screen.findByRole("button", { name: "Tentar de novo: Gráfico 1" });
+  await waitFor(() => expect(region("Gráfico 2")).toHaveTextContent("Entradas"));
+  const release = fake.hold("chart");
+  view.hide(cardId(1));
+  await user.click(screen.getByRole("button", { name: "Atualizar" }));
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(1), cardId(2), cardId(2)]));
+  view.show(cardId(1));
+  await user.click(retry);
+  await settle();
+  expect(askedIds(fake)).toHaveLength(3);
+  expect(region("Gráfico 1")).toHaveTextContent("Não foi possível calcular");
+  await act(async () => release());
+  await waitFor(() => expect(region("Gráfico 1")).toHaveTextContent("Entradas"));
+  expect(askedIds(fake)).toEqual([cardId(1), cardId(2), cardId(2), cardId(1)]);
+});
+
+it("marks an older chart out of the screen, and asks it again when it comes near", async () => {
+  const fake = fakeDashboard([aCard(1), chart(2), chart(3)]);
+  fake.chartMeta = { evaluated_at: "2026-12-24T17:40:00Z" };
+  const user = open();
+  await waitFor(() => expect(region("Gráfico 3")).toHaveTextContent("Entradas"));
+  expect(region("Gráfico 3")).not.toHaveTextContent("Atualizado às");
+  view.hide(cardId(3));
+  await user.click(screen.getByRole("button", { name: "Atualizar" }));
+  await waitFor(() => expect(fake.callsTo("chart")).toHaveLength(3));
+  await settle();
+  expect(region("Gráfico 2")).not.toHaveTextContent("Atualizado às");
+  expect(region("Gráfico 3")).toHaveTextContent("Atualizado às 14:40");
+  view.show(cardId(3));
+  await waitFor(() => expect(askedIds(fake)).toEqual([cardId(2), cardId(3), cardId(2), cardId(3)]));
+  await waitFor(() => expect(region("Gráfico 3")).not.toHaveTextContent("Atualizado às"));
+});
+
 it("reads the panel again, and draws nothing, when the chart is of a newer version", async () => {
   const fake = fakeDashboard([chart(1)]);
   open();
@@ -137,6 +221,7 @@ it("shows the time of the oldest answer", async () => {
   fake.chartMeta = { evaluated_at: "2026-12-24T17:20:00Z" };
   open();
   expect(await screen.findByText("Atualizado às 14:20")).toBeInTheDocument();
+  expect(screen.getByText("Painel atualizado às 14:20.")).toHaveAttribute("role", "status");
 });
 
 it("asks the charts again with the numbers when the member updates the panel", async () => {
@@ -158,6 +243,14 @@ it("names the account and the kind of the category", async () => {
   open();
   await waitFor(() => expect(region("Gráfico 1")).toHaveTextContent("Banco Exemplo"));
   await waitFor(() => expect(region("Gráfico 2")).toHaveTextContent("Pago · dez/26"));
+});
+
+it("says that a chart is of one account when the name can't be found", async () => {
+  const ready = { chart: "money_in_and_out" as const, options: { months: 6, account_id: IDS.gone } };
+  const fake = fakeDashboard([chart(1, { ready })]);
+  fake.catalog = catalogWithCharts();
+  open();
+  await waitFor(() => expect(region("Gráfico 1")).toHaveTextContent("Conta: nome oculto"));
 });
 
 it("offers to edit and remove a chart, and sends it back whole with the others", async () => {
@@ -183,12 +276,12 @@ it("shows the past months of a number when the catalog and the size allow it", a
 });
 
 it("asks nothing for the past of a number that does not show it", async () => {
-  const fake = fakeDashboard([aCard(1, { title: "Caixa" }), { ...withPast(2), title: "Só hoje", model: "number" } as LayoutCard]);
+  const fake = fakeDashboard([aCard(1, { title: "Caixa" }), { ...withPast(2), title: "Só hoje", model: "number" } as LayoutCard, { ...withPast(3), title: "Com meses", grid: { x: 0, y: 3, w: 6, h: 3 } } as LayoutCard]);
   fake.catalog = catalogWithPast();
   open();
-  await within(await findRegion("Caixa")).findByText("R$ 182.340,55");
+  await waitFor(() => expect(region("Com meses")).toHaveTextContent("a mais que no fim de novembro"));
   await settle();
-  expect(fake.callsTo("chart")).toHaveLength(0);
+  expect(askedIds(fake)).toEqual([cardId(3)]);
 });
 
 it("asks the past again once when today's number is another, never in a loop", async () => {

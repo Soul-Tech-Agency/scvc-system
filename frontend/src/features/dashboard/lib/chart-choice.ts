@@ -2,8 +2,9 @@ import type { ChartCard, ChartId, ChartPeriod, ReadyChart } from "../api/chart-t
 import type { Catalog } from "../api/types";
 import { CHART_DEFINITIONS, isKnownChart } from "./chart-model";
 import { MAX_TITLE } from "./limits";
-import { CHART_FIELDS, CHART_TITLES } from "./texts";
+import { BUILDER, CHART_FIELDS, CHART_TITLES } from "./texts";
 import { cutText } from "./title";
+import type { Readable } from "./validation";
 
 export type ChartChoice = {
   chart: ChartId | null;
@@ -12,6 +13,8 @@ export type ChartChoice = {
   accountId: string | null;
   categoryId: string | null;
 };
+
+export type ReadableChoices = Readable & { categories: boolean };
 
 export const NEW_CHOICE: ChartChoice = {
   chart: null,
@@ -33,6 +36,23 @@ export function choiceFields(chart: ChartId) {
     period: !isColumns && definition.hasPeriod,
     account: isColumns && definition.takesAccount === true,
     category: chart === "category_by_month",
+  };
+}
+
+export function goneChoices(
+  { chart, accountId, categoryId }: ChartChoice,
+  { accounts, categories }: Catalog,
+  readable: ReadableChoices,
+): Partial<Record<keyof ChartChoice, string>> {
+  if (!chart) return {};
+  const takes = choiceFields(chart);
+  const isGone = (id: string | null, options: readonly { id: string }[]) =>
+    id !== null && !options.some((option) => option.id === id);
+  return {
+    ...(takes.account && readable.accounts && isGone(accountId, accounts) ? { accountId: BUILDER.accountGone } : {}),
+    ...(takes.category && readable.categories && isGone(categoryId, categories)
+      ? { categoryId: CHART_FIELDS.categoryGone }
+      : {}),
   };
 }
 

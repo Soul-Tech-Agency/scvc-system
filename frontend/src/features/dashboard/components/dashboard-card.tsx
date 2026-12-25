@@ -21,6 +21,7 @@ import { CARD, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
+import { StaleTime } from "./chart-lines";
 import { drawnMonths, HistoryLines, WholeHistory } from "./number-history";
 import { UnsupportedBody } from "./unsupported-card";
 
@@ -158,7 +159,7 @@ export type DashboardCardProps = {
   retrying?: boolean;
   canEdit?: boolean;
   place?: Place;
-  history?: { answer?: NumberHistory; failed?: boolean; retrying?: boolean; onRetry?: () => void };
+  history?: { answer?: NumberHistory; failed?: boolean; staleSince?: string | null; retrying?: boolean; onRetry?: () => void };
 };
 
 export function DashboardCard({
@@ -256,7 +257,10 @@ export function DashboardCard({
         <Words card={card} value={value} catalog={catalog} cards={cards} />
       ) : null}
       {hasHistory && shown ? (
-        <HistoryLines card={card} value={shown} model={model} answer={answer} failed={isHistoryFailed} />
+        <>
+          <StaleTime since={history?.staleSince} />
+          <HistoryLines card={card} value={shown} model={model} answer={answer} failed={isHistoryFailed} />
+        </>
       ) : null}
     </CardFrame>
   );

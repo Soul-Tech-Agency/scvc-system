@@ -1,11 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { resetNavigation, router } from "@/test/navigation";
-import { renderInCompany } from "@/test/render";
+import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { ChartCard } from "../api/chart-types";
 import type { LayoutInput } from "../api/types";
@@ -28,13 +28,13 @@ beforeEach(() => {
   window.sessionStorage.clear();
 });
 
-function open(id: string | null = null) {
+function open(id: string | null = null, membership?: ReturnType<typeof restrictedTo>) {
   const view = renderInCompany(
     <>
       <CardEditor cardId={id} />
       <Toaster />
     </>,
-    { userId: USER_ID },
+    { userId: USER_ID, membership },
   );
   return { user: userEvent.setup(), ...view };
 }
@@ -118,11 +118,15 @@ describe("a new chart", () => {
   it("keeps the formula typed when the member goes to the charts and comes back", async () => {
     withCharts([aCard(2, { title: "Outro" })]);
     const { user } = open();
-    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    fireEvent.paste(await screen.findByRole("textbox", { name: "Fórmula" }), {
+      clipboardData: { getData: (type: string) => (type === "text/plain" ? "2+3" : ""), types: ["text/plain"], files: [], items: [] },
+    });
+    expect(screen.getByRole("textbox", { name: "Fórmula" })).toHaveTextContent("=2+3");
+    await user.click(screen.getByRole("radio", { name: "Gráfico" }));
+    expect(screen.queryByRole("textbox", { name: "Fórmula" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Número" }));
-    expect(screen.getByRole("textbox", { name: "Fórmula" })).toHaveTextContent("=");
+    expect(screen.getByRole("textbox", { name: "Fórmula" })).toHaveTextContent("=2+3");
     expect(screen.getByRole("radio", { name: "Pequeno" })).toBeChecked();
-    expect(title()).toHaveValue("");
   });
 
   it("opens on the charts for who can read no number", async () => {
@@ -207,6 +211,35 @@ describe("a stored chart", () => {
     withCharts([{ ...stored, ready: { chart: "money_in_and_out", options: { months: 6, account_id: FUEL } } }]);
     open(cardId(1));
     expect(await screen.findByText("Esta conta não existe mais. Escolha outra.")).toBeInTheDocument();
+  });
+
+  it("asks for another category when its own is gone, and saves nothing before", async () => {
+    const card = aChartCard("category_by_month", { title: "Diesel" });
+    const fake = withCharts([card]);
+    const { user } = open(cardId(1));
+    const category = await screen.findByRole("combobox", { name: "Categoria" });
+    expect(category).toHaveAccessibleDescription("Esta categoria não existe mais. Escolha outra.");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(category).toHaveAttribute("aria-invalid", "true"));
+    expect(category).toHaveAccessibleDescription("Esta categoria não existe mais. Escolha outra.");
+    expect(fake.callsTo("save")).toHaveLength(0);
+    await choose(user, "Categoria", "Óleo diesel");
+    await user.click(button("Salvar card"));
+    await waitFor(() =>
+      expect(savedCards(fake)?.[0]).toMatchObject({ ready: { options: { months: 6, category_id: FUEL } } }),
+    );
+  });
+
+  it("says that the name of its account is hidden, and keeps it", async () => {
+    const fake = withCharts([stored]);
+    fake.catalog = { ...catalogWithCharts(), accounts: [] };
+    const { user } = open(cardId(1), restrictedTo("transaction:read"));
+    expect(await screen.findByRole("combobox", { name: "Conta" })).toHaveTextContent("nome oculto");
+    await choose(user, "Período", "Últimos 6 meses");
+    await user.click(button("Salvar card"));
+    await waitFor(() =>
+      expect(savedCards(fake)?.[0]).toMatchObject({ ready: { options: { months: 6, account_id: IDS.account } } }),
+    );
   });
 
   it("offers to try the preview again", async () => {

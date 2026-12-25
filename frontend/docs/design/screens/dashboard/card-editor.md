@@ -67,7 +67,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 | Field | Shown for | Options | API field |
 |---|---|---|---|
 | Qual gráfico | every chart | the charts of the catalog; the saved one stays even when the catalog no longer offers it | `ready.chart` |
-| Categoria | "Uma categoria por mês" | the categories of the catalog; required: "Escolha a categoria." | `ready.options.category_id` |
+| Categoria | "Uma categoria por mês" | the categories of the catalog; required: "Escolha a categoria."; one that is gone has to be chosen again | `ready.options.category_id` |
 | Conta | charts of one account | "Todas as contas" (default) and the accounts | `ready.options.account_id` |
 | Período | charts by month | Últimos 6 meses (default) · Últimos 12 meses | `ready.options.months` |
 | Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
