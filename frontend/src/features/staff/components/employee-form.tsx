@@ -311,6 +311,15 @@ function EmployeeCreate() {
       </Alert>
     ) : null;
 
+  const existingEmployee =
+    failure?.code !== "employee_exists" ? null : canReadEmployees ? (
+      <TextLink href={`${EMPLOYEES_PATH}?parceiro=${failure.partnerId}&situacao=all`} className="self-start">
+        Ver os funcionários
+      </TextLink>
+    ) : (
+      <p className="text-sm">Peça a quem vê Funcionários para conferir.</p>
+    );
+
   const earlierRecord = (
     <EarlierRecordActions
       href={canReadPartner ? "/parceiros" : undefined}
@@ -394,11 +403,7 @@ function EmployeeCreate() {
         <div className="flex flex-col gap-4">
           {withSalary ? null : earlierRecord}
           {withSalary ? null : forbiddenAlert}
-          {failure?.code === "employee_exists" ? (
-            <TextLink href={`${EMPLOYEES_PATH}?parceiro=${failure.partnerId}&situacao=all`} className="self-start">
-              Ver os funcionários
-            </TextLink>
-          ) : null}
+          {withSalary ? null : existingEmployee}
           <FormField
             control={form.control}
             name="kind"
@@ -489,6 +494,7 @@ function EmployeeCreate() {
         <div className="flex flex-col gap-4">
           {earlierRecord}
           {forbiddenAlert}
+          {existingEmployee}
           <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>
@@ -569,11 +575,12 @@ function EmployeeCreate() {
       if (!isApiError(error)) throw error;
       setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
-      if (error.code === "employee_exists" && answerLostFor.current === person.id) {
-        throw new ApiError({
-          ...error,
-          message: `${person.name} já está em Funcionários. O envio anterior pode ter sido salvo, mesmo sem a resposta do servidor.`,
-        });
+      if (error.code === "employee_exists") {
+        const message =
+          answerLostFor.current === person.id
+            ? `${person.name} já está em Funcionários. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou.`
+            : `O cadastro de ${person.name} foi salvo. ${error.message}`;
+        throw new ApiError({ ...error, message });
       }
       const employeeText = lost ? "não sabemos se o funcionário também foi" : "o funcionário não";
       throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas ${employeeText}. ${error.message}` });

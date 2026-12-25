@@ -178,7 +178,7 @@ describe("EmployeeCreatePage", () => {
 
     expect(
       await screen.findByText(
-        "O cadastro de José da Silva foi salvo, mas o funcionário não. Esta pessoa já é funcionário ativo desta companhia.",
+        "O cadastro de José da Silva foi salvo. Esta pessoa já é funcionário ativo desta companhia.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver os funcionários" })).toHaveAttribute(
@@ -190,6 +190,22 @@ describe("EmployeeCreatePage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
     expect(calls.partners).toHaveLength(1);
     expect(calls.employees).toHaveLength(2);
+  });
+
+  it("links to the employees from the salary step when the person is already one", async () => {
+    servePartnerFlow({ employeeError: () => errorBody("employee_exists", "Esta pessoa já é funcionário ativo desta companhia.") });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillPerson(user);
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    expect(await screen.findByRole("link", { name: "Ver os funcionários" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Salário mensal")).toBeInTheDocument();
   });
 
   it("validates the person's step", async () => {

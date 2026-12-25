@@ -163,7 +163,10 @@ describe("the person of a new employee, sent again", () => {
     expectTrailWithoutLink("Funcionários");
   });
 
-  it("says the employee may be the one just sent when the first answer was lost", async () => {
+  it.each([
+    ["links to the employees", CLERK],
+    ["asks who can't read them to ask someone", restrictedTo("employee:create", "partner:create")],
+  ])("says the employee may be the one just sent when the first answer was lost, and %s", async (_, membership) => {
     serve();
     let answered = false;
     server.use(
@@ -179,7 +182,7 @@ describe("the person of a new employee, sent again", () => {
       ),
     );
     const error = vi.spyOn(notify, "error");
-    open(page, CLERK);
+    open(page, membership);
     await fill();
     await press(SUBMIT);
     await waitFor(() =>
@@ -191,10 +194,12 @@ describe("the person of a new employee, sent again", () => {
     await press(SUBMIT);
     await waitFor(() =>
       expect(formAlert()).toHaveTextContent(
-        /^José da Silva já está em Funcionários\. O envio anterior pode ter sido salvo, mesmo sem a resposta do servidor\.$/,
+        /^José da Silva já está em Funcionários\. Não sabemos se foi pelo envio anterior: confira se o cargo, a admissão e o salário são os que você informou\.$/,
       ),
     );
-    expect(screen.getByRole("link", { name: "Ver os funcionários" })).toBeInTheDocument();
+    const canRead = membership === CLERK;
+    expect(screen.queryAllByRole("link", { name: "Ver os funcionários" })).toHaveLength(canRead ? 1 : 0);
+    expect(screen.queryAllByText("Peça a quem vê Funcionários para conferir.")).toHaveLength(canRead ? 0 : 1);
   });
 
   it("marks the person found as an employee in the company of the form", async () => {
