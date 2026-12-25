@@ -36,6 +36,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -681,6 +682,7 @@ function ClosingForm({
       <form
         noValidate
         onSubmit={(event) => void form.handleSubmit(openConfirmation)(event)}
+        onFocus={showAboveBar}
         className="flex flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
       >
         <Alert variant="info" role="status">

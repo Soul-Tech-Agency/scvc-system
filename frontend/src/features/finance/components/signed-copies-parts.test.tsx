@@ -278,7 +278,7 @@ describe("SignedCopiesSheet sending in parts", () => {
     };
     const sheet = await start([fileOf(2 * PART_SIZE, "a.pdf")]);
     expect(await within(sheet).findAllByText("Não enviado. O envio expirou. Envie o arquivo de novo.")).not.toHaveLength(0);
-    await userEvent.click(within(sheet).getByRole("button", { name: "Enviar de novo o envio de PDF 1" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Enviar PDF 1 de novo" }));
     await screen.findByText("fechada");
     expect(api.sessions.size).toBe(2);
   });

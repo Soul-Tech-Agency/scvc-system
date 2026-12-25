@@ -72,15 +72,20 @@ export function NameInput({
     close();
   };
 
+  const moveTo = (index: number) => {
+    setActive(index);
+    document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(event);
     if (event.defaultPrevented || !showList) return;
     if (event.key === "ArrowDown" && options.length > 0) {
       event.preventDefault();
-      setActive((index) => (index + 1) % options.length);
+      moveTo((active + 1) % options.length);
     } else if (event.key === "ArrowUp" && options.length > 0) {
       event.preventDefault();
-      setActive((index) => (index <= 0 ? options.length - 1 : index - 1));
+      moveTo(active <= 0 ? options.length - 1 : active - 1);
     } else if (event.key === "Enter" && active >= 0 && options[active] !== undefined) {
       event.preventDefault();
       choose(options[active]);
@@ -130,10 +135,10 @@ export function NameInput({
       <PopoverContent
         role="presentation"
         align="start"
-        className="w-(--radix-popover-trigger-width) min-w-60 p-1"
+        className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) min-w-60 overflow-y-auto p-1"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
-        onPointerDown={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
       >
         <ul id={listId} role="listbox" aria-busy={loading || undefined} className="flex flex-col">
           {loading ? (

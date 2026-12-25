@@ -74,8 +74,8 @@ Phone (360 px): one column in this order: title, "O que mostrar", **Prévia** (a
 - **Result:** the card's value or its state, with the card's texts (`card.md`): a measure the member cannot read does not reach the editor (the catalog does not offer it), but a **saved** card that lost its permission opens in the editor with the `no_permission` state in the preview and the measure shown as the stored one.
 - **The units warning** appears in the preview card and, in the form, under the formula as an `Alert` `warning` with the same sentence ("Atenção: este card combina unidades diferentes (R$ e sc).", AC-11).
 - **A harvest preview is for today:** a card with "Safra atual" previews today's harvest in Brasília time; the preview card names it ("Safra atual: Soja 2026/27").
-- **Busy** (503): the preview retries once after 2 s; then the preview shows "O painel está ocupado. Tente de novo em instantes." with "Tentar de novo". **The save does not depend on the preview** (the API validates the layout on its own), so a busy preview never blocks "Salvar card".
-- **Heavy** (422 with the message "O painel tem dados demais para calcular de uma vez. Remova alguns cards."): shown as an `Alert` `destructive` at the top of the form with the API's text and the link "Voltar ao painel"; the member removes a card on the home and comes back (the editor keeps the draft in the browser, below).
+- **Busy** (503): the preview retries once after 2 s; then the preview shows "O dashboard está ocupado. Tente de novo em instantes." with "Tentar de novo". **The save does not depend on the preview** (the API validates the layout on its own), so a busy preview never blocks "Salvar card".
+- **Heavy** (422 with the message "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards."): shown as an `Alert` `destructive` at the top of the form with the API's text and the link "Voltar ao dashboard"; the member removes a card on the home and comes back (the editor keeps the draft in the browser, below).
 
 ## Saving
 
@@ -85,11 +85,11 @@ Phone (360 px): one column in this order: title, "O que mostrar", **Prévia** (a
 2. `GET /dashboard` to know the current `version` and cards (the editor reads it when it opens and uses that `version`; it is read again only on a conflict).
 3. `PUT /dashboard` with that `version` and the layout: the saved cards in their order with this card **replaced by `id`** (edit) or **added at the end** (new).
 4. Success: toast "Card salvo."; back to `/painel`; focus on the saved card's title. The home shows the new card with its value already read by the preview (it reads the values again when it opens).
-5. At 24 cards, a new card cannot be added: "Salvar card" shows the message "O painel tem o máximo de 24 cards. Remova um para adicionar outro." (an `Alert` `warning` at the top; the member can still edit an existing card). The API's 422 is the backup.
+5. At 24 cards, a new card cannot be added: "Salvar card" shows the message "O dashboard tem o máximo de 24 cards. Remova um para adicionar outro." (an `Alert` `warning` at the top; the member can still edit an existing card). The API's 422 is the backup.
 
 Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. Esc and "Cancelar" leave without saving; a dirty form asks first (`ConfirmDialog` `simple`: "Descartar as alterações?" / "O que você mudou neste card não será salvo." / "Continuar editando" and "Descartar"). The browser's `beforeunload` guard also applies.
 
-**The draft** is kept in `sessionStorage` per company, card id, and member while the form is dirty, as the step forms do (6.20), so a reload, the "Voltar ao painel" detour, or a conflict does not lose what was typed. It is cleared on a save, on "Descartar", and on sign-out.
+**The draft** is kept in `sessionStorage` per company, card id, and member while the form is dirty, as the step forms do (6.20), so a reload, the "Voltar ao dashboard" detour, or a conflict does not lose what was typed. It is cleared on a save, on "Descartar", and on sign-out.
 
 ### Errors on save
 
@@ -110,27 +110,27 @@ Unlike the home, the editor keeps what the member typed (Q-H7):
 flowchart TD
   A[Salvar card] --> B[PUT with the version read]
   B -- 200 --> C[Toast, back to the panel]
-  B -- 409 --> D[AlertDialog: O painel foi alterado em outra tela]
-  D --> E[Recarregar painel: GET /dashboard, draft kept]
+  B -- 409 --> D[AlertDialog: O dashboard foi alterado em outra tela]
+  D --> E[Recarregar dashboard: GET /dashboard, draft kept]
   E --> F{Is this card still in the layout?}
   F -- yes --> G[Form keeps the typed card; Alert info: Confira e salve de novo]
   F -- no, new card --> G
-  F -- no, it was removed elsewhere --> H[Alert info: Este card foi removido em outra tela. Ao salvar, ele volta ao fim do painel.]
+  F -- no, it was removed elsewhere --> H[Alert info: Este card foi removido em outra tela. Ao salvar, ele volta ao fim do dashboard.]
   G --> A
   H --> A
 ```
 
-- The dialog is an `AlertDialog` titled "O painel foi alterado em outra tela" with the API's text and one button "Recarregar painel".
-- After it, an `Alert` `info` at the top of the form: "O painel mudou em outra tela. O que você digitou foi mantido: confira e salve de novo." The second save uses the new `version` and replaces or adds this card by `id` on top of the **current** layout, so the other change is never overwritten.
+- The dialog is an `AlertDialog` titled "O dashboard foi alterado em outra tela" with the API's text and one button "Recarregar dashboard".
+- After it, an `Alert` `info` at the top of the form: "O dashboard mudou em outra tela. O que você digitou foi mantido: confira e salve de novo." The second save uses the new `version` and replaces or adds this card by `id` on top of the **current** layout, so the other change is never overwritten.
 
 ## States
 
 | State | What the member sees |
 |---|---|
 | Loading (catalog and layout) | the header is real; the form as `Skeleton` field blocks (title, a measure block, two radio rows); `FormActions` disabled |
-| Catalog failed | `Alert` `destructive` "Não foi possível carregar os dados do painel." with "Tentar de novo"; the form is not shown |
-| Catalog with no measure | `Empty` icon `Lock`, "Você ainda não pode ver dados no painel", "Peça a um dono da companhia para liberar o acesso.", button "Voltar ao painel" |
-| `/painel/{id}` of a card that is not in the layout (removed elsewhere, or a wrong link) | `NotFound`: icon `SearchX`, "Card não encontrado", "Ele pode ter sido removido. Volte ao painel e tente de novo.", button "Voltar ao painel" |
+| Catalog failed | `Alert` `destructive` "Não foi possível carregar os dados do dashboard." with "Tentar de novo"; the form is not shown |
+| Catalog with no measure | `Empty` icon `Lock`, "Você ainda não pode ver dados no dashboard", "Peça a um dono da companhia para liberar o acesso.", button "Voltar ao dashboard" |
+| `/painel/{id}` of a card that is not in the layout (removed elsewhere, or a wrong link) | `NotFound`: icon `SearchX`, "Card não encontrado", "Ele pode ter sido removido. Volte ao dashboard e tente de novo.", button "Voltar ao dashboard" |
 | New, empty | the form with one empty measure; focus on the measure picker; the preview says "Preencha o que falta para ver o resultado." |
 | Editing | the form filled from the stored card; the preview runs at once |
 | A stored card that points to a removed product or harvest | the builder shows the stored measure, the filter that no longer exists as a field error "Este produto não existe mais. Escolha outro." / "Esta safra não existe mais. Escolha outra.", and the preview is `unavailable` |
@@ -149,7 +149,7 @@ flowchart TD
 | Change a field | updates the preview after 600 ms when valid | `POST /dashboard/preview` |
 | Salvar card | validates, saves | `PUT /dashboard` |
 | Cancelar | leaves (asks if dirty) | none |
-| Recarregar painel (conflict) | reads the layout again, keeps the draft | `GET /dashboard` |
+| Recarregar dashboard (conflict) | reads the layout again, keeps the draft | `GET /dashboard` |
 
 ## Responsive and accessibility
 

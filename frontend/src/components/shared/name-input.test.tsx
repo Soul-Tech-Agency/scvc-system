@@ -71,6 +71,22 @@ describe("NameInput (6.12)", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
+  it("scrolls the suggestion chosen with the arrows into view, and not the one under the pointer", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    renderWithProviders(<Controlled />);
+
+    await userEvent.type(screen.getByRole("combobox", { name: "Loja" }), "agro");
+    const first = await screen.findByRole("option", { name: "Agropecuária Boa Terra" });
+    const last = screen.getByRole("option", { name: "Agro Center" });
+    await userEvent.hover(first);
+    expect(scroll).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}");
+    expect(scroll.mock.contexts).toEqual([last, first, last]);
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+    scroll.mockRestore();
+  });
+
   it("keeps a new name, closes with Esc, and lets Enter submit with nothing highlighted", async () => {
     const onSubmit = vi.fn();
     renderWithProviders(<Controlled onSubmit={onSubmit} />);

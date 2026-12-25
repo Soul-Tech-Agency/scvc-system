@@ -69,6 +69,7 @@ import {
 import { formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { isSessionGateClosed } from "@/lib/session-gate";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
@@ -901,6 +902,7 @@ function StepFormSteps<
         ref={formRef}
         noValidate
         onSubmit={handleSubmit}
+        onFocus={showAboveBar}
         onKeyDown={submitOnRadioEnter}
         className={className}
       >

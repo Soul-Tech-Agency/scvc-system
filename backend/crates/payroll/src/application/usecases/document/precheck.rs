@@ -46,7 +46,7 @@ impl UploadPrecheck for RunDocumentPrecheck {
     ) -> Result<UploadTargetKey, UseCaseError> {
         let target = RunDocumentTarget::deserialize(target).map_err(|_| DomainError::Invalid {
             field: "target",
-            message: "Folha do envio inválida.".to_string(),
+            message: "Não foi possível enviar o arquivo. Selecione o arquivo de novo.".to_string(),
         })?;
         let run = attachable_run(&*self.run_repository, actor, target.run_id).await?;
         RUN_DOCUMENT.check_declared_size(size_bytes)?;

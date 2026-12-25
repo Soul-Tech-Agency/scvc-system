@@ -141,7 +141,7 @@ export function serveUploads(): UploadServer {
           return reply({ status: 422, code: "invalid", message: "Parte inválida.", field: "part" });
         }
         if (n !== 1 && !session.parts.has(1)) {
-          return reply({ status: 409, code: "part_order", message: "Envie a primeira parte antes das outras." });
+          return reply({ status: 409, code: "part_order", message: "Não foi possível enviar o arquivo. Selecione o arquivo de novo." });
         }
         if (request.headers.get("Part-Sha256") !== digestOf(bytes)) {
           return reply({ status: 422, code: "invalid", message: "Parte inválida.", field: "part" });

@@ -56,7 +56,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "paineis",
-        "o painel de cada membro atual, um arquivo por membro, com o id do usuário no nome (o mesmo id da lista de membros, em companhia/): os cards com os seus títulos e contas, sem os valores calculados.",
+        "o dashboard de cada membro atual, um arquivo por membro, com o id do usuário no nome (o mesmo id da lista de membros, em companhia/): os cards com os seus títulos e contas, sem os valores calculados.",
     ),
     ("auditoria", "os registros de alterações da companhia."),
 ];
@@ -265,7 +265,7 @@ mod tests {
 
         let forms = text.find("formularios/: ").unwrap();
         let dashboards = text
-            .find("paineis/: o painel de cada membro atual")
+            .find("paineis/: o dashboard de cada membro atual")
             .unwrap();
         let audit = text.find("auditoria/: ").unwrap();
         assert!(forms < dashboards && dashboards < audit);
