@@ -36,7 +36,7 @@ paths:
       tags: [dashboard]
       description: >-
         Replaces the layout. version is the one read (0 for the first save); stale is 409 conflict. Validates ADR 0030 D2:
-        at most 24 cards, titles 1..60 characters, 12 leaves and depth 12 per formula (the leaf counted; ADR Delta 4), body 32 KB (36 KB from G3, D14.1). A metric the member cannot
+        at most 24 cards, titles 1..60 characters, 12 leaves and depth 12 per formula (the leaf counted; ADR Delta 4), body 32 KB (36 KB from G2, D14.1). A metric the member cannot
         read is accepted (the card shows no_permission). Audited with titles as personal fields.
       parameters: [ { $ref: '#/components/parameters/XCompanyId' } ]
       requestBody:
@@ -218,6 +218,7 @@ paths:
               properties:
                 card: { oneOf: [ { $ref: '#/components/schemas/ReadyChartCard' }, { $ref: '#/components/schemas/SeriesChartCard' }, { $ref: '#/components/schemas/NumberCard' } ] }
                 card_id: { type: string, format: uuid }
+                uses: { type: array, maxItems: 23, items: { $ref: '#/components/schemas/NumberCard' }, description: "G13, only with a number in card; as in dashboard_preview." }
               oneOf: [ { required: [card] }, { required: [card_id] } ]
       responses:
         '200':
@@ -341,7 +342,7 @@ components:
           additionalProperties: false
           required: [card]
           properties:
-            card: { type: string, format: uuid, description: "Another number card of the same dashboard (D14.4). A circle, a chart or a card with lines is 422; one not in the layout answers card_removed." }
+            card: { type: string, format: uuid, description: "Another number card of the same dashboard (D14.4). A circle, more than 12 leaves in all, a chart or a card with lines is 422 only when this save introduces it; already stored, it answers card_not_usable. One not in the layout answers card_removed." }
     Comparison:
       type: object
       additionalProperties: false
@@ -356,21 +357,23 @@ components:
       required: [x, y, w, h]
       description: >-
         G3 (D14.1), in whole cells on 12 columns; x + w at most 12. A number is 3..12 by 2..6 and a chart 4..12 by 3..8.
-        Two cards sent never overlap. Out of this, 422 on cards/n/grid. Absent in a save, the stored one stays.
+        Out of this, or two places sent that overlap, 422 on cards/n/grid. An unsupported card has no bounds by kind, only
+        the grid's. Absent in a save, the stored one stays, unless a place sent takes it: then it is dropped. A stored
+        place this version doesn't accept is kept and never answered.
       properties:
         x: { type: integer, minimum: 0, maximum: 11 }
         y: { type: integer, minimum: 0, maximum: 999 }
         w: { type: integer, minimum: 1, maximum: 12 }
-        h: { type: integer, minimum: 1, maximum: 8 }
+        h: { type: integer, minimum: 1, maximum: 999, description: The kind's bound applies too. }
     Model:
       type: [string, 'null']
       pattern: '^[a-z_]{1,40}$'
-      description: G3 (D14.1, D14.5). The chosen model, not checked against a list. Absent in a save, the stored one stays; null goes back to automatic.
+      description: G3 (D14.1, D14.5). The chosen model, not checked against a list. One stored out of the pattern is never answered. Absent in a save, the stored one stays; null goes back to automatic.
     Phone:
       type: integer
       minimum: 0
       maximum: 999
-      description: G3 (D14.1). The order on the phone. Absent in a save, the stored one stays.
+      description: G3 (D14.1). The order on the phone. One stored out of these limits is never answered. Absent in a save, the stored one stays.
     Card:
       description: >-
         ADR 0030 D13.2 (Delta 5). S2-0 adds UnsupportedCard; S2a adds ReadyChartCard; S2c adds SeriesChartCard and changes

@@ -608,16 +608,17 @@ Three optional fields on a card of any kind. `layout_schema` stays 1 (D13.2's re
 - **`width` is still written,** for older readers. With a `grid`, the server derives it and ignores the one sent: `w` up to 4 is 1, up to 8 is 2, more is 3. So 1, 2 and 3 come back from 4, 8 and 12. S2a's code refuses a chart of width 1, which a 4 × 3 chart derives: G8 accepts 1 to 3 before any chart is saved.
 - **Old cards are placed by the screen, when it reads** (AC-70, AC-71), and written only by the member's save, every card at once. The height of 3 rows is decided from the formula alone (a bare figure with `harvest: current` and no `season`), so nothing moves when the values arrive. A card without a readable place, or whose place is taken, goes after the last row by the same rule. The server computes no placement.
 - **In a `PUT`, an absent field keeps what is stored** under that id, so an older tab loses nothing. `model: null` goes back to automatic. A removed card takes its fields away.
-- **The server refuses** (422 on `cards/3/grid`) a place out of the grid, a size out of the kind's bounds, and an overlap between cards sent. Bounds: number 3 to 12 by 2 to 6, chart 4 to 12 by 3 to 8. The narrower limits by model are the screen's, because "Número" or "Safras" may depend on the product.
+- **The server refuses** (422 on `cards/3/grid`) a sent place out of the grid, a sent size out of the kind's bounds, and an overlap between two places **sent**. Bounds: number 3 to 12 by 2 to 6, chart 4 to 12 by 3 to 8. The narrower limits by model are the screen's, because "Número" or "Safras" may depend on the product.
+- **Overlap is checked on the merged layout.** A place sent wins over one kept from the stored card, whose `grid` is dropped; of two kept ones, the first in the order of `cards` stays. The card without a place goes after the last row. It is never a 422: an older tab doesn't send places and couldn't correct them.
 - **Empty rows are not refused**: closing them is the screen's rule. **D-3 (waiting):** (a), empty rows close by themselves. Option (b) would change only the screen.
-- **Presentation never makes a card unreadable.** A stored place or model this version doesn't accept is ignored and kept. The server doesn't check `model` against the list, so a new model needs no server change.
-- **An unsupported card** may be sent with `grid` and `phone`: only these two (and `width`) change in the stored card. Without this, a member couldn't move it out of another's way. The rest stays as stored.
+- **Presentation never makes a card unreadable.** A stored `grid`, `model` or `phone` that this version doesn't accept is kept, takes no part in the overlap check, and is **never answered**, by the `GET` or by a save: the screen sees it as absent, and replaces it only by sending a new one. The server doesn't check `model` against the list, so a new model needs no server change; the screen treats a name it doesn't know as automatic.
+- **An unsupported card** may be sent with `grid` and `phone`: only these two (and `width`) change in the stored card. Without this, a member couldn't move it out of another's way. The rest stays as stored. **Its kind's bounds don't apply,** since this version doesn't know them: only the grid's do (`x + w` at most 12, `h` 1 to 999), on reading and on saving, so a later version's tall card can still be moved.
 - The screen sends the cards in reading order, which is what an older version shows.
-- **Size.** The three fields add about 2 KB to 24 cards, so a dashboard near 32 KB could never save its first place. The body of `PUT /dashboard` goes to **36 KB**, in `dashboard` and in `dashboard_limit.rs`. The table's 65,536 still covers it. The preview stays at 32 KB.
-- **Audit and export:** the three fields are not personal once validated (G2 marks them personal because it doesn't check them).
+- **Size.** The three fields add about 2 KB to 24 cards, so a dashboard near 32 KB could never save its first place. The body of `PUT /dashboard` goes to **36 KB**, in `dashboard` and in `dashboard_limit.rs`, **already in G2**: the version one may return to must accept a dashboard that G3 let grow. The table's 65,536 still covers it. The preview stays at 32 KB.
+- **Audit and export:** a field this version accepts is not personal. One that is kept without being accepted stays personal, as all three are in G2.
 - **D-2 (waiting):** (a), the phone edits and has its own order. With (b), `phone` is never written.
 
-**Release rule.** G2, which reads and keeps the three fields, is **published before** G3, which writes them. After G2 no slice needs a publish of its own before it: a new kind, function or reference is an unsupported card to an older version (D13.2), kept whole. `api` and `web` go up and back together. After the first place is saved, going back to release 1 is not allowed.
+**Release rule.** G2, which reads and keeps the three fields and accepts 36 KB, is **published before** G3, which writes them. After G2 no slice needs a publish of its own before it: a new kind, function or reference is an unsupported card to an older version (D13.2), kept whole. `api` and `web` go up and back together. After the first place is saved, going back to release 1 is not allowed.
 
 ### D14.2 The typed formula
 
@@ -657,6 +658,7 @@ New nodes, beside `op`:
 - **Units come from the shape, never from the side chosen;** otherwise the warning would come and go with the values.
 - **A side made only of constants takes the other side's unit** in `min`, `max`, `if`, `if_error` and `cmp` (as the series of D13.8). `sum` and `avg` keep the rule of `+`. Without this, `MÁXIMO([Saldo];0)`, a `SEERRO` of R$ ÷ sc with 0 and the product's own example `SE([Estoque]>1000;1;0)` would warn of mixed units, and the first two would lose their unit. **This differs from AC-104 and waits for the product owner.**
 - **Permission and missing values come before the arithmetic.** Every figure of every branch, the condition included, is checked and then read, as `card_value` does today. One that is `no_permission`, `unavailable`, `failed` or `no_current_harvest` gives the whole card that state, also in the side not chosen. So the state never tells which way the condition went.
+- **For the developer of G11 and G13:** that check rests on `Formula::metrics()`. It must walk every argument of `fn` and both sides of `cmp`, and be called on the **resolved** formula (D14.4) in all its callers: `evaluate`, `without_permission`, `card_value`, `needs.rs`, `product_rules.rs` and `distinct_leaves`. An unresolved `card` leaf has no metric, so a caller that skips this would let a hidden figure pass as permitted. On the screen, `leaves.ts` walks only `op` and has the same need in G12 and G14.
 - **SEERRO catches `division_by_zero` and nothing else.** Not `too_large`, not a missing price, not a permission.
 - **Lazy evaluation is only about arithmetic:** a division by zero or a value too large in the side not chosen doesn't matter.
 - **By month (D13.8)** the same rule holds inside each month: a figure missing in any branch makes that month missing.
@@ -667,18 +669,18 @@ New nodes, beside `op`:
 A new leaf, `{ "card": "<id>" }`, alone in its object, for a card of the same dashboard.
 
 - **Resolved first.** The server replaces the leaf with the other card's formula before the permission check, the product rules, the 48 calls and the evaluation. So permissions, states, units and "same snapshot" need no rule of their own. The value is the exact one, before rounding and before that card's `format`.
-- **Limits, without building the tree.** Numbers and depth of each card are computed once per card, from those of the cards it uses, with saturating sums. More than 12 numbers or depth 24 is refused, and only then is anything expanded: a chain of cards that each use the previous one twice doubles at every step.
-- **On save the whole merged layout is checked,** not only the cards that changed: enlarging a card may push another over the limit. The error is on the formula of the card that breaks the rule. Today `update.rs` checks before the merge; G13 checks after it.
-- **Refused (422):** a circle, itself included; a chart; a card that answers `lines`.
-- **Accepted, and `unavailable`:** a card not in the layout, `card_removed`; one this version can't use, `card_not_usable` (an unsupported card, or a circle that is already stored).
-- **A stored circle must not hang the server.** It can exist: a version that can't read card A accepts a B that closes the circle. The resolver marks what it visits, at read time too.
-- **Preview.** Since nothing is saved until "Salvar", a formula may use a card that is new or changed on the screen. `POST /dashboard/preview` gains `uses`: the unsaved cards it needs, directly or not. They win over the stored ones, and nothing of them is stored or logged.
+- **Limits, without building the tree.** Numbers and depth of each card are computed once per card, from those of the cards it uses, with saturating sums. A card over 12 numbers or depth 24 is never expanded: a chain of cards that each use the previous one twice doubles at every step.
+- **What breaks a rule:** a circle, itself included; more than 12 numbers or depth 24; using a chart or a card that answers `lines`.
+- **A save refuses only what it introduces.** The whole merged layout is checked, and a card that breaks a rule is 422 on its formula when that card, or one it uses directly or not, **is new or has another formula** in this save. So enlarging a card that pushes another over the limit is refused, and renaming or moving one is not. Today `update.rs` checks before the merge; G13 checks after it.
+- **A violation already stored never blocks a save.** It can exist: a version that can't read card A accepts a B that closes the circle, and a used card starts to answer `lines` when its product becomes a grain. The card is kept and answers `unavailable` with `card_not_usable`, and so does every card that uses it. It is not expanded, reads nothing and counts nothing in the 48 calls, at a save and at a read. The resolver marks what it visits, so a circle ends.
+- **Also accepted, and `unavailable`:** a card not in the layout, `card_removed`; an unsupported card, `card_not_usable`.
+- **Preview.** Since nothing is saved until "Salvar", a formula may use a card that is new or changed on the screen. `POST /dashboard/preview` gains `uses`: the unsaved cards it needs, directly or not. They win over the stored ones, and nothing of them is stored or logged. **From G13 `POST /dashboard/charts/preview` takes `uses` too,** with a number card, or its history would come from the stored version of the cards used. In a preview, a broken rule is 422 for an unsaved `card` and `card_not_usable` for a `card_id`.
 
 ### D14.5 Sizes and past values (G8 to G10)
 
 **No answer depends on the size.** The server doesn't know which model is drawn. The screen picks it, and asks for nothing when an element changes size, unless the new model needs the history below and it wasn't read yet.
 
-**History of a number.** `POST /dashboard/charts/preview` also takes a number card, and always answers the same: `chart`, with the last 6 months (the current one `in_progress`) in one series with the key `value`; `value`, today's; and `comparison: { month, value, difference }` with the end of last month, or `null`. The server subtracts, exactly. `GET /dashboard/values` doesn't change, so the number never waits for its history, which uses the charts' caps and counts alone in the 48 calls, where 12 figures always fit.
+**History of a number.** `POST /dashboard/charts/preview` also takes a number card, and always answers the same: `chart`, with the last 6 months (the current one `in_progress`) in one series with the key `value`; `value`, today's; and `comparison: { month, value, difference }` with the end of last month, or `null`. The server subtracts, exactly. `GET /dashboard/values` doesn't change, so the number never waits for its history. The history **loads by view, as a chart (D13.5):** asked only for a card on the screen whose model needs it, after `values` has answered, in the same queue of at most two. While it loads, or if it fails, the number stays. It uses the charts' caps and counts alone in the 48 calls, where 12 figures always fit.
 
 Offered only when **every** figure has a past value and there is at least one figure:
 
@@ -722,8 +724,8 @@ At most two developers at once on this: one owner of `backend/crates/dashboard/*
 | Slice | Server | Screen | Integration |
 |---|---|---|---|
 | **G1** | none | the ready-made dashboard by itself | navigation, home |
-| **G2** | S2-0 and keeping the three fields | S2-0 and passing them back | none |
-| **G3** | **accepts `grid`, `phone` and `model` together:** one change to the same merge and validation; 36 KB | `arrange`, placing old cards, the grid; then "Editar". Two branches, published together | the limit in `dashboard_limit.rs`; contract |
+| **G2** | S2-0, keeping the three fields, 36 KB | S2-0 and passing them back | 36 KB in `dashboard_limit.rs` |
+| **G3** | **accepts `grid`, `phone` and `model` together:** one change to the same merge and validation | `arrange`, placing old cards, the grid; then "Editar". Two branches, published together | contract |
 | **G4**, **G5** | none | dragging; the gallery | none |
 | **G6** | done in G3 | the phone | none |
 | **G7** | none | parser, printer, the bar | none |
@@ -733,19 +735,20 @@ At most two developers at once on this: one owner of `backend/crates/dashboard/*
 | **G11**, **G12** | D14.3 (G11) | the functions in the bar (G12) | contract |
 | **G13**, **G14** | D14.4 (G13) | the same in the bar, and removing a card in use (G14) | contract |
 
-- **Server:** G2 → G3 → G8 → G10 → G11 → G13. **Screen:** G1 → G3 → G4 → G5 → G6 → G7 → G8 → G9 → G10 → G12 → G14. The two run in parallel; a screen waits only for its own server slice. G11 and G13 don't depend on G8 and may go first.
+- **Server:** G2 → G3 → G8 → G10 → G11 → G13. **Screen:** G1 → G3 → G4 → G5 → G6 → G7 → G8 → G9 → G10 → G12 → G14. The two run in parallel; a screen whose slice changes the contract (G3, G8, G10, G12, G14) waits for its server slice **and for the integration's `schema.ts`**. G11 and G13 don't depend on G8 and may go first.
 - **D-4 (waiting):** (a), G7 before G8 and G9. Option (b) swaps them on the screen's side and changes nothing here.
+- **S2a's server doesn't enter `main` before G8.** Not publishing it isn't enough: everything on `main` goes out in the next publish, and S2a as it is saves charts of width 2 or 3 with no place. G8 merges it with its corrections.
 - **Publishes:** G1 and G2 first; everything else after, in any grouping that keeps a server slice with or before its screen.
 - **S2b and S2c after.** S2b brings the history of the stock and the lousa. S2c keeps its migration and its one-way release (D13.6), and `reads` is already there.
 - **Track:** Full for G2, G3, G8, G10, G11 and G13 (stored data, permissions, money); QA [Security] on G11 and G13 checks D14.3's states.
 
 ### D14.8 Validation
 
-- **Layout:** AC-70's example; a dashboard of release 1 read, not written, then saved whole; every `w` against its `width`; an absent field kept, `model: null` cleared; an overlap, a place out of the grid and a size out of bounds refused; an unknown model and a malformed stored place kept; an unsupported card moved with the rest intact; 24 cards at the old limit still save with places.
+- **Layout:** AC-70's example; a dashboard of release 1 read, not written, then saved whole; every `w` against its `width`; an absent field kept, `model: null` cleared; an overlap, a place out of the grid and a size out of bounds refused; an unknown model and a malformed stored place kept; neither of them answered; a place sent over a kept one, and an older tab's save, never a 422; an unsupported card taller than any known kind moved with the rest intact; 24 cards at the old limit still save with places.
 - **`arrange`:** never an overlap nor a column past 12; going back to the start gives the start; random sequences.
 - **Text:** AC-88 to AC-95; the round trip of random trees, those of today's editor included.
 - **Functions:** AC-101 to AC-104; D14.3's units row by row; the property test of D5 with every function; for each state and each function, a hidden or missing figure in the condition, in the chosen side and in the other; SEERRO over each state.
-- **References:** AC-105 to AC-107; circles of 1, 2 and 24 cards, refused on save and survived when stored; a doubling chain refused without expanding; an edit that breaks another card; `uses` over the stored card; a hidden figure two cards away.
+- **References:** AC-105 to AC-107; circles of 1, 2 and 24 cards, refused when introduced; a stored circle, a stored card over the limit and a used card that became `lines`: another card is still saved, and they answer `card_not_usable`; a doubling chain never expanded; an edit that breaks another card; `uses` over the stored card, in both previews; a hidden figure two cards away, in each side of a `cmp` and of an `if`.
 - **History:** AC-100; the month's end equals chart 2's; without `transaction:read`; an entry dated ahead; the number answers while its history is slow.
 
 ### D14.9 Texts that wait for the user
