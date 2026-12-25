@@ -146,6 +146,21 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | No product permission | Você não tem permissão para escolher produtos. | approve |
 | Stored measure, no permission | Você não pode ver este dado agora. | approve |
 
+## Charts
+
+| Where | Text | Source |
+|---|---|---|
+| Kind of card | O que mostrar · Número · Gráfico | "O que mostrar": approve |
+| Which chart | Qual gráfico | approve |
+| Nothing to offer | Não há gráficos para o que você pode ver agora. | spec |
+| Category | Categoria · Escolha a categoria. | spec |
+| Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano | spec |
+| Suggested title | {gráfico} · {conta} · {categoria} por mês | spec |
+| Model | Modelo · Só o número · Número e explicação · Número e comparação · Número e gráfico · Resumido · Gráfico · Gráfico e tabela · Maiores · Barras | spec |
+| Partner that no longer exists | Parceiro removido | approve |
+
+The others are in `charts.md`.
+
 ## The ready-made dashboard
 
 | Where | Text | Source |

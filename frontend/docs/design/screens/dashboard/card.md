@@ -48,11 +48,11 @@ From 1024 px the card has the cells of its place (`home.md`, "The grid") and sho
 | A card this version does not know | the size it has | its title and its sentence |
 
 - **Nothing is cut in silence.** A line appears whole or not at all. When something doesn't fit, or a text is cut by its number of lines, the card shows "Ver tudo" (`Button` `link`, 24 px high, name "Ver tudo: {título}"), which opens a `Dialog` with the title and the whole content; focus returns to the button. If everything came to fit meanwhile, the button is gone and focus goes to the card's title. A screen reader reads the whole content in the card itself.
-- The model is the richest that fits, or the member's choice (`model`) while it fits. The menu to choose is not built yet.
+- The model is the richest that fits, or the member's choice (`model`) while it fits. The page of the card has the choice, "Modelo", when more than one fits its place.
 
 ### Past months (G10)
 
-Not on the page yet. Only for a card whose every figure is the accounts' balance, in R$, when the catalog's `reads` has `month_end`. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
+Only for a card whose every figure is the accounts' balance, never as a percentage, when the catalog's `reads` has `month_end`. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
 
 | Element | Size | Shows, after the filters |
 |---|---|---|
@@ -60,8 +60,10 @@ Not on the page yet. Only for a card whose every figure is the accounts' balance
 | Número e gráfico (`number_chart`) | from 6 × 4 | "Últimos 6 meses" and the columns; "Ver tudo" always, with the table |
 
 - The arrow beside the difference is gray: up or down is in the words, with no color and no judgement. There is no percentage.
-- **Another number of today** in that answer (`value`) than the one on the card: the difference is left out, and the chart leaves out the month in progress ("Últimos 5 meses"). Both would contradict the number. When wired, the page then asks for the history again, once.
-- The note about money dated ahead comes before the difference, so it is not the line that hides behind "Ver tudo".
+- **Another number of today** in that answer (`value`) than the one on the card: the difference is left out, and the chart leaves out the month in progress ("Últimos 5 meses"). Both would contradict the number. The page asks for the history again once for each reading of the numbers, never in a loop. It compares today's number of the two answers, never the point of the current month, so money dated ahead does not make it ask again nor leave the month out.
+- The note about money dated ahead comes before the difference, so it is not the line that hides behind "Ver tudo". It also shows when no month has a value yet.
+- The value may have no unit (a balance divided by a balance): it is written with the card's format. A month with a division by zero says "Divisão por zero.", never "Sem valor".
+- The request goes through the queue of the charts (`charts.md`), after the numbers.
 - The figures are followed through functions and through the cards used. One that is not the balance, or a card used that is gone, means no past months.
 - A wide amount shrinks to its line, down to 0.75rem.
 

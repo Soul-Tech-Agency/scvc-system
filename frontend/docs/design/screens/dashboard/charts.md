@@ -2,7 +2,17 @@
 
 **Not a route.** The body of a chart card on the grid (`card.md` has the frame, the states and "Ver tudo"). **Backlog:** #80 G8 (by month) and G9 (bars). Rules: `docs/product/features/custom-dashboard-grid.md` ("Models by size", AC-97, AC-98), `docs/product/features/custom-dashboard.md` (AC-30 to AC-48) and `docs/adr/0030-custom-dashboard.md` (D13).
 
-The component takes the answer of `POST /dashboard/charts/preview` and the cells of the card. It is not on the page yet.
+The component takes the answer of `POST /dashboard/charts/preview` and the cells of the card.
+
+## On the page
+
+- `GET /dashboard/values` has no charts, so the numbers never wait for them. Each chart is one request, by the card's id.
+- **The queue** (`lib/use-chart-queue.ts`): one at a time, the nearest to the screen first. A second one starts only when the first took more than 3 s and the numbers are not being read; never a third. Only charts on the screen, or at most one row away from it, are asked for. One that leaves before its turn is not asked for; one already asked keeps its answer.
+- Busy: one more try after 2 s by itself, then the card's message and "Tentar de novo", which keeps the message while it tries.
+- "Atualizar" asks again for the charts near the screen. The hour of the panel is the oldest of the answers shown.
+- An answer of a newer version of the panel is not drawn: the panel is read again first.
+- The menu has "Editar" and "Remover", as in a number.
+- With the sizes of today a chart without a place is always "Resumido" or "Maiores". The larger models need a stored place.
 
 ## Models
 
@@ -30,7 +40,7 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 
 ## Bars (G9)
 
-By category and by account; the bars by person come with the slice that names their charts on the server. The answer has at most eight bars, already ranked, with "Outros" and the total summed by the server.
+By category, by account and by person. The answer has at most eight bars, already ranked, with "Outros" and the total summed by the server.
 
 | Model | From | Shows, in this order |
 |---|---|---|
@@ -43,6 +53,7 @@ By category and by account; the bars by person come with the slice that names th
 - A long name shows one line on the grid, and "Ver tudo" shows it whole. A screen reader always reads it whole. Equal names stay separate.
 - A negative value goes to the other side of zero. Zero is a thin line; any other value has at least 6 px.
 - **People's pay.** "Sem os gastos com pessoal…" is above the bars and the total is "Total sem pessoal". An answer that has a bar of pay together with that notice, or in any chart but "Despesas por categoria", is not drawn.
+- **By person:** no name informed is "Sem fornecedor informado", or "Sem cliente informado" in "A receber por cliente". A partner that no longer exists is "Parceiro removido". The rest is "Outros ({n} nomes)".
 - An answer with bars left out of a total is not drawn: no money chart has them.
 
 ## Accessibility
@@ -56,7 +67,10 @@ The table of values is always there for a screen reader, after one sentence abou
 | Resumido, one series | {série} · {mês}, as in "Sobra · dez/26 (em andamento)" |
 | Category whose kind cannot be read | Valor |
 | Nothing in "Caixa previsto por mês" or in a category | Nada neste período. |
-| Account or category gone; no button until the panel of a chart exists | Este registro não existe mais. Edite o card. |
+| Account or category gone | Este registro não existe mais. Edite o card. |
+| Partner that no longer exists | Parceiro removido |
+| Bars without a person | Sem fornecedor informado · Sem cliente informado |
+| The rest of the people | Outros (1 nome) · Outros ({n} nomes) |
 | Account whose name the member cannot see | Conta: nome oculto |
 | Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
 | Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |

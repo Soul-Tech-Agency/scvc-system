@@ -39,7 +39,7 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 Regions:
 
 1. **`PageHeader`**: breadcrumb "Dashboard" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Dashboard" goes to `/painel`.
-2. **Form** (`FieldGroup`): "Título", then "Conta" (`formula-bar.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
+2. **Form** (`FieldGroup`): "Título", then, only in a new card, "O que mostrar" (Número · Gráfico); then the chart's fields ("A chart", below) or "Conta" (`formula-bar.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
 3. **Preview** (`Card` headed "Prévia", sticky at `top-20` from 1024 px): the card of `card.md`, evaluated live; below it the line "Atualizado agora" or the state.
 4. **`FormActions`**: "Cancelar" (`outline`) and "Salvar card" (`default`), sticky on phones; summary text (left): empty, or "Há alterações não salvas" once dirty.
 
@@ -53,7 +53,8 @@ Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain c
 | Conta | `FormulaBar` | see `formula-bar.md` | yes | "=" | the bar's messages | `cards[i].formula` |
 | Tamanho | `RadioGroup` of three, each a bordered label | — | yes | "Pequeno" | — | `cards[i].width` (1, 2, 3) |
 | Formato | `Select` | — | yes | "Automático (pela unidade)" | — | `cards[i].format` (`auto`, `number`, `integer`, `percent`) |
-| (not shown) kind | — | — | — | `number` | — | `cards[i].kind` (S1 has only `number`) |
+| O que mostrar | `RadioGroup` of two | — | yes | "Número"; "Gráfico" for who can read no number | — | `cards[i].kind`; a saved card keeps its kind |
+| Modelo | `Select`, only when the card has a stored place where more than one model fits | — | — | the richest that fits (sent as `null`); not sent when untouched | — | `cards[i].model` |
 | (not shown) id | — | — | — | a new UUID made on opening `/painel/novo`; kept when editing | — | `cards[i].id` |
 
 - **Título.** The help line under the field (`FieldDescription`): "Os títulos dos cards entram na exportação dos dados da companhia." (approve; ADR 0030 D4/D8: the titles are in the export and in the change records). Title control characters and line breaks are refused by the field (not typed).
@@ -61,10 +62,27 @@ Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain c
 - **Tamanho.** Labels with a drawing of the width, each with words: "Pequeno" (hint "1 de 3 colunas"), "Médio" ("2 de 3 colunas"), "Largo" ("a linha toda"). On a phone every card is one column whatever the choice; the hint under the group says "No celular, todos os cards ocupam a linha toda." (approve). A card that already has a place on the grid (`home.md`) does not show this field: its size is the one of its place, and a save keeps it.
 - **Formato.** Options: "Automático (pela unidade)", "Número", "Número inteiro", "Porcentagem". The `FieldDescription` of "Porcentagem": "Mostra 0,25 como 25,00 %. Use em contas que dividem uma coisa por outra da mesma unidade." The "Automático" option is always right for the card's unit; the others are for the member who wants them.
 
+## A chart
+
+| Field | Shown for | Options | API field |
+|---|---|---|---|
+| Qual gráfico | every chart | the charts of the catalog; the saved one stays even when the catalog no longer offers it | `ready.chart` |
+| Categoria | "Uma categoria por mês" | the categories of the catalog; required: "Escolha a categoria." | `ready.options.category_id` |
+| Conta | charts of one account | "Todas as contas" (default) and the accounts | `ready.options.account_id` |
+| Período | charts by month | Últimos 6 meses (default) · Últimos 12 meses | `ready.options.months` |
+| Período | charts of a period | Este mês (default) · Mês passado · Este ano | `ready.options.period` |
+
+- Only the options that the chart takes are sent. No money chart takes a product or a harvest: those fields come with the stock charts.
+- **Suggested title:** the chart's name, "{gráfico} · {conta}" with one account, "{categoria} por mês" with a category. The size starts at "Médio". "Formato" is not shown.
+- Going to "Gráfico" and back keeps the formula typed.
+- **Preview:** the chart itself, whole, by `POST /dashboard/charts/preview`, asked at each choice. The preview of a number has no past months.
+- Without any chart to offer: "Não há gráficos para o que você pode ver agora."
+- A refused option shows the API's message at its field.
+
 ## The preview
 
 - It is the real card (`card.md`) fed by `POST /dashboard/preview` with the unsaved card (`{ card }`). Nothing is stored.
-- **When it runs:** 600 ms after the last change, **only when the card is valid** (every required field of the formula is filled and no client validation message is showing). While the form is not valid the preview shows the muted line "Preencha o que falta para ver o resultado." (no skeleton, no call). The title, size and format change the preview at once, with no call (they are not in the value).
+- **When it runs:** 600 ms after the last change, **only when the card is valid** (every required field of the formula is filled and no client validation message is showing). While the form is not valid, or the text of the formula cannot be read, the preview drops the old value and shows the muted line "Preencha o que falta para ver o resultado." (no skeleton, no call). The title, size and format change the preview at once, with no call (they are not in the value).
 - **While it runs:** the previous preview stays at `opacity-60` with `aria-busy="true"`; the first time, a `Skeleton`. A response that arrives after a newer request was sent is dropped.
 - **Result:** the card's value or its state, with the card's texts (`card.md`): a measure the member cannot read does not reach the editor (the catalog does not offer it), but a **saved** card that lost its permission opens in the editor with the `no_permission` state in the preview and the measure shown as the stored one.
 - **The units warning** appears in the preview card and, in the form, under the formula as an `Alert` `warning` with the same sentence ("Atenção: este card combina unidades diferentes (R$ e sc).", AC-11).
@@ -84,7 +102,7 @@ Phone (360 px): one column in this order: title, "Conta", **Prévia** (a plain c
 
 Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. Esc and "Cancelar" leave without saving; a dirty form asks first (`ConfirmDialog` `simple`: "Descartar as alterações?" / "O que você mudou neste card não será salvo." / "Continuar editando" and "Descartar"). The browser's `beforeunload` guard also applies.
 
-**The draft** is kept in `sessionStorage` per company, card id, and member while the form is dirty, as the step forms do (6.20), so a reload, the "Voltar ao painel" detour, or a conflict does not lose what was typed. It is cleared on a save, on "Descartar", and on sign-out.
+**The draft** is kept in `sessionStorage` per company, card id, and member while the form is dirty, as the step forms do (6.20), so a reload, the "Voltar ao painel" detour, or a conflict does not lose what was typed. A formula given back is read again from its text: if a card in it was renamed since, the bar says so and nothing is saved. It is cleared on a save, on "Descartar", and on sign-out.
 
 ### Errors on save
 
