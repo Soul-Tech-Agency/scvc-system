@@ -291,6 +291,39 @@ async fn a_payroll_title_once_bought_by_card_keeps_the_bill_restricted(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payment_says_to_who_has_no_folha_that_its_documents_are_restricted(pool: PgPool) {
+    let api = api(&pool).await;
+    let docs = docs_of(&api).await;
+    let (bought, bill, paid) = paid_bill(&api).await;
+    const READS: &[&str] = &["title:read", "settlement:read"];
+    let restricted = async |granted: Option<&'static [&'static str]>| {
+        let (status, answer) = api
+            .call(granted, Method::GET, &at("card-bills", &bill), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["data"]["payments"][0]["documents_restricted"].clone()
+    };
+    assert_eq!(restricted(Some(READS)).await, false);
+
+    let title_id: Uuid = bought["title_id"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true WHERE id =
+           (SELECT t.category_id FROM finance.titles t WHERE t.id = $1)",
+    )
+    .bind(title_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(restricted(Some(READS)).await, true);
+    assert_eq!(restricted(None).await, false);
+    docs.attach(form(DocType::Comprovante, &[target(&paid)]), pdf("fatura"))
+        .await;
+    assert_eq!(restricted(Some(READS)).await, true);
+    assert_eq!(restricted(None).await, false);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_views_stay_while_a_bills_payment_has_a_document(pool: PgPool) {
     let api = api(&pool).await;
     let docs = docs_of(&api).await;

@@ -132,11 +132,15 @@ pub struct BillPaymentView {
     pub reversed: bool,
     /// A standing payment without a comprovante or recibo.
     pub missing_receipt: bool,
+    /// Who has no Folha can't see one of its documents, or wouldn't see a new one.
+    pub documents_restricted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BillDetail {
     pub bill: NamedBill,
+    /// It ever had a purchase of a payroll title.
+    pub payroll: bool,
     pub lines: Vec<BillLine>,
     pub payments: Vec<BillPaymentView>,
 }

@@ -85,6 +85,8 @@ pub struct CardBillPaymentData {
     reversed: bool,
     /// "Sem comprovante": a standing payment without a comprovante or recibo
     missing_receipt: bool,
+    /// Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title
+    documents_restricted: bool,
 }
 
 impl From<BillPaymentView> for CardBillPaymentData {
@@ -98,6 +100,7 @@ impl From<BillPaymentView> for CardBillPaymentData {
             account_name: payment.account_name,
             reversed: payment.reversed,
             missing_receipt: payment.missing_receipt,
+            documents_restricted: payment.documents_restricted,
         }
     }
 }

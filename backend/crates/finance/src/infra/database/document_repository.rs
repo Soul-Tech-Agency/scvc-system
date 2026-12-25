@@ -816,6 +816,24 @@ struct TargetRow {
     visible_links: i64,
 }
 
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title (ADR 0053 D5,
+/// as `finance.restricted_documents`).
+macro_rules! bill_has_payroll {
+    ($bill:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
+                     JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = $1
+                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            ")"
+        )
+    };
+}
+pub(super) use bill_has_payroll;
+
 async fn target_rows(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -886,25 +904,18 @@ async fn target_rows(
         .filter_map(|t| t.card_bill_payment_id())
         .collect();
     if !payment_ids.is_empty() {
-        for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id,
-                    EXISTS (SELECT 1 FROM finance.card_installments i
-                            JOIN finance.card_entries e ON e.id = i.entry_id
-                            JOIN finance.transactions x
-                              ON x.id = e.transaction_id AND x.origin = 'settlement'
-                            JOIN finance.settlements s
-                              ON s.id = x.origin_id AND s.company_id = y.company_id
-                            JOIN finance.payroll_titles p
-                              ON p.title_id = s.title_id AND p.company_id = y.company_id
-                            WHERE i.bill_id = y.bill_id) AS payroll,
+        for row in sqlx::query_as::<_, TargetRow>(concat!(
+            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id, ",
+            bill_has_payroll!("y.bill_id"),
+            " AS payroll,
                     y.reversed_at IS NOT NULL AS reversed, false AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.card_bill_payment_id = y.id AND l.unlinked_at IS NULL)
                       AS visible_links
              FROM finance.card_bill_payments y
-             WHERE y.company_id = $1 AND y.id = ANY($2)",
-        )
+             WHERE y.company_id = $1 AND y.id = ANY($2)"
+        ))
         .bind(company_id)
         .bind(&payment_ids)
         .fetch_all(&mut *conn)
@@ -2579,7 +2590,7 @@ fn brief(
     }
 }
 
-async fn restricted_in(
+pub(super) async fn restricted_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_ids: &[Uuid],

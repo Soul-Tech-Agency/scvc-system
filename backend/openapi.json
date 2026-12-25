@@ -72994,7 +72994,8 @@
           "account_id",
           "account_name",
           "reversed",
-          "missing_receipt"
+          "missing_receipt",
+          "documents_restricted"
         ],
         "properties": {
           "account_id": {
@@ -73009,6 +73010,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Without the interest"
+          },
+          "documents_restricted": {
+            "type": "boolean",
+            "description": "Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title"
           },
           "id": {
             "type": "string",

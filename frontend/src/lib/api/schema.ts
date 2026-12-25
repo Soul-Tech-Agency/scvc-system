@@ -7790,6 +7790,8 @@ export interface components {
              * @description Without the interest
              */
             amount: number;
+            /** @description Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title */
+            documents_restricted: boolean;
             /** Format: uuid */
             id: string;
             /**

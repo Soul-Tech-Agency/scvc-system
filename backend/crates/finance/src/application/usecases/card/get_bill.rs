@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::BillDetail;
 use crate::application::usecases::Repositories;
+use crate::application::usecases::document::sees_payroll;
 
 pub struct GetCardBillRequest {
     pub id: Uuid,
@@ -28,13 +29,18 @@ impl GetCardBillUseCase {
     ) -> Result<GetCardBillResponse, UseCaseError> {
         actor.require("title:read")?;
 
-        let data = self
+        let mut data = self
             .repositories
             .credit_cards
             .bill(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("card_bill"))?;
 
+        if sees_payroll(actor) {
+            for payment in &mut data.payments {
+                payment.documents_restricted = false;
+            }
+        }
         Ok(GetCardBillResponse { data })
     }
 }

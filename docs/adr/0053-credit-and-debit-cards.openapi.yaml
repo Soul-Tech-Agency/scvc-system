@@ -345,7 +345,7 @@ components:
         reversed: { type: boolean }
     BillPayment:
       type: object
-      required: [id, amount, interest, paid_on, account_id, account_name, reversed]
+      required: [id, amount, interest, paid_on, account_id, account_name, reversed, missing_receipt, documents_restricted]
       properties:
         id: { type: string, format: uuid }
         amount: { $ref: '#/components/schemas/Money' }
@@ -354,6 +354,8 @@ components:
         account_id: { type: string, format: uuid }
         account_name: { type: string }
         reversed: { type: boolean }
+        missing_receipt: { type: boolean, description: "a standing payment without a comprovante or recibo" }
+        documents_restricted: { type: boolean, description: "documents exist that this member may not see, or a new one would be restricted for them" }
     BillDetailBody:
       type: object
       required: [data]

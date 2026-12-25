@@ -127,7 +127,7 @@ async fn ac_17_a_bill_is_paid_in_parts_with_interest_apart(pool: PgPool) {
         json!({
             "id": part["id"], "amount": 40_000, "interest": 0, "paid_on": "2026-02-04",
             "account_id": bank["id"], "account_name": "Banco Exemplo", "reversed": false,
-            "missing_receipt": true
+            "missing_receipt": true, "documents_restricted": false
         })
     );
     assert_eq!(rest["interest"], 2_000);

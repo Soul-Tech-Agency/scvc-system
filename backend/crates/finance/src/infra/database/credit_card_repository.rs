@@ -6,6 +6,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::document_repository::{bill_has_payroll, restricted_in};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -408,6 +409,7 @@ impl From<PaymentRow> for BillPaymentView {
             account_name: row.account_name,
             reversed: row.reversed,
             missing_receipt: row.missing_receipt,
+            documents_restricted: false,
         }
     }
 }
@@ -761,7 +763,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         .into_iter()
         .map(|row| row.into_line().map(|(line, _)| line))
         .collect::<Result<_, _>>()?;
-        let payments = sqlx::query_as::<_, PaymentRow>(
+        let mut payments = sqlx::query_as::<_, PaymentRow>(
             "SELECT p.id, p.amount, COALESCE(j.amount, 0) AS interest, p.paid_on,
                     a.id AS account_id, a.name AS account_name,
                     p.reversed_at IS NOT NULL AS reversed,
@@ -783,8 +785,33 @@ impl CreditCardRepository for PgCreditCardRepository {
         .await?
         .into_iter()
         .map(BillPaymentView::from)
-        .collect();
+        .collect::<Vec<_>>();
+        let payroll: bool = sqlx::query_scalar(concat!("SELECT ", bill_has_payroll!("$2")))
+            .bind(company_id)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let linked: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT p.id, l.document_id FROM finance.card_bill_payments p
+             JOIN finance.document_links l
+               ON l.card_bill_payment_id = p.id AND l.unlinked_at IS NULL
+             JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+             WHERE p.company_id = $1 AND p.bill_id = $2",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let documents: Vec<Uuid> = linked.iter().map(|(_, document)| *document).collect();
+        let restricted = restricted_in(&mut tx, company_id, &documents).await?;
+        for payment in &mut payments {
+            payment.documents_restricted = payroll
+                || linked
+                    .iter()
+                    .any(|(id, document)| *id == payment.id && restricted.contains(document));
+        }
         Ok(Some(BillDetail {
+            payroll,
             bill: NamedBill {
                 figures: bill,
                 card_name,
