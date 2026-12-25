@@ -9112,7 +9112,7 @@ export interface components {
             required: boolean;
         };
         /** @enum {string} */
-        DashboardChartOptionNameData: "months" | "period" | "account_id" | "category_id" | "product_id" | "harvest";
+        DashboardChartOptionNameData: "months" | "period" | "account_id" | "category_id" | "product_id" | "harvest" | "crop";
         /**
          * @description Only what the chart takes. The catalog says which are required; without `account_id` the chart is
          *     of every account, and without an optional `harvest` of every harvest and of none.
