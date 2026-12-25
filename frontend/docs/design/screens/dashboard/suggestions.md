@@ -1,38 +1,34 @@
-# "Começar com sugestões"
+# The ready-made dashboard
 
-**Not a route.** An action of the empty state of "Meu painel" (`home.md`). **Users:** any member with an empty dashboard in the active company (a new member, or after "Limpar painel"). **Backlog:** #80 S1 (AC-2, AC-3).
+**Not a route.** How a dashboard with no card fills itself when the page opens (`home.md`). **Users:** any member who may read some figure and has no card in the active company. **Backlog:** #80, slice G1 (AC-62 to AC-68).
 
-Rules: `custom-dashboard.md` AC-2 (the list, the expansion, the 24-card stop, "none is added as an empty card"), ADR 0030 D6 (`POST /dashboard/suggestions`, the expansion table, `meta.truncated`).
-
-## Purpose
-
-A new member gets a useful panel in one click, without building from zero (US-3). The member decides nothing before the click and changes everything after it: the cards are ordinary cards.
+Rules: `custom-dashboard-grid.md` AC-62 to AC-68; `custom-dashboard.md` AC-2 (the list, the expansion, the 24-card stop, "none is added as an empty card"); ADR 0030 D6 (`POST /dashboard/suggestions`, `meta.truncated`).
 
 ## The flow
 
 ```mermaid
 flowchart TD
-  A[Empty state of Meu painel] --> B[Começar com sugestões]
-  B --> C[POST /dashboard/suggestions with version]
-  C -- 200, cards > 0 --> D[Toast: n cards adicionados]
-  D --> E{meta.truncated?}
-  E -- yes --> F[Alert info: Nem todas as sugestões couberam]
-  E -- no --> G[Grid with the new cards; values are read]
-  F --> G
-  C -- 200, cards = 0 --> H[Alert info: Não há sugestões para o que você pode ver agora]
-  C -- 409 dashboard_not_empty --> I[Reload layout; the cards that exist are shown; toast: Seu painel já tem cards]
-  C -- 409 conflict --> J[AlertDialog of the conflict, home.md]
-  C -- 5xx --> K[Toast: Não foi possível montar o painel. Tente de novo.]
+  A[The page opens and GET /dashboard answers] --> B{Any card, known or not?}
+  B -- yes --> G[Grid; nothing is written]
+  B -- no --> P{May read some figure?}
+  P -- no --> N[No permission; nothing is written]
+  P -- yes --> C[POST /dashboard/suggestions with version]
+  C -- 200, cards > 0 --> G2[Grid with the new cards; values are read]
+  C -- 200, cards = 0 --> H[Ainda não há números para mostrar]
+  C -- 409 --> I[Read the layout again]
+  I -- cards --> G2
+  I -- none --> K[Não foi possível montar o seu dashboard]
+  C -- error --> K
+  K -- Tentar de novo --> C
 ```
 
-1. **Before the click**: the empty state of `home.md`, with the line "As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois." The member sees no list of what will be added (the API reads "has a value today" at the call, so a list before the click could be wrong).
-2. **The click**: "Começar com sugestões" shows `Spinner` + "Montando seu painel…", both buttons `disabled`, `aria-busy` on the empty state. One call: `POST /dashboard/suggestions` with `{ version }` (the layout's version, 0 for a member who never saved).
-3. **Success with cards**: the empty state is replaced by the grid; the values are read at once (`GET /dashboard/values`); a toast says "{n} cards adicionados." (singular: "1 card adicionado."); focus goes to the first card's title. The member's panel is saved (it is a write; one change record, `dashboard.dashboard.suggest`).
-4. **`meta.truncated: true`**: an `Alert` `info` at the top of "Meu painel" (`role="status"`, dismissible with "Entendi"): **"Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros."** It stays until dismissed or until the page is reloaded (it is not stored). The toast and the alert both appear; the toast carries the count, the alert the instruction.
-5. **Success with no card** (`data.cards` empty): the state stays and an `Alert` `info` says **"Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel."**
-6. **409 `dashboard_not_empty`**: another tab or device filled the panel meanwhile. The page reads the layout and values again, shows the cards, and a toast says "Seu painel já tem cards." (info toast, 6.8).
-7. **409 `conflict`**: the conflict `AlertDialog` of `home.md`.
-8. **Errors 5xx / network**: toast "Não foi possível montar o painel. Tente de novo." (stays until dismissed); the empty state stays.
+1. **One attempt per opening**, only after a fresh read of the layout that succeeded. React's double effects and coming back to the page while the call runs share the same call.
+2. **Two tabs:** the server accepts one; the other gets a 409 (`dashboard_not_empty` or `conflict`), reads the layout and shows the same cards, with no dialog and no toast.
+3. **The company** of the call is the one of the page that started it, even when the member switches while it runs.
+4. **Leaving halfway:** the call ends on the server; the next opening finds the cards.
+5. **No toast and no focus change**: the member asked for nothing. The polite status says "Montando seu dashboard…" and then "Painel atualizado às 14:32.".
+6. **`meta.truncated: true`**: an `Alert` `info` at the top of the cards (`role="status"`, dismissible with "Entendi"): **"Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros."** It is not stored.
+7. The cards are ordinary cards of the member: nothing is added or changed by itself afterwards, not even when a permission arrives later.
 
 ## What is added (for the member and for the tests)
 
@@ -52,26 +48,6 @@ The server decides (ADR 0030 D6); the screen does not filter or reorder. The mem
 
 A farm gets cards 1 to 5 and 9 (no 6, 7, 8). No suggestion becomes an empty card. A title over 60 characters is cut at 60 with "…" by the server. A card added by the suggestions may later read zero, or "Nenhuma safra em andamento" (`card.md`), like any card.
 
-## States
-
-| State | What the member sees |
-|---|---|
-| Idle | the empty state, "Começar com sugestões" as the primary button |
-| Pending | the button's `Spinner` and "Montando seu painel…" |
-| Done | the grid, the toast, the alert when truncated |
-| Nothing to suggest | the `Alert` above; "Adicionar card" is the way on |
-| Not available | the action **does not exist** when the panel has a card; it is not a menu item and not a disabled button |
-
-## Components
-
-`Empty`, `Button`, `Alert` (dismissible: an `AlertDescription` plus a `Button` `ghost` `sm` "Entendi"), `sonner`, `AlertDialog` (the shared conflict dialog of `home.md`). Feature-local: `SuggestionsButton`, `TruncatedNotice`.
-
-## Responsive and accessibility
-
-- Phone: the two buttons stacked at 44 px, the suggestions first; the alert's "Entendi" at 44 px.
-- The pending state is announced: the empty state has `aria-busy="true"` and a polite status says "Montando seu painel…"; on success a polite status says the count; focus moves to the first card's title so the member lands on the result.
-- The truncation notice is `role="status"` (it is information after an action that worked, not an error), with an icon and words.
-
 ## Acceptance criteria covered
 
-AC-2 (the action, the list in order by what the member reads and the company uses, no empty card, the 24 stop and the notice, offered only while empty), AC-3 (a new member of a company starts empty; no copy from another company), AC-17 (a farm never gets 6, 7, 8).
+AC-62 (fills itself), AC-63 (nothing is written for who has cards), AC-64 (two tabs), AC-65 (failure), AC-67 (nothing has a value yet), AC-68 (starting over, `home.md`), AC-3 (no copy from another company), AC-17 (a farm never gets 6, 7, 8).

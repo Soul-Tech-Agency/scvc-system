@@ -1,4 +1,4 @@
-# A card of "Meu painel"
+# A card of the dashboard
 
 **Not a route.** The unit of the grid in `home.md`, also shown as the **preview** in `card-editor.md` (the same component, so what the member sees while building is what the home shows). **Users:** any member. **Backlog:** #80 S1 (AC-4 to AC-8b, AC-11, AC-12, AC-14, AC-16).
 

@@ -6,23 +6,21 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 
 | Where | Text | Source |
 |---|---|---|
-| Menu entry | Resumo | system |
-| `h1` | Resumo | system |
+| Menu entry | Dashboard | approve |
+| `h1` | Dashboard | approve |
 | Section | Avisos | spec (rename of "Precisa de atenção") |
-| Section | Meu painel | spec |
+| Section | Cards · Cards · Organizando | approve |
 | Loading · loading again | Carregando o painel… · Recarregando… | user, 2026-12-24 |
 | Count | 5 de 24 cards | approve |
 | Refresh time | Atualizado às 14:32 | system / spec |
 | Button | Atualizar · pending: Atualizando… | system |
 | Button | Adicionar card | spec |
 | ⋯ menu name | Mais ações do painel | approve |
-| Menu items | Organizar cards · Limpar painel | approve |
+| Menu items | Organizar cards · Voltar ao dashboard pronto | approve |
 | At the limit | O painel tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
-| Empty title | Seu painel está vazio | approve |
-| Empty sentence | Monte seu painel com os números que você acompanha. | spec |
-| Empty buttons | Começar com sugestões · Adicionar card | spec |
-| Empty help | As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois. | approve |
-| No data to read: title | Você ainda não pode ver dados no painel | approve |
+| After the last card left | Na próxima vez que você abrir, o dashboard pronto volta. · Se preferir, volte a ele agora ou adicione um card. | approve |
+| Buttons there | Voltar ao dashboard pronto · Adicionar card | approve |
+| No data to read: title | Você ainda não pode ver dados no dashboard. | approve |
 | No data to read: text | Peça a um dono da companhia para liberar o acesso. | system (6.7) |
 | Layout failed | Não foi possível carregar o seu painel. | approve |
 | Catalog failed | Não foi possível carregar os dados do painel. | approve |
@@ -35,10 +33,13 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Card menu items | Editar · Remover | approve |
 | Remove dialog title | Remover o card {título}? | system pattern |
 | Remove dialog body | Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. | approve |
 | Remove toast | Card removido. | system pattern |
-| Clear dialog title | Limpar o painel? | approve |
-| Clear dialog body | Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | approve |
-| Clear button · pending · toast | Limpar painel · Limpando… · Painel limpo. | approve |
+| Start over: dialog title | Voltar ao dashboard pronto? | approve |
+| Start over: dialog body | Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. | approve |
+| Start over: nothing to suggest · failed (toasts) | Ainda não há números para o dashboard pronto. Seus cards continuam aqui. · Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui. | approve |
+| Start over: failed, and the cards could not be read (toast) | Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards. | approve |
+| Start over: button · pending | Voltar ao dashboard pronto · Montando seu dashboard… | approve |
 | Organize help | Use Subir e Descer para mudar a ordem. | approve |
 | Organize buttons | Salvar ordem · Cancelar | approve |
 | Organize order buttons | Subir o card {título} · Descer o card {título} | system pattern (6.21) |
@@ -152,18 +153,16 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Incomplete | Fórmula incompleta: falta um número depois de ×. · Fórmula incompleta: o grupo está vazio. | spec (shape) / approve |
 | Limits | A conta tem números demais. O máximo é 12. · A conta tem grupos demais dentro de grupos. O máximo é 5 níveis. · Não dá para somar mais de 8 números de uma vez. Use um grupo. | approve (the API's example "A conta tem números demais." is provisional) |
 
-## The suggestions
+## The ready-made dashboard
 
 | Where | Text | Source |
 |---|---|---|
-| Pending | Montando seu painel… | approve |
-| Done (toast) | {n} cards adicionados. · 1 card adicionado. | approve |
+| Filling | Montando seu dashboard… | approve |
 | Not all fit | Nem todas as sugestões couberam: o painel aceita até 24 cards. Remova alguns cards para adicionar outros. | approve (the notice the spec leaves to the designer) |
 | Dismiss | Entendi | approve |
-| Nothing | Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel. | approve |
-| Not empty (toast) | Seu painel já tem cards. | approve |
-| Failed (toast) | Não foi possível montar o painel. Tente de novo. | approve |
+| Nothing has a value yet | Ainda não há números para mostrar. · Eles aparecem quando a companhia tiver registros. | approve |
+| Failed | Não foi possível montar o seu dashboard. · Tentar de novo | approve |
 
 ## Texts the user gave (do not change)
 
-"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O painel tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · "Meu painel" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).
+"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O painel tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).

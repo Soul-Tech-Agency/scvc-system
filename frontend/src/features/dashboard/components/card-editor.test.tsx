@@ -617,7 +617,7 @@ describe("before the form", () => {
   it("sends back a member who may read nothing", async () => {
     fakeDashboard().catalog = aCatalog({ metrics: [] });
     open();
-    expect(await screen.findByText("Você ainda não pode ver dados no painel")).toBeInTheDocument();
+    expect(await screen.findByText("Você ainda não pode ver dados no dashboard.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao painel" })).toBeInTheDocument();
   });
 

@@ -119,7 +119,7 @@ test.describe("Addresses of the removed screens", () => {
       await page.goto("/secagem/turnos");
       await waitForHydration(page);
 
-      await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     });
   }
 });
