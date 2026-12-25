@@ -203,7 +203,7 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
                 <Button
                   type="button"
                   variant="outline"
-                  className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+                  className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
                   onClick={() => setConfirming(true)}
                 >
                   {EMPLOYEE_PAYMENT_TEXTS.cancel}
