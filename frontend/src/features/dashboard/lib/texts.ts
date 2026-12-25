@@ -346,6 +346,7 @@ export const HISTORY = {
   more: (month: string) => `a mais que no fim de ${month}`,
   less: (month: string) => `a menos que no fim de ${month}`,
   same: (month: string) => `Igual ao fim de ${month}`,
+  corrected: "Os meses passados já contam as correções feitas até hoje.",
   datedAhead: "O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês.",
 };
 

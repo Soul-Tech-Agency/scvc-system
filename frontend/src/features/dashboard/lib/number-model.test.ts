@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import type { Card, Formula, LayoutCard } from "../api/types";
+import type { Card, Formula, LayoutCard, MetricLeaf } from "../api/types";
 import { aChartCard, aHistory, catalogWithPast, months } from "../test/chart-factories";
-import { aCard, aCatalog, anUnsupportedCard, BALANCE, cardId, RECEIVABLE } from "../test/dashboard-factories";
+import { aCard, aCatalog, anUnsupportedCard, BALANCE, cardId, IDS, RECEIVABLE } from "../test/dashboard-factories";
 import { isKnownHistory } from "./known-chart";
 import { hasPastValues, numberModel } from "./number-model";
 
 const uses = (position: number): Formula => ({ card: cardId(position) });
+const LOUSA: Formula = { metric: "finance.board_price", params: { product_id: IDS.soy } };
+const stock = (params: MetricLeaf["params"]): Formula => ({
+  metric: "inventory.stock",
+  params: { product_id: IDS.soy, owner: "company", ...params },
+});
 const offered = (formula: Formula, change: Partial<Card> = {}, cards: LayoutCard[] = []) =>
   hasPastValues(aCard(1, { formula, ...change }), catalogWithPast(), cards);
 
@@ -16,6 +21,11 @@ describe("a number with past months", () => {
     ["a sum with a fixed number", { op: "add", args: [BALANCE, { const: "10" }] }],
     ["a function", { fn: "max", args: [BALANCE, { const: "0" }] }],
     ["a condition", { fn: "if", args: [{ cmp: "gt", args: [BALANCE, { const: "0" }] }, BALANCE, { const: "0" }] }],
+    ["the lousa", LOUSA],
+    ["the stock of a harvest", stock({ harvest: IDS.soyPast })],
+    ["the stock of the harvest in progress of a type", stock({ season: "first" })],
+    ["the stock of a product without harvests", stock({ product_id: IDS.diesel })],
+    ["the stock at the lousa", { op: "mul", args: [stock({ season: "first" }), LOUSA] }],
   ])("is offered for %s", (_, formula) => {
     expect(offered(formula)).toBe(true);
   });
@@ -25,6 +35,9 @@ describe("a number with past months", () => {
     ["a total of today in a function", { fn: "sum", args: [BALANCE, RECEIVABLE] }],
     ["a total of today in a condition", { fn: "if", args: [{ cmp: "gt", args: [RECEIVABLE, BALANCE] }, BALANCE, BALANCE] }],
     ["only a fixed number", { const: "10" }],
+    ["the stock of third parties", stock({ harvest: IDS.soyPast, owner: "third_parties" })],
+    ["a stock with a value for each harvest", stock({})],
+    ["the same, by name", stock({ harvest: "current" })],
   ])("is not offered for %s", (_, formula) => {
     expect(offered(formula)).toBe(false);
   });
@@ -33,6 +46,15 @@ describe("a number with past months", () => {
     expect(offered(BALANCE, { format: "integer" })).toBe(true);
     expect(offered(BALANCE, { format: "percent" })).toBe(false);
     expect(hasPastValues(aCard(1), aCatalog())).toBe(false);
+    const past = catalogWithPast();
+    const hidden = (id: string) => ({
+      ...past,
+      metrics: past.metrics.map((metric) => (metric.id === id ? { ...metric, reads: ["now" as const] } : metric)),
+    });
+    const both = aCard(1, { formula: { op: "div", args: [BALANCE, LOUSA] } });
+    expect(hasPastValues(both, past)).toBe(true);
+    expect(hasPastValues(both, hidden("finance.board_price"))).toBe(false);
+    expect(hasPastValues(both, hidden("finance.account_balance"))).toBe(false);
   });
 
   it("follows the cards used, one inside the other", () => {
@@ -63,12 +85,15 @@ describe("the answer with the past months", () => {
   it("is read", () => {
     expect(isKnownHistory(answer)).toBe(true);
     expect(isKnownHistory({ ...answer, comparison: null })).toBe(true);
-    expect(isKnownHistory({ ...answer, unit: "none" })).toBe(true);
+    for (const unit of ["none", "sc", "product_unit", "brl_per_sc"] as const) {
+      expect(isKnownHistory({ ...answer, unit })).toBe(true);
+    }
     expect(isKnownHistory(aHistory("1.0000", null, { reason: "division_by_zero" }))).toBe(true);
   });
 
   it.each<[string, object]>([
-    ["another unit", { unit: "sc" }],
+    ["an unknown unit", { unit: "bushel" }],
+    ["no unit", { unit: null }],
     ["no value of today", { value: null }],
     ["no chart", { chart: null }],
     ["another value of last month", { comparison: { ...comparison, value: "60000.01" } }],

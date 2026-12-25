@@ -632,6 +632,47 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(hundredths.reduce((sum, one) => sum + one, 0)).toBe(6_500);
   });
 
+  test("compares the own stock and the lousa with last month, and draws their months", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const session = await ownerWithAccount(page);
+    const { productId: product_id, harvestId: harvest } = await withSoy(session);
+    const lastMonth = new Date(`${today().slice(0, 8)}01T12:00:00Z`);
+    lastMonth.setUTCDate(0);
+    const before = lastMonth.toISOString();
+    const enters = (sacks: number, occurred_at?: string) =>
+      created(session, "/movements", {
+        kind: "entry",
+        occurred_at,
+        lines: [{ product_id, harvest_id: harvest, quantity: sacks * 60_000 }],
+      });
+    await enters(900, before);
+    await enters(100);
+    await created(session, "/board-prices", { product_id, price_per_sack: 11_500, effective_at: before });
+    await created(session, "/board-prices", { product_id, price_per_sack: 11_800 });
+    const stock: Formula = { metric: "inventory.stock", params: { product_id, harvest, owner: "company" } };
+    const lousa: Formula = { metric: "finance.board_price", params: { product_id } };
+    const small = (x: number) => ({ grid: { x, y: 0, w: 4, h: 3 } });
+    const large = (x: number) => ({ grid: { x, y: 3, w: 6, h: 4 } });
+    await store(session, [
+      { ...card("Estoque", stock), ...small(0) },
+      { ...card("Lousa", lousa), ...small(4) },
+      { ...card("Estoque por mês", stock), ...large(0) },
+      { ...card("Estoque pela lousa", { op: "mul", args: [stock, lousa] }), ...large(6) },
+    ]);
+
+    await open(page, "/painel");
+    const region = (title: string) => page.getByRole("region", { name: title, exact: true });
+    await expect(region("Estoque")).toContainText("100,00 sc a mais que no fim de");
+    await expect(region("Estoque")).toContainText("900,00 sc");
+    await expect(region("Lousa")).toContainText("R$ 3,00/sc a mais que no fim de");
+    await expect(thisMonth(await drawnChart(page, "Estoque por mês"))).toContainText("1.000,00 sc");
+    await expect(thisMonth(await drawnChart(page, "Estoque pela lousa"))).toContainText("R$ 118.000,00");
+    await expect(region("Estoque pela lousa").getByRole("row").filter({ hasText: "R$ 103.500,00" })).toHaveCount(1);
+    await page.getByRole("button", { name: "Ver tudo: Estoque pela lousa" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Os meses passados já contam as correções feitas até hoje.");
+  });
+
   test("draws the fields with the figures of the harvest comparison", async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
