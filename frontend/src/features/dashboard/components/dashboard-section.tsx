@@ -26,6 +26,7 @@ import {
   useSaveDashboard,
 } from "../api/dashboard";
 import type { Dashboard, LayoutCard } from "../api/types";
+import { chartRequests, needsNames } from "../lib/chart-requests";
 import { needsCatalog } from "../lib/filter-words";
 import { cardTitleId, takeCardFocus } from "../lib/focus-card";
 import { cardsInPlace } from "../lib/grid/placed-cards";
@@ -43,6 +44,7 @@ import {
   RESTORE,
   RETRY,
 } from "../lib/texts";
+import { useChartQueue } from "../lib/use-chart-queue";
 import { focusElement, useNextFocus, type FindTarget } from "../lib/use-next-focus";
 import { ConflictDialog } from "./conflict-dialog";
 import { DashboardGrid, DashboardGridSkeleton } from "./dashboard-grid";
@@ -69,7 +71,9 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const cards = placed.map(({ card }) => card);
   const hasCards = cards.length > 0;
   const values = useDashboardValues(hasCards);
-  const wantsNames = cards.some((card) => {
+  const wantsNames = placed.some((item) => {
+    const { card } = item;
+    if (needsNames(item, cards)) return true;
     const value = values.data?.cards.find((item) => item.id === card.id);
     return isKnownCard(card) && (!value || isKnownValue(value)) && needsCatalog(card, value);
   });
@@ -111,22 +115,33 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     if (cardId) focusNext(() => document.getElementById(cardTitleId(cardId)));
   }, [focusNext]);
 
-  const { refetch: refetchLayout } = layout;
-  const isBehind =
-    values.data !== undefined && layout.data !== undefined && values.data.version > layout.data.version;
-  useEffect(() => {
-    if (isBehind) void refetchLayout();
-  }, [isBehind, refetchLayout]);
-
   const reload = async () => {
     const current = await cache.reloadLayout();
     if (current.cards.length > 0) void values.refetch();
     else setFillFrom(null);
   };
+  const reloadGone = () => void reload().catch(() => notify.error(LAYOUT_FAILED));
+
+  const layoutVersion = layout.data?.version ?? 0;
+  const charts = useChartQueue(organizing ? [] : chartRequests(placed, values.data, catalog.data), {
+    values: values.data,
+    isReadingValues: values.isFetching,
+    layoutVersion,
+    onGone: reloadGone,
+  });
+  const evaluatedAt = [values.data?.evaluated_at ?? "", ...charts.evaluatedAt].filter(Boolean).sort().at(0) ?? null;
+
+  const { refetch: refetchLayout } = layout;
+  const isBehind =
+    layout.data !== undefined && (charts.isBehind || (values.data !== undefined && values.data.version > layoutVersion));
+  useEffect(() => {
+    if (isBehind) void refetchLayout();
+  }, [isBehind, refetchLayout]);
 
   const refresh = async () => {
     setRefreshing(true);
     setKeepsOld(true);
+    charts.askAgain();
     const result = await values.refetch();
     setRefreshing(false);
     if (result.isError && !isHandledByTheShell(result.error)) notify.error(PANEL.refreshFailed);
@@ -285,7 +300,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       <>
         <DashboardToolbar
           count={cards.length}
-          evaluatedAt={values.data?.evaluated_at ?? null}
+          evaluatedAt={evaluatedAt}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
           onOrganize={
@@ -322,7 +337,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           catalog={catalog.data}
           fetching={values.isFetching}
           failed={valuesFailed}
-          onGone={() => void reload().catch(() => notify.error(LAYOUT_FAILED))}
+          chartOf={charts.readOf}
+          onGone={reloadGone}
           onRemove={(card) => setRemoving({ card, cards, open: true })}
         />
       </>

@@ -222,13 +222,13 @@ export function DashboardCard({
       place={place}
       action={action()}
       details={
-        chart && !chart.empty
+        chart && !chart.empty && shown
           ? {
               always: true,
               content: (
                 <>
                   {today}
-                  <WholeHistory card={card} chart={chart} />
+                  <WholeHistory card={card} value={shown} chart={chart} />
                 </>
               ),
             }

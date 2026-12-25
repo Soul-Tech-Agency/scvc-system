@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { TooLargeValue } from "@/components/shared/too-large-value";
 import { cn } from "@/lib/utils";
 
-import type { ChartCard, ChartData, ChartNames } from "../api/chart-types";
+import type { ChartCard, ChartData, ChartNames, FigureStyle } from "../api/chart-types";
+import { MONEY } from "../lib/chart-scale";
 import { noteTexts } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import { CARD, CHART_NOTES } from "../lib/texts";
@@ -29,14 +30,14 @@ export function ChartNotes({ card, chart, names }: Drawn<ChartData>) {
   return noteTexts({ ...chart, notes }, card, names).map((note) => <ChartLine key={note}>{note}</ChartLine>);
 }
 
-export function ChartMoney({ value }: { value: string }) {
-  const figure = formatFigure(value, "brl", "auto");
+export function ChartFigure({ value, figure: { unit, format } = MONEY }: { value: string; figure?: FigureStyle }) {
+  const figure = formatFigure(value, unit, format);
   if (figure.isTooLarge) return <TooLargeValue explanation={CARD.exactValue(figure.text)} />;
-  const [, digits] = figure.text.split("\u00a0");
+  const digits = Math.max(...figure.text.split("\u00a0").map((part) => part.length));
   return (
     <span
-      className={cn("wrap-normal", figure.negative && "text-destructive")}
-      style={{ fontSize: `max(${SMALLEST_TEXT}rem, min(1em, calc(100cqi / ${(digits.length * CHARACTER_WIDTH).toFixed(2)})))` }}
+      className={cn("wrap-normal", figure.negative && figure.money && "text-destructive")}
+      style={{ fontSize: `max(${SMALLEST_TEXT}rem, min(1em, calc(100cqi / ${(digits * CHARACTER_WIDTH).toFixed(2)})))` }}
     >
       {figure.text.replace("\u00a0", " ")}
     </span>

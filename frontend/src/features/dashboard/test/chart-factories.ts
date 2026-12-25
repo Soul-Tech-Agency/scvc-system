@@ -6,6 +6,7 @@ import type {
   ChartColumn,
   ChartData,
   ChartId,
+  ChartPoint,
   ChartValue,
   ColumnsChart,
   ColumnsChartId,
@@ -175,10 +176,56 @@ export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
     ],
     { total: { kind: "all", value: "165331.00" } },
   ),
+  paid_by_supplier: barsChart(
+    [
+      ["Posto Modelo", "38400.00"],
+      [{ code: "no_partner" }, "12150.40"],
+      [{ code: "removed_partner" }, "4300.00"],
+    ],
+    {
+      rest: { count: 2, value: "1900.00" },
+      total: { kind: "without_personnel", value: "56750.40" },
+      period: DECEMBER,
+      notes: ["payroll_left_out", "grain_and_withheld_left_out", "offsets_included"],
+    },
+  ),
+  receivable_by_client: barsChart(
+    [
+      ["Comprador Exemplo", "96210.00"],
+      [{ code: "no_partner" }, "8400.00"],
+    ],
+    { total: { kind: "all", value: "104610.00" } },
+  ),
+  payable_by_supplier: barsChart(
+    [
+      ["Oficina Modelo", "18200.00"],
+      [{ code: "no_partner" }, "2100.00"],
+    ],
+    { total: { kind: "without_personnel", value: "20300.00" }, notes: ["payroll_left_out"] },
+  ),
+  payable_by_category: barsChart(
+    [
+      ["Fretes", "14900.00"],
+      ["Energia elétrica", "5400.00"],
+    ],
+    { total: { kind: "without_personnel", value: "20300.00" }, notes: ["payroll_left_out"] },
+  ),
 };
 
 export function aChartValue(chart: ChartData | null, change: Partial<ChartValue> = {}): ChartValue {
-  return { ...aValue({ value: null }), chart, ...change };
+  return { ...aValue({ value: null }), chart, comparison: null, ...change };
+}
+
+export const FUEL = "00000000-0000-4000-8000-0000000000f1";
+
+export function catalogWithCharts(change: Partial<Catalog> = {}): Catalog {
+  const charts = Object.entries(CHART_DEFINITIONS).map(([id, { shape }]) => ({
+    id: id as ChartId,
+    shape,
+    options: [],
+    customizable: false,
+  }));
+  return aCatalog({ charts, categories: [{ id: FUEL, name: "Óleo diesel", kind: "expense" }], ...change });
 }
 
 export function catalogWithPast(): Catalog {
@@ -193,7 +240,7 @@ export function aHistory(
     difference = "0.00",
     reason = "no_account",
     notes = [],
-  }: { difference?: string; reason?: "no_account" | "too_large"; notes?: ColumnsChart["notes"] } = {},
+  }: { difference?: string; reason?: NonNullable<ChartPoint["reason"]>; notes?: ColumnsChart["notes"] } = {},
 ): NumberHistory {
   const chart = columnsChart(HALF_YEAR, [["value", [null, "39240.40", "-24489.85", "0.00", past, value]]], { notes });
   if (past === null) chart.series[0].points[4] = { value: null, reason };

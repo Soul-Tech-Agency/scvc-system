@@ -13,7 +13,6 @@ import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/ren
 import { dashboardKeys } from "../api/keys";
 import type { LayoutCard } from "../api/types";
 import { requestCardFocus } from "../lib/focus-card";
-import { aChartCard } from "../test/chart-factories";
 import {
   aCard,
   anUnsupportedCard,
@@ -768,7 +767,6 @@ describe("a card of a newer version", () => {
 
   it.each<[string, object]>([
     ["of an unknown kind", { kind: "chart", series: [{ label: "Soja" }] }],
-    ["with a chart", { ...aChartCard("money_in_and_out"), id: cardId(2), title: "Novo", formula: undefined, format: undefined }],
     ["with a function it does not know", { formula: { fn: "median", args: [BALANCE, RECEIVABLE] } }],
     ["without a formula", { formula: undefined }],
     ["with an unknown form", { formula: { op: "add" } }],

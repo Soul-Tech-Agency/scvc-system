@@ -9,7 +9,7 @@ import { barName, chartSentence, periodText, restName } from "../lib/chart-text"
 import { formatFigure } from "../lib/figure";
 import { CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
-import { ChartLine, ChartMoney, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
+import { ChartLine, ChartFigure, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
 
 const IN_ONE_LINE = 30;
 const TOP = 3;
@@ -18,7 +18,7 @@ type DrawnBars = Drawn<BarsChart>;
 type Row = { key: string; name: string; value: string; isRest: boolean };
 
 function rowsOf(card: ChartCard, { bars, rest }: BarsChart): Row[] {
-  const rows = bars.map(({ key, name, value }) => ({ key, name: barName(name), value, isRest: false }));
+  const rows = bars.map(({ key, name, value }) => ({ key, name: barName(name, card), value, isRest: false }));
   if (rest) rows.push({ key: "rest", name: restName(rest.count, card), value: rest.value, isRest: true });
   return rows;
 }
@@ -48,7 +48,7 @@ function NameAndValue({
         {name}
       </span>
       <span className="ml-auto text-end font-medium tabular-nums">
-        <ChartMoney value={value} />
+        <ChartFigure value={value} />
       </span>
     </>
   );
@@ -87,7 +87,7 @@ export function TopBars({ card, chart }: DrawnBars) {
             <ul className="sr-only">
               {others.map(({ key, name, value }) => (
                 <li key={key}>
-                  {name} <ChartMoney value={value} />
+                  {name} <ChartFigure value={value} />
                 </li>
               ))}
             </ul>
@@ -176,7 +176,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
               </span>
               {bar}
               <span className="text-end font-medium tabular-nums">
-                <ChartMoney value={value} />
+                <ChartFigure value={value} />
               </span>
             </li>
           );

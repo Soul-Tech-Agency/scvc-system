@@ -1,5 +1,7 @@
 import { MINUS_SIGN } from "@/lib/formatters";
 
+import type { FigureStyle } from "../api/chart-types";
+
 const STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const SMALLEST_SIDE = 1 / 8;
 const TOLERANCE = 1e-9;
@@ -11,6 +13,9 @@ const SCALES = [
 ];
 
 const short = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const fraction = new Intl.NumberFormat("pt-BR", { maximumSignificantDigits: 2 });
+
+export const MONEY: FigureStyle = { unit: "brl", format: "auto" };
 
 export type Scale = { high: number; low: number; range: number };
 
@@ -37,9 +42,10 @@ export function scaleOf(values: readonly (number | null)[]): Scale {
   return { high, low, range: high - low || 1 };
 }
 
-export function shortMoney(value: number): string {
+export function shortValue(value: number, { unit, format }: FigureStyle = MONEY): string {
   const size = Math.abs(value);
   const scale = SCALES.find(({ from }) => size >= from);
-  const text = scale ? `${short.format(size / scale.from)}${SPACE}${scale.word}` : short.format(size);
-  return `${value < 0 ? MINUS_SIGN : ""}R$${SPACE}${text}`;
+  const text = scale ? `${short.format(size / scale.from)}${SPACE}${scale.word}` : (size < 1 ? fraction : short).format(size);
+  const sign = value < 0 ? MINUS_SIGN : "";
+  return unit === "brl" && format !== "number" ? `${sign}R$${SPACE}${text}` : `${sign}${text}`;
 }

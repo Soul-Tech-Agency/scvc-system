@@ -64,6 +64,7 @@ export function columnShortName(column: ChartColumn): string {
 }
 
 export function missingText({ reason }: ChartPoint): string {
+  if (reason === "division_by_zero") return CARD.divisionByZero;
   return reason === "too_large" ? CARD.tooLarge : CHART.noAccount;
 }
 
@@ -74,8 +75,10 @@ export function periodText({ ready }: ChartCard, { period }: BarsChart): string 
   return CHART.period[chosen](chosen === "this_year" ? month.slice(0, 4) : spokenMonth(month));
 }
 
-export function barName(name: BarName): string {
-  return "text" in name ? name.text : CHART.names[name.code];
+export function barName(name: BarName, { ready }: ChartCard): string {
+  if ("text" in name) return name.text;
+  if (name.code !== "no_partner") return CHART.names[name.code];
+  return ready.chart === "receivable_by_client" ? CHART.names.no_client : CHART.names.no_supplier;
 }
 
 export function restName(count: number, { ready }: ChartCard): string {

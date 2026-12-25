@@ -3,8 +3,8 @@ import type { CSSProperties } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { ChartColumn, ChartPoint, ColumnsChart } from "../api/chart-types";
-import { scaleOf, shortMoney } from "../lib/chart-scale";
+import type { ChartColumn, ChartPoint, ColumnsChart, FigureStyle } from "../api/chart-types";
+import { scaleOf, shortValue } from "../lib/chart-scale";
 import { columnName, columnShortName } from "../lib/chart-text";
 
 const WIDER: Partial<Record<ChartColumn["kind"], string>> = { overdue: "1.75fr", later: "1.4fr" };
@@ -41,11 +41,13 @@ function nameClass(columns: readonly ChartColumn[], index: number): string {
 
 export function ChartPlot({
   chart,
+  figure,
   current,
   bare = false,
   className,
 }: {
   chart: ColumnsChart;
+  figure?: FigureStyle;
   current?: number;
   bare?: boolean;
   className?: string;
@@ -67,7 +69,7 @@ export function ChartPlot({
       data-slot="chart-plot"
       className="flex min-h-0 grow flex-col gap-1 text-xs text-muted-foreground"
     >
-      {bare ? null : <span>{shortMoney(high)}</span>}
+      {bare ? null : <span>{shortValue(high, figure)}</span>}
       <div className={cn("relative", className)}>
         {bare ? null : <span className="absolute inset-x-0 top-0 border-t" />}
         {bare || low === 0 ? null : <span className="absolute inset-x-0 bottom-0 border-t" />}
@@ -124,7 +126,7 @@ export function ChartPlot({
         </div>
         <span className="absolute inset-x-0 border-t border-input" style={{ top: percent(high) }} />
       </div>
-      {bare || low === 0 ? null : <span>{shortMoney(low)}</span>}
+      {bare || low === 0 ? null : <span>{shortValue(low, figure)}</span>}
       {bare ? null : (
         <div className="@container">
           <div data-slot="chart-names" className="grid text-center" style={columns}>

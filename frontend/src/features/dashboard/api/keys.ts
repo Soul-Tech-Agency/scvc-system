@@ -1,3 +1,4 @@
+import type { ReadyChart } from "./chart-types";
 import type { Card, CardFormat, Formula } from "./types";
 
 export type CompanyId = string | undefined;
@@ -12,4 +13,8 @@ export const dashboardKeys = {
     [...dashboardKeys.company(companyId), "ready", version] as const,
   preview: (companyId: CompanyId, formula: Formula | null, format: CardFormat, uses: readonly Card[] = []) =>
     [...dashboardKeys.company(companyId), "preview", formula, format, uses] as const,
+  chart: (companyId: CompanyId, cardId: string, content: unknown) =>
+    [...dashboardKeys.company(companyId), "chart", cardId, content] as const,
+  chartPreview: (companyId: CompanyId, ready: ReadyChart | null) =>
+    [...dashboardKeys.company(companyId), "chart-preview", ready] as const,
 };

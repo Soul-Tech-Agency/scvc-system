@@ -1,17 +1,22 @@
 import { isYearMonth } from "@/lib/month";
 
-import type { BarNameCode, ChartCard, ChartColumn, ChartId, ChartNote, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
-import type { LayoutCard } from "../api/types";
+import type { BarNameCode, ChartCard, ChartColumn, ChartId, ChartNote, ChartPoint, ChartValue, ColumnsChart, NumberHistory } from "../api/chart-types";
+import type { Card, LayoutCard } from "../api/types";
 import { CHART_DEFINITIONS, columnCount, isKnownChart } from "./chart-model";
-import { hasOnly } from "./known-card";
+import { hasOnly, isKnownCard } from "./known-card";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
 import { HISTORY_MONTHS, LAST_MONTH } from "./number-model";
 import { CHART, CHART_NOTES } from "./texts";
 
 const NOTES = { ...CHART_NOTES, offsets_included: "" } satisfies Record<ChartNote, string>;
-const NAME_CODES: Record<BarNameCode, true> = { personnel: true };
+const NAME_CODES: Record<BarNameCode, true> = { personnel: true, no_partner: true, removed_partner: true };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const POINT_REASONS = { no_account: true, too_large: true };
+const POINT_REASONS: Record<NonNullable<ChartPoint["reason"]>, true> = {
+  no_account: true,
+  division_by_zero: true,
+  too_large: true,
+};
+const HISTORY_UNITS = { brl: true, none: true };
 
 const CARD_FIELDS = ["id", "kind", "title", "width", "ready", "grid", "model", "phone"];
 const MONTHS: readonly unknown[] = [6, 12];
@@ -46,6 +51,10 @@ export function isKnownChartCard(card: LayoutCard): card is ChartCard {
     isObject(ready.options) &&
     areOptions(ready.chart, ready.options)
   );
+}
+
+export function isEditableCard(card: LayoutCard): card is Card | ChartCard {
+  return isKnownCard(card) || isKnownChartCard(card);
 }
 
 function isColumn(column: unknown): boolean {
@@ -137,12 +146,12 @@ export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean 
   );
 }
 
-export function isKnownHistory(answer: NumberHistory): boolean {
+export function isKnownHistory(answer: ChartValue): answer is NumberHistory {
   const { state, unit, value, chart, comparison }: Fields = answer;
   if (!isKnownEnvelope(answer)) return false;
   if (state !== "ok") return true;
   if (
-    unit !== "brl" ||
+    !isOneOf(HISTORY_UNITS, unit) ||
     value === null ||
     !isObject(chart) ||
     chart.shape !== "columns" ||

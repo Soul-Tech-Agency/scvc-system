@@ -200,6 +200,7 @@ export type ChartCardProps = {
   menu?: ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
+  canEdit?: boolean;
 };
 
 export function ChartCard({
@@ -212,6 +213,7 @@ export function ChartCard({
   menu,
   onRetry,
   retrying = false,
+  canEdit = false,
 }: ChartCardProps) {
   const isKnown = isKnownChart(card.ready.chart) && (value === undefined || isKnownChartValue(card, value));
   const model = place && isKnown ? chartModel(place, card.ready, card.model) : null;
@@ -253,7 +255,7 @@ export function ChartCard({
       busy={retrying || (!value && !problem)}
       dimmed={dimmed}
       place={place}
-      action={state && isKnown ? stateAction(state, { card, canEdit: false, onRetry, retrying }) : null}
+      action={state && isKnown ? stateAction(state, { card, canEdit, onRetry, retrying }) : null}
       details={
         drawn
           ? {

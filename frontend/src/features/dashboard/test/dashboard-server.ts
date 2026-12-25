@@ -5,8 +5,10 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { paths } from "@/lib/api/schema";
+import type { ChartData, ChartValue } from "../api/chart-types";
 import type { Card, CardValue, Catalog, Dashboard, LayoutCard, LayoutInput } from "../api/types";
 import { MAX_CARDS } from "../lib/limits";
+import { aChartValue, aHistory, SAMPLE_BARS, SAMPLE_CHARTS } from "./chart-factories";
 import { aCatalog, aValue } from "./dashboard-factories";
 
 const http = createOpenApiHttp<paths>({ baseUrl: API_URL });
@@ -15,7 +17,7 @@ export const EVALUATED_AT = "2026-12-24T17:32:00Z";
 export const CONFLICT_TEXT = "O painel foi alterado em outra tela. Recarregue para ver a versão atual.";
 export const HEAVY_TEXT = "O painel tem dados demais para calcular de uma vez. Remova alguns cards.";
 
-type Route = "layout" | "values" | "catalog" | "preview" | "save" | "suggest";
+type Route = "layout" | "values" | "catalog" | "preview" | "chart" | "save" | "suggest";
 type Failure = { status: number; code: string; message: string; field?: string; times?: number };
 type Call = { route: Route; body?: unknown };
 
@@ -25,6 +27,8 @@ export type FakeDashboard = {
   catalog: Catalog;
   suggested: { cards: Card[]; truncated: boolean };
   preview: (card: Card | null, cardId: string | null) => Partial<CardValue>;
+  chart: (card: LayoutCard) => ChartValue;
+  chartMeta: { version?: number; evaluated_at?: string };
   calls: Call[];
   fail: (route: Route, failure: Failure) => void;
   recover: (route: Route) => void;
@@ -37,8 +41,14 @@ const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEX
 const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O painel já tem cards." };
 const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
 
+function sampleChart(card: LayoutCard): ChartValue {
+  if (card.kind !== "chart") return aHistory("182340.55", "170000.00", { difference: "12340.55" });
+  const samples: Record<string, ChartData> = { ...SAMPLE_CHARTS, ...SAMPLE_BARS };
+  return aChartValue(samples[card.ready.chart]);
+}
+
 function storedModel(card: LayoutCard | undefined): string | undefined {
-  return card?.kind === "number" ? card.model : undefined;
+  return card?.kind === "unsupported" ? undefined : card?.model;
 }
 
 function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: LayoutCard[] } | Failure {
@@ -84,6 +94,8 @@ export function fakeDashboard(
     catalog: aCatalog(),
     suggested: { cards: [], truncated: false },
     preview: () => ({}),
+    chart: sampleChart,
+    chartMeta: {},
     calls: [],
     fail: (route, failure) => void failures.set(route, failure),
     recover: (route) => void failures.delete(route),
@@ -132,7 +144,7 @@ export function fakeDashboard(
           data: {
             version: fake.dashboard.version,
             evaluated_at: EVALUATED_AT,
-            cards: fake.dashboard.cards.map((card) => ({ ...aValue(fake.values[card.id]), id: card.id })),
+            cards: fake.dashboard.cards.filter(({ kind }) => kind === "number").map((card) => ({ ...aValue(fake.values[card.id]), id: card.id })),
           },
         })
       );
@@ -148,6 +160,17 @@ export function fakeDashboard(
         refused ??
         response(200).json({ data: { ...aValue(fake.preview(body.card ?? null, body.card_id ?? null)), id } })
       );
+    }),
+    http.post("/dashboard/charts/preview", async ({ request, response }) => {
+      const body = await request.json();
+      const refused = await enter("chart", body);
+      if (refused) return refused;
+      const card = body.card ?? fake.dashboard.cards.find(({ id }) => id === body.card_id);
+      if (!card) return refuse({ status: 404, code: "not_found", message: "Card não encontrado." });
+      return response(200).json({
+        data: { ...fake.chart(card), id: card.id },
+        meta: { version: fake.dashboard.version, evaluated_at: EVALUATED_AT, ...fake.chartMeta },
+      });
     }),
     http.put("/dashboard", async ({ request, response }) => {
       const body = await request.json();

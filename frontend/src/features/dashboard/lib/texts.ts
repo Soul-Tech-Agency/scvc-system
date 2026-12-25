@@ -176,6 +176,65 @@ export const EMPTY_CHARTS: Record<ChartId, string> = {
   expenses_by_category: NO_EXPENSE,
   income_by_category: "Nenhuma receita neste período.",
   balance_by_account: NO_ACCOUNT,
+  paid_by_supplier: NOTHING,
+  receivable_by_client: NOTHING_OPEN,
+  payable_by_supplier: NOTHING_OPEN,
+  payable_by_category: NOTHING_OPEN,
+};
+
+export const CHART_TITLES: Record<ChartId, string> = {
+  money_in_and_out: "Entradas e saídas por mês",
+  account_balance_by_month: "Saldo das contas por mês",
+  open_by_due_month: "A receber e a pagar por vencimento",
+  money_left_by_month: "Sobra do mês",
+  expected_cash: "Caixa previsto por mês",
+  overdue_by_delay: "Contas vencidas por atraso",
+  expenses_by_month: "Despesas por mês",
+  category_by_month: "Uma categoria por mês",
+  expenses_by_category: "Despesas por categoria",
+  income_by_category: "Receitas por categoria",
+  balance_by_account: "Saldo por conta",
+  paid_by_supplier: "Fornecedores que mais receberam",
+  receivable_by_client: "A receber por cliente",
+  payable_by_supplier: "A pagar por fornecedor",
+  payable_by_category: "A pagar por categoria",
+};
+
+export const CHART_FIELDS = {
+  kind: "O que mostrar",
+  kinds: [
+    { value: "number", label: "Número" },
+    { value: "chart", label: "Gráfico" },
+  ],
+  chart: "Gráfico",
+  which: "Qual gráfico",
+  none: "Não há gráficos para o que você pode ver agora.",
+  period: "Período",
+  months: [
+    { value: "6", label: "Últimos 6 meses" },
+    { value: "12", label: "Últimos 12 meses" },
+  ],
+  periods: [
+    { value: "this_month", label: "Este mês" },
+    { value: "last_month", label: "Mês passado" },
+    { value: "this_year", label: "Este ano" },
+  ],
+  category: "Categoria",
+  chooseCategory: "Escolha a categoria.",
+  ofCategory: (category: string) => `${category} por mês`,
+  model: "Modelo",
+} as const;
+
+export const MODELS: Record<NumberModel | ChartModel, string> = {
+  number: "Só o número",
+  number_details: "Número e explicação",
+  number_comparison: "Número e comparação",
+  number_chart: "Número e gráfico",
+  chart_small: "Resumido",
+  chart: "Gráfico",
+  chart_table: "Gráfico e tabela",
+  bars_top: "Maiores",
+  bars: "Barras",
 };
 
 export const SERIES: Record<SeriesKey, string> = {
@@ -225,10 +284,14 @@ export const CHART = {
   today: "hoje",
   names: {
     personnel: "Pessoal",
+    no_supplier: "Sem fornecedor informado",
+    no_client: "Sem cliente informado",
+    removed_partner: "Parceiro removido",
   },
   rest: {
     categories: (count: number) => (count === 1 ? "Outros (1 categoria)" : `Outros (${count} categorias)`),
     accounts: (count: number) => (count === 1 ? "Outras (1 conta)" : `Outras (${count} contas)`),
+    people: (count: number) => (count === 1 ? "Outros (1 nome)" : `Outros (${count} nomes)`),
   },
   more: (count: number) => `Mais ${count}`,
   total: { all: "Total", without_personnel: "Total sem pessoal" },

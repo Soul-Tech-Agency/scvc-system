@@ -1,5 +1,6 @@
 import type { Card, LayoutCard } from "../../api/types";
 import { isKnownCard } from "../known-card";
+import { isKnownChartCard } from "../known-chart";
 import { isMetric } from "../leaves";
 import { metricParams } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
@@ -13,6 +14,7 @@ export function mayHaveLines({ formula }: Pick<Card, "formula">): boolean {
 }
 
 function kindOf(card: LayoutCard): CardKind {
+  if (isKnownChartCard(card)) return "chart";
   if (!isKnownCard(card)) return "unknown";
   return mayHaveLines(card) ? "harvests" : "number";
 }

@@ -2,15 +2,15 @@ import { Fragment } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { ChartPoint, ColumnsChart } from "../api/chart-types";
+import type { ChartPoint, ColumnsChart, FigureStyle } from "../api/chart-types";
 import { chartSentence, columnName, headerOf, missingText, seriesName } from "../lib/chart-text";
 import { CHART } from "../lib/texts";
-import { ChartMoney, type Drawn } from "./chart-lines";
+import { ChartFigure, type Drawn } from "./chart-lines";
 import { ChartPlot, Swatch } from "./chart-plot";
 
 export const PLOT_HEIGHT = 8;
 
-function PointValue({ point }: { point: ChartPoint }) {
+function PointValue({ point, figure }: { point: ChartPoint; figure?: FigureStyle }) {
   if (point.value === null) {
     return (
       <>
@@ -19,7 +19,7 @@ function PointValue({ point }: { point: ChartPoint }) {
       </>
     );
   }
-  return <ChartMoney value={point.value} />;
+  return <ChartFigure value={point.value} figure={figure} />;
 }
 
 export function ChartTable({
@@ -82,7 +82,7 @@ export function ChartTable({
                     {labels[series]}
                   </span>
                   <span className="@max-[17rem]:ml-auto">
-                    <PointValue point={points[index]} />
+                    <PointValue point={points[index]} figure={names.figure} />
                   </span>
                 </td>
               ))}
@@ -118,7 +118,7 @@ export function PlotWithTable(drawn: Drawn<ColumnsChart>) {
       data-card-height={PLOT_HEIGHT}
       className="relative flex flex-col py-2 lg:grow lg:basis-32"
     >
-      <ChartPlot chart={drawn.chart} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
+      <ChartPlot chart={drawn.chart} figure={drawn.names.figure} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
       <HiddenTable {...drawn} />
     </div>
   );

@@ -10,7 +10,7 @@ type ColumnsDefinition = {
   columns: number | null;
   takesAccount?: boolean;
 };
-type BarsDefinition = { shape: "bars"; hasPeriod: boolean; names: "categories" | "accounts" };
+type BarsDefinition = { shape: "bars"; hasPeriod: boolean; names: "categories" | "accounts" | "people" };
 
 export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefinition> = {
   money_in_and_out: { shape: "columns", axis: "month", series: ["money_in", "money_out"], columns: null, takesAccount: true },
@@ -24,6 +24,10 @@ export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefiniti
   expenses_by_category: { shape: "bars", hasPeriod: true, names: "categories" },
   income_by_category: { shape: "bars", hasPeriod: true, names: "categories" },
   balance_by_account: { shape: "bars", hasPeriod: false, names: "accounts" },
+  paid_by_supplier: { shape: "bars", hasPeriod: true, names: "people" },
+  receivable_by_client: { shape: "bars", hasPeriod: false, names: "people" },
+  payable_by_supplier: { shape: "bars", hasPeriod: false, names: "people" },
+  payable_by_category: { shape: "bars", hasPeriod: false, names: "categories" },
 };
 
 type Size = Pick<Place, "w" | "h">;
@@ -40,7 +44,7 @@ export function columnCount({ chart, options }: ChartCard["ready"]): number {
   return definition.shape === "columns" ? (definition.columns ?? options.months ?? 0) : 0;
 }
 
-function modelsThatFit({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] {
+export function chartModels({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] {
   if (CHART_DEFINITIONS[ready.chart].shape === "bars") {
     return w >= 6 && h >= 5 ? ["bars", "bars_top"] : ["bars_top"];
   }
@@ -52,7 +56,7 @@ function modelsThatFit({ w, h }: Size, ready: ChartCard["ready"]): ChartModel[] 
 }
 
 export function chartModel(place: Size, ready: ChartCard["ready"], chosen?: string): ChartModel {
-  const models = modelsThatFit(place, ready);
+  const models = chartModels(place, ready);
   return models.find((model) => model === chosen) ?? models[0];
 }
 

@@ -1,9 +1,11 @@
-import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
 import { api, COMPANY_HEADER, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 
+import type { ChartAnswer, ReadyChart } from "./chart-types";
 import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
@@ -61,6 +63,49 @@ async function previewCard(
   signal?: AbortSignal,
 ): Promise<CardValue> {
   return dataOf(await api.POST("/dashboard/preview", { body, signal, headers: companyHeaders(companyId) })).data;
+}
+
+async function previewChart(
+  companyId: CompanyId,
+  body: components["schemas"]["DashboardChartPreviewInput"],
+  signal?: AbortSignal,
+): Promise<ChartAnswer> {
+  return dataOf(await api.POST("/dashboard/charts/preview", { body, signal, headers: companyHeaders(companyId) }));
+}
+
+export type ChartRequest = { key: string; cardId: string; isHistory: boolean; content: unknown };
+
+export function useChartQueries(requests: readonly ChartRequest[]) {
+  const companyId = useCompanyId();
+  return useQueries({
+    queries: requests.map(({ cardId, content }) => ({
+      queryKey: dashboardKeys.chart(companyId, cardId, content),
+      queryFn: ({ signal }: { signal: AbortSignal }) => previewChart(companyId, { card_id: cardId }, signal),
+      enabled: false,
+      staleTime: 0,
+      ...evaluation,
+      ...readOnce,
+    })),
+  });
+}
+
+export function useChartPreview(ready: ReadyChart | null) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: dashboardKeys.chartPreview(companyId, ready),
+    queryFn: ready
+      ? ({ signal }) =>
+          previewChart(
+            companyId,
+            { card: { id: PREVIEW_CARD_ID, kind: "chart", title: PREVIEW_TITLE, width: 2, ready } },
+            signal,
+          )
+      : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+    ...evaluation,
+    ...readOnce,
+  });
 }
 
 export function useDashboard() {

@@ -9,9 +9,13 @@ import { useRetryCard } from "../api/dashboard";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard } from "../api/types";
 import type { Place } from "../lib/grid/geometry";
 import type { CardInPlace } from "../lib/grid/placed-cards";
+import { chartNames } from "../lib/chart-requests";
+import { isKnownChartCard, isKnownHistory } from "../lib/known-chart";
 import { cardName, cardTitle, isKnownCard } from "../lib/known-card";
 import { editCardPath } from "../lib/paths";
 import { CARD_MENU, PANEL } from "../lib/texts";
+import type { ChartRead } from "../lib/use-chart-queue";
+import { ChartCard } from "./chart-card";
 import { DashboardCard } from "./dashboard-card";
 import { UnsupportedCard } from "./unsupported-card";
 
@@ -34,6 +38,18 @@ export function DashboardGridSkeleton() {
   );
 }
 
+function EditableCardMenu({ card, onRemove }: { card: Pick<Card, "id" | "title">; onRemove: () => void }) {
+  return (
+    <ActionsMenu
+      label={CARD_MENU.name(card.title)}
+      entries={[
+        { kind: "link", label: CARD_MENU.edit, href: editCardPath(card.id) },
+        { kind: "destructive", label: CARD_MENU.remove, onSelect: onRemove },
+      ]}
+    />
+  );
+}
+
 function GridCard({
   card,
   cards,
@@ -43,6 +59,7 @@ function GridCard({
   loading,
   dimmed,
   canRetry,
+  history,
   onGone,
   onRemove,
 }: {
@@ -54,6 +71,7 @@ function GridCard({
   loading: boolean;
   dimmed: boolean;
   canRetry: boolean;
+  history: ChartRead | undefined;
   onGone: () => void;
   onRemove: () => void;
 }) {
@@ -77,15 +95,15 @@ function GridCard({
       onRetry={canRetry ? retryCard : undefined}
       retrying={retry.isPending}
       place={place}
-      menu={
-        <ActionsMenu
-          label={CARD_MENU.name(card.title)}
-          entries={[
-            { kind: "link", label: CARD_MENU.edit, href: editCardPath(card.id) },
-            { kind: "destructive", label: CARD_MENU.remove, onSelect: onRemove },
-          ]}
-        />
+      history={
+        history && {
+          answer: history.value && isKnownHistory(history.value) ? history.value : undefined,
+          failed: history.problem !== null || (history.value !== undefined && !isKnownHistory(history.value)),
+          retrying: history.retrying,
+          onRetry: history.onRetry,
+        }
       }
+      menu={<EditableCardMenu card={card} onRemove={onRemove} />}
     />
   );
 }
@@ -96,6 +114,7 @@ export function DashboardGrid({
   catalog,
   fetching,
   failed,
+  chartOf,
   onGone,
   onRemove,
 }: {
@@ -104,6 +123,7 @@ export function DashboardGrid({
   catalog: Catalog | undefined;
   fetching: boolean;
   failed: boolean;
+  chartOf: (cardId: string) => ChartRead | undefined;
   onGone: () => void;
   onRemove: (card: LayoutCard) => void;
 }) {
@@ -111,6 +131,20 @@ export function DashboardGrid({
   return (
     <div className={GRID} aria-busy={fetching || undefined}>
       {placed.map(({ card, ...place }) => {
+        const read = chartOf(card.id);
+        if (isKnownChartCard(card)) {
+          return (
+            <ChartCard
+              key={card.id}
+              card={card}
+              place={place}
+              names={chartNames(card, catalog)}
+              canEdit
+              {...read}
+              menu={<EditableCardMenu card={card} onRemove={() => onRemove(card)} />}
+            />
+          );
+        }
         if (!isKnownCard(card)) {
           return (
             <UnsupportedCard
@@ -139,6 +173,7 @@ export function DashboardGrid({
             loading={fetching && !value}
             dimmed={fetching && value !== undefined}
             canRetry={!failed}
+            history={read}
             onGone={onGone}
             onRemove={() => onRemove(card)}
           />

@@ -1,6 +1,6 @@
 import { draftKey, draftSnapshot, readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 
-import type { CardForm } from "./form-values";
+import { newCardForm, type CardForm } from "./form-values";
 
 const VERSION = 2;
 const STEP = "card";
@@ -21,7 +21,7 @@ export function cardDraft(
   return {
     read() {
       const values = readDraft(key, VERSION)?.values as CardForm | undefined;
-      return values && Array.isArray(values.formula?.text) ? values : null;
+      return values && Array.isArray(values.formula?.text) ? { ...newCardForm(), ...values } : null;
     },
     write(form) {
       writeDraft(key, {

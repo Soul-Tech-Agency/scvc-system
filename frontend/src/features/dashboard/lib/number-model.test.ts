@@ -63,10 +63,12 @@ describe("the answer with the past months", () => {
   it("is read", () => {
     expect(isKnownHistory(answer)).toBe(true);
     expect(isKnownHistory({ ...answer, comparison: null })).toBe(true);
+    expect(isKnownHistory({ ...answer, unit: "none" })).toBe(true);
+    expect(isKnownHistory(aHistory("1.0000", null, { reason: "division_by_zero" }))).toBe(true);
   });
 
   it.each<[string, object]>([
-    ["another unit", { unit: "none" }],
+    ["another unit", { unit: "sc" }],
     ["no value of today", { value: null }],
     ["no chart", { chart: null }],
     ["another value of last month", { comparison: { ...comparison, value: "60000.01" } }],

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BarsChart, BarsChartId, ColumnsChartId } from "../api/chart-types";
 import { aChartCard, aChartValue, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
 import { chartModel, currentColumn } from "./chart-model";
-import { scaleOf, shortMoney } from "./chart-scale";
+import { scaleOf, shortValue } from "./chart-scale";
 import { barName, chartSentence, chartSubtitle, columnName, noteTexts, restName, seriesName } from "./chart-text";
 import { isKnownChartCard, isKnownChartValue } from "./known-chart";
 
@@ -129,8 +129,9 @@ describe("the scale", () => {
   });
 
   it("is written short", () => {
-    expect(shortMoney(500000)).toBe(`R$${SPACE}500${SPACE}mil`);
-    expect(shortMoney(-1_500_000)).toBe(`−R$${SPACE}1,5${SPACE}mi`);
+    expect(shortValue(500000)).toBe(`R$${SPACE}500${SPACE}mil`);
+    expect(shortValue(-1_500_000)).toBe(`−R$${SPACE}1,5${SPACE}mi`);
+    expect(shortValue(0.0375, { unit: "none", format: "auto" })).toBe("0,038");
   });
 });
 
@@ -178,7 +179,13 @@ describe("the texts of a chart", () => {
 
   it("names the bars, the rest and the period", () => {
     const expenses = aChartCard("expenses_by_category", { title: "Despesas" });
-    expect(barName({ code: "personnel" })).toBe("Pessoal");
+    expect(barName({ code: "personnel" }, expenses)).toBe("Pessoal");
+    expect(barName({ code: "no_partner" }, aChartCard("paid_by_supplier"))).toBe("Sem fornecedor informado");
+    expect(barName({ code: "no_partner" }, aChartCard("payable_by_supplier"))).toBe("Sem fornecedor informado");
+    expect(barName({ code: "no_partner" }, aChartCard("receivable_by_client"))).toBe("Sem cliente informado");
+    expect(barName({ code: "removed_partner" }, aChartCard("paid_by_supplier"))).toBe("Parceiro removido");
+    expect(restName(1, aChartCard("paid_by_supplier"))).toBe("Outros (1 nome)");
+    expect(restName(4, aChartCard("receivable_by_client"))).toBe("Outros (4 nomes)");
     expect(restName(1, expenses)).toBe("Outros (1 categoria)");
     expect(restName(3, aChartCard("balance_by_account"))).toBe("Outras (3 contas)");
     expect(chartSentence(expenses, SAMPLE_BARS.expenses_by_category)).toBe(
@@ -208,7 +215,7 @@ describe("a stored chart card", () => {
     ["another width", { width: 4 }],
     ["another field", { note: "x" }],
     ["another kind", { kind: "number" }],
-    ["a chart of a later version", { ready: { chart: "paid_by_supplier", options: { period: "this_month" } } }],
+    ["a chart of a later version", { ready: { chart: "stock_by_product", options: {} } }],
     ["no months", { ready: { chart: "money_in_and_out", options: {} } }],
     ["other months", { ready: { chart: "money_in_and_out", options: { months: 24 } } }],
     ["an option that the chart does not take", { ready: { chart: "expected_cash", options: { account_id: "a" } } }],

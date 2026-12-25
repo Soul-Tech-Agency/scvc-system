@@ -17,7 +17,7 @@ import {
   SAMPLE_CHARTS,
 } from "../test/chart-factories";
 import { ChartCard, type ChartCardProps } from "./chart-card";
-import { ChartMoney } from "./chart-lines";
+import { ChartFigure } from "./chart-lines";
 
 const place = (w: number, h: number): Place => ({ x: 0, y: 0, w, h });
 const SMALL = place(4, 3);
@@ -365,7 +365,7 @@ describe("bars at the edges", () => {
 });
 
 it("shrinks a wide amount to its line, never under 12 px at the usual text size", () => {
-  expect(renderToStaticMarkup(<ChartMoney value="100000000.00" />)).toContain(
+  expect(renderToStaticMarkup(<ChartFigure value="100000000.00" />)).toContain(
     "font-size:max(0.75rem, min(1em, calc(100cqi / 8.68)))",
   );
 });
