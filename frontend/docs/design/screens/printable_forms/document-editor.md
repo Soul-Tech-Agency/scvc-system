@@ -1,5 +1,7 @@
 # Editor de documento (the document editor): the text, the toolbar, the pages, autosave, and publish
 
+`designed-editor.md` amends this file for the designed documents (V-8a to V-8c).
+
 **Route:** `/formularios/modelos/{id}/editar` (the same route as the builder; the template's kind decides which screen opens: a `Documento` opens this one, a `Ficha` opens `builder.md`) · **Layout:** App, full-width workbench (as `builder.md`) · **Users:** the office clerk and the owner · **Permission to open:** `printable_form_template:manage` · **Company kinds:** `farm` and `grain_merchant` (the data source "Contrato de compra" only on a `grain_merchant`) · **Desktop-first** (designed for 1280 px and up); usable from 360 px with tabs · **Slice 1**
 
 Companion spec: `document-editor-panel.md` (the variable picker and chips, "Dados do documento", "Campos livres", "Assinaturas"). Rules: `docs/product/features/printable-forms.md` v6: AC-1, AC-3 to AC-6, AC-50, AC-51 to AC-58, M-1 to M-3, M-17 to M-20, M-23; "Notes for the team", "Designer". Patterns: `index.md` (page preview, autosave, `SaveStatus`), `builder.md` (the workbench, autosave, conflict, leaving; **read it first: this file lists only what is different**), `design-system.md` 6.3, 6.4, 6.5, 10.
