@@ -1,0 +1,768 @@
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use tokio::time::Instant;
+
+use super::*;
+use crate::application::evaluation::card_value::Failure;
+use crate::application::ports::evaluation_sources::EvaluationSources;
+use crate::application::ports::finance_figures::{
+    AccountBalance, AccountMonths, CategoryAmount, OpenByDue,
+};
+use crate::application::usecases::fixtures::World;
+use crate::enterprise::value_objects::brasilia::brasilia_date;
+use crate::enterprise::value_objects::ready_chart::ChartId;
+
+const SIX: Months = Months::Six;
+
+fn day(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+fn moment() -> DateTime<Utc> {
+    "2026-11-26T17:32:00Z".parse().unwrap()
+}
+
+async fn evaluated_at(
+    world: &World,
+    actor: &Actor,
+    chart: ReadyChart,
+    at: DateTime<Utc>,
+) -> Result<Chart, CardState> {
+    let sources: Arc<dyn EvaluationSources> = Arc::new(world.sources.clone());
+    let session = sources.open(at).await.unwrap();
+    let company_id = actor.company_id();
+    let mut reader = SourceReader::new(session, company_id, brasilia_date(at), Instant::now());
+    evaluate_chart(&mut reader, actor, &chart).await
+}
+
+async fn evaluated(world: &World, actor: &Actor, chart: ReadyChart) -> Result<Chart, CardState> {
+    evaluated_at(world, actor, chart, moment()).await
+}
+
+async fn of_owner(world: &World, chart: ReadyChart) -> Chart {
+    evaluated(world, &world.owner(), chart).await.unwrap()
+}
+
+fn points(chart: &Chart, key: SeriesKey) -> Vec<&str> {
+    let Drawing::Columns { columns, series } = &chart.drawing else {
+        unreachable!("columns");
+    };
+    let series = series.iter().find(|series| series.key == key).unwrap();
+    assert_eq!(series.points.len(), columns.len());
+    series
+        .points
+        .iter()
+        .map(|point| match point {
+            Ok(value) => value.as_str(),
+            Err(Missing::NoAccount) => "no_account",
+            Err(Missing::TooLarge) => "too_large",
+        })
+        .collect()
+}
+
+fn columns(chart: &Chart) -> &[Column] {
+    match &chart.drawing {
+        Drawing::Columns { columns, .. } => columns,
+        Drawing::Bars { .. } => unreachable!("columns"),
+    }
+}
+
+fn months(chart: &Chart) -> Vec<(String, bool)> {
+    columns(chart)
+        .iter()
+        .filter_map(|column| match column {
+            Column::Month { month, in_progress } => {
+                Some((month.format("%Y-%m").to_string(), *in_progress))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+struct Bars<'a> {
+    period: Option<Dates>,
+    bars: Vec<(&'a str, &'a str)>,
+    rest: Option<(usize, &'a str)>,
+    total: (&'a str, bool),
+}
+
+fn bars(chart: &Chart) -> Bars<'_> {
+    let Drawing::Bars {
+        period,
+        bars,
+        rest,
+        total,
+    } = &chart.drawing
+    else {
+        unreachable!("bars");
+    };
+    Bars {
+        period: *period,
+        bars: bars
+            .iter()
+            .map(|bar| (bar_text(&bar.name), bar.value.as_str()))
+            .collect(),
+        rest: rest.as_ref().map(|rest| (rest.count, rest.value.as_str())),
+        total: (&total.value, total.without_personnel),
+    }
+}
+
+fn first_table() -> AccountMonths {
+    let month = |month: &str, money_in, money_out, balance| AccountMonth {
+        month: day(month),
+        money_in,
+        money_out,
+        balance,
+    };
+    AccountMonths {
+        months: vec![
+            month("2026-06-01", 5_000_000, 2_000_000, None),
+            month("2026-07-01", 0, 3_000_000, Some(10_000_000)),
+            month("2026-09-01", 500_000, 12_000_000, Some(-1_500_000)),
+            month("2026-10-01", 12_000_000, 4_500_000, Some(6_000_000)),
+            month("2026-11-01", 1_000_000, 0, Some(7_000_000)),
+        ],
+        dated_ahead: false,
+    }
+}
+
+fn open_of_ac_32() -> OpenByDue {
+    let by_month = |months: &[(&str, i128)]| {
+        months
+            .iter()
+            .map(|(month, amount)| (day(month), *amount))
+            .collect()
+    };
+    OpenByDue {
+        receivable: OpenSchedule {
+            overdue_to_30_days: 500_000,
+            overdue_61_to_90_days: 300_000,
+            by_month: by_month(&[
+                ("2026-11-01", 1_200_000),
+                ("2026-12-01", 3_000_000),
+                ("2027-02-01", 1_000_000),
+            ]),
+            ..OpenSchedule::default()
+        },
+        payable: OpenSchedule {
+            overdue_over_90_days: 500_000,
+            by_month: by_month(&[
+                ("2026-11-01", 300_000),
+                ("2026-12-01", 2_000_000),
+                ("2027-01-01", 1_500_000),
+            ]),
+            later: 4_000_000,
+            ..OpenSchedule::default()
+        },
+    }
+}
+
+fn category(name: &str, amounts: &[(&str, bool, i128)]) -> CategoryMonths {
+    CategoryMonths {
+        id: Uuid::now_v7(),
+        name: name.to_string(),
+        is_payroll: false,
+        outside: false,
+        amounts: amounts
+            .iter()
+            .map(|(month, payroll, amount)| CategoryAmount {
+                month: day(month),
+                payroll: *payroll,
+                amount: *amount,
+            })
+            .collect(),
+    }
+}
+
+fn expenses(world: &World, categories: Vec<CategoryMonths>) {
+    world.sources.change(|figures| {
+        figures.categories = categories
+            .into_iter()
+            .map(|category| (CategoryKind::Expense, category))
+            .collect();
+    });
+}
+
+fn all_charts(category_id: Uuid) -> [ReadyChart; 11] {
+    let account_id = None;
+    let period = ChartPeriod::ThisMonth;
+    [
+        ReadyChart::MoneyInAndOut {
+            months: SIX,
+            account_id,
+        },
+        ReadyChart::AccountBalanceByMonth {
+            months: SIX,
+            account_id,
+        },
+        ReadyChart::OpenByDueMonth,
+        ReadyChart::ExpensesByCategory { period },
+        ReadyChart::MoneyLeftByMonth {
+            months: SIX,
+            account_id,
+        },
+        ReadyChart::ExpectedCash,
+        ReadyChart::BalanceByAccount,
+        ReadyChart::OverdueByDelay,
+        ReadyChart::IncomeByCategory { period },
+        ReadyChart::ExpensesByMonth { months: SIX },
+        ReadyChart::CategoryByMonth {
+            months: SIX,
+            category_id,
+        },
+    ]
+}
+
+#[tokio::test]
+async fn money_by_month_fills_the_empty_months_and_marks_the_current_one() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.account_months = Some(first_table()));
+
+    let money = of_owner(
+        &world,
+        ReadyChart::MoneyInAndOut {
+            months: SIX,
+            account_id: None,
+        },
+    )
+    .await;
+    let left = of_owner(
+        &world,
+        ReadyChart::MoneyLeftByMonth {
+            months: SIX,
+            account_id: Some(world.account),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        points(&money, SeriesKey::MoneyIn),
+        [
+            "50000.00",
+            "0.00",
+            "0.00",
+            "5000.00",
+            "120000.00",
+            "10000.00"
+        ]
+    );
+    assert_eq!(
+        points(&money, SeriesKey::MoneyOut),
+        [
+            "20000.00",
+            "30000.00",
+            "0.00",
+            "120000.00",
+            "45000.00",
+            "0.00"
+        ]
+    );
+    assert_eq!(money.notes, [Note::TransfersLeftOut]);
+    let shown = months(&money);
+    assert_eq!(shown[0], ("2026-06".to_string(), false));
+    assert_eq!(shown[4], ("2026-10".to_string(), false));
+    assert_eq!(shown[5], ("2026-11".to_string(), true));
+    assert_eq!(
+        points(&left, SeriesKey::Left),
+        [
+            "30000.00",
+            "-30000.00",
+            "0.00",
+            "-115000.00",
+            "75000.00",
+            "10000.00"
+        ]
+    );
+    assert_eq!(left.notes, [Note::NotProfit, Note::OneAccount]);
+    world.sources.read(|figures| {
+        assert_eq!(
+            figures.windows[0],
+            MonthWindow {
+                from: day("2026-06-01"),
+                until: day("2026-12-01"),
+            }
+        );
+    });
+}
+
+#[tokio::test]
+async fn a_month_without_an_account_is_missing_and_a_zero_balance_is_a_value() {
+    let world = World::new();
+    let chart = ReadyChart::AccountBalanceByMonth {
+        months: SIX,
+        account_id: None,
+    };
+    world
+        .sources
+        .change(|figures| figures.account_months = Some(first_table()));
+    let balance = of_owner(&world, chart).await;
+    assert_eq!(
+        points(&balance, SeriesKey::Balance),
+        [
+            "no_account",
+            "100000.00",
+            "no_account",
+            "-15000.00",
+            "60000.00",
+            "70000.00"
+        ]
+    );
+    assert!(balance.notes.is_empty() && !balance.empty);
+
+    let mut opened = AccountMonths::default();
+    opened.months.push(AccountMonth {
+        month: day("2026-11-01"),
+        balance: Some(0),
+        ..AccountMonth::default()
+    });
+    for (months, empty, notes) in [
+        (opened, false, vec![]),
+        (AccountMonths::default(), true, vec![]),
+        (
+            AccountMonths {
+                dated_ahead: true,
+                ..AccountMonths::default()
+            },
+            false,
+            vec![Note::MoneyDatedAhead],
+        ),
+    ] {
+        world
+            .sources
+            .change(|figures| figures.account_months = Some(months));
+        let balance = of_owner(&world, chart).await;
+        assert_eq!((balance.empty, balance.notes), (empty, notes));
+    }
+}
+
+#[tokio::test]
+async fn the_window_turns_with_the_month_in_brasilia() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.account_months = Some(AccountMonths::default()));
+    let chart = ReadyChart::MoneyInAndOut {
+        months: Months::Twelve,
+        account_id: None,
+    };
+    for (at, first, last) in [
+        ("2026-12-01T02:59:59Z", "2025-12", "2026-11"),
+        ("2026-12-01T03:00:00Z", "2026-01", "2026-12"),
+    ] {
+        let chart = evaluated_at(&world, &world.owner(), chart, at.parse().unwrap())
+            .await
+            .unwrap();
+        let shown = months(&chart);
+        assert_eq!(shown.len(), 12);
+        assert_eq!(shown[0].0, first);
+        assert_eq!(shown[11], (last.to_string(), true));
+        assert!(chart.empty);
+    }
+}
+
+#[tokio::test]
+async fn the_open_installments_fall_on_their_columns() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.open_by_due = open_of_ac_32());
+
+    let due = of_owner(&world, ReadyChart::OpenByDueMonth).await;
+    let late = of_owner(&world, ReadyChart::OverdueByDelay).await;
+
+    assert_eq!(
+        points(&due, SeriesKey::ToReceive),
+        [
+            "8000.00", "12000.00", "30000.00", "0.00", "10000.00", "0.00", "0.00", "0.00"
+        ]
+    );
+    assert_eq!(
+        points(&due, SeriesKey::ToPay),
+        [
+            "5000.00", "3000.00", "20000.00", "15000.00", "0.00", "0.00", "0.00", "40000.00"
+        ]
+    );
+    assert_eq!(columns(&due)[0], Column::Overdue);
+    assert_eq!(columns(&due)[7], Column::Later);
+    assert_eq!(months(&due)[0], ("2026-11".to_string(), false));
+    assert_eq!(months(&due)[5], ("2027-04".to_string(), false));
+    assert_eq!(
+        points(&late, SeriesKey::ToReceive),
+        ["5000.00", "0.00", "3000.00", "0.00"]
+    );
+    assert_eq!(
+        points(&late, SeriesKey::ToPay),
+        ["0.00", "0.00", "0.00", "5000.00"]
+    );
+    assert_eq!(
+        columns(&late),
+        [Delay::To30, Delay::To60, Delay::To90, Delay::Over90].map(Column::Late)
+    );
+}
+
+#[tokio::test]
+async fn the_expected_cash_adds_up_to_the_projected_one() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        figures.accounts.insert(world.account, 7_000_000);
+        figures.open_by_due = open_of_ac_32();
+    });
+
+    let cash = of_owner(&world, ReadyChart::ExpectedCash).await;
+
+    assert_eq!(
+        points(&cash, SeriesKey::Expected),
+        [
+            "82000.00", "92000.00", "77000.00", "87000.00", "87000.00", "87000.00", "47000.00"
+        ]
+    );
+    assert_eq!(cash.notes, [Note::ExpectedCash]);
+    assert!(months(&cash).iter().all(|(_, in_progress)| !in_progress));
+    assert_eq!(world.sources.calls(), ["account_balance", "open_by_due"]);
+}
+
+#[tokio::test]
+async fn more_than_8_categories_leave_7_bars_and_the_rest() {
+    let world = World::new();
+    let october = |name: &str, amount| category(name, &[("2026-10-01", false, amount)]);
+    let mut categories: Vec<CategoryMonths> = [
+        ("Diversos", 50_000),
+        ("Combustível", 1_800_000),
+        ("Frete", 1_200_000),
+        ("Energia", 900_000),
+        ("Manutenção", 750_000),
+        ("Peças", 500_000),
+        ("Escritório", 300_000),
+        ("Seguros", 250_000),
+        ("Limpeza", 90_000),
+        ("Telefone", 60_000),
+    ]
+    .map(|(name, amount)| october(name, amount))
+    .into();
+    let mut grain = october("Compra de grão", 25_000_000);
+    grain.outside = true;
+    categories.push(grain);
+    expenses(&world, categories.clone());
+    let chart = ReadyChart::ExpensesByCategory {
+        period: ChartPeriod::LastMonth,
+    };
+
+    let many = of_owner(&world, chart).await;
+
+    let shown = bars(&many);
+    assert_eq!(
+        shown.bars.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        [
+            "Combustível",
+            "Frete",
+            "Energia",
+            "Manutenção",
+            "Peças",
+            "Escritório",
+            "Seguros"
+        ]
+    );
+    assert_eq!(shown.rest, Some((3, "2000.00")));
+    assert_eq!(shown.total, ("59000.00", false));
+    assert_eq!(
+        shown.period,
+        Some(Dates {
+            from: day("2026-10-01"),
+            to: day("2026-10-31"),
+        })
+    );
+
+    expenses(&world, categories[..8].to_vec());
+    let eight = of_owner(&world, chart).await;
+    assert_eq!(bars(&eight).bars.len(), 8);
+    assert_eq!(bars(&eight).rest, None);
+}
+
+#[tokio::test]
+async fn bars_are_ranked_by_size_without_the_sign_and_ties_by_name() {
+    let world = World::new();
+    let account = |name: &str, balance| AccountBalance {
+        id: Uuid::now_v7(),
+        name: name.to_string(),
+        balance,
+    };
+    world.sources.change(|figures| {
+        figures.account_balances = vec![
+            account("Caixa", 30_000),
+            account("Banco", 30_000),
+            account("Cartão", -50_000),
+            account("Cofre", 0),
+        ];
+    });
+
+    let balances = of_owner(&world, ReadyChart::BalanceByAccount).await;
+
+    let shown = bars(&balances);
+    assert_eq!(
+        shown.bars,
+        [
+            ("Cartão", "-500.00"),
+            ("Banco", "300.00"),
+            ("Caixa", "300.00"),
+            ("Cofre", "0.00")
+        ]
+    );
+    assert_eq!(shown.total, ("100.00", false));
+    assert_eq!(shown.period, None);
+
+    world
+        .sources
+        .change(|figures| figures.account_balances = vec![account("Caixa", 0)]);
+    assert!(!of_owner(&world, ReadyChart::BalanceByAccount).await.empty);
+    world
+        .sources
+        .change(|figures| figures.account_balances.clear());
+    assert!(of_owner(&world, ReadyChart::BalanceByAccount).await.empty);
+}
+
+#[tokio::test]
+async fn payroll_is_one_bar_with_the_permission_and_nothing_without_it() {
+    let world = World::new();
+    let november = "2026-11-01";
+    let mut between_companies = category("Rateio entre empresas", &[(november, true, 70_000)]);
+    between_companies.outside = true;
+    let mut grain = category("Compra de grãos", &[(november, false, 900_000)]);
+    grain.outside = true;
+    expenses(
+        &world,
+        vec![
+            grain,
+            category(
+                "Frete",
+                &[(november, false, 100_000), (november, true, 5_000)],
+            ),
+            CategoryMonths {
+                is_payroll: true,
+                ..category("Salário da Ana", &[(november, true, 200_000)])
+            },
+            between_companies,
+        ],
+    );
+    let by_category = ReadyChart::ExpensesByCategory {
+        period: ChartPeriod::ThisMonth,
+    };
+    let by_month = ReadyChart::ExpensesByMonth { months: SIX };
+
+    for permission in ["payroll_summary:read", "payroll:read"] {
+        let member = world.member(&["finance_report:read", permission]);
+        let chart = evaluated(&world, &member, by_category).await.unwrap();
+        let shown = bars(&chart);
+        assert_eq!(shown.bars, [("Pessoal", "2750.00"), ("Frete", "1000.00")]);
+        assert_eq!(shown.total, ("3750.00", false));
+        let total = shown.total.0.to_string();
+        assert_eq!(
+            chart.notes,
+            [Note::GrainAndWithheldLeftOut, Note::OffsetsIncluded]
+        );
+        assert!(!format!("{chart:?}").contains("Rateio"));
+        assert!(!format!("{chart:?}").contains("Compra"));
+        assert!(!format!("{chart:?}").contains("Ana"));
+        let chart = evaluated(&world, &member, by_month).await.unwrap();
+        assert_eq!(points(&chart, SeriesKey::Expenses)[5], total);
+    }
+
+    let member = world.member(&["finance_report:read"]);
+    let hidden = [
+        Note::PayrollHidden,
+        Note::GrainAndWithheldLeftOut,
+        Note::OffsetsIncluded,
+    ];
+    let chart = evaluated(&world, &member, by_category).await.unwrap();
+    assert_eq!(bars(&chart).bars, [("Frete", "1000.00")]);
+    assert_eq!(bars(&chart).total, ("1000.00", true));
+    let total = bars(&chart).total.0.to_string();
+    assert_eq!(chart.notes, hidden);
+    let chart = evaluated(&world, &member, by_month).await.unwrap();
+    assert_eq!(points(&chart, SeriesKey::Expenses)[5], total);
+    assert_eq!(chart.notes, hidden);
+
+    expenses(&world, Vec::new());
+    let chart = evaluated(&world, &member, by_category).await.unwrap();
+    assert_eq!((chart.empty, chart.notes), (true, hidden.to_vec()));
+}
+
+#[tokio::test]
+async fn the_income_has_its_own_bars_its_total_and_its_note() {
+    let world = World::new();
+    let november = "2026-11-01";
+    world.sources.change(|figures| {
+        figures.categories = vec![
+            (
+                CategoryKind::Income,
+                category("Armazenagem", &[(november, false, 120_000)]),
+            ),
+            (
+                CategoryKind::Expense,
+                category("Frete", &[(november, false, 990_000)]),
+            ),
+            (
+                CategoryKind::Income,
+                category("Venda de soja", &[(november, false, 450_000)]),
+            ),
+        ];
+    });
+    let chart = of_owner(
+        &world,
+        ReadyChart::IncomeByCategory {
+            period: ChartPeriod::ThisMonth,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        bars(&chart).bars,
+        [("Venda de soja", "4500.00"), ("Armazenagem", "1200.00")]
+    );
+    assert_eq!(bars(&chart).total, ("5700.00", false));
+    assert_eq!(chart.notes, [Note::OffsetsIncluded]);
+}
+
+#[tokio::test]
+async fn one_category_shows_payroll_only_when_it_is_a_payroll_one() {
+    let world = World::new();
+    let november = "2026-11-01";
+    let freight = category(
+        "Frete",
+        &[(november, false, 100_000), (november, true, 5_000)],
+    );
+    let wages = CategoryMonths {
+        is_payroll: true,
+        ..category("Salários", &[(november, true, 200_000)])
+    };
+    let (freight_id, wages_id) = (freight.id, wages.id);
+    expenses(&world, vec![freight, wages]);
+    let of = |category_id| ReadyChart::CategoryByMonth {
+        months: SIX,
+        category_id,
+    };
+
+    let chart = of_owner(&world, of(freight_id)).await;
+    assert_eq!(points(&chart, SeriesKey::Category)[5], "1000.00");
+    assert_eq!(chart.notes, [Note::PayrollLeftOut, Note::OffsetsIncluded]);
+    let chart = of_owner(&world, of(wages_id)).await;
+    assert_eq!(points(&chart, SeriesKey::Category)[5], "2000.00");
+    assert_eq!(chart.notes, [Note::OffsetsIncluded]);
+
+    let member = world.member(&["finance_report:read", "category:read"]);
+    assert!(evaluated(&world, &member, of(freight_id)).await.is_ok());
+    assert_eq!(
+        evaluated(&world, &member, of(wages_id)).await,
+        Err(CardState::NoPermission)
+    );
+    assert_eq!(
+        evaluated(&world, &member, of(Uuid::now_v7())).await,
+        Err(CardState::Unavailable(Unavailable::NotFound))
+    );
+}
+
+#[tokio::test]
+async fn each_chart_needs_all_its_permissions_and_reads_nothing_without_one() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.account_months = Some(first_table()));
+    let freight = category("Frete", &[]);
+    let charts = all_charts(freight.id);
+    expenses(&world, vec![freight]);
+    let needed: [&[&str]; 11] = [
+        &["transaction:read"],
+        &["account:read", "transaction:read"],
+        &["title:read"],
+        &["finance_report:read"],
+        &["transaction:read"],
+        &["account:read", "title:read"],
+        &["account:read"],
+        &["title:read"],
+        &["finance_report:read"],
+        &["finance_report:read"],
+        &["finance_report:read", "category:read"],
+    ];
+    let mut every: Vec<&str> = needed.concat();
+    every.extend(["payroll:read", "payroll_summary:read"]);
+
+    for ((chart, id), needed) in charts.into_iter().zip(ChartId::ALL).zip(needed) {
+        assert_eq!(chart.id(), *id);
+        let member = world.member(needed);
+        assert!(evaluated(&world, &member, chart).await.is_ok(), "{id:?}");
+        let read = world.sources.calls().len();
+        for missing in needed {
+            let others: Vec<&str> = every
+                .iter()
+                .copied()
+                .filter(|permission| permission != missing)
+                .collect();
+            assert_eq!(
+                evaluated(&world, &world.member(&others), chart).await,
+                Err(CardState::NoPermission),
+                "{id:?} without {missing}"
+            );
+        }
+        assert_eq!(world.sources.calls().len(), read, "{id:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_account_is_unavailable_and_a_source_that_fails_hides_the_chart() {
+    let world = World::new();
+    world
+        .sources
+        .change(|figures| figures.account_months = Some(first_table()));
+    let unknown = ReadyChart::MoneyInAndOut {
+        months: SIX,
+        account_id: Some(Uuid::now_v7()),
+    };
+    assert_eq!(
+        evaluated(&world, &world.owner(), unknown).await,
+        Err(CardState::Unavailable(Unavailable::NotFound))
+    );
+
+    world.sources.change(|figures| {
+        figures.failing.extend([
+            "account_months",
+            "account_balances",
+            "open_by_due",
+            "categories_by_month",
+            "category_by_month",
+        ]);
+    });
+    for chart in all_charts(Uuid::now_v7()) {
+        assert_eq!(
+            evaluated(&world, &world.owner(), chart).await,
+            Err(CardState::Failed(Failure::Source)),
+            "{chart:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_value_too_large_is_only_its_own_point() {
+    let world = World::new();
+    let huge = 10_i128.pow(37);
+    world.sources.change(|figures| {
+        let mut table = first_table();
+        table.months[0].money_in = huge;
+        table.months[1].money_out = i128::MIN;
+        figures.account_months = Some(table);
+    });
+    let left = of_owner(
+        &world,
+        ReadyChart::MoneyLeftByMonth {
+            months: SIX,
+            account_id: None,
+        },
+    )
+    .await;
+
+    let shown = points(&left, SeriesKey::Left);
+    assert_eq!(&shown[..3], ["too_large", "too_large", "0.00"]);
+    assert_eq!(shown[5], "10000.00");
+    assert!(!left.empty);
+}

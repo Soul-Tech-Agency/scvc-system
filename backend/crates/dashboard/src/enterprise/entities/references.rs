@@ -15,7 +15,7 @@ pub enum Unusable {
     Unsupported,
     TooDeep,
     TooManyNumbers,
-    /// The card used that has more than one value.
+    /// The card used that has more than one value; a chart always has.
     SeveralValues(Uuid),
     /// The card used that leads to the circle.
     Circle(Uuid),
@@ -83,6 +83,7 @@ impl<'a> References<'a> {
         match self.board.get(&id) {
             None => Err(Unusable::Removed),
             Some(Slot::Unsupported(_)) => Err(Unusable::Unsupported),
+            Some(Slot::Chart(_)) => Err(Unusable::SeveralValues(id)),
             Some(Slot::Readable(card)) => {
                 match self.measures.get(&id).and_then(|known| known.problem) {
                     Some(problem) => Err(problem),
@@ -92,7 +93,7 @@ impl<'a> References<'a> {
         }
     }
 
-    /// The card and every readable one it uses, directly or not, each once.
+    /// The card and every number card it uses, directly or not, each once.
     pub fn reached(&self, id: Uuid) -> Vec<&'a Card> {
         let mut seen = HashSet::new();
         let mut next = vec![id];
@@ -142,6 +143,7 @@ impl<'a> References<'a> {
         let card = match self.board.get(&id) {
             None => return Measure::broken(Unusable::Removed),
             Some(Slot::Unsupported(_)) => return Measure::broken(Unusable::Unsupported),
+            Some(Slot::Chart(_)) => return Measure::broken(Unusable::SeveralValues(id)),
             Some(Slot::Readable(card)) => card,
         };
         if !open.insert(id) {

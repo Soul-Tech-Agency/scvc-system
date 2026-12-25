@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::product_rules::{self, product_ids};
 use super::reference_rules;
 use super::values::distinct_leaves;
-use super::{member, open_reader};
+use super::{member, open_reader, wrong_kind};
 use crate::application::evaluation::card_value::CardValue;
 use crate::application::evaluation::evaluator::{evaluate, has_several_values, without_permission};
 use crate::application::evaluation::needs::check_source_calls;
@@ -84,8 +84,12 @@ impl PreviewCardUseCase {
             }
             PreviewedCard::Stored(id) => {
                 let board = self.stored_board(actor, user_id).await?;
-                if !matches!(board.get(&id), Some(Slot::Readable(_))) {
-                    return Err(UseCaseError::NotFound("dashboard_card"));
+                match board.get(&id) {
+                    Some(Slot::Readable(_)) => {}
+                    Some(Slot::Chart(_)) => return Err(wrong_kind("card_id").into()),
+                    Some(Slot::Unsupported(_)) | None => {
+                        return Err(UseCaseError::NotFound("dashboard_card"));
+                    }
                 }
                 (id, HashSet::new(), board)
             }
@@ -123,7 +127,7 @@ impl PreviewCardUseCase {
                 RepositoryError::Unexpected("a previewed card has no value".to_string().into())
             })?;
         self.timings
-            .record(1, distinct_leaves(&[id], &board), started.elapsed());
+            .record_numbers(1, distinct_leaves(&[id], &board), started.elapsed());
         Ok(PreviewCardResponse { data: value })
     }
 

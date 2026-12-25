@@ -28,6 +28,10 @@ pub fn check(
     };
     let is_edited =
         |card: &Card| stored(card).is_none_or(|stored| stored.formula() != card.formula());
+    let is_new_chart = |id: Uuid| {
+        matches!(after.get(&id), Some(Slot::Chart(_)))
+            && !matches!(before.get(&id), Some(Slot::Chart(_)))
+    };
     let using: Vec<(CardField, &Card)> = sent
         .iter()
         .filter_map(|(index, id)| match after.get(id) {
@@ -40,16 +44,21 @@ pub fn check(
     }
     for (field, card) in using.iter().filter(|(_, card)| !is_edited(card)) {
         let id = card.id();
-        let is_touched = stored(card).is_some_and(|stored| stored.format() != card.format())
-            || now.reached(id).into_iter().any(is_edited);
-        if is_touched && check_one(&was, id, *field, products, false).is_ok() {
-            check_one(&now, id, *field, products, false)?;
+        let has_new_format = stored(card).is_some_and(|stored| stored.format() != card.format());
+        let has_new_source = now.reached(id).into_iter().any(|reached| {
+            is_edited(reached) || reached.formula().cards().into_iter().any(is_new_chart)
+        });
+        if (has_new_format || has_new_source)
+            && check_one(&was, id, *field, products, false).is_ok()
+        {
+            check_one(&now, id, *field, products, !has_new_source)?;
         }
     }
     Ok(())
 }
 
 /// A card removed or of another version is accepted: the card that uses it says so when read.
+/// Without `is_edited`, the member changed another card, and the message names this one.
 pub fn check_one(
     references: &References,
     id: Uuid,
@@ -59,14 +68,33 @@ pub fn check_one(
 ) -> Result<(), DomainError> {
     let title = |id| references.title(id);
     let message = match references.resolve(id) {
-        Ok(card) => return check_percent(&card, field, products),
+        Ok(card) => {
+            return check_percent(&card, field, products).map_err(|error| {
+                if is_edited {
+                    return error;
+                }
+                let title = title(id);
+                invalid(
+                    field.format,
+                    &format!(
+                        "Com esta mudança, o card {title} não pode mais ser porcentagem. Mude o formato dele."
+                    ),
+                )
+            });
+        }
         Err(Unusable::Removed | Unusable::Unsupported) => return Ok(()),
-        Err(Unusable::TooDeep) => return Err(too_deep(field.formula)),
+        Err(Unusable::TooDeep) if is_edited => return Err(too_deep(field.formula)),
+        Err(Unusable::TooDeep) => {
+            let title = title(id);
+            format!(
+                "Com esta mudança, a conta do card {title} tem parênteses ou funções demais. Simplifique uma das contas."
+            )
+        }
         Err(Unusable::TooManyNumbers) if is_edited => return Err(too_many_numbers(field.formula)),
         Err(Unusable::TooManyNumbers) => {
             let title = title(id);
             format!(
-                "Com esta mudança, a conta do card {title} passa de 12 números. Use menos números neste card ou no card {title}."
+                "Com esta mudança, a conta do card {title} passa de 12 números. Use menos números em uma das contas."
             )
         }
         Err(Unusable::SeveralValues(used)) => format!(

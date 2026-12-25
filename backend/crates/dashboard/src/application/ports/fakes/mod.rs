@@ -7,15 +7,17 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::catalog_options::{AccountOption, CatalogOptions, ProductOption};
+use super::catalog_options::{AccountOption, CatalogOptions, CategoryOption, ProductOption};
 use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall};
 use super::finance_figures::{
-    ByHarvest, FinanceFigures, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, FinanceFigures,
+    OpenByDue, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::product_catalog::{Product, ProductCatalog};
 use super::stock_figures::{StockFigures, ThirdPartyGrain};
 use crate::enterprise::value_objects::formula::StockOwner;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 pub struct OpenTitle {
     pub receivable: bool,
@@ -36,6 +38,12 @@ pub struct Figures {
     pub accounts: HashMap<Uuid, i128>,
     pub neighbour: Option<Box<Figures>>,
     pub titles: Vec<OpenTitle>,
+    pub account_months: Option<AccountMonths>,
+    pub account_balances: Vec<AccountBalance>,
+    pub open_by_due: OpenByDue,
+    pub categories: Vec<(CategoryKind, CategoryMonths)>,
+    pub category_options: Vec<CategoryOption>,
+    pub windows: Vec<MonthWindow>,
     pub contracts: HashMap<(Uuid, Uuid), OpenContracts>,
     pub unsigned: i64,
     pub positions: HashMap<(Uuid, Uuid), Position>,
@@ -212,6 +220,78 @@ impl FinanceFigures for FakeSources {
         })
         .await
     }
+
+    async fn account_months(
+        &mut self,
+        call: SourceCall,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, UseCaseError> {
+        self.change(|figures| figures.windows.push(window));
+        self.answer("account_months", call, |figures| {
+            figures
+                .account_months
+                .clone()
+                .filter(|_| account_id.is_none_or(|id| figures.accounts.contains_key(&id)))
+        })
+        .await
+    }
+
+    async fn account_balances(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<AccountBalance>, UseCaseError> {
+        self.answer("account_balances", call, |figures| {
+            figures.account_balances.clone()
+        })
+        .await
+    }
+
+    async fn open_by_due(
+        &mut self,
+        call: SourceCall,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<OpenByDue, UseCaseError> {
+        self.change(|figures| figures.windows.push(MonthWindow { from: today, until }));
+        self.answer("open_by_due", call, |figures| figures.open_by_due.clone())
+            .await
+    }
+
+    async fn categories_by_month(
+        &mut self,
+        call: SourceCall,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, UseCaseError> {
+        self.change(|figures| figures.windows.push(window));
+        self.answer("categories_by_month", call, |figures| {
+            figures
+                .categories
+                .iter()
+                .filter(|(of, _)| *of == kind)
+                .map(|(_, category)| category.clone())
+                .collect()
+        })
+        .await
+    }
+
+    async fn category_by_month(
+        &mut self,
+        call: SourceCall,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, UseCaseError> {
+        self.change(|figures| figures.windows.push(window));
+        self.answer("category_by_month", call, |figures| {
+            figures
+                .categories
+                .iter()
+                .find(|(_, category)| category.id == category_id)
+                .map(|(_, category)| category.clone())
+        })
+        .await
+    }
 }
 
 #[async_trait]
@@ -359,6 +439,17 @@ impl CatalogOptions for FakeSources {
                     id: *id,
                     name: "Conta corrente".to_string(),
                 })
+                .collect()
+        }))
+    }
+
+    async fn categories(&self, company_id: Uuid) -> Result<Vec<CategoryOption>, UseCaseError> {
+        Ok(self.read(|figures| {
+            figures
+                .category_options
+                .iter()
+                .filter(|_| company_id == figures.company_id)
+                .cloned()
                 .collect()
         }))
     }

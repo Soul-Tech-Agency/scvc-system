@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 const COLUMNS: u16 = 12;
 const LAST: u16 = 999;
@@ -18,6 +18,11 @@ pub struct Bounds {
 pub const NUMBER_BOUNDS: Bounds = Bounds {
     width: (3, COLUMNS),
     height: (2, 6),
+};
+
+pub const CHART_BOUNDS: Bounds = Bounds {
+    width: (4, COLUMNS),
+    height: (3, 8),
 };
 
 /// For a card of a kind this build does not know.
@@ -104,6 +109,30 @@ pub fn phone_order(order: i64) -> Option<u16> {
     u16::try_from(order).ok().filter(|order| *order <= LAST)
 }
 
+pub fn stored_grid(fields: &Map<String, Value>, bounds: Bounds) -> Option<Grid> {
+    Grid::read(fields.get(GRID)?, bounds)
+}
+
+pub fn stored_model(fields: &Map<String, Value>) -> Option<&str> {
+    fields.get(MODEL)?.as_str().filter(|model| is_model(model))
+}
+
+pub fn stored_phone(fields: &Map<String, Value>) -> Option<u16> {
+    phone_order(fields.get(PHONE)?.as_i64()?)
+}
+
+/// The names of the stored fields that this build does not accept.
+pub fn unaccepted(fields: &Map<String, Value>, bounds: Bounds) -> impl Iterator<Item = &str> {
+    fields
+        .keys()
+        .map(String::as_str)
+        .filter(move |name| match *name {
+            GRID => stored_grid(fields, bounds).is_none(),
+            MODEL => stored_model(fields).is_none(),
+            _ => stored_phone(fields).is_none(),
+        })
+}
+
 /// What a save says of a card's presentation. What is absent stays as it is stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SentPresentation {
@@ -140,6 +169,17 @@ mod tests {
             (0, 0, i64::MIN, 2),
         ] {
             assert!(grid(x, y, w, h).is_none(), "{x} {y} {w} {h}");
+        }
+    }
+
+    #[test]
+    fn a_chart_has_its_own_sizes() {
+        let chart = |w, h| Grid::new(Cells { x: 0, y: 0, w, h }, CHART_BOUNDS);
+        for (w, h) in [(4, 3), (12, 8), (6, 4)] {
+            assert!(chart(w, h).is_some(), "{w} {h}");
+        }
+        for (w, h) in [(3, 3), (4, 2), (4, 9), (13, 3)] {
+            assert!(chart(w, h).is_none(), "{w} {h}");
         }
     }
 

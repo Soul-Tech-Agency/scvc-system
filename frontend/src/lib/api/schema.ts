@@ -1108,6 +1108,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/charts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dashboard_chart_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/preview": {
         parameters: {
             query?: never;
@@ -8808,6 +8824,22 @@ export interface components {
             /** @example Banco do Brasil */
             name: string;
         };
+        DashboardBarsChartData: {
+            /** @description In drawing order. */
+            bars: components["schemas"]["DashboardChartBarData"][];
+            chosen: components["schemas"]["DashboardChartChosenData"];
+            empty: boolean;
+            /** @description Bars not drawn where they do not add up. */
+            left_out: number;
+            notes: components["schemas"]["DashboardChartNoteData"][];
+            period: components["schemas"]["DashboardChartDatesData"] | null;
+            rest: components["schemas"]["DashboardChartRestData"] | null;
+            shape: components["schemas"]["DashboardBarsShapeData"];
+            total: components["schemas"]["DashboardChartTotalData"] | null;
+            without_price: components["schemas"]["DashboardChartNameData"][];
+        };
+        /** @enum {string} */
+        DashboardBarsShapeData: "bars";
         DashboardBody: {
             data: components["schemas"]["DashboardData"];
         };
@@ -8885,14 +8917,209 @@ export interface components {
         DashboardCatalogBody: {
             data: components["schemas"]["DashboardCatalogData"];
         };
+        DashboardCatalogChartData: {
+            customizable: boolean;
+            id: components["schemas"]["DashboardChartIdData"];
+            options: components["schemas"]["DashboardChartOptionData"][];
+            shape: components["schemas"]["DashboardChartShapeData"];
+        };
         DashboardCatalogData: {
             accounts: components["schemas"]["DashboardAccountOptionData"][];
+            categories: components["schemas"]["DashboardCategoryOptionData"][];
+            charts: components["schemas"]["DashboardCatalogChartData"][];
             harvests: components["schemas"]["DashboardHarvestOptionData"][];
             metrics: components["schemas"]["DashboardMetricData"][];
             products: components["schemas"]["DashboardProductOptionData"][];
         };
         /** @enum {string} */
         DashboardCatalogUnitData: "brl" | "quantity" | "count" | "brl_per_sc" | "brl_or_quantity";
+        /** @enum {string} */
+        DashboardCategoryKindData: "income" | "expense";
+        DashboardCategoryOptionData: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardCategoryKindData"];
+            /** @example Combustível */
+            name: string;
+        };
+        DashboardChartBarData: {
+            /** @description The id, or `personnel`. */
+            key: string;
+            name: components["schemas"]["DashboardChartNameData"];
+            /** @example 45000.00 */
+            value: string;
+        };
+        DashboardChartCardData: {
+            grid?: components["schemas"]["DashboardGridData"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardChartKindData"];
+            model?: string;
+            /** Format: int32 */
+            phone?: number;
+            ready: components["schemas"]["DashboardReadyChartData"];
+            /** @example Entradas e saídas por mês */
+            title: string;
+            /** Format: int32 */
+            width: number;
+        };
+        /** @description `grid`, `model`, `phone` and `width` as in a number card. */
+        DashboardChartCardInput: {
+            grid?: components["schemas"]["DashboardGridData"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DashboardChartKindData"];
+            /** @description How the chart is drawn; the names are the screen's. `null` goes back to automatic. */
+            model?: string | null;
+            /**
+             * Format: int32
+             * @description The order on the phone.
+             */
+            phone?: number;
+            ready: components["schemas"]["DashboardReadyChartInput"];
+            title: string;
+            /** Format: int32 */
+            width: number;
+        };
+        /** @description What the chart was saved with; `null` when not chosen. */
+        DashboardChartChosenData: {
+            harvest: components["schemas"]["DashboardChartNameData"] | null;
+            product: components["schemas"]["DashboardChartNameData"] | null;
+        };
+        DashboardChartColumnData: {
+            /** @description Only with `late`. */
+            days?: components["schemas"]["DashboardChartDelayData"];
+            /** @description Only with `month`; `false` in `open_by_due_month` and `expected_cash`. */
+            in_progress?: boolean;
+            kind: components["schemas"]["DashboardChartColumnKindData"];
+            /**
+             * @description Only with `month`.
+             * @example 2026-11
+             */
+            month?: string;
+        };
+        /** @enum {string} */
+        DashboardChartColumnKindData: "month" | "overdue" | "later" | "late";
+        DashboardChartData: components["schemas"]["DashboardColumnsChartData"] | components["schemas"]["DashboardBarsChartData"];
+        DashboardChartDatesData: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        /** @enum {string} */
+        DashboardChartDelayData: "30" | "60" | "90" | "over_90";
+        /**
+         * @description Permanent ids.
+         * @enum {string}
+         */
+        DashboardChartIdData: "money_in_and_out" | "account_balance_by_month" | "open_by_due_month" | "expenses_by_category" | "money_left_by_month" | "expected_cash" | "balance_by_account" | "overdue_by_delay" | "income_by_category" | "expenses_by_month" | "category_by_month";
+        /** @enum {string} */
+        DashboardChartKindData: "chart";
+        DashboardChartMeta: {
+            /** Format: date-time */
+            evaluated_at: string;
+            /**
+             * Format: int32
+             * @description The layout's version when the chart was read.
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        DashboardChartMissingData: "no_account" | "too_large";
+        DashboardChartNameByCodeData: {
+            code: components["schemas"]["DashboardChartNameCodeData"];
+        };
+        /** @enum {string} */
+        DashboardChartNameCodeData: "personnel";
+        DashboardChartNameData: components["schemas"]["DashboardChartNameTextData"] | components["schemas"]["DashboardChartNameByCodeData"];
+        DashboardChartNameTextData: {
+            text: string;
+        };
+        /** @enum {string} */
+        DashboardChartNoteData: "transfers_left_out" | "one_account" | "not_profit" | "expected_cash" | "payroll_hidden" | "payroll_left_out" | "grain_and_withheld_left_out" | "money_dated_ahead" | "offsets_included";
+        DashboardChartOptionData: {
+            name: components["schemas"]["DashboardChartOptionNameData"];
+            required: boolean;
+        };
+        /** @enum {string} */
+        DashboardChartOptionNameData: "months" | "period" | "account_id" | "category_id";
+        /**
+         * @description Only what the chart takes. `months` and `period` are required where they apply; without
+         *     `account_id` the chart is of every account.
+         */
+        DashboardChartOptionsData: {
+            /** Format: uuid */
+            account_id?: string;
+            /** Format: uuid */
+            category_id?: string;
+            /**
+             * Format: int32
+             * @description 6 or 12.
+             */
+            months?: number;
+            period?: components["schemas"]["DashboardChartPeriodData"];
+        };
+        /** @enum {string} */
+        DashboardChartPeriodData: "this_month" | "last_month" | "this_year";
+        DashboardChartPointData: {
+            reason?: components["schemas"]["DashboardChartMissingData"];
+            /**
+             * @description A decimal string, rounded once. Zero is a value; `null` comes with `reason`.
+             * @example 120000.00
+             */
+            value: string | null;
+        };
+        /** @description Exactly one of the two. */
+        DashboardChartPreviewInput: {
+            /** @description An unsaved chart. */
+            card?: components["schemas"]["DashboardChartCardInput"];
+            /**
+             * Format: uuid
+             * @description A stored chart of the member's layout.
+             */
+            card_id?: string;
+            /** @description The unsaved cards a number card uses. A chart uses none: with one, it is refused. */
+            uses?: components["schemas"]["DashboardCardInput"][];
+        };
+        DashboardChartRestData: {
+            count: number;
+            value: string;
+        };
+        DashboardChartSeriesData: {
+            key: components["schemas"]["DashboardChartSeriesKeyData"] | null;
+            /** @description The member's own name; `null` in a ready-made chart. */
+            label: string | null;
+            /** @description One per column, in order. */
+            points: components["schemas"]["DashboardChartPointData"][];
+        };
+        /** @enum {string} */
+        DashboardChartSeriesKeyData: "money_in" | "money_out" | "balance" | "to_receive" | "to_pay" | "left" | "expected" | "expenses" | "category";
+        /** @enum {string} */
+        DashboardChartShapeData: "columns" | "bars";
+        DashboardChartTotalData: {
+            kind: components["schemas"]["DashboardChartTotalKindData"];
+            value: string;
+        };
+        /** @enum {string} */
+        DashboardChartTotalKindData: "all" | "without_personnel";
+        DashboardChartValueBody: {
+            data: components["schemas"]["DashboardChartValueData"];
+            meta: components["schemas"]["DashboardChartMeta"];
+        };
+        DashboardChartValueData: components["schemas"]["DashboardCardValueData"] & {
+            chart: components["schemas"]["DashboardChartData"] | null;
+        };
+        DashboardColumnsChartData: {
+            chosen: components["schemas"]["DashboardChartChosenData"];
+            columns: components["schemas"]["DashboardChartColumnData"][];
+            empty: boolean;
+            notes: components["schemas"]["DashboardChartNoteData"][];
+            series: components["schemas"]["DashboardChartSeriesData"][];
+            shape: components["schemas"]["DashboardColumnsShapeData"];
+        };
+        /** @enum {string} */
+        DashboardColumnsShapeData: "columns";
         /** @enum {string} */
         DashboardComparatorData: "eq" | "ne" | "lt" | "le" | "gt" | "ge";
         DashboardComparisonData: {
@@ -8930,7 +9157,7 @@ export interface components {
         };
         /**
          * @description A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`
-         *     from 3 to 12 and `h` from 2 to 6.
+         *     from 3 to 12 and `h` from 2 to 6; a `chart`, `w` from 4 to 12 and `h` from 3 to 8.
          */
         DashboardGridData: {
             /** Format: int32 */
@@ -8979,8 +9206,8 @@ export interface components {
              */
             version: number;
         };
-        DashboardLayoutCardData: components["schemas"]["DashboardCardData"] | components["schemas"]["DashboardUnsupportedCardData"];
-        DashboardLayoutCardInput: components["schemas"]["DashboardCardInput"] | components["schemas"]["DashboardUnsupportedCardInput"];
+        DashboardLayoutCardData: components["schemas"]["DashboardCardData"] | components["schemas"]["DashboardChartCardData"] | components["schemas"]["DashboardUnsupportedCardData"];
+        DashboardLayoutCardInput: components["schemas"]["DashboardCardInput"] | components["schemas"]["DashboardChartCardInput"] | components["schemas"]["DashboardUnsupportedCardInput"];
         DashboardLineData: {
             harvest: components["schemas"]["DashboardHarvestRefData"];
             unit: components["schemas"]["DashboardUnitData"];
@@ -9063,6 +9290,14 @@ export interface components {
         };
         /** @enum {string} */
         DashboardQuantityUnitData: "kg" | "sc" | "t";
+        DashboardReadyChartData: {
+            chart: components["schemas"]["DashboardChartIdData"];
+            options: components["schemas"]["DashboardChartOptionsData"];
+        };
+        DashboardReadyChartInput: {
+            chart: components["schemas"]["DashboardChartIdData"];
+            options: components["schemas"]["DashboardChartOptionsData"];
+        };
         /** @enum {string} */
         DashboardReasonCodeData: "not_found" | "no_board_price" | "no_priced_purchase" | "no_priced_sale" | "not_served" | "card_removed" | "card_not_usable" | "source_failed" | "deadline";
         DashboardReasonData: {
@@ -27610,7 +27845,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty */
+            /** @description The metrics the member may read and the company's kind has, the ready-made charts the member may read, and the categories (`category:read`; payroll ones only with a payroll permission), accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -27656,6 +27891,96 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    dashboard_chart_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardChartPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardChartValueBody"];
+                };
+            };
+            /** @description Malformed request, an unknown field or chart id, or a body above 36 KB (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Both or neither of `card` and `card_id`, a number card, `uses` with a chart, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many charts at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     dashboard_preview: {
@@ -27719,7 +28044,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Both or neither of `card` and `card_id`, `uses` with a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them) */
+            /** @description Both or neither of `card` and `card_id`, `uses` with a `card_id`, a chart, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27841,7 +28166,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed` */
+            /** @description Every stored number card evaluated live. Charts have their own route, and `unsupported` cards no value. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed` */
             200: {
                 headers: {
                     [name: string]: unknown;

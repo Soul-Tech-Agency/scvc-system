@@ -4,8 +4,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
-    EvaluationSession, Harvest, OpenContracts, Position, Product, ReceivingCapacity, SourceCall,
-    StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
+    AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
+    EvaluationSession, Harvest, MonthWindow, OpenByDue, OpenContracts, OpenSchedule, Position,
+    Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -32,13 +33,17 @@ impl DashboardEvaluationSources {
     }
 
     async fn begin(&self, at: DateTime<Utc>) -> Result<Snapshot, UseCaseError> {
-        let transaction =
+        let mut transaction =
             tokio::time::timeout(self.connection_wait, self.pool.begin_with(BEGIN_SNAPSHOT))
                 .await
                 .map_err(|_| {
                     RepositoryError::Unexpected("no connection in time for the dashboard".into())
                 })?
                 .map_err(RepositoryError::from)?;
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut *transaction)
+            .await
+            .map_err(RepositoryError::from)?;
         Ok(Snapshot { transaction, at })
     }
 }
@@ -200,6 +205,101 @@ impl dashboard::FinanceFigures for Snapshot {
             .map(|(product_id, price)| (product_id, price.price_per_sack))
             .collect())
     }
+
+    async fn account_months(
+        &mut self,
+        call: SourceCall,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, UseCaseError> {
+        let found = source_call!(
+            self,
+            call,
+            finance::find_account_months,
+            account_id,
+            window.from,
+            window.until
+        )?;
+        Ok(found.map(|found| AccountMonths {
+            months: found
+                .months
+                .into_iter()
+                .map(|month| AccountMonth {
+                    month: month.month,
+                    money_in: month.money_in.into(),
+                    money_out: month.money_out.into(),
+                    balance: month.balance.map(i128::from),
+                })
+                .collect(),
+            dated_ahead: found.dated_ahead,
+        }))
+    }
+
+    async fn account_balances(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<AccountBalance>, UseCaseError> {
+        let balances = source_call!(self, call, finance::find_account_balances)?;
+        Ok(balances
+            .into_iter()
+            .map(|account| AccountBalance {
+                id: account.id,
+                name: account.name,
+                balance: account.balance.into(),
+            })
+            .collect())
+    }
+
+    async fn open_by_due(
+        &mut self,
+        call: SourceCall,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<OpenByDue, UseCaseError> {
+        let open = source_call!(self, call, finance::find_open_by_due, today, until)?;
+        Ok(OpenByDue {
+            receivable: open_schedule(open.receivable),
+            payable: open_schedule(open.payable),
+        })
+    }
+
+    async fn categories_by_month(
+        &mut self,
+        call: SourceCall,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, UseCaseError> {
+        let kind = match kind {
+            CategoryKind::Income => finance::CategoryKind::Income,
+            CategoryKind::Expense => finance::CategoryKind::Expense,
+        };
+        let categories = source_call!(
+            self,
+            call,
+            finance::find_categories_by_month,
+            kind,
+            window.from,
+            window.until
+        )?;
+        Ok(categories.into_iter().map(category_months).collect())
+    }
+
+    async fn category_by_month(
+        &mut self,
+        call: SourceCall,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, UseCaseError> {
+        let category = source_call!(
+            self,
+            call,
+            finance::find_category_by_month,
+            category_id,
+            window.from,
+            window.until
+        )?;
+        Ok(category.map(category_months))
+    }
 }
 
 #[async_trait]
@@ -301,6 +401,39 @@ fn product(summary: inventory::ProductSummary) -> Result<Product, UseCaseError> 
         id: summary.id,
         name: summary.name,
     })
+}
+
+fn open_schedule(schedule: finance::OpenSchedule) -> OpenSchedule {
+    OpenSchedule {
+        overdue_to_30_days: schedule.overdue_to_30_days.into(),
+        overdue_31_to_60_days: schedule.overdue_31_to_60_days.into(),
+        overdue_61_to_90_days: schedule.overdue_61_to_90_days.into(),
+        overdue_over_90_days: schedule.overdue_over_90_days.into(),
+        by_month: schedule
+            .by_month
+            .into_iter()
+            .map(|(month, amount)| (month, amount.into()))
+            .collect(),
+        later: schedule.later.into(),
+    }
+}
+
+fn category_months(category: finance::CategoryMonths) -> CategoryMonths {
+    CategoryMonths {
+        id: category.id,
+        name: category.name,
+        is_payroll: category.is_payroll,
+        outside: category.outside,
+        amounts: category
+            .amounts
+            .into_iter()
+            .map(|amount| CategoryAmount {
+                month: amount.month,
+                payroll: amount.payroll,
+                amount: amount.amount.into(),
+            })
+            .collect(),
+    }
 }
 
 fn traded(totals: finance::TradedTotals) -> Traded {

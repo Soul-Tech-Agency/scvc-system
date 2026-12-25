@@ -4,6 +4,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use super::card::{Card, Layout, Slot, check_ids, drop_taken_places, too_many_cards};
+use super::chart_card::ChartCard;
 use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS};
 use crate::enterprise::value_objects::formula::invalid;
@@ -12,6 +13,7 @@ use crate::enterprise::value_objects::presentation::{Grid, SentPresentation};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SentCard {
     Readable(Card),
+    Chart(ChartCard),
     Unsupported(Uuid),
 }
 
@@ -19,6 +21,7 @@ impl SentCard {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Readable(card) => card.id(),
+            Self::Chart(card) => card.id(),
             Self::Unsupported(id) => *id,
         }
     }
@@ -62,14 +65,14 @@ impl SentLayout {
         }
     }
 
-    /// The readable cards with the position each was sent in.
+    /// The number cards with the position each was sent in.
     pub fn readable(&self) -> impl Iterator<Item = (usize, &Card)> + Clone {
         self.cards
             .iter()
             .enumerate()
             .filter_map(|(index, card)| match card {
                 SentCard::Readable(card) => Some((index, card)),
-                SentCard::Unsupported(_) => None,
+                SentCard::Chart(_) | SentCard::Unsupported(_) => None,
             })
     }
 
@@ -83,14 +86,14 @@ impl SentLayout {
             .iter()
             .filter_map(|slot| match slot {
                 Slot::Unsupported(card) => Some((card.id(), card.clone())),
-                Slot::Readable(_) => None,
+                Slot::Readable(_) | Slot::Chart(_) => None,
             })
             .collect();
         let missing = |id: Uuid| {
             let is_read = stored
                 .slots()
                 .iter()
-                .any(|slot| matches!(slot, Slot::Readable(card) if card.id() == id));
+                .any(|slot| slot.id() == id && !matches!(slot, Slot::Unsupported(_)));
             if is_read {
                 MergeError::Outdated
             } else {
@@ -101,21 +104,37 @@ impl SentLayout {
             kept.remove(id).ok_or_else(|| missing(*id))?;
         }
         let mut slots = Vec::with_capacity(self.cards.len());
+        let presentation = |id: Uuid| {
+            stored
+                .slot(id)
+                .and_then(Slot::presentation)
+                .cloned()
+                .unwrap_or_default()
+        };
         let mut placed: Vec<Grid> = Vec::new();
         let mut placed_ids = HashSet::new();
         for (index, card) in self.cards.into_iter().enumerate() {
+            let sent_as_read = !matches!(card, SentCard::Unsupported(_));
+            if sent_as_read && kept.contains_key(&card.id()) {
+                return Err(MergeError::Mismatch);
+            }
+            if stored
+                .slot(card.id())
+                .is_some_and(|slot| changes_kind(slot, &card))
+            {
+                return Err(MergeError::Refused(invalid(
+                    CardField::at(index).kind,
+                    "Um card de número não vira gráfico, nem um gráfico vira número.",
+                )));
+            }
             let mut slot = match card {
-                SentCard::Readable(card) if kept.contains_key(&card.id()) => {
-                    return Err(MergeError::Mismatch);
-                }
                 SentCard::Readable(card) => {
-                    let presentation = stored.slots().iter().find_map(|slot| match slot {
-                        Slot::Readable(before) if before.id() == card.id() => {
-                            Some(before.presentation().clone())
-                        }
-                        _ => None,
-                    });
-                    Slot::Readable(card.with_presentation(presentation.unwrap_or_default()))
+                    let presentation = presentation(card.id());
+                    Slot::Readable(card.with_presentation(presentation))
+                }
+                SentCard::Chart(card) => {
+                    let presentation = presentation(card.id());
+                    Slot::Chart(card.with_presentation(presentation))
                 }
                 SentCard::Unsupported(id) => {
                     Slot::Unsupported(kept.remove(&id).ok_or_else(|| missing(id))?)
@@ -157,13 +176,22 @@ fn misplaced(slot: &Slot, index: usize) -> MergeError {
     ))
 }
 
+fn changes_kind(stored: &Slot, sent: &SentCard) -> bool {
+    matches!(
+        (stored, sent),
+        (Slot::Readable(_), SentCard::Chart(_)) | (Slot::Chart(_), SentCard::Readable(_))
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
     use crate::enterprise::value_objects::amount::Constant;
+    use crate::enterprise::value_objects::card_title::CardTitle;
     use crate::enterprise::value_objects::formula::Formula;
+    use crate::enterprise::value_objects::ready_chart::ReadyChart;
 
     fn readable() -> Card {
         Card::suggested("Meta", Formula::Constant(Constant::parse("1").unwrap()))
@@ -179,6 +207,7 @@ mod tests {
             .iter()
             .map(|slot| match slot {
                 Slot::Readable(card) => SentCard::Readable(card.clone()),
+                Slot::Chart(card) => SentCard::Chart(card.clone()),
                 Slot::Unsupported(card) => SentCard::Unsupported(card.id()),
             })
             .collect();
@@ -249,6 +278,33 @@ mod tests {
 
         for sent in [as_unsupported, sent(&[], &[&a])] {
             assert!(matches!(sent.over(&layout), Err(MergeError::Outdated)));
+        }
+    }
+
+    #[test]
+    fn a_card_never_changes_between_number_and_chart() {
+        let number = readable();
+        let chart = ChartCard::new(
+            number.id(),
+            CardTitle::suggested("Saldo por conta"),
+            2,
+            ReadyChart::BalanceByAccount,
+            CardField::at(0),
+        )
+        .unwrap();
+        let (number, chart) = (Slot::Readable(number), Slot::Chart(chart));
+
+        for (stored, other) in [(&number, &chart), (&chart, &number)] {
+            let layout = Layout::restore(vec![stored.clone()]).unwrap();
+            assert_saved(sent(&[stored], &[]), &layout, &[stored]);
+            let before = Slot::Readable(readable());
+            assert!(matches!(
+                sent(&[&before, other], &[]).over(&layout),
+                Err(MergeError::Refused(DomainError::Invalid {
+                    field: "cards/1/kind",
+                    ..
+                }))
+            ));
         }
     }
 

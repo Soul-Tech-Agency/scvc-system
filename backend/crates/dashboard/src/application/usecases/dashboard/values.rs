@@ -73,7 +73,7 @@ impl GetDashboardValuesUseCase {
             evaluate(&mut reader, actor, request.company_kind, &ids, &board).await
         };
         self.timings
-            .record(ids.len(), distinct_leaves(&ids, &board), started.elapsed());
+            .record_numbers(ids.len(), distinct_leaves(&ids, &board), started.elapsed());
         Ok(GetDashboardValuesResponse {
             data: DashboardValues {
                 version: stored.version,

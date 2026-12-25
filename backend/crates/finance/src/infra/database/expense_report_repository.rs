@@ -5,41 +5,53 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::figure_rules::{
+    is_charged, is_payroll_title, manual_entries_by_category, settled_amount,
+    settlements_by_category,
+};
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
 };
 
-const SETTLEMENTS: &str = "SELECT t.category_id,
-            (t.origin = 'employee_payment' OR c.is_payroll) AS payroll,
+const SETTLEMENTS: &str = concat!(
+    "SELECT t.category_id,
+            ",
+    is_payroll_title!(),
+    " AS payroll,
             t.partner_id,
-            COALESCE(SUM(s.amount + s.interest - s.discount) FILTER (WHERE
-              o.purpose IS DISTINCT FROM 'creditor_forgave'
-              AND o.purpose IS DISTINCT FROM 'not_charged'
-              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)::bigint,
-            COALESCE(SUM(s.amount + s.interest - s.discount) FILTER (WHERE s.kind = 'offset'
-              AND o.purpose IS DISTINCT FROM 'creditor_forgave'
-              AND o.purpose IS DISTINCT FROM 'not_charged'
-              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)::bigint,
-            COALESCE(SUM(s.amount + s.interest - s.discount)
+            COALESCE(SUM(",
+    settled_amount!(),
+    ") FILTER (WHERE ",
+    is_charged!(),
+    "), 0)::bigint,
+            COALESCE(SUM(",
+    settled_amount!(),
+    ") FILTER (WHERE s.kind = 'offset' AND ",
+    is_charged!(),
+    "), 0)::bigint,
+            COALESCE(SUM(",
+    settled_amount!(),
+    ")
               FILTER (WHERE o.purpose = 'creditor_forgave' AND o.deleted_at IS NULL), 0)::bigint
-     FROM finance.settlements s
-     JOIN finance.titles t ON t.id = s.title_id
-     JOIN finance.categories c ON c.id = t.category_id
-     LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
-     WHERE s.company_id = $1 AND s.settled_on BETWEEN $2 AND $3 AND s.deleted_at IS NULL
-       AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
-       AND c.kind = 'expense'
-     GROUP BY 1, 2, 3";
+     ",
+    settlements_by_category!(),
+    " AND s.settled_on BETWEEN $2 AND $3 AND t.kind = 'payable' AND c.kind = 'expense'
+     GROUP BY 1, 2, 3"
+);
 
-const TRANSACTIONS: &str = "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint
-     FROM finance.transactions x
-     JOIN finance.categories c ON c.id = x.category_id
-     WHERE x.company_id = $1 AND x.occurred_on BETWEEN $2 AND $3 AND x.deleted_at IS NULL
-       AND x.direction = 'out' AND x.origin = 'manual' AND c.kind = 'expense'
-     GROUP BY 1, 2";
+const TRANSACTIONS: &str = concat!(
+    "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint
+     ",
+    manual_entries_by_category!(),
+    " AND x.occurred_on BETWEEN $2 AND $3 AND x.direction = 'out' AND c.kind = 'expense'
+     GROUP BY 1, 2"
+);
 
-pub(super) const INSTALLMENTS: &str = "SELECT t.category_id,
-            (t.origin = 'employee_payment' OR c.is_payroll) AS payroll,
+pub(super) const INSTALLMENTS: &str = concat!(
+    "SELECT t.category_id,
+            ",
+    is_payroll_title!(),
+    " AS payroll,
             t.partner_id,
             SUM(i.amount)::bigint
      FROM finance.installments i
@@ -48,7 +60,8 @@ pub(super) const INSTALLMENTS: &str = "SELECT t.category_id,
      WHERE i.due_on BETWEEN $2 AND $3
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
        AND c.kind = 'expense'
-     GROUP BY 1, 2, 3";
+     GROUP BY 1, 2, 3"
+);
 
 type Key = (Uuid, bool, Option<Uuid>);
 

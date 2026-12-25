@@ -1,7 +1,9 @@
 use serde_json::{Map, Value, json};
 
 use crate::enterprise::entities::card::{Card, Layout, NUMBER, Slot};
+use crate::enterprise::entities::chart_card::{CHART, ChartCard};
 use crate::enterprise::value_objects::formula::{Formula, HarvestChoice, MetricLeaf};
+use crate::enterprise::value_objects::ready_chart::ReadyChart;
 
 pub fn layout_state(layout: &Layout) -> Value {
     let cards: Vec<Value> = layout
@@ -9,6 +11,7 @@ pub fn layout_state(layout: &Layout) -> Value {
         .iter()
         .map(|slot| match slot {
             Slot::Readable(card) => card_state(card),
+            Slot::Chart(card) => chart_state(card),
             Slot::Unsupported(card) => card.stored().clone(),
         })
         .collect();
@@ -24,12 +27,17 @@ pub fn personal_fields(layout: &Layout) -> Vec<String> {
         .iter()
         .enumerate()
         .flat_map(|(index, slot)| match slot {
-            Slot::Readable(card) => std::iter::once("title")
-                .chain(card.unaccepted())
-                .map(|name| format!("/cards/{index}/{name}"))
-                .collect(),
+            Slot::Readable(card) => read_card_fields(index, card.unaccepted()),
+            Slot::Chart(card) => read_card_fields(index, card.unaccepted()),
             Slot::Unsupported(_) => vec![format!("/cards/{index}")],
         })
+        .collect()
+}
+
+fn read_card_fields<'a>(index: usize, unaccepted: impl Iterator<Item = &'a str>) -> Vec<String> {
+    std::iter::once("title")
+        .chain(unaccepted)
+        .map(|name| format!("/cards/{index}/{name}"))
         .collect()
 }
 
@@ -52,6 +60,36 @@ fn card_state(card: &Card) -> Value {
     state.insert("format".to_string(), json!(card.format().as_str()));
     state.insert("formula".to_string(), formula_state(card.formula()));
     Value::Object(state)
+}
+
+fn chart_state(card: &ChartCard) -> Value {
+    let mut state = card.presentation().clone();
+    state.insert("id".to_string(), json!(card.id()));
+    state.insert("kind".to_string(), json!(CHART));
+    state.insert("title".to_string(), json!(card.title()));
+    state.insert("width".to_string(), json!(card.width()));
+    state.insert(
+        "ready".to_string(),
+        json!({
+            "chart": card.ready().id().as_str(),
+            "options": options_state(card.ready()),
+        }),
+    );
+    Value::Object(state)
+}
+
+pub fn options_state(ready: &ReadyChart) -> Value {
+    let given = ready.options();
+    let options: Map<String, Value> = [
+        ("months", given.months.map(|months| json!(months.count()))),
+        ("period", given.period.map(|period| json!(period.as_str()))),
+        ("account_id", given.account_id.map(|id| json!(id))),
+        ("category_id", given.category_id.map(|id| json!(id))),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name.to_string(), value?)))
+    .collect();
+    Value::Object(options)
 }
 
 pub fn formula_state(formula: &Formula) -> Value {

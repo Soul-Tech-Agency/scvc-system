@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod delete_of_member;
 pub mod get;
 pub mod preview;
+pub mod preview_chart;
 pub mod product_rules;
 pub mod purge_of_company;
 pub mod purge_of_user;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, CallerKind, DomainError, RepositoryError, UseCaseError};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -27,6 +28,7 @@ use crate::application::repositories::traits::dashboard_repository::DashboardRep
 use crate::enterprise::entities::card::Layout;
 use crate::enterprise::entities::dashboard::Dashboard;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
+use crate::enterprise::value_objects::formula::invalid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoredLayout {
@@ -53,6 +55,11 @@ fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
     } else {
         Err(UseCaseError::Forbidden("system"))
     }
+}
+
+/// A chart sent to the preview of a number, or a number to the preview of a chart.
+pub fn wrong_kind(field: &'static str) -> DomainError {
+    invalid(field, "Este tipo de card não é calculado aqui.")
 }
 
 fn stale() -> UseCaseError {

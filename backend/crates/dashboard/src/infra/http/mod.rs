@@ -1,3 +1,4 @@
+mod chart_data;
 mod data;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,9 @@ use crate::application::usecases::dashboard::get::GetDashboardUseCase;
 use crate::application::usecases::dashboard::preview::{
     PreviewCardRequest, PreviewCardUseCase, PreviewedCard,
 };
+use crate::application::usecases::dashboard::preview_chart::{
+    PreviewChartRequest, PreviewChartUseCase, PreviewedChart,
+};
 use crate::application::usecases::dashboard::reset::{
     ResetDashboardRequest, ResetDashboardUseCase,
 };
@@ -40,10 +44,12 @@ use crate::application::usecases::dashboard::update::{
 use crate::application::usecases::dashboard::values::{
     GetDashboardValuesRequest, GetDashboardValuesUseCase,
 };
+use crate::application::usecases::dashboard::wrong_kind;
 use crate::enterprise::value_objects::card_field::{MAX_CARDS, PREVIEW, PREVIEW_USES, USES};
 use crate::enterprise::value_objects::formula::invalid;
 use crate::infra::database::dashboard_repository::PgDashboardRepository;
-use crate::infra::layout_json::{self, CardJson, LayoutError, SentCardJson};
+use crate::infra::layout_json::{self, AnyCardJson, LayoutError, SentCardJson};
+use chart_data::{DashboardChartCardInput, DashboardChartValueBody};
 use data::{
     DashboardBody, DashboardCardInput, DashboardCardValueBody, DashboardCatalogBody,
     DashboardLayoutCardInput, DashboardSuggestionsBody, DashboardSuggestionsInput,
@@ -60,6 +66,7 @@ struct UseCases {
     catalog: GetDashboardCatalogUseCase,
     values: GetDashboardValuesUseCase,
     preview: PreviewCardUseCase,
+    preview_chart: PreviewChartUseCase,
 }
 
 type DashboardState = State<Arc<UseCases>>;
@@ -83,7 +90,8 @@ pub fn router(
             sources.clone(),
             timings.clone(),
         ),
-        preview: PreviewCardUseCase::new(dashboards, sources, timings),
+        preview: PreviewCardUseCase::new(dashboards.clone(), sources.clone(), timings.clone()),
+        preview_chart: PreviewChartUseCase::new(dashboards, sources, timings),
     };
     Router::new()
         .route("/dashboard", get(read).put(update).delete(reset))
@@ -91,6 +99,7 @@ pub fn router(
         .route("/dashboard/catalog", get(catalog))
         .route("/dashboard/values", get(values))
         .route("/dashboard/preview", post(preview))
+        .route("/dashboard/charts/preview", post(preview_chart))
         .layer(DefaultBodyLimit::max(LAYOUT_BODY_LIMIT))
         .with_state(Arc::new(usecases))
 }
@@ -162,12 +171,28 @@ pub struct DashboardInput {
 pub struct DashboardPreviewInput {
     /// An unsaved card.
     #[schema(value_type = DashboardCardInput, required = false)]
-    card: Option<CardJson>,
+    card: Option<AnyCardJson>,
     /// A stored card of the member's layout.
     #[schema(nullable = false)]
     card_id: Option<Uuid>,
     /// The unsaved cards the formula of `card` uses, directly or not. They win over the stored
     /// ones. Only with `card`.
+    #[serde(default)]
+    #[schema(value_type = Vec<DashboardCardInput>, max_items = 23)]
+    uses: Vec<CardJson>,
+}
+
+/// Exactly one of the two.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardChartPreviewInput {
+    /// An unsaved chart.
+    #[schema(value_type = DashboardChartCardInput, required = false)]
+    card: Option<AnyCardJson>,
+    /// A stored chart of the member's layout.
+    #[schema(nullable = false)]
+    card_id: Option<Uuid>,
+    /// The unsaved cards a number card uses. A chart uses none: with one, it is refused.
     #[serde(default)]
     #[schema(value_type = Vec<DashboardCardInput>, max_items = 23)]
     uses: Vec<CardJson>,
@@ -313,7 +338,7 @@ async fn suggest(
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty", body = DashboardCatalogBody),
+        (status = 200, description = "The metrics the member may read and the company's kind has, the ready-made charts the member may read, and the categories (`category:read`; payroll ones only with a payroll permission), accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty", body = DashboardCatalogBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -344,7 +369,7 @@ async fn catalog(
     tag = "dashboard",
     security(("session" = [])),
     responses(
-        (status = 200, description = "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
+        (status = 200, description = "Every stored number card evaluated live. Charts have their own route, and `unsupported` cards no value. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`", body = DashboardValuesBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
@@ -382,7 +407,7 @@ async fn values(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Both or neither of `card` and `card_id`, `uses` with a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, `uses` with a `card_id`, a chart, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Too many evaluations at once (`busy`)", body = ErrorBody),
     )
@@ -402,7 +427,7 @@ async fn preview(
         .into());
     }
     let card = match (body.card, body.card_id) {
-        (Some(card), None) => PreviewedCard::Unsaved {
+        (Some(AnyCardJson::Number(card)), None) => PreviewedCard::Unsaved {
             card: Box::new(layout_json::card(card, PREVIEW)?),
             uses: body
                 .uses
@@ -410,14 +435,12 @@ async fn preview(
                 .map(|card| layout_json::card(card, PREVIEW_USES))
                 .collect::<Result<_, _>>()?,
         },
-        (None, Some(id)) => PreviewedCard::Stored(id),
-        _ => {
-            return Err(UseCaseError::from(invalid(
-                "card",
-                "Informe um card novo ou o identificador de um card do painel.",
-            ))
-            .into());
+        (Some(AnyCardJson::Chart(card)), None) => {
+            layout_json::chart_card(card, PREVIEW)?;
+            return Err(UseCaseError::from(wrong_kind(PREVIEW.kind)).into());
         }
+        (None, Some(id)) => PreviewedCard::Stored(id),
+        _ => return Err(one_card().into()),
     };
     let company_kind = active_company_kind(company_kind)?;
     let response = usecases
@@ -427,9 +450,61 @@ async fn preview(
     Ok(Json((&response.data).into()))
 }
 
+fn one_card() -> UseCaseError {
+    invalid(
+        "card",
+        "Informe um card novo ou o identificador de um card do painel.",
+    )
+    .into()
+}
+
+#[utoipa::path(
+    post,
+    path = "/dashboard/charts/preview",
+    operation_id = "dashboard_chart_preview",
+    tag = "dashboard",
+    security(("session" = [])),
+    request_body = DashboardChartPreviewInput,
+    responses(
+        (status = 200, description = "One chart, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission the chart needs, `no_permission` and no chart", body = DashboardChartValueBody),
+        (status = 400, description = "Malformed request, an unknown field or chart id, or a body above 36 KB (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `card` and `card_id`, a number card, `uses` with a chart, or an invalid chart (`invalid`, with `field`, such as `card/ready/options/months`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Too many charts at once (`busy`)", body = ErrorBody),
+    )
+)]
+async fn preview_chart(
+    State(usecases): DashboardState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DashboardChartPreviewInput>,
+) -> Result<Json<DashboardChartValueBody>, Refusal> {
+    actor.caller().require_user()?;
+    let chart = match (body.card, body.card_id) {
+        (Some(AnyCardJson::Chart(card)), None) => layout_json::chart_card(card, PREVIEW)
+            .map(|card| PreviewedChart::Unsaved(Box::new(card)))?,
+        (Some(AnyCardJson::Number(card)), None) => {
+            layout_json::card(card, PREVIEW)?;
+            return Err(UseCaseError::from(wrong_kind(PREVIEW.kind)).into());
+        }
+        (None, Some(id)) => PreviewedChart::Stored(id),
+        _ => return Err(one_card().into()),
+    };
+    if !body.uses.is_empty() {
+        return Err(UseCaseError::from(invalid(USES, "Um gráfico não usa outros cards.")).into());
+    }
+    let response = usecases
+        .preview_chart
+        .handle(&actor, PreviewChartRequest { chart })
+        .await?;
+    Ok(Json((&response).into()))
+}
+
 #[derive(OpenApi)]
 #[openapi(
-    paths(read, update, reset, suggest, catalog, values, preview),
+    paths(read, update, reset, suggest, catalog, values, preview, preview_chart),
     components(schemas(data::DashboardFunctionArgData)),
     modifiers(&ActiveCompanyHeader)
 )]

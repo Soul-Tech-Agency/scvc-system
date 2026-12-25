@@ -8,10 +8,11 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::card::{Card, Layout, NUMBER, PRESENTATION, Slot, too_many_cards};
+use crate::enterprise::entities::chart_card::{CHART, ChartCard};
 use crate::enterprise::entities::sent_layout::{SentCard, SentLayout};
 use crate::enterprise::entities::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::amount::Constant;
-use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, PREVIEW};
+use crate::enterprise::value_objects::card_field::{CardField, MAX_CARDS, OptionField, PREVIEW};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{
@@ -21,6 +22,9 @@ use crate::enterprise::value_objects::formula::{
 use crate::enterprise::value_objects::metric::Metric;
 use crate::enterprise::value_objects::presentation::{
     Cells, SentPresentation, is_model, phone_order,
+};
+use crate::enterprise::value_objects::ready_chart::{
+    ChartId, ChartOption, ChartOptions, ChartPeriod, Months, ReadyChart,
 };
 use crate::enterprise::value_objects::unit::Operator;
 
@@ -77,6 +81,37 @@ fn present_grid<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Gri
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ChartCardJson {
+    id: Uuid,
+    kind: String,
+    title: String,
+    width: i64,
+    ready: ReadyChartJson,
+    #[serde(default, deserialize_with = "present_grid")]
+    grid: Option<GridJson>,
+    #[serde(default, deserialize_with = "present")]
+    model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadyChartJson {
+    chart: String,
+    options: Map<String, Value>,
+}
+
+/// A card of either kind, to preview.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum AnyCardJson {
+    Number(CardJson),
+    Chart(ChartCardJson),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct StoredLayoutJson {
     cards: Vec<Value>,
 }
@@ -86,6 +121,7 @@ struct StoredLayoutJson {
 pub enum SentCardJson {
     Unsupported(UnsupportedCardJson),
     Card(CardJson),
+    Chart(ChartCardJson),
 }
 
 #[derive(Debug, Deserialize)]
@@ -125,11 +161,17 @@ fn stored_card(value: Value) -> Result<Slot, LayoutError> {
         .iter()
         .filter_map(|name| known.as_object_mut()?.remove_entry(*name))
         .collect();
-    let read = CardJson::deserialize(known)
+    let read = CardJson::deserialize(&known)
         .ok()
         .and_then(|json| card(json, PREVIEW).ok());
     if let Some(card) = read {
         return Ok(Slot::Readable(card.with_presentation(presentation)));
+    }
+    let read = ChartCardJson::deserialize(&known)
+        .ok()
+        .and_then(|json| chart_card(json, PREVIEW).ok());
+    if let Some(card) = read {
+        return Ok(Slot::Chart(card.with_presentation(presentation)));
     }
     let id = value
         .get("id")
@@ -162,6 +204,13 @@ pub fn sent_layout(
                     let card = card(json, field)?;
                     let sent = presentation(grid, model, phone, field)?;
                     (SentCard::Readable(card), sent)
+                }
+                SentCardJson::Chart(mut json) => {
+                    let (grid, model, phone) =
+                        (json.grid.take(), json.model.take(), json.phone.take());
+                    let card = chart_card(json, field)?;
+                    let sent = presentation(grid, model, phone, field)?;
+                    (SentCard::Chart(card), sent)
                 }
             };
             presentations.insert(card.id(), sent);
@@ -204,6 +253,58 @@ pub fn card(json: CardJson, field: CardField) -> Result<Card, LayoutError> {
     Ok(Card::new(
         json.id, title, json.width, format, formula, field,
     )?)
+}
+
+/// The chart without its presentation, which changes no value.
+pub fn chart_card(json: ChartCardJson, field: CardField) -> Result<ChartCard, LayoutError> {
+    if json.kind != CHART {
+        return Err(LayoutError::Malformed);
+    }
+    let chart = ChartId::parse(&json.ready.chart).ok_or(LayoutError::Malformed)?;
+    let title = CardTitle::new(&json.title, field.title)?;
+    let options = chart_options(chart, &json.ready.options, field.options)?;
+    let ready = ReadyChart::new(chart, options, field.options)?;
+    Ok(ChartCard::new(json.id, title, json.width, ready, field)?)
+}
+
+fn chart_options(
+    chart: ChartId,
+    given: &Map<String, Value>,
+    field: OptionField,
+) -> Result<ChartOptions, LayoutError> {
+    let mut options = ChartOptions::default();
+    for (name, value) in given {
+        let option = ChartOption::parse(name).ok_or(LayoutError::Malformed)?;
+        let field = option_field(option, field);
+        if !chart.options().contains(&option) {
+            return Err(invalid(field, "Este gráfico não tem essa opção.").into());
+        }
+        let text = value.as_str();
+        let id = || text.and_then(|text| text.parse().ok());
+        let read = match option {
+            ChartOption::Months => set(&mut options.months, value.as_u64().and_then(Months::of)),
+            ChartOption::Period => set(&mut options.period, text.and_then(ChartPeriod::parse)),
+            ChartOption::AccountId => set(&mut options.account_id, id()),
+            ChartOption::CategoryId => set(&mut options.category_id, id()),
+            ChartOption::ProductId | ChartOption::Harvest | ChartOption::Crop => false,
+        };
+        if !read {
+            return Err(invalid(field, "Não foi possível ler esta opção do gráfico.").into());
+        }
+    }
+    Ok(options)
+}
+
+fn option_field(option: ChartOption, field: OptionField) -> &'static str {
+    match option {
+        ChartOption::Months => field.months,
+        ChartOption::Period => field.period,
+        ChartOption::AccountId => field.account_id,
+        ChartOption::CategoryId => field.category_id,
+        ChartOption::ProductId => field.product_id,
+        ChartOption::Harvest => field.harvest,
+        ChartOption::Crop => field.crop,
+    }
 }
 
 fn unreadable(field: &'static str) -> LayoutError {
@@ -623,6 +724,119 @@ mod tests {
             let mut json = card_json(json!({ "const": "1" }));
             json[name] = json!(value);
             assert!(matches!(send(json!([json])), Err(LayoutError::Malformed)));
+        }
+    }
+
+    fn chart_json(chart: &str, options: Value) -> Value {
+        json!({
+            "id": Uuid::now_v7(), "kind": "chart", "title": "Meu gráfico", "width": 2,
+            "ready": { "chart": chart, "options": options },
+        })
+    }
+
+    fn valid_options(chart: ChartId) -> Value {
+        let mut options = json!({});
+        for option in chart.options() {
+            options[option.as_str()] = match option {
+                ChartOption::Months => json!(12),
+                ChartOption::Period => json!("last_month"),
+                _ => json!(Uuid::now_v7()),
+            };
+        }
+        options
+    }
+
+    #[test]
+    fn every_chart_is_written_and_read_back_the_same() {
+        let cards: Vec<Value> = ChartId::ALL
+            .iter()
+            .map(|chart| chart_json(chart.as_str(), valid_options(*chart)))
+            .collect();
+        let state = json!({ "cards": cards });
+
+        let layout = stored_layout(state.clone()).unwrap();
+
+        assert!(
+            layout
+                .slots()
+                .iter()
+                .all(|slot| matches!(slot, Slot::Chart(_)))
+        );
+        assert!(layout.cards().is_empty());
+        assert_eq!(layout_state(&layout), state);
+        assert!(send(state["cards"].clone()).is_ok());
+    }
+
+    #[test]
+    fn a_bad_option_is_refused_on_its_own_field() {
+        let id = Uuid::now_v7();
+        for (chart, options, name) in [
+            ("money_in_and_out", json!({}), "months"),
+            ("money_in_and_out", json!({ "months": 7 }), "months"),
+            ("money_in_and_out", json!({ "months": "6" }), "months"),
+            (
+                "money_in_and_out",
+                json!({ "months": 6, "period": "this_month" }),
+                "period",
+            ),
+            (
+                "money_in_and_out",
+                json!({ "months": 6, "account_id": "x" }),
+                "account_id",
+            ),
+            (
+                "money_in_and_out",
+                json!({ "months": 6, "account_id": null }),
+                "account_id",
+            ),
+            ("expenses_by_category", json!({}), "period"),
+            (
+                "expenses_by_category",
+                json!({ "period": "next_month" }),
+                "period",
+            ),
+            ("category_by_month", json!({ "months": 6 }), "category_id"),
+            ("expected_cash", json!({ "harvest": "current" }), "harvest"),
+            ("expected_cash", json!({ "product_id": id }), "product_id"),
+            ("expected_cash", json!({ "crop": "soybean" }), "crop"),
+        ] {
+            let expected = format!("cards/1/ready/options/{name}");
+            let cards = json!([
+                card_json(json!({ "const": "1" })),
+                chart_json(chart, options)
+            ]);
+            match send(cards) {
+                Err(LayoutError::Refused(DomainError::Invalid { field, .. })) => {
+                    assert_eq!(field, expected, "{chart}");
+                }
+                _ => panic!("{chart} {name}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_out_of_the_list_is_malformed_when_sent_and_kept_when_stored() {
+        let good = chart_json("expected_cash", json!({}));
+        let with = |pointer: &str, name: &str, value: Value| {
+            let mut card = good.clone();
+            card.pointer_mut(pointer).unwrap()[name] = value;
+            card
+        };
+        for card in [
+            chart_json("own_stock_by_month", json!({})),
+            chart_json("expected_cash", json!({ "color": "red" })),
+            with("", "kind", json!("number")),
+            with("", "series", json!([])),
+            with("", "format", json!("auto")),
+            with("/ready", "extra", json!(1)),
+        ] {
+            assert!(
+                matches!(send(json!([card])), Err(LayoutError::Malformed)),
+                "{card}"
+            );
+            let layout = stored_layout(json!({ "cards": [card] })).unwrap();
+            assert!(matches!(layout.slots(), [Slot::Unsupported(_)]), "{card}");
+            assert_eq!(layout_state(&layout)["cards"][0], card);
         }
     }
 

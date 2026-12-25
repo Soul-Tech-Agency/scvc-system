@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::evaluation_sources::SourceCall;
 use super::stock_figures::ThirdPartyGrain;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TitlesTotals {
@@ -40,6 +41,65 @@ pub struct ReceivingCapacity {
     pub total: Option<i128>,
     pub per_product: HashMap<Uuid, i128>,
     pub missing_board_prices: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccountMonth {
+    pub month: NaiveDate,
+    pub money_in: i128,
+    pub money_out: i128,
+    pub balance: Option<i128>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountMonths {
+    pub months: Vec<AccountMonth>,
+    pub dated_ahead: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountBalance {
+    pub id: Uuid,
+    pub name: String,
+    pub balance: i128,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenSchedule {
+    pub overdue_to_30_days: i128,
+    pub overdue_31_to_60_days: i128,
+    pub overdue_61_to_90_days: i128,
+    pub overdue_over_90_days: i128,
+    pub by_month: BTreeMap<NaiveDate, i128>,
+    pub later: i128,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenByDue {
+    pub receivable: OpenSchedule,
+    pub payable: OpenSchedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryKind {
+    Income,
+    Expense,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CategoryAmount {
+    pub month: NaiveDate,
+    pub payroll: bool,
+    pub amount: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryMonths {
+    pub id: Uuid,
+    pub name: String,
+    pub is_payroll: bool,
+    pub outside: bool,
+    pub amounts: Vec<CategoryAmount>,
 }
 
 pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
@@ -88,4 +148,37 @@ pub trait FinanceFigures: Send {
         call: SourceCall,
         product_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i64>, UseCaseError>;
+
+    async fn account_months(
+        &mut self,
+        call: SourceCall,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, UseCaseError>;
+
+    async fn account_balances(
+        &mut self,
+        call: SourceCall,
+    ) -> Result<Vec<AccountBalance>, UseCaseError>;
+
+    async fn open_by_due(
+        &mut self,
+        call: SourceCall,
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<OpenByDue, UseCaseError>;
+
+    async fn categories_by_month(
+        &mut self,
+        call: SourceCall,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, UseCaseError>;
+
+    async fn category_by_month(
+        &mut self,
+        call: SourceCall,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, UseCaseError>;
 }
