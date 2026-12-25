@@ -34,6 +34,8 @@ export function aChartCard(chart: ChartId, change: Partial<ChartCard> = {}): Cha
         ...(definition.shape === "bars" && definition.hasPeriod ? { period: "this_month" as const } : {}),
         ...(chart === "category_by_month" ? { category_id: IDS.gone } : {}),
         ...(definition.takesProduct ? { product_id: IDS.soy } : {}),
+        ...(definition.takesCrop ? { crop: "soybean" } : {}),
+        ...(definition.takesHarvest === "required" ? { harvest: IDS.soyHarvest } : {}),
       },
     },
     ...change,
@@ -70,6 +72,7 @@ export function columnsChart(
 }
 
 const SOY = { product: { text: "Soja" }, harvest: null };
+const OF_HARVEST = { product: null, harvest: { text: "Soja 2026/27" } };
 const HALF_YEAR = months("2026-07", 6);
 function withReasons(chart: ColumnsChart, reasons: readonly NonNullable<ChartPoint["reason"]>[]): ColumnsChart {
   const series = chart.series.map((one, index) => ({
@@ -186,6 +189,12 @@ export const SAMPLE_CHARTS: Record<ColumnsChartId, ColumnsChart> = {
   input_purchases_by_month: columnsChart(HALF_YEAR, [
     ["inputs", ["18400.00", "96210.00", "142000.00", "0.00", "61500.00", "24000.00"]],
   ]),
+  harvested_by_month: columnsChart(HALF_YEAR, [
+    ["harvested", ["0.00", "0.00", "4200.00", "9850.50", "1200.00", "310.00"]],
+  ]),
+  withdrawals_by_month: columnsChart(HALF_YEAR, [["withdrawn", ["40.00", "0.00", "310.00", "1250.00", "90.00", "120.50"]]], {
+    chosen: SOY,
+  }),
 };
 
 export function barsChart(
@@ -318,6 +327,22 @@ export const SAMPLE_BARS: Record<BarsChartId, BarsChart> = {
       [{ code: "no_partner" }, "200.00"],
     ],
     { chosen: SOY, total: { kind: "all", value: "900.00" }, period: DECEMBER, notes: ["farm_own_stock"] },
+  ),
+  field_cost_per_hectare: barsChart(
+    [
+      ["Talhão 3", "3120.40"],
+      ["Sede · Fazenda Exemplo", "2700.00"],
+      ["Sede · Sem propriedade", "1980.15"],
+      ["Talhão 7", "0.00"],
+    ],
+    { chosen: OF_HARVEST, left_out: 2 },
+  ),
+  field_yield_per_hectare: barsChart(
+    [
+      ["Talhão 3", "68.42"],
+      ["Talhão 7", "60.00"],
+    ],
+    { chosen: OF_HARVEST },
   ),
 };
 

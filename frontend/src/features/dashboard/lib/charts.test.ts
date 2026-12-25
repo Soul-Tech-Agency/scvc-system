@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { BarsChart, BarsChartId, ChartChosen, ChartId, ColumnsChartId } from "../api/chart-types";
-import { aChartCard, aChartValue, aSampleValue, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
+import { aChartCard, aChartValue, aSampleValue, catalogWithCharts, columnsChart, months, SAMPLE_BARS, SAMPLE_CHARTS } from "../test/chart-factories";
+import { IDS } from "../test/dashboard-factories";
+import { chartDefaults, choiceToReady, drawableCharts, NEW_CHOICE, suggestedChartTitle } from "./chart-choice";
 import { chartModel, currentColumn } from "./chart-model";
 import { scaleOf, shortValue } from "./chart-scale";
 import { barName, chartSentence, chartSubtitle, columnName, noteTexts, restName, seriesName } from "./chart-text";
@@ -84,7 +86,7 @@ describe("the answer of a chart", () => {
   });
 
   it("does not read a chart this version does not know", () => {
-    const card = aChartCard("expenses_by_month", { ready: { chart: "withdrawals_by_month" as never, options: {} } });
+    const card = aChartCard("expenses_by_month", { ready: { chart: "rain_by_month" as never, options: {} } });
     expect(isKnownChartValue(card, aChartValue(SAMPLE_CHARTS.expenses_by_month))).toBe(false);
   });
 });
@@ -138,6 +140,52 @@ describe("the answer of a grain chart", () => {
   });
 });
 
+describe("the answer of a chart of the fields", () => {
+  const read = (id: ChartId, change: object, value: object = {}) => {
+    const { chart, ...answer } = aSampleValue(id);
+    return isKnownChartValue(aChartCard(id), { ...answer, chart: { ...chart, ...change }, ...value } as never);
+  };
+
+  it("is not read in the unit of the other, or without its harvest", () => {
+    expect(read("field_yield_per_hectare", {}, { unit: "brl_per_ha" })).toBe(false);
+    expect(read("field_cost_per_hectare", { chosen: { product: null, harvest: null } })).toBe(false);
+    expect(read("field_cost_per_hectare", { chosen: { product: null, harvest: { code: "hidden" } } })).toBe(true);
+    expect(read("harvested_by_month", { chosen: { product: null, harvest: null } })).toBe(true);
+  });
+});
+
+describe("the first choices of a chart", () => {
+  const catalog = catalogWithCharts();
+
+  it("are the crop and the harvest in progress that started last", () => {
+    const newest = [...catalog.harvests].filter(({ current }) => current).sort((a, b) => b.starts_on.localeCompare(a.starts_on))[0];
+    expect(choiceToReady(chartDefaults("field_cost_per_hectare", catalog))?.options).toEqual({ harvest: newest.id });
+    expect(choiceToReady(chartDefaults("harvested_by_month", catalog))?.options).toEqual({ months: 6, crop: newest.crop });
+  });
+
+  it("keep the harvest already chosen only where it is of the crop", () => {
+    const fromFields = { ...NEW_CHOICE, harvestId: IDS.soyPast };
+    expect(chartDefaults("harvested_by_month", catalog, fromFields)).toMatchObject({ crop: "soybean", harvestId: IDS.soyPast });
+    expect(chartDefaults("withdrawals_by_month", catalog, fromFields)).toMatchObject({ productId: IDS.corn, harvestId: null });
+  });
+
+  it("leave out of the gallery a chart of a harvest the company doesn't have", () => {
+    const charts = drawableCharts({ ...catalog, harvests: [], products: [] });
+    expect(charts).not.toContain("field_yield_per_hectare");
+    expect(charts).not.toContain("harvested_by_month");
+  });
+
+  it("name the crop and the harvest in the title", () => {
+    const choice = { ...NEW_CHOICE, harvestId: IDS.soyHarvest };
+    expect(suggestedChartTitle({ ...choice, chart: "harvested_by_month", crop: "soybean" }, catalog)).toBe(
+      "Colheita por mês · Soja · Soja 2026/27",
+    );
+    expect(suggestedChartTitle({ ...choice, chart: "field_yield_per_hectare" }, catalog)).toBe(
+      "Produtividade por talhão · Soja 2026/27",
+    );
+  });
+});
+
 describe("the scale", () => {
   it("ends at a round number and always has zero", () => {
     expect(scaleOf([412300, 388150])).toEqual({ high: 500000, low: 0, range: 500000 });
@@ -179,6 +227,11 @@ describe("the texts of a chart", () => {
       "Produto: nome oculto · Safra: nome oculto · Últimos 6 meses",
     );
     expect(chartSubtitle(aChartCard("board_price_by_month"), {}, { product, harvest: null })).toBe("Soja · Últimos 6 meses");
+  });
+
+  it("says the crop, which the answer doesn't repeat", () => {
+    const card = aChartCard("harvested_by_month");
+    expect(chartSubtitle(card, {}, { product: null, harvest: null })).toBe("Soja · Todas as safras · Últimos 6 meses");
   });
 
   it("says which stock it is, and how the scale counts", () => {
@@ -263,13 +316,16 @@ describe("a stored chart card", () => {
     ["another width", { width: 4 }],
     ["another field", { note: "x" }],
     ["another kind", { kind: "number" }],
-    ["a chart of a later version", { ready: { chart: "withdrawals_by_month", options: {} } }],
+    ["a chart of a later version", { ready: { chart: "rain_by_month", options: {} } }],
     ["no months", { ready: { chart: "money_in_and_out", options: {} } }],
     ["other months", { ready: { chart: "money_in_and_out", options: { months: 24 } } }],
     ["an option that the chart does not take", { ready: { chart: "expected_cash", options: { account_id: "a" } } }],
     ["another period", { ready: { chart: "expenses_by_category", options: { period: "last_year" } } }],
     ["no product", { ready: { chart: "own_stock_by_month", options: { months: 6 } } }],
     ["a harvest that the chart does not take", { ready: { chart: "stock_by_harvest", options: { product_id: "a", harvest: "b" } } }],
+    ["no crop", { ready: { chart: "harvested_by_month", options: { months: 6 } } }],
+    ["a crop that the chart does not take", { ready: { chart: "own_stock_by_month", options: { months: 6, product_id: "a", crop: "corn" } } }],
+    ["no harvest where it is required", { ready: { chart: "field_yield_per_hectare", options: {} } }],
     ["no category", { ready: { chart: "category_by_month", options: { months: 6 } } }],
   ])("is not known with %s", (_, change) => {
     expect(read(change)).toBe(false);

@@ -712,7 +712,7 @@ export function EditGrid({
           onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
           card={removing.card}
           cards={removing.cards}
-          description={REMOVE.lastDescription}
+          description={REMOVE.lastDescription(true)}
           canUndo
           onConfirm={() => setRemoving({ ...removing, focusId: removeCard(removing.card) })}
           onCloseAutoFocus={(event) => {

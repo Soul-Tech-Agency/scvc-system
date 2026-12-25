@@ -38,6 +38,10 @@ const CHART_GROUPS: Partial<Record<ChartId, MetricGroup>> = {
   sales_by_buyer: "trades",
   board_price_by_month: "board",
   scale_movement_by_month: "board",
+  withdrawals_by_month: "stock",
+  harvested_by_month: "field",
+  field_cost_per_hectare: "field",
+  field_yield_per_hectare: "field",
 };
 
 function newNumber(metric: string, catalog: Catalog, cardId: string): Card {

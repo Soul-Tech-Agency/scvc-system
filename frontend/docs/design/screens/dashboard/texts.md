@@ -34,7 +34,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Remove dialog title | Remover o card {título}? | system pattern |
 | Remove dialog body | Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
 | Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
-| Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. | approve |
+| Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita. (without the last sentence in "Editar", where "Desfazer" brings it back) | approve |
 | Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove toast | Card removido. | system pattern |
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |

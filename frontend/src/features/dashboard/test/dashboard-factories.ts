@@ -103,15 +103,15 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
     ],
     accounts: [{ id: IDS.account, name: "Banco Exemplo" }],
     products: [
-      { id: IDS.soy, name: "Soja", grain: true, crop: "soja", unit_label: "sc" },
-      { id: IDS.corn, name: "Milho", grain: true, crop: "milho", unit_label: "sc" },
+      { id: IDS.soy, name: "Soja", grain: true, crop: "soybean", unit_label: "sc" },
+      { id: IDS.corn, name: "Milho", grain: true, crop: "corn", unit_label: "sc" },
       { id: IDS.diesel, name: "Diesel", grain: false, crop: null, unit_label: "L" },
     ],
     harvests: [
       {
         id: IDS.soyHarvest,
         name: "Soja 2026/27",
-        crop: "soja",
+        crop: "soybean",
         season: "first",
         starts_on: "2026-09-01",
         ends_on: "2027-08-31",
@@ -120,7 +120,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.soyPast,
         name: "Soja 2025/26",
-        crop: "soja",
+        crop: "soybean",
         season: "first",
         starts_on: "2025-09-01",
         ends_on: "2026-08-31",
@@ -129,7 +129,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.cornHarvest,
         name: "Milho 2026/27",
-        crop: "milho",
+        crop: "corn",
         season: null,
         starts_on: "2026-09-01",
         ends_on: "2027-08-31",
@@ -138,7 +138,7 @@ export function aCatalog(change: Partial<Catalog> = {}): Catalog {
       {
         id: IDS.cornSecond,
         name: "Milho safrinha 2027",
-        crop: "milho",
+        crop: "corn",
         season: "second",
         starts_on: "2026-12-01",
         ends_on: "2027-11-30",

@@ -135,7 +135,7 @@ Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do ca
 - Title: "Remover o card {título}?" (the member's own title, cut at 40 characters with "…" in the dialog title).
 - Body: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
 - When other cards use it (AC-105): "Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita.", or "{n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}." It is the same dialog for a card of a newer version.
-- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta." A member who may read nothing gets the usual body.
+- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita.", without the last sentence in "Editar". A member who may read nothing gets the usual body.
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
 - Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the heading of the state with no card when none is left.
 - A card this version does not know also goes in `remove_unsupported` (`card.md`).

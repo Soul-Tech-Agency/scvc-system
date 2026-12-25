@@ -15,7 +15,7 @@ import {
   drawableCharts,
   readyToChoice,
   suggestedChartTitle,
-  withHarvestOfProduct,
+  withHarvestOfChoice,
   type ChartChoice,
   type ReadableChoices,
 } from "../lib/chart-choice";
@@ -51,7 +51,7 @@ function ChartOptions({
     const field = name.slice("choice.".length) as keyof ChartChoice;
     let next: ChartChoice = { ...choice, [field]: value };
     if (field === "chart" && next.chart) next = chartDefaults(next.chart, catalog, next);
-    if (field === "productId") next = withHarvestOfProduct(next, catalog);
+    if (field === "productId" || field === "crop") next = withHarvestOfChoice(next, catalog);
     const ready = choiceToReady(next);
     if (!ready) return;
     const isSuggested = card.title === suggestedChartTitle(choice, catalog);

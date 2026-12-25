@@ -2,6 +2,7 @@ import { useFormState, type Control } from "react-hook-form";
 
 import { FormField } from "@/components/shared/form-field";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { CROPS } from "@/lib/product-categories";
 
 import type { ChartId } from "../api/chart-types";
 import type { Catalog } from "../api/types";
@@ -93,12 +94,13 @@ export function ChartFields({
             BUILDER.chooseProduct,
           )
         : null}
+      {takes?.crop ? select("crop", CHART_FIELDS.crop, CROPS, CHART_FIELDS.chooseCrop) : null}
       {takes?.harvest && (readable.harvests || harvestId !== null)
         ? select(
             "harvestId",
             BUILDER.harvest,
             [
-              { value: ALL, label: WORDS.allHarvests },
+              ...(takes.harvestRequired ? [] : [{ value: ALL, label: WORDS.allHarvests }]),
               ...named(choiceHarvests(choice, catalog), harvestId, readable.harvests, harvestLine),
             ],
             BUILDER.chooseHarvest,

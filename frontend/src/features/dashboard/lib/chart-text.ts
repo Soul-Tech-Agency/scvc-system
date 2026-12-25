@@ -1,4 +1,5 @@
 import { MONTH_SHORT_NAMES, spokenMonth, yearMonthParts } from "@/lib/month";
+import { cropLabel } from "@/lib/product-categories";
 
 import type {
   BarName,
@@ -119,6 +120,12 @@ export function restName(count: number, { ready }: ChartCard): string {
   return CHART.rest[definition.shape === "bars" ? definition.names : "categories"](count);
 }
 
+export function leftOutText({ left_out: count }: BarsChart, { ready }: ChartCard): string {
+  const definition = CHART_DEFINITIONS[ready.chart];
+  const isOfFields = definition.shape === "bars" && definition.names === "fields";
+  return isOfFields ? CHART.fieldsLeftOut(count) : CHART.leftOut(count);
+}
+
 export function accountName({ options }: ChartCard["ready"], { account }: ChartNames): string | null {
   if (!options.account_id) return null;
   return WORDS.account(account ?? CHART.hiddenName);
@@ -126,8 +133,10 @@ export function accountName({ options }: ChartCard["ready"], { account }: ChartN
 
 export function chosenWords({ ready }: ChartCard, { product, harvest }: ChartChosen, saysAll = true): string[] {
   const { takesProduct, takesHarvest } = CHART_DEFINITIONS[ready.chart];
-  if (!takesProduct || !product) return [];
-  const words = ["text" in product ? product.text : WORDS.product(CHART.hiddenName)];
+  if (takesProduct && !product) return [];
+  const words: string[] = [];
+  if (product) words.push("text" in product ? product.text : WORDS.product(CHART.hiddenName));
+  if (ready.options.crop) words.push(cropLabel(ready.options.crop));
   if (harvest) words.push(WORDS.fixedHarvest(nameText(harvest)));
   else if (takesHarvest && saysAll) words.push(WORDS.allHarvests);
   return words;

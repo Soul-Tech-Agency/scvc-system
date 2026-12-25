@@ -33,8 +33,8 @@ import {
   choiceToReady,
   goneChoices,
   suggestedChartTitle,
-  withFirstProduct,
-  withHarvestOfProduct,
+  withFirstChoices,
+  withHarvestOfChoice,
   type ChartChoice,
   type ReadableChoices,
 } from "../lib/chart-choice";
@@ -234,10 +234,13 @@ export function CardEditorForm({
     setTooHeavy(null);
     const next = { ...getValues("choice"), [name.slice("choice.".length)]: value };
     if (name === "choice.chart") {
-      setValue("choice.productId", withFirstProduct(next, catalog).productId, { shouldDirty: true });
+      const first = withFirstChoices(next, catalog);
+      setValue("choice.productId", first.productId, { shouldDirty: true });
+      setValue("choice.crop", first.crop, { shouldDirty: true });
+      setValue("choice.harvestId", first.harvestId, { shouldDirty: true });
     }
-    if (name === "choice.productId") {
-      setValue("choice.harvestId", withHarvestOfProduct(next, catalog).harvestId, { shouldDirty: true });
+    if (name === "choice.productId" || name === "choice.crop") {
+      setValue("choice.harvestId", withHarvestOfChoice(next, catalog).harvestId, { shouldDirty: true });
     }
     setValue(name, value as never, { shouldDirty: true, shouldTouch: true, shouldValidate: submitCount > 0 });
     if (name === "choice.chart") {

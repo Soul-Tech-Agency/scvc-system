@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 import type { BarsChart, ChartCard, FigureStyle } from "../api/chart-types";
 import { MONEY, rangeOf } from "../lib/chart-scale";
-import { barName, chartSentence, chosenWords, periodText, restName, withoutPriceText } from "../lib/chart-text";
+import { barName, chartSentence, chosenWords, leftOutText, periodText, restName, withoutPriceText } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import { CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
@@ -107,7 +107,7 @@ export function TopBars({ card, chart, names: { figure } }: DrawnBars) {
                   {name} <ChartFigure value={value} figure={figure} />
                 </li>
               ))}
-              {chart.left_out > 0 ? <li>{CHART.leftOut(chart.left_out)}</li> : null}
+              {chart.left_out > 0 ? <li>{leftOutText(chart, card)}</li> : null}
             </ul>
           </li>
         ) : null}
@@ -201,7 +201,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
           );
         })}
       </ul>
-      {chart.left_out > 0 ? <ChartLine>{CHART.leftOut(chart.left_out)}</ChartLine> : null}
+      {chart.left_out > 0 ? <ChartLine>{leftOutText(chart, card)}</ChartLine> : null}
       <Total total={chart.total} figure={figure} />
       <WithoutPrice chart={chart} />
       <ChartNotes card={card} chart={chart} names={names} />

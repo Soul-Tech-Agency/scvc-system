@@ -59,7 +59,7 @@ describe("the charts in the gallery", () => {
     const groups = galleryGroups(catalogWithCharts());
     const charts = groups.flatMap(({ items }) => items).filter(({ detail }) => detail === "gráfico");
     expect(charts.map(({ id }) => id).sort()).toEqual(Object.keys(CHART_DEFINITIONS).sort());
-    expect(groups.map(({ label }) => label)).toEqual(["Dinheiro", "Estoque", "Contratos", "Compras e vendas", "Recebimento e lousa"]);
+    expect(groups.map(({ label }) => label)).toEqual(["Dinheiro", "Estoque", "Contratos", "Compras e vendas", "Recebimento e lousa", "Lavoura"]);
   });
 
   it("leaves out the charts whose choice the company doesn't have", () => {
@@ -204,6 +204,24 @@ describe("the charts while editing", () => {
       model: null,
       ready: { chart: "category_by_month", options: { months: 6, category_id: FUEL } },
     });
+  });
+
+  it("asks the harvest of a chart of the fields, and changes the crop with its harvests", async () => {
+    const { fake, user } = await open([money()]);
+    await user.click(button("Editar"));
+    await openPanel(user, "Dinheiro do mês");
+    await choose(user, "Qual gráfico", "Produtividade por talhão");
+    await user.click(await screen.findByRole("combobox", { name: "Safra" }));
+    expect(screen.queryByRole("option", { name: "Todas as safras" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /^Soja 2025\/26/ }));
+    await choose(user, "Qual gráfico", "Colheita por mês");
+    expect(screen.getByRole("combobox", { name: "Cultura" })).toHaveTextContent("Soja");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    await choose(user, "Cultura", "Milho");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Todas as safras");
+    await user.click(button("Salvar"));
+    await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
+    expect(saved(fake)[0]).toMatchObject({ ready: { chart: "harvested_by_month", options: { months: 6, crop: "corn" } } });
   });
 
   it("moves a chart whose account is gone, but doesn't save its options without another", async () => {

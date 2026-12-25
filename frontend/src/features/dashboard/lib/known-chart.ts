@@ -32,18 +32,19 @@ const MONTHS: readonly unknown[] = [6, 12];
 
 function areOptions(chart: ChartId, options: Fields): boolean {
   const definition = CHART_DEFINITIONS[chart];
-  const { months, period, account_id: accountId, category_id: categoryId, product_id: productId, harvest } = options;
+  const { months, period, account_id: accountId, category_id: categoryId, product_id: productId, harvest, crop } = options;
   const isColumns = definition.shape === "columns";
   const takesMonths = isColumns && definition.columns === null;
   const takesPeriod = !isColumns && definition.hasPeriod;
   const takesAccount = isColumns && definition.takesAccount === true;
   return (
-    hasOnly(options, ["months", "period", "account_id", "category_id", "product_id", "harvest"]) &&
+    hasOnly(options, ["months", "period", "account_id", "category_id", "product_id", "harvest", "crop"]) &&
     (takesMonths ? MONTHS.includes(months) : months === undefined) &&
     (takesPeriod ? isOneOf(CHART.period, period) : period === undefined) &&
     (accountId === undefined || (takesAccount && typeof accountId === "string")) &&
     (definition.takesProduct ? typeof productId === "string" : productId === undefined) &&
-    (harvest === undefined || (definition.takesHarvest === true && typeof harvest === "string")) &&
+    (definition.takesCrop ? typeof crop === "string" : crop === undefined) &&
+    (harvest === undefined ? definition.takesHarvest !== "required" : Boolean(definition.takesHarvest) && typeof harvest === "string") &&
     (chart === "category_by_month" ? typeof categoryId === "string" : categoryId === undefined)
   );
 }
@@ -119,9 +120,13 @@ function isBar(bar: unknown): boolean {
   return isObject(bar) && typeof bar.key === "string" && isName(bar.name) && isDecimal(bar.value);
 }
 
-function isChosen(chosen: unknown, takesProduct: boolean): boolean {
-  if (!takesProduct) return true;
-  return isObject(chosen) && isName(chosen.product) && (chosen.harvest === null || isName(chosen.harvest));
+function isChosen(chosen: unknown, { takesProduct, takesHarvest }: (typeof CHART_DEFINITIONS)[ChartId]): boolean {
+  if (!takesProduct && !takesHarvest) return true;
+  return (
+    isObject(chosen) &&
+    (!takesProduct || isName(chosen.product)) &&
+    (chosen.harvest === null ? takesHarvest !== "required" : isName(chosen.harvest))
+  );
 }
 
 function isPeriod(period: unknown): boolean {
@@ -158,7 +163,7 @@ export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean 
     chart.shape === definition.shape &&
     typeof chart.empty === "boolean" &&
     isListOf(chart.notes, (note) => isOneOf(NOTES, note)) &&
-    isChosen(chart.chosen, definition.takesProduct === true) &&
+    isChosen(chart.chosen, definition) &&
     (definition.shape === "columns"
       ? areColumns(chart, definition.series, columnCount(card.ready))
       : areBars(card, chart, definition))

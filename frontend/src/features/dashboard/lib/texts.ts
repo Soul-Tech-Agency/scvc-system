@@ -61,7 +61,8 @@ export const CARD_MENU = {
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
   description: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
-  lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
+  lastDescription: (canUndo = false) =>
+    `Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.${canUndo ? "" : " Esta ação não pode ser desfeita."}`,
   inUse: (names: readonly string[], canUndo = false) =>
     `Ele sai do seu dashboard. ${
       names.length === 1
@@ -192,6 +193,8 @@ const NO_EXPENSE = "Nenhuma despesa paga neste período.";
 const NOTHING_OPEN = "Nada em aberto para receber ou pagar.";
 const NO_TRADE = "Nenhuma compra ou venda neste período.";
 const NO_STOCK = "Nenhum estoque neste período.";
+const NO_FIELD_COST = "Nenhum custo nos talhões desta safra.";
+const NO_FIELD_YIELD = "Nenhuma colheita nos talhões desta safra.";
 const NO_GRAIN = "Nenhum grão em estoque.";
 
 export const EMPTY_CHARTS: Record<ChartId, string> = {
@@ -225,6 +228,10 @@ export const EMPTY_CHARTS: Record<ChartId, string> = {
   scale_movement_by_month: NOTHING,
   grain_losses_by_month: NOTHING,
   input_purchases_by_month: NOTHING,
+  harvested_by_month: NOTHING,
+  field_cost_per_hectare: NO_FIELD_COST,
+  withdrawals_by_month: NOTHING,
+  field_yield_per_hectare: NO_FIELD_YIELD,
 };
 
 export const CHART_TITLES: Record<ChartId, string> = {
@@ -258,6 +265,10 @@ export const CHART_TITLES: Record<ChartId, string> = {
   scale_movement_by_month: "Movimento da balança por mês",
   grain_losses_by_month: "Quebras de grão por mês",
   input_purchases_by_month: "Compras de insumos por mês",
+  harvested_by_month: "Colheita por mês",
+  field_cost_per_hectare: "Custo por hectare por talhão",
+  withdrawals_by_month: "Retiradas por mês",
+  field_yield_per_hectare: "Produtividade por talhão",
 };
 
 export const CHART_FIELDS = {
@@ -282,6 +293,9 @@ export const CHART_FIELDS = {
   category: "Categoria",
   chooseCategory: "Escolha a categoria.",
   categoryGone: "Esta categoria não existe mais. Escolha outra.",
+  crop: "Cultura",
+  chooseCrop: "Escolha a cultura.",
+  chooseHarvest: "Escolha a safra.",
   ofCategory: (category: string) => `${category} por mês`,
   model: "Modelo",
 } as const;
@@ -317,6 +331,8 @@ export const SERIES: Record<SeriesKey, string> = {
   weighed_out: "Saída",
   lost: "Perdas",
   inputs: "Insumos",
+  harvested: "Colheita",
+  withdrawn: "Retiradas",
 };
 
 export const HISTORY = {
@@ -370,10 +386,13 @@ export const CHART = {
     people: (count: number) => (count === 1 ? "Outros (1 nome)" : `Outros (${count} nomes)`),
     products: (count: number) => (count === 1 ? "Outros (1 produto)" : `Outros (${count} produtos)`),
     harvests: (count: number) => (count === 1 ? "Outras (1 safra)" : `Outras (${count} safras)`),
+    fields: (count: number) => (count === 1 ? "Outros (1 talhão)" : `Outros (${count} talhões)`),
   },
   more: (count: number) => `Mais ${count}`,
   leftOut: (count: number) =>
     count === 1 ? "Mais 1 produto fora do gráfico." : `Mais ${count} produtos fora do gráfico.`,
+  fieldsLeftOut: (count: number) =>
+    count === 1 ? "Mais 1 talhão fora do gráfico." : `Mais ${count} talhões fora do gráfico.`,
   withoutPrice: (products: readonly string[]) =>
     `Sem lousa, fora do gráfico: ${new Intl.ListFormat("pt-BR").format(products)}.`,
   total: { all: "Total", without_personnel: "Total sem pessoal" },

@@ -369,6 +369,28 @@ describe("the charts of grain", () => {
     expect(screen.queryByText("Total")).not.toBeInTheDocument();
   });
 
+  it.each([BARS, SMALL])("ranks the fields of a harvest per hectare, without a total", (size) => {
+    const { unmount } = showBars("field_cost_per_hectare", {}, { place: size });
+    expect(screen.getByText("Safra: Soja 2026/27")).toBeInTheDocument();
+    expect(screen.getByText("Sede · Fazenda Exemplo").closest("li")).toHaveTextContent("R$ 2.700,00/ha");
+    expect(screen.getByText("Mais 2 talhões fora do gráfico.")).toBeInTheDocument();
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+    unmount();
+    showBars("field_yield_per_hectare", {}, { place: size });
+    expect(screen.getByText("Talhão 3").closest("li")).toHaveTextContent("68,42 sc/ha");
+  });
+
+  it("writes the sacas harvested and withdrawn in the table", () => {
+    const { unmount } = show("harvested_by_month", { place: LARGE });
+    expect(screen.getByText("Soja · Todas as safras · Últimos 6 meses")).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Mês", "Colheita"]);
+    expect(cells(screen.getAllByRole("row")[4])).toEqual(["9.850,50 sc"]);
+    unmount();
+    show("withdrawals_by_month", { place: LARGE });
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Mês", "Retiradas"]);
+    expect(cells(screen.getAllByRole("row")[6])).toEqual(["120,50 sc"]);
+  });
+
   it.each([BARS, SMALL])("lists the products without a lousa, with and without bars", (size) => {
     const { unmount } = showBars("stock_at_board_price", {}, { place: size });
     expect(screen.getByText("Sem lousa, fora do gráfico: Milho e Sorgo.")).toBeInTheDocument();
@@ -391,7 +413,7 @@ describe("the charts of grain", () => {
 });
 
 it("doesn't wait for a chart this version doesn't know", () => {
-  const card = aChartCard("money_in_and_out", { ready: { chart: "withdrawals_by_month" as never, options: {} } });
+  const card = aChartCard("money_in_and_out", { ready: { chart: "rain_by_month" as never, options: {} } });
   render(<ChartCard card={card} place={SMALL} />);
   expect(screen.getByText(/^Esta versão do sistema não mostra este card/)).toBeInTheDocument();
 });

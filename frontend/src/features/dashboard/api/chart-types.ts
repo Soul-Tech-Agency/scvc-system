@@ -19,6 +19,8 @@ export type BarsChartId = Extract<
   | "stock_at_board_price"
   | "purchases_by_producer"
   | "sales_by_buyer"
+  | "field_cost_per_hectare"
+  | "field_yield_per_hectare"
 >;
 export type ColumnsChartId = Exclude<ChartId, BarsChartId>;
 export type ChartCard = Schemas["DashboardChartCardData"];

@@ -404,7 +404,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
           card={removing.card}
           cards={removing.cards}
-          description={canRead && removing.cards.length === 1 ? REMOVE.lastDescription : undefined}
+          description={canRead && removing.cards.length === 1 ? REMOVE.lastDescription() : undefined}
           onConfirm={() => removeCard(removing.card)}
           onCloseAutoFocus={focusAfterDialog}
         />

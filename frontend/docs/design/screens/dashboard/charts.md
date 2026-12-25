@@ -55,12 +55,16 @@ By category, by account and by person. The answer has at most eight bars, alread
 - A negative value goes to the other side of zero. Zero is a thin line; any other value has at least 6 px.
 - **People's pay.** "Sem os gastos com pessoal…" is above the bars and the total is "Total sem pessoal". An answer that has a bar of pay together with that notice, or in any chart but "Despesas por categoria", is not drawn.
 - **By person:** no name informed is "Sem fornecedor informado", or "Sem cliente informado" in "A receber por cliente". A partner that no longer exists is "Parceiro removido". The rest is "Outros ({n} nomes)".
-- An answer with products left out is drawn only in the two charts that say so (below).
+- An answer with products left out is drawn only in the charts that say so (below).
 
 ## Grain and inputs
 
 - **Unit:** sacas ("1.450,50 sc"), R$, or R$ per saca ("R$ 123,00/sc"), also on the scale ("2,5 mil sc"). An answer in another unit is not drawn.
 - **Product and harvest** come first in the line under the title, from the answer: "Soja · Todas as safras · Últimos 6 meses", "Soja · Safra: Soja 2026/27 · …". "Resumido" names the harvest only when there is one. A name the member can't see is "Produto: nome oculto", "Safra: nome oculto".
+- **Colheita por mês** takes a crop, always one, and a harvest of that crop or all of them. The line under the title says the crop from the card: the answer does not repeat it.
+- **Retiradas por mês** counts the grain that left even when its charge was canceled, never a reversed exit (user, 2026-12-25).
+- **Custo por hectare por talhão** ("R$ 2.700,00/ha") and **Produtividade por talhão** ("60,00 sc/ha"): one harvest, always chosen; the first is the newest in progress. Eight talhões at most, then "Mais {n} talhões fora do gráfico.", with no "Outros" and no total, because ratios are never added. A talhão without a colheita is not in the second one, and is not counted either.
+- **In the list of "Editar"**, these three of the farm are in the group "Lavoura", and "Retiradas por mês" in "Estoque".
 - **Estoque por produto:** eight products at most, then "Mais {n} produtos fora do gráfico.", with no "Outros" and no total, because sacas of two products are never added. "Maiores" counts them in "Mais {n}".
 - **Estoque pela lousa:** "Sem lousa, fora do gráfico: {produtos}." is above the bars in "Maiores" and below the total in "Barras". With no priced product at all, it takes the place of the empty text.
 - A sale without a buyer is "Sem comprador", stock without a harvest is "Sem safra".
@@ -86,6 +90,11 @@ The table of values is always there for a screen reader, after one sentence abou
 | Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
 | Names of the charts 26, 27, 29, 30 and 31 | Compras por produtor · Vendas por comprador · Movimento da balança por mês · Quebras de grão por mês · Compras de insumos por mês |
 | Their series | Entrada · Saída · Perdas · Insumos |
+| Series of the withdrawals and the harvest | Retiradas · Colheita |
+| Talhões without a value | Nenhum custo nos talhões desta safra. · Nenhuma colheita nos talhões desta safra. |
+| Talhões beyond eight | Mais 1 talhão fora do gráfico. · Mais {n} talhões fora do gráfico. |
+| Choices of a chart | Cultura · Escolha a cultura. · Escolha a safra. |
+| Group of the list of "Editar" | Lavoura |
 | Series of stock and lousa | Estoque no fim do mês · Lousa no fim do mês |
 | Product whose name cannot be shown | Produto: nome oculto |
 | Sentence for the screen reader, bars | {título}, {período ou hoje}. Os valores estão na lista abaixo. |

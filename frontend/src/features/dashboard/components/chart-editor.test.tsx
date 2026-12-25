@@ -163,6 +163,35 @@ describe("a new chart", () => {
     expect(fake.callsTo("save")).toHaveLength(0);
   });
 
+  it("asks for the harvest of a chart of the fields when the company has none", async () => {
+    const fake = withCharts();
+    fake.catalog = { ...catalogWithCharts(), harvests: [] };
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    await choose(user, "Qual gráfico", "Custo por hectare por talhão");
+    await user.click(button("Salvar card"));
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Safra" })).toHaveAccessibleDescription("Escolha a safra."),
+    );
+    expect(fake.callsTo("save")).toHaveLength(0);
+  });
+
+  it("saves the crop chosen in the page of the card", async () => {
+    const fake = withCharts();
+    const { user } = open();
+    await user.click(await screen.findByRole("radio", { name: "Gráfico" }));
+    await choose(user, "Qual gráfico", "Colheita por mês");
+    await choose(user, "Cultura", "Soja");
+    await choose(user, "Safra", /^Soja 2026\/27/);
+    expect(title()).toHaveValue("Colheita por mês · Soja · Soja 2026/27");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(savedCards(fake)).toHaveLength(1));
+    expect((savedCards(fake)?.[0] as ChartCard).ready).toEqual({
+      chart: "harvested_by_month",
+      options: { months: 6, crop: "soybean", harvest: IDS.soyHarvest },
+    });
+  });
+
   it("opens on the charts for who can read no number", async () => {
     const fake = withCharts();
     fake.catalog = { ...catalogWithCharts(), metrics: [] };

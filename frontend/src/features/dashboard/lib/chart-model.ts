@@ -4,7 +4,7 @@ import type { Place } from "./grid/geometry";
 
 export type ChartModel = "chart_small" | "chart" | "chart_table" | "bars_top" | "bars";
 
-type GrainDefinition = { unit?: FigureUnit; takesProduct?: boolean; takesHarvest?: boolean };
+type GrainDefinition = { unit?: FigureUnit; takesProduct?: boolean; takesCrop?: boolean; takesHarvest?: boolean | "required" };
 type ColumnsDefinition = GrainDefinition & {
   shape: "columns";
   axis: "month" | "due" | "delay";
@@ -15,12 +15,13 @@ type ColumnsDefinition = GrainDefinition & {
 export type BarsDefinition = GrainDefinition & {
   shape: "bars";
   hasPeriod: boolean;
-  names: "categories" | "accounts" | "people" | "products" | "harvests";
+  names: "categories" | "accounts" | "people" | "products" | "harvests" | "fields";
   leavesOut?: "smaller" | "without_price";
 };
 
 const GRAIN_MONTHS = { shape: "columns", axis: "month", columns: null, unit: "sc", takesProduct: true } as const;
 const GRAIN_HARVEST_MONTHS = { ...GRAIN_MONTHS, takesHarvest: true } as const;
+const FIELDS = { shape: "bars", hasPeriod: false, names: "fields", takesHarvest: "required", leavesOut: "smaller" } as const;
 
 export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefinition> = {
   money_in_and_out: { shape: "columns", axis: "month", series: ["money_in", "money_out"], columns: null, takesAccount: true },
@@ -53,6 +54,18 @@ export const CHART_DEFINITIONS: Record<ChartId, ColumnsDefinition | BarsDefiniti
   scale_movement_by_month: { ...GRAIN_MONTHS, series: ["weighed_in", "weighed_out"] },
   grain_losses_by_month: { ...GRAIN_HARVEST_MONTHS, series: ["lost"] },
   input_purchases_by_month: { shape: "columns", axis: "month", series: ["inputs"], columns: null },
+  harvested_by_month: {
+    shape: "columns",
+    axis: "month",
+    series: ["harvested"],
+    columns: null,
+    unit: "sc",
+    takesCrop: true,
+    takesHarvest: true,
+  },
+  field_cost_per_hectare: { ...FIELDS, unit: "brl_per_ha" },
+  withdrawals_by_month: { ...GRAIN_HARVEST_MONTHS, series: ["withdrawn"] },
+  field_yield_per_hectare: { ...FIELDS, unit: "sc_per_ha" },
 };
 
 type Size = Pick<Place, "w" | "h">;
