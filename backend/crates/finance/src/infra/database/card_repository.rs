@@ -179,7 +179,14 @@ impl CardRepository for PgCardRepository {
              FROM finance.transaction_cards m
              JOIN finance.transactions t ON t.id = m.transaction_id AND t.account_id = m.account_id
              JOIN finance.cards c ON c.id = m.card_id AND c.company_id = m.company_id
-             WHERE m.company_id = $1 AND t.company_id = $1 AND m.transaction_id = ANY($2)",
+             WHERE m.company_id = $1 AND t.company_id = $1 AND m.transaction_id = ANY($2)
+             UNION ALL
+             SELECT e.transaction_id, c.id, own.name, c.kind
+             FROM finance.card_entries e
+             JOIN finance.cards c ON c.id = e.card_id
+             JOIN finance.credit_cards k ON k.card_id = c.id
+             JOIN finance.accounts own ON own.id = k.account_id
+             WHERE e.company_id = $1 AND e.transaction_id = ANY($2)",
         )
         .bind(company_id)
         .bind(ids)
@@ -200,7 +207,15 @@ impl CardRepository for PgCardRepository {
                ON m.transaction_id = t.id AND m.account_id = t.account_id
              JOIN finance.cards c ON c.id = m.card_id AND c.company_id = m.company_id
              WHERE t.company_id = $1 AND m.company_id = $1 AND t.origin = 'settlement'
-               AND t.origin_id = ANY($2)",
+               AND t.origin_id = ANY($2)
+             UNION ALL
+             SELECT t.origin_id, c.id, own.name, c.kind
+             FROM finance.transactions t
+             JOIN finance.card_entries e ON e.transaction_id = t.id
+             JOIN finance.cards c ON c.id = e.card_id
+             JOIN finance.credit_cards k ON k.card_id = c.id
+             JOIN finance.accounts own ON own.id = k.account_id
+             WHERE t.company_id = $1 AND t.origin = 'settlement' AND t.origin_id = ANY($2)",
         )
         .bind(company_id)
         .bind(ids)

@@ -138,6 +138,7 @@ impl Pg {
                 &self.kit.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     title_id,
                     version,
                     installment_number: 1,

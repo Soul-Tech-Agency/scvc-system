@@ -45,6 +45,15 @@ pub struct CreditChanges {
     pub entries: Vec<Stored<CardEntry>>,
 }
 
+/// Where one installment of a settlement paid with a credit card fell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettlementBill {
+    pub bill_id: Uuid,
+    pub installment: i16,
+    pub amount: i64,
+    pub due_on: NaiveDate,
+}
+
 #[async_trait]
 pub trait CreditCardRepository: Send + Sync {
     /// The cards whose own account is one of these, removed or not.
@@ -67,4 +76,18 @@ pub trait CreditCardRepository: Send + Sync {
         company_id: Uuid,
         card_id: Uuid,
     ) -> Result<Vec<BillFigures>, RepositoryError>;
+
+    /// The live entry of a transaction.
+    async fn entry_of(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<Option<CardEntry>, RepositoryError>;
+
+    /// By settlement, in installment order.
+    async fn bills_of_settlements(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<SettlementBill>>, RepositoryError>;
 }

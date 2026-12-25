@@ -5,13 +5,19 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{card_race, check_card, label_ids, settlement_json};
+use super::{account_changed, card_race, check_card, label_ids, settlement_json};
+use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
 use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
+use crate::application::usecases::card::{
+    before_start, bill_touches, bills_of, credit_lock, has_bills,
+};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels};
+use crate::enterprise::entities::credit_card::{CardEntry, CreditCard};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub struct RegisterSettlementRequest {
@@ -20,6 +26,8 @@ pub struct RegisterSettlementRequest {
     pub installment_number: i16,
     pub account_id: Uuid,
     pub card_id: Option<Uuid>,
+    /// On a credit card only: how many bills the payment falls in, one when absent.
+    pub installments: Option<i16>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
@@ -67,14 +75,26 @@ impl RegisterSettlementUseCase {
             .find(actor.company_id(), request.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
-        if let Some(card_id) = request.card_id {
-            check_card(
-                &self.repositories,
-                actor.company_id(),
-                card_id,
-                account.id(),
-            )
-            .await?;
+        let paid_with = match request.card_id {
+            Some(card_id) => self.paid_with(actor, card_id, account.id()).await?,
+            None => None,
+        };
+        match &paid_with {
+            Some((_, card)) => {
+                if title.kind() != TitleKind::Payable {
+                    return Err(has_bills());
+                }
+                if request.settled_on < card.controlled_from() {
+                    return Err(before_start(card));
+                }
+            }
+            None if request.installments.is_some() => {
+                return Err(invalid(
+                    "installments",
+                    "As parcelas são só do cartão de crédito.",
+                ));
+            }
+            None => {}
         }
         let settlement = Settlement::new(SettlementDraft {
             company_id: actor.company_id(),
@@ -105,6 +125,23 @@ impl RegisterSettlementUseCase {
         if let Some(card_id) = request.card_id {
             after["card_id"] = json!(card_id);
         }
+        let entry = match &paid_with {
+            Some((_, card)) => Some(CardEntry::purchase(
+                card,
+                transaction.id(),
+                settlement.settled_on(),
+                settlement.net(),
+                request.installments.unwrap_or(1),
+            )?),
+            None => None,
+        };
+        if let Some(entry) = &entry {
+            after["bills"] = entry
+                .installments
+                .iter()
+                .map(|part| json!({ "month": part.month, "amount": part.amount }))
+                .collect();
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.settlement.register",
@@ -114,14 +151,23 @@ impl RegisterSettlementUseCase {
         .after(after)
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
-        changes
-            .card_marks
-            .extend(request.card_id.map(|card_id| CardMark {
-                transaction_id: transaction.id(),
-                company_id: actor.company_id(),
-                account_id: account.id(),
-                card_id: Some(card_id),
-            }));
+        match (paid_with, entry) {
+            (Some((lock, card)), Some(entry)) => {
+                changes.periods.extend(bill_touches(&card, &entry));
+                changes.credit.locks.push(lock);
+                changes.credit.bills =
+                    bills_of(&card, entry.installments.iter().map(|part| part.month));
+                changes.credit.entries.push(Stored::New(entry));
+            }
+            _ => changes
+                .card_marks
+                .extend(request.card_id.map(|card_id| CardMark {
+                    transaction_id: transaction.id(),
+                    company_id: actor.company_id(),
+                    account_id: account.id(),
+                    card_id: Some(card_id),
+                })),
+        }
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
@@ -141,6 +187,31 @@ impl RegisterSettlementUseCase {
             labels,
         })
     }
+
+    /// The credit card paid with, on its own account; `None` for a debit card, whose payment
+    /// leaves the bank account it debits.
+    async fn paid_with(
+        &self,
+        actor: &Actor,
+        card_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<Option<(CreditCardLock, CreditCard)>, UseCaseError> {
+        let view = self
+            .repositories
+            .cards
+            .find(actor.company_id(), card_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("card"))?;
+        let lock = credit_lock(&view);
+        let Some(credit) = view.credit else {
+            check_card(&self.repositories, actor.company_id(), card_id, account_id).await?;
+            return Ok(None);
+        };
+        if credit.card.account_id() != account_id {
+            return Err(account_changed());
+        }
+        Ok(Some((lock, credit.card)))
+    }
 }
 
 #[cfg(test)]
@@ -156,6 +227,7 @@ mod tests {
     fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
         RegisterSettlementRequest {
             card_id: None,
+            installments: None,
             title_id,
             version: None,
             installment_number: 1,

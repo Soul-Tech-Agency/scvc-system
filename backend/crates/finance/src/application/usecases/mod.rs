@@ -77,7 +77,9 @@ use crate::application::repositories::traits::commission_repository::CommissionR
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
-use crate::application::repositories::traits::credit_card_repository::CreditCardRepository;
+use crate::application::repositories::traits::credit_card_repository::{
+    CreditCardRepository, SettlementBill,
+};
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::expense_report_repository::ExpenseReportRepository;
@@ -115,6 +117,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -443,6 +446,7 @@ pub struct Labels {
     accounts: HashMap<Uuid, String>,
     transaction_cards: HashMap<Uuid, CardLabel>,
     settlement_cards: HashMap<Uuid, CardLabel>,
+    settlement_bills: HashMap<Uuid, Vec<SettlementBill>>,
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
@@ -465,6 +469,11 @@ pub struct Labels {
 }
 
 impl Labels {
+    /// Where a settlement paid with a credit card fell, by installment.
+    pub fn settlement_bills(&self, id: Uuid) -> &[SettlementBill] {
+        self.settlement_bills.get(&id).map_or(&[], Vec::as_slice)
+    }
+
     /// #140 A2.6: the title's "Não cobrar" offsets, live and reversed, each with only its
     /// settlements on this title.
     pub fn not_charged_of(&self, title_id: Uuid) -> &[NotChargedOfTitles] {
@@ -763,6 +772,18 @@ pub async fn load_labels(
             .cards
             .of_settlements(company_id, &marked)
             .await?;
+        let on_credit: Vec<Uuid> = labels
+            .settlement_cards
+            .iter()
+            .filter(|(_, card)| card.kind == CardKind::Credit)
+            .map(|(id, _)| *id)
+            .collect();
+        if !on_credit.is_empty() {
+            labels.settlement_bills = repositories
+                .credit_cards
+                .bills_of_settlements(company_id, &on_credit)
+                .await?;
+        }
     }
     let category_ids = unique(ids.categories);
     if !category_ids.is_empty() {

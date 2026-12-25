@@ -95,6 +95,65 @@ impl Api {
         self.ok(Method::GET, &format!("/cards/{id}"), None).await["data"].clone()
     }
 
+    async fn bill_to_pay(&self, amount: i64) -> Value {
+        let category = self.category("Energia").await;
+        self.created(
+            "/titles",
+            json!({
+                "kind": "payable", "description": "Energia", "category_id": category,
+                "installments": [{ "due_on": "2026-04-10", "amount": amount }]
+            }),
+        )
+        .await
+    }
+
+    async fn bought(&self, card: &Value, amount: i64, on: &str, installments: i16) -> Value {
+        let title = self.bill_to_pay(amount).await;
+        self.created(
+            "/settlements",
+            purchase(&title, card, amount, on, installments),
+        )
+        .await
+    }
+
+    async fn bills(&self, card: &Value) -> Vec<(String, i64, i64)> {
+        sqlx::query_as(
+            "SELECT due_on::text, total, open_amount FROM finance.card_bill_figures($1)
+             ORDER BY due_on",
+        )
+        .bind(id(card).parse::<Uuid>().unwrap())
+        .fetch_all(&self.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn balance_of(&self, account_id: &Value) -> i64 {
+        self.ok(
+            Method::GET,
+            &format!("/accounts/{}", account_id.as_str().unwrap()),
+            None,
+        )
+        .await["data"]["balance"]
+            .as_i64()
+            .unwrap()
+    }
+
+    async fn close(&self, account_id: &Value, month: &str, source: &str) {
+        sqlx::query(
+            "INSERT INTO finance.account_period_closes
+               (id, company_id, account_id, month, closed_by, closed_at, system_balance,
+                compared_balance, compared_source, matched_lines)
+             VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), now(), 0, 0, $4, 0)",
+        )
+        .bind(self.company_id)
+        .bind(account_id.as_str().unwrap().parse::<Uuid>().unwrap())
+        .bind(date(month))
+        .bind(source)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
     async fn count(&self, table: &str) -> i64 {
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM finance.{table} WHERE company_id = $1"
@@ -104,6 +163,21 @@ impl Api {
         .await
         .unwrap()
     }
+}
+
+fn purchase(title: &Value, card: &Value, amount: i64, on: &str, installments: i16) -> Value {
+    json!({
+        "title_id": title["id"], "installment_number": 1,
+        "account_id": card["credit"]["account_id"], "card_id": card["id"],
+        "amount": amount, "settled_on": on, "installments": installments
+    })
+}
+
+fn due(bills: &[(&str, i64)]) -> Vec<(String, i64, i64)> {
+    bills
+        .iter()
+        .map(|(due_on, amount)| (due_on.to_string(), *amount, *amount))
+        .collect()
 }
 
 #[sqlx::test(migrations = false)]
@@ -421,4 +495,374 @@ async fn a_debit_card_has_no_days_and_no_limit(pool: PgPool) {
             "{field}"
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_10_a_purchase_in_3_installments_is_one_expense_and_three_bills(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let title = api.bill_to_pay(120_000).await;
+
+    let paid = api
+        .created(
+            "/settlements",
+            purchase(&title, &card, 120_000, "2026-01-20", 3),
+        )
+        .await;
+
+    assert_eq!(
+        paid["card"],
+        json!({ "id": card["id"], "name": "Cartão Exemplo", "kind": "credit" })
+    );
+    let fell: Vec<(&Value, &Value, &Value)> = paid["bills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bill| (&bill["installment"], &bill["amount"], &bill["due_on"]))
+        .collect();
+    assert_eq!(
+        fell,
+        [
+            (&json!(1), &json!(40_000), &json!("2026-02-05")),
+            (&json!(2), &json!(40_000), &json!("2026-03-05")),
+            (&json!(3), &json!(40_000), &json!("2026-04-05")),
+        ]
+    );
+    assert_eq!(
+        api.bills(&card).await,
+        due(&[
+            ("2026-02-05", 40_000),
+            ("2026-03-05", 40_000),
+            ("2026-04-05", 40_000)
+        ])
+    );
+    let read = api.ok(Method::GET, &at("titles", &title), None).await;
+    assert_eq!(read["data"]["status"], "settled");
+    assert_eq!(api.balance_of(&bank["id"]).await, 1_000_000);
+    assert_eq!(
+        api.balance_of(&card["credit"]["account_id"]).await,
+        -120_000
+    );
+    let listed = api.ok(Method::GET, "/transactions", None).await;
+    let lines = listed["data"].as_array().unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["amount"], 120_000);
+    assert_eq!(lines[0]["occurred_on"], "2026-01-20");
+    assert_eq!(lines[0]["card"]["id"], card["id"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_pays_a_part_with_interest_beside_the_bank(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let title = api.bill_to_pay(100_000).await;
+    let mut body = purchase(&title, &card, 60_000, "2026-01-20", 2);
+    body["interest"] = json!(1_001);
+
+    api.created("/settlements", body).await;
+    let partial = api.ok(Method::GET, &at("titles", &title), None).await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": title["id"], "installment_number": 1, "account_id": bank["id"],
+            "amount": 40_000, "settled_on": "2026-01-22"
+        }),
+    )
+    .await;
+    let settled = api.ok(Method::GET, &at("titles", &title), None).await;
+
+    assert_eq!(
+        api.bills(&card).await,
+        due(&[("2026-02-05", 30_501), ("2026-03-05", 30_500)])
+    );
+    assert_eq!(partial["data"]["status"], "partial");
+    assert_eq!(settled["data"]["status"], "settled");
+    assert_eq!(api.balance_of(&bank["id"]).await, 960_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_is_never_edited_and_its_reversal_leaves_the_bills(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let paid = api.bought(&card, 9_000, "2026-01-20", 3).await;
+
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &at("settlements", &paid),
+            Some(json!({ "amount": 8_000 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "settlement_on_card");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo."
+    );
+    api.ok(Method::DELETE, &at("settlements", &paid), None)
+        .await;
+
+    assert!(
+        api.bills(&card)
+            .await
+            .iter()
+            .all(|(_, total, open)| (*total, *open) == (0, 0))
+    );
+    assert_eq!(api.count("card_installments").await, 3);
+    assert_eq!(api.balance_of(&card["credit"]["account_id"]).await, 0);
+    let title = api
+        .ok(
+            Method::GET,
+            &format!("/titles/{}", paid["title_id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(title["data"]["status"], "open");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_before_the_start_or_with_wrong_installments_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api
+        .credit_card(
+            &bank,
+            NewCard {
+                controlled_from: "2026-02-10",
+                ..NewCard::default()
+            },
+        )
+        .await;
+    let debit = api
+        .created(
+            "/cards",
+            json!({
+                "kind": "debit", "name": "Débito", "brand": "Bandeira Exemplo",
+                "last_digits": "0000", "bank_account_id": bank["id"]
+            }),
+        )
+        .await;
+    let title = api.bill_to_pay(100).await;
+
+    let (status, early) = api
+        .owner(
+            Method::POST,
+            "/settlements",
+            Some(purchase(&title, &card, 100, "2026-02-09", 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(early["error"]["code"], "card_before_start");
+    assert_eq!(
+        early["error"]["message"],
+        "Este cartão tem faturas a partir de 10/02/2026. Para acertar algo de antes, lance um encargo ou um reembolso na fatura."
+    );
+    for installments in [0, 100, 101] {
+        let amount = if installments == 101 { 100 } else { 50 };
+        assert_eq!(
+            api.error(
+                Method::POST,
+                "/settlements",
+                Some(purchase(&title, &card, amount, "2026-02-10", installments)),
+            )
+            .await,
+            refused("invalid"),
+            "{installments}"
+        );
+    }
+    let mut with_debit = purchase(&title, &card, 100, "2026-02-10", 2);
+    with_debit["card_id"] = debit["id"].clone();
+    with_debit["account_id"] = bank["id"].clone();
+    assert_eq!(
+        api.error(Method::POST, "/settlements", Some(with_debit))
+            .await,
+        refused("invalid")
+    );
+    let mut other_account = purchase(&title, &card, 100, "2026-02-10", 2);
+    other_account["account_id"] = bank["id"].clone();
+    assert_eq!(
+        api.error(Method::POST, "/settlements", Some(other_account))
+            .await,
+        (StatusCode::CONFLICT, "card_account_changed".to_string())
+    );
+    assert_eq!(api.count("card_entries").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let on_card = &card["credit"]["account_id"];
+    let payable = api.bill_to_pay(100).await;
+    let category = api.category("Energia").await;
+    let income = api.category("Venda de grão").await;
+    let receivable = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "receivable", "description": "Venda", "category_id": income,
+                "installments": [{ "due_on": "2026-04-10", "amount": 100 }]
+            }),
+        )
+        .await;
+    let paid = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": api.bill_to_pay(100).await["id"], "installment_number": 1,
+                "account_id": bank["id"], "amount": 100, "settled_on": "2026-01-20"
+            }),
+        )
+        .await;
+    let manual = api
+        .created(
+            "/transactions",
+            json!({
+                "account_id": bank["id"], "direction": "out", "amount": 100,
+                "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
+            }),
+        )
+        .await;
+    let mut without_card = purchase(&payable, &card, 100, "2026-01-20", 1);
+    without_card["card_id"] = Value::Null;
+    without_card["installments"] = Value::Null;
+
+    for (method, uri, body) in [
+        (Method::POST, "/settlements".to_string(), without_card),
+        (
+            Method::POST,
+            "/settlements".to_string(),
+            purchase(&receivable, &card, 100, "2026-01-20", 1),
+        ),
+        (
+            Method::PATCH,
+            at("settlements", &paid),
+            json!({ "account_id": on_card }),
+        ),
+        (
+            Method::PATCH,
+            at("settlements", &paid),
+            json!({ "account_id": on_card, "card_id": card["id"] }),
+        ),
+        (
+            Method::POST,
+            "/transactions".to_string(),
+            json!({
+                "account_id": on_card, "direction": "out", "amount": 100,
+                "occurred_on": "2026-01-20", "description": "Taxa", "category_id": category
+            }),
+        ),
+        (
+            Method::PATCH,
+            at("transactions", &manual),
+            json!({ "version": 0, "account_id": on_card }),
+        ),
+        (
+            Method::POST,
+            format!("/accounts/{}/transfer", id(&bank)),
+            json!({
+                "to_account_id": on_card, "amount": 100, "occurred_on": "2026-01-20",
+                "description": "Pagamento"
+            }),
+        ),
+    ] {
+        assert_eq!(
+            api.error(method.clone(), &uri, Some(body.clone())).await,
+            refused("card_has_bills"),
+            "{method} {uri} {body}"
+        );
+    }
+    assert_eq!(api.balance_of(on_card).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_or_a_checked_bill_refuses_a_purchase_and_its_reversal(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let on_card = &card["credit"]["account_id"];
+    let paid = api.bought(&card, 300, "2026-01-20", 1).await;
+    let title = api.bill_to_pay(100).await;
+    api.close(on_card, "2026-01-01", "counted").await;
+
+    let (status, late) = api
+        .owner(
+            Method::POST,
+            "/settlements",
+            Some(purchase(&title, &card, 100, "2026-01-26", 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(late["error"]["code"], "period_closed");
+    assert_eq!(
+        late["error"]["message"],
+        "O cartão Cartão Exemplo está fechado em 01/2026. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão."
+    );
+    assert_eq!(
+        api.error(Method::DELETE, &at("settlements", &paid), None)
+            .await,
+        refused("period_closed")
+    );
+    api.created(
+        "/settlements",
+        purchase(&title, &card, 100, "2026-02-01", 1),
+    )
+    .await;
+    assert_eq!(api.count("card_entries").await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_never_uses_the_card(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let mut other = super::api(&pool).await;
+    other.company_id = Uuid::now_v7();
+    let cash = other
+        .created(
+            "/accounts",
+            json!({
+                "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+    let title = other.bill_to_pay(100).await;
+    let mut body = purchase(&title, &card, 100, "2026-01-20", 1);
+    body["account_id"] = cash["id"].clone();
+
+    let missing = (StatusCode::NOT_FOUND, "not_found".to_string());
+    assert_eq!(
+        other.error(Method::POST, "/settlements", Some(body)).await,
+        missing
+    );
+    assert_eq!(
+        other.error(Method::GET, &at("cards", &card), None).await,
+        missing
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn purchases_at_the_same_time_all_enter_the_same_bills(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+
+    tokio::join!(
+        api.bought(&card, 300, "2026-01-20", 3),
+        api.bought(&card, 600, "2026-01-21", 3),
+        api.bought(&card, 900, "2026-01-22", 3),
+    );
+
+    assert_eq!(
+        api.bills(&card).await,
+        due(&[
+            ("2026-02-05", 600),
+            ("2026-03-05", 600),
+            ("2026-04-05", 600)
+        ])
+    );
 }

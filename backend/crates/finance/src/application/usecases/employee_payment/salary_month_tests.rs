@@ -117,6 +117,7 @@ async fn settle(kit: &Kit, title_id: Uuid, amount: i64) {
             &kit.owner(),
             RegisterSettlementRequest {
                 card_id: None,
+                installments: None,
                 title_id,
                 version: None,
                 installment_number: 1,

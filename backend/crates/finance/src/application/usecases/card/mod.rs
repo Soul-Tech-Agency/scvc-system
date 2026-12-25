@@ -16,10 +16,11 @@ use crate::application::usecases::account::name_in_use;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::card::Card;
-use crate::enterprise::entities::credit_card::{CardBill, CreditCard};
+use crate::enterprise::entities::credit_card::{CardBill, CardEntry, CreditCard};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
 
@@ -166,6 +167,18 @@ pub async fn check_bills(
         }
     }
     Ok(())
+}
+
+/// The months of the bills an entry enters or leaves (step 1 of ADR 0053 D4's lock order).
+pub fn bill_touches<'a>(
+    card: &CreditCard,
+    entry: &'a CardEntry,
+) -> impl Iterator<Item = PeriodTouch> + use<'a> {
+    let (company_id, account_id) = (card.company_id(), card.account_id());
+    entry
+        .installments
+        .iter()
+        .map(move |part| PeriodTouch::bill(company_id, account_id, part.month))
 }
 
 /// The bills an entry falls in, each written only when the card has none of that month.

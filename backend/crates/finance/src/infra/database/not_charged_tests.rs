@@ -483,6 +483,7 @@ async fn a_payment_and_a_not_charged_of_the_same_amount_at_once_close_it_once(po
             &owner,
             RegisterSettlementRequest {
                 card_id: None,
+                installments: None,
                 title_id: title.id(),
                 version: Some(title.version()),
                 installment_number: 1,

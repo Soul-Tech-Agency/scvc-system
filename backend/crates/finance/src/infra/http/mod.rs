@@ -1061,6 +1061,7 @@ pub struct StatementsApiDoc;
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
         settlement::UpdateSettlementBody,
+        settlement::SettlementBillData,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
         settlement::SettlementIntercompanyData,

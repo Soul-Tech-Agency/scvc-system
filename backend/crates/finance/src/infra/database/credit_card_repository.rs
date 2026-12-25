@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
@@ -9,11 +9,12 @@ use uuid::Uuid;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
 use crate::application::repositories::traits::credit_card_repository::{
-    CreditCardLock, CreditCardRepository, CreditChanges, TermsChange,
+    CreditCardLock, CreditCardRepository, CreditChanges, SettlementBill, TermsChange,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::credit_card::{
-    BillDays, BillFigures, CardBill, CardEntry, CardTerm, CreditCard, CreditCardRecord,
+    BillDays, BillFigures, CardBill, CardEntry, CardInstallment, CardTerm, CreditCard,
+    CreditCardRecord,
 };
 use crate::enterprise::value_objects::calendar::today;
 
@@ -182,6 +183,44 @@ async fn figures(
     .collect())
 }
 
+#[derive(sqlx::FromRow)]
+struct EntryRow {
+    id: Uuid,
+    company_id: Uuid,
+    card_id: Uuid,
+    kind: String,
+    transaction_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    reversed_at: Option<DateTime<Utc>>,
+    numbers: Vec<i16>,
+    months: Vec<NaiveDate>,
+    amounts: Vec<i64>,
+}
+
+impl EntryRow {
+    fn into_entry(self) -> Result<CardEntry, RepositoryError> {
+        Ok(CardEntry {
+            id: self.id,
+            company_id: self.company_id,
+            card_id: self.card_id,
+            kind: self.kind.parse().map_err(corrupt)?,
+            transaction_id: self.transaction_id,
+            created_at: self.created_at,
+            reversed_at: self.reversed_at,
+            installments: self
+                .numbers
+                .into_iter()
+                .zip(self.months.into_iter().zip(self.amounts))
+                .map(|(number, (month, amount))| CardInstallment {
+                    number,
+                    month,
+                    amount,
+                })
+                .collect(),
+        })
+    }
+}
+
 pub struct PgCreditCardRepository {
     pool: PgPool,
 }
@@ -236,6 +275,63 @@ impl CreditCardRepository for PgCreditCardRepository {
         card_id: Uuid,
     ) -> Result<Vec<BillFigures>, RepositoryError> {
         figures(&self.pool, company_id, card_id).await
+    }
+
+    async fn entry_of(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<Option<CardEntry>, RepositoryError> {
+        sqlx::query_as::<_, EntryRow>(
+            "SELECT e.id, e.company_id, e.card_id, e.kind, e.transaction_id, e.created_at,
+                    e.reversed_at, array_agg(i.number ORDER BY i.number) AS numbers,
+                    array_agg(b.month ORDER BY i.number) AS months,
+                    array_agg(i.amount ORDER BY i.number) AS amounts
+             FROM finance.card_entries e
+             JOIN finance.card_installments i ON i.entry_id = e.id
+             JOIN finance.card_bills b ON b.id = i.bill_id
+             WHERE e.company_id = $1 AND e.transaction_id = $2 AND e.reversed_at IS NULL
+             GROUP BY e.id",
+        )
+        .bind(company_id)
+        .bind(transaction_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(EntryRow::into_entry)
+        .transpose()
+    }
+
+    async fn bills_of_settlements(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<SettlementBill>>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, i16, i64, NaiveDate)> = sqlx::query_as(
+            "SELECT t.origin_id, b.id, i.number, i.amount, b.due_on
+             FROM finance.transactions t
+             JOIN finance.card_entries e ON e.transaction_id = t.id
+             JOIN finance.card_installments i ON i.entry_id = e.id
+             JOIN finance.card_bills b ON b.id = i.bill_id
+             WHERE t.company_id = $1 AND t.origin = 'settlement' AND t.origin_id = ANY($2)
+             ORDER BY t.origin_id, i.number",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut bills: HashMap<Uuid, Vec<SettlementBill>> = HashMap::new();
+        for (settlement_id, bill_id, installment, amount, due_on) in rows {
+            bills
+                .entry(settlement_id)
+                .or_default()
+                .push(SettlementBill {
+                    bill_id,
+                    installment,
+                    amount,
+                    due_on,
+                });
+        }
+        Ok(bills)
     }
 }
 
@@ -442,6 +538,31 @@ async fn insert_entry(conn: &mut PgConnection, entry: &CardEntry) -> Result<(), 
     Ok(())
 }
 
+/// Read again under the card's lock: the bills the use case took the keys of, none with a live
+/// payment.
+async fn check_reversible(
+    conn: &mut PgConnection,
+    entry: &CardEntry,
+) -> Result<(), RepositoryError> {
+    let stored: Vec<(NaiveDate, bool)> = sqlx::query_as(
+        "SELECT b.month, EXISTS (
+                  SELECT 1 FROM finance.card_bill_payments p
+                  WHERE p.bill_id = b.id AND p.reversed_at IS NULL)
+         FROM finance.card_installments i JOIN finance.card_bills b ON b.id = i.bill_id
+         WHERE i.entry_id = $1 AND i.company_id = $2 ORDER BY i.number",
+    )
+    .bind(entry.id)
+    .bind(entry.company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let read = entry.installments.iter().map(|part| (part.month, false));
+    if read.eq(stored) {
+        Ok(())
+    } else {
+        Err(conflict("card_bills"))
+    }
+}
+
 /// The bills and the entries, after the transactions they point to.
 pub(super) async fn write_card_entries(
     conn: &mut PgConnection,
@@ -454,6 +575,7 @@ pub(super) async fn write_card_entries(
         match change {
             Stored::New(entry) => insert_entry(conn, entry).await?,
             Stored::Changed(entry) => {
+                check_reversible(conn, entry).await?;
                 let reversed = sqlx::query(
                     "UPDATE finance.card_entries SET reversed_at = $3
                      WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",

@@ -3678,6 +3678,7 @@ mod tests {
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
                 card_id: None,
+                installments: None,
                 title_id: receivable.id(),
                 version: None,
                 installment_number: 1,
