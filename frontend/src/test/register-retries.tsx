@@ -496,5 +496,22 @@ export function describeConfirmedRetries(form: RegisterCase) {
       expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
       expect(world.saved.size).toBe(1);
     });
+
+    it("tells the refusal in a toast when the form was left before the confirmation was asked", async () => {
+      form.serve();
+      const world = serveRegister(form.path, form.data, form.confirmation);
+      world.needsConfirmation = true;
+      const error = vi.spyOn(notify, "error");
+      const release = hold(world);
+      const view = open(form.page);
+      await form.fill();
+      await press(form.submit);
+      await waitFor(() => expect(world.sent).toHaveLength(1));
+      view.unmount();
+      release();
+      await waitFor(() => expect(error).toHaveBeenCalledWith(CONFIRM));
+      expect(world.saved.size).toBe(0);
+      expect(router.push).not.toHaveBeenCalled();
+    });
   });
 }

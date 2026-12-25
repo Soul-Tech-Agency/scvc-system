@@ -3,17 +3,15 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
-import { notify } from "@/lib/notify";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aMovement, aStockBalance } from "@/test/factories";
-import { resetNavigation, router } from "@/test/navigation";
+import { resetNavigation } from "@/test/navigation";
 import {
   choose,
   describeConfirmedRetries,
   describeRegisterRetries,
   finished,
-  hold,
   lose,
   open,
   press,
@@ -96,21 +94,4 @@ it("keeps the suggested harvest when the balances change after a lost answer", a
   await press(movement.submit);
   await finished(movement);
   expect(world.sent[1]).toEqual(world.sent[0]);
-});
-
-it("tells the refusal in a toast when the form was left before the confirmation was asked", async () => {
-  movement.serve();
-  const world = serveRegister(movement.path, movement.data, movement.confirmation);
-  world.needsConfirmation = true;
-  const error = vi.spyOn(notify, "error");
-  const release = hold(world);
-  const view = open(page);
-  await movement.fill();
-  await press(movement.submit);
-  await waitFor(() => expect(world.sent).toHaveLength(1));
-  view.unmount();
-  release();
-  await waitFor(() => expect(error).toHaveBeenCalledWith("Confirme para registrar."));
-  expect(world.saved.size).toBe(0);
-  expect(router.push).not.toHaveBeenCalled();
 });

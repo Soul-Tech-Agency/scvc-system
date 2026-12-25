@@ -11,7 +11,6 @@ import {
   describeRegisterRetries,
   finished,
   formAlert,
-  hold,
   lose,
   open,
   press,
@@ -105,22 +104,6 @@ describe("a manual ticket sent again", () => {
     await finished(ticket);
     expect(world.sent[1]).toEqual(world.sent[0]);
     expect(world.saved.size).toBe(1);
-  });
-
-  it("tells the refusal in a toast when the form was left before the confirmation was asked", async () => {
-    ticket.serve();
-    const world = serveRegister(ticket.path, ticket.data, ticket.confirmation);
-    world.needsConfirmation = true;
-    const error = vi.spyOn(notify, "error");
-    const release = hold(world);
-    const view = open(ticket.page);
-    await ticket.fill();
-    await press(ticket.submit);
-    await waitFor(() => expect(world.sent).toHaveLength(1));
-    view.unmount();
-    release();
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Confirme para registrar."));
-    expect(world.saved.size).toBe(0);
   });
 
   it("offers the ticket already saved when another was asked", async () => {
