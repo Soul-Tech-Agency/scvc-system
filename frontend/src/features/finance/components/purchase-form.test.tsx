@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -179,6 +179,19 @@ describe("PurchaseFormPage", () => {
       purchased_on: todayInBrasilia(),
       withholding_tax_ids: [],
     });
+  });
+
+  it("keeps the person in the field when the contract is read again", async () => {
+    const contracts = [fixation];
+    setup({ contracts });
+    const { queryClient } = renderPage(<PurchaseFormPage />, { searchParams: `?contrato=${CONTRACT_ID}` });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveFocus());
+    const date = screen.getByRole("textbox", { name: "Data da compra" });
+    await userEvent.click(date);
+    contracts[0] = { ...fixation, partner_name: "Ana Maria" };
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText("Ana Maria")).toBeInTheDocument();
+    expect(date).toHaveFocus();
   });
 
   it("registers a fixation of a purchase contract a fixar opened from the contract", async () => {

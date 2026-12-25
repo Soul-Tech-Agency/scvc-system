@@ -122,6 +122,24 @@ describe("TransactionFormPage", () => {
     expect(success).toHaveBeenCalledWith("Saída registrada.");
   });
 
+  it("keeps the person in the field being typed when the accounts arrive", async () => {
+    setup([anAccount()]);
+    const loaded = Promise.withResolvers<void>();
+    server.use(http.get("/accounts", () => loaded.promise));
+    renderPage(<TransactionFormPage />, { searchParams: `?tipo=saida&conta=${ACCOUNT_ID}` });
+
+    const description = screen.getByRole("textbox", { name: "Descrição" });
+    await userEvent.type(description, "Nota 12");
+    loaded.resolve();
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Conta" })).toHaveTextContent("Sicredi Principal"),
+    );
+    expect(description).toHaveFocus();
+    await baseUserEvent.keyboard("34");
+    expect(description).toHaveValue("Nota 1234");
+    expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("");
+  });
+
   it("warns, without blocking, when a saída takes the account below zero", async () => {
     setup([aCashBox({ balance: 1_000 }), anAccount()]);
     renderPage(<TransactionFormPage />, { searchParams: `?tipo=saida&conta=${CASH_ID}` });

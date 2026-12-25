@@ -470,6 +470,20 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
       serveRemovedSicredi();
     }
 
+    it("keeps the person in the field being typed when the state of the account arrives", async () => {
+      removedSetup();
+      const loaded = Promise.withResolvers<void>();
+      server.use(http.get("/accounts/{id}", () => loaded.promise));
+      renderPage(<TransactionEditPage id={TX_ID} />);
+      const description = await screen.findByRole("textbox", { name: "Descrição" });
+      await userEvent.type(description, " de");
+      loaded.resolve();
+      expect(await screen.findByText(/^A conta Sicredi PJ foi removida\./)).toBeInTheDocument();
+      expect(description).toHaveFocus();
+      await userEvent.keyboard(" outubro");
+      expect(description).toHaveValue("Conta de energia de outubro");
+    });
+
     it("locks the account and the value, explains why, and saves the other fields", async () => {
       removedSetup();
       const served = serveTransactionUpdate(() => removed);
