@@ -162,7 +162,7 @@ test.describe("Companhias removidas, keyboard only", () => {
         name: "Cerealista Antiga",
         document: "98765432000198",
         kind: "grain_merchant",
-        purge: { status: "scheduled", purge_at: "2099-01-10T12:00:00Z", requested_by: "u1", requested_by_name: "Luan Dias" },
+        purge: { status: "scheduled", purge_at: "2099-01-10T12:00:00Z", requested_by: "u1", requested_by_name: "Lauro Tavares" },
       }),
     ]);
     await mockApi(page, handlers);

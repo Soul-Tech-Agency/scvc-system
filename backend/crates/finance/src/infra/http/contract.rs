@@ -183,7 +183,7 @@ pub struct UpdateContractBody {
 pub struct ContractBrokerageData {
     id: Uuid,
     broker_id: Uuid,
-    #[schema(required = true, example = "Vinicius")]
+    #[schema(required = true, example = "Valdemar")]
     broker_name: Option<String>,
     rate: RateData,
     #[schema(required = true, example = "2026-06-30")]

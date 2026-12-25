@@ -20,9 +20,9 @@ import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
-export const BROKER_SHORT = "Vinicius";
-export const BROKER_LONG = "Corretora de Grãos e Agenciamento de Negócios Rurais Vinicius Ltda";
-export const BROKER_UNBROKEN = "CorretoraDeGraosEAgenciamentoDeNegociosRuraisViniciusEFilhosLtda";
+export const BROKER_SHORT = "Valdemar";
+export const BROKER_LONG = "Corretora de Grãos e Agenciamento de Negócios Rurais Valdemar Ltda";
+export const BROKER_UNBROKEN = "CorretoraDeGraosEAgenciamentoDeNegociosRuraisValdemarEFilhosLtda";
 
 export type BrokerDataset = Dataset & { broker?: string };
 

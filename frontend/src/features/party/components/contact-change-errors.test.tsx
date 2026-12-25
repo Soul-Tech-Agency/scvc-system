@@ -15,7 +15,7 @@ import { ContactChangeDialog } from "./contact-change-dialog";
 
 configure({ asyncUtilTimeout: 5_000 });
 
-const CURRENT = { email: "luan@fazenda.com.br", phone: "+5514999991111" } as const;
+const CURRENT = { email: "lauro@fazenda.com.br", phone: "+5514999991111" } as const;
 
 function Harness({
   channel,
@@ -416,7 +416,7 @@ describe("ContactChangeDialog, a code the person already has", { timeout: 30_000
   it("refuses the current e-mail in this variant too", async () => {
     await haveCode();
 
-    await userEvent.type(newEmail(), "luan@fazenda.com.br");
+    await userEvent.type(newEmail(), "lauro@fazenda.com.br");
     await userEvent.type(codeInput(), "012345");
 
     expect(await screen.findByText("Este já é o seu contato atual.")).toBeInTheDocument();

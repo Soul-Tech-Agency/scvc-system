@@ -774,7 +774,7 @@ mod tests {
                 &kit.owner(),
                 UpdateTitleRequest {
                     installments: installments("2026-06-30", &[5_000]),
-                    description: Some("Comissão do Vinicius".to_string()),
+                    description: Some("Comissão do Valdemar".to_string()),
                     ..request(title.id())
                 },
             )
@@ -794,7 +794,7 @@ mod tests {
         }
         assert_eq!(
             same.unwrap().data.title.description(),
-            "Comissão do Vinicius"
+            "Comissão do Valdemar"
         );
         assert_eq!(
             kit.store.titles()[0].installments()[0].due_on(),

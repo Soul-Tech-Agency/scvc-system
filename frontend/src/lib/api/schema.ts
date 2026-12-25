@@ -7691,7 +7691,7 @@ export interface components {
             id: string;
             /** Format: date-time */
             marked_at: string;
-            /** @example Luan */
+            /** @example Lauro */
             marked_by_name: string | null;
             /** Format: uuid */
             partner_id: string;
@@ -8615,7 +8615,7 @@ export interface components {
         CommissionData: {
             /** Format: uuid */
             broker_id: string;
-            /** @example Vinicius */
+            /** @example Valdemar */
             broker_name: string | null;
             /** Format: uuid */
             brokerage_id: string;
@@ -9015,7 +9015,7 @@ export interface components {
         ContractBrokerageData: {
             /** Format: uuid */
             broker_id: string;
-            /** @example Vinicius */
+            /** @example Valdemar */
             broker_name: string | null;
             /**
              * Format: int64
@@ -13153,7 +13153,7 @@ export interface components {
             mark_id: string;
             /** Format: date-time */
             marked_at: string;
-            /** @example Luan */
+            /** @example Lauro */
             marked_by_name: string | null;
             /**
              * Format: int64

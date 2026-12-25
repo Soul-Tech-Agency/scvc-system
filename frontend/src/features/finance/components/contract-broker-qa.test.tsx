@@ -85,12 +85,12 @@ describe("Broker on a purchase contract (AC-3)", () => {
     await continueTo(STEP_NAMES.purchaseExtras);
     await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
-    await userEvent.click(await screen.findByRole("option", { name: /^Vinicius/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Valdemar/ }));
     await userEvent.type(await screen.findByRole("textbox", { name: /Comissão por saca/ }), "10");
     expect(
       (
         await screen.findAllByText(
-          "O corretor Vinicius ganha R$ 0,10 por saca de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
+          "O corretor Valdemar ganha R$ 0,10 por saca de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
         )
       ).length,
     ).toBeGreaterThan(0);
@@ -144,7 +144,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     serveContractPage(contract);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />, options);
     const button = await screen.findByRole("button", {
-      name: contract.brokerage?.due_on ? "Mudar a data" : "Definir a data de pagamento ao corretor Vinicius",
+      name: contract.brokerage?.due_on ? "Mudar a data" : "Definir a data de pagamento ao corretor Valdemar",
     });
     await userEvent.click(button);
     return screen.findByRole("dialog");
@@ -158,7 +158,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     expect(within(dialog).queryByText(/As comissões ganhas somam/)).not.toBeInTheDocument();
     await userEvent.clear(date);
     await userEvent.type(date, "30062026");
-    expect((await within(dialog).findAllByText(/As comissões ganhas somam R\$ 95,75\. Elas viram uma conta a pagar a Vinicius, com vencimento em 30\/06\/2026\./)).length).toBeGreaterThan(0);
+    expect((await within(dialog).findAllByText(/As comissões ganhas somam R\$ 95,75\. Elas viram uma conta a pagar a Valdemar, com vencimento em 30\/06\/2026\./)).length).toBeGreaterThan(0);
   });
 
   it("says nothing was earned yet", async () => {
@@ -173,10 +173,10 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     const dialog = await openDialog(
       aSaleContract({ brokerage: aBrokerage({ ...noDate, rate: { kind: "fixed", value: 50_000 }, commissions_total: 50_000 }) }),
     );
-    expect(dialog).toHaveTextContent("Corretor: Vinicius · R$ 500,00 por este contrato");
+    expect(dialog).toHaveTextContent("Corretor: Valdemar · R$ 500,00 por este contrato");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Data de pagamento" }), "30062026");
     expect(
-      (await within(dialog).findAllByText("O valor fixo de R$ 500,00 vira uma conta a pagar a Vinicius, com vencimento em 30/06/2026.")).length,
+      (await within(dialog).findAllByText("O valor fixo de R$ 500,00 vira uma conta a pagar a Valdemar, com vencimento em 30/06/2026.")).length,
     ).toBeGreaterThan(0);
   });
 
@@ -210,7 +210,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     });
     await userEvent.type(within(first).getByRole("textbox", { name: "Data de pagamento" }), "30062026");
     expect(
-      (await within(first).findAllByText("Quando houver comissão ganha, ela vira uma conta a pagar a Vinicius, com vencimento em 30/06/2026.")).length,
+      (await within(first).findAllByText("Quando houver comissão ganha, ela vira uma conta a pagar a Valdemar, com vencimento em 30/06/2026.")).length,
     ).toBeGreaterThan(0);
     const sentence = within(first).getAllByText(/^Quando houver comissão ganha/)[0] as HTMLElement;
     expect(sentence.textContent).not.toMatch(/R\$/);
@@ -286,7 +286,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
   it("sends the new broker with the rate and the date on screen", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     servePartners([
-      aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] }),
+      aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
       aPartner({ id: "01960000-0000-7000-8000-0000000000ba", name: "Marcos", types: ["broker"] }),
     ]);
     renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
@@ -575,7 +575,7 @@ describe("Commissions: the payment line and the layout (AC-14)", () => {
 
   it("goes back to the first page when a filter changes and asks for dates, not times", async () => {
     const served = serveCommissions(() => [aCommission()], totals);
-    servePartners([aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] })]);
+    servePartners([aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] })]);
     renderPage(<CommissionsPage />, { searchParams: "?pagina=2&periodo=personalizado&de=2026-03-01&ate=2026-03-31" });
     await screen.findByRole("table");
     const query = lastQuery(served);
@@ -593,7 +593,7 @@ describe("Commissions: the payment line and the layout (AC-14)", () => {
     serveCommissions(() => [aCommission()], totals);
     servePartners([]);
     renderPage(<CommissionsPage />);
-    await screen.findAllByText("Vinicius");
+    await screen.findAllByText("Valdemar");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Situação/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
@@ -610,7 +610,7 @@ describe("Commissions: the payment line and the layout (AC-14)", () => {
     serveCommissions(() => [aCommission()], totals);
     servePartners([]);
     renderPage(<CommissionsPage />);
-    await screen.findAllByText("Vinicius");
+    await screen.findAllByText("Valdemar");
     expect(screen.queryByRole("combobox", { name: /^Corretor/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
     const sheet = await screen.findByRole("dialog");
@@ -634,7 +634,7 @@ describe("Commissions: the payment line and the layout (AC-14)", () => {
     renderPage(<CommissionsPage />, { membership: restrictedTo("commission:read") });
     const table = await screen.findByRole("table");
     expect(within(table).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(table).getByText("Vinicius")).toBeInTheDocument();
+    expect(within(table).getByText("Valdemar")).toBeInTheDocument();
     expect(within(table).getByText("004/2026 · Empresa B")).toBeInTheDocument();
   });
 });
@@ -660,10 +660,10 @@ describe("The conta of a broker is edited without its parcelas (the API refuses 
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
     const description = await screen.findByRole("textbox", { name: "Descrição" });
     await userEvent.clear(description);
-    await userEvent.type(description, "Comissão do Vinicius");
+    await userEvent.type(description, "Comissão do Valdemar");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(Object.keys(patches[0] ?? {}).sort()).not.toContain("installments");
-    expect(patches[0]).toMatchObject({ description: "Comissão do Vinicius" });
+    expect(patches[0]).toMatchObject({ description: "Comissão do Valdemar" });
   });
 });

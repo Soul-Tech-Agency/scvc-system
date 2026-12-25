@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn rejects_a_broker_participant_because_scales_have_no_broker_role() {
-        for (external_id, name) in [("90", "Vinicius"), ("", "")] {
+        for (external_id, name) in [("90", "Valdemar"), ("", "")] {
             let mut broker = draft();
             broker.participants.push(ParticipantDraft {
                 partner_type: PartnerType::Broker,
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn rejects_an_employee_or_a_supplier_participant_because_scales_have_neither_role() {
         for partner_type in [PartnerType::Employee, PartnerType::Supplier] {
-            for (external_id, name) in [("90", "Vinicius"), ("", "")] {
+            for (external_id, name) in [("90", "Valdemar"), ("", "")] {
                 let mut ticket = draft();
                 ticket.participants.push(ParticipantDraft {
                     partner_type,

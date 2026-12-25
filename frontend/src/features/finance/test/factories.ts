@@ -35,7 +35,7 @@ export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): Cont
   return {
     id: BROKERAGE_ID,
     broker_id: BROKER_ID,
-    broker_name: "Vinicius",
+    broker_name: "Valdemar",
     rate: { kind: "per_sack", value: 10 },
     due_on: "2026-06-30",
     commissions_total: 9_575,
@@ -67,7 +67,7 @@ export function aCommission(overrides: Partial<CommissionData> = {}): Commission
     product_name: "Soja",
     harvest_name: "Soja 2025/26",
     broker_id: BROKER_ID,
-    broker_name: "Vinicius",
+    broker_name: "Valdemar",
     origin: "sale",
     origin_id: "01960000-0000-7000-8000-0000000002f1",
     earned_on: "2026-03-12",

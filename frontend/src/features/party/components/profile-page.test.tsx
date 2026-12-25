@@ -40,8 +40,8 @@ describe("ProfilePage", () => {
     expect(screen.getByRole("link", { name: "Perfil" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("status")).toHaveTextContent("Carregando…");
     expect(await screen.findByRole("heading", { level: 2, name: "Seus dados" })).toBeInTheDocument();
-    expect(name()).toHaveValue("Luan Vinicius Dias");
-    expect(screen.getByText("luan@fazenda.com.br")).toBeInTheDocument();
+    expect(name()).toHaveValue("Lauro Nunes Tavares");
+    expect(screen.getByText("lauro@fazenda.com.br")).toBeInTheDocument();
     expect(screen.getByText("(14) 99999-1111")).toBeInTheDocument();
     expect(screen.getByText("CPF")).toBeInTheDocument();
     expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
@@ -62,17 +62,17 @@ describe("ProfilePage", () => {
     server.use(
       http.patch("/me", async ({ request, response }) => {
         sent = await request.json();
-        return response(200).json({ data: aUser({ name: "Luan Dias" }) });
+        return response(200).json({ data: aUser({ name: "Lauro Tavares" }) });
       }),
     );
     renderWithProviders(<ProfilePage />);
 
     await userEvent.clear(await screen.findByRole("textbox", { name: "Nome" }));
-    await userEvent.type(name(), "  Luan Dias ");
+    await userEvent.type(name(), "  Lauro Tavares ");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(sent).toEqual({ name: "Luan Dias" });
+    expect(sent).toEqual({ name: "Lauro Tavares" });
   });
 
   it("validates the name and shows a 422 under it", async () => {
@@ -88,7 +88,7 @@ describe("ProfilePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("Informe seu nome.")).toBeInTheDocument();
 
-    await userEvent.type(name(), "Luan");
+    await userEvent.type(name(), "Lauro");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(name()).toHaveAccessibleDescription("O nome tem caracteres inválidos."));
   });
@@ -98,7 +98,7 @@ describe("ProfilePage", () => {
     server.use(
       http.get("/me", ({ response }) => {
         reads += 1;
-        return response(200).json({ data: aUser({ name: reads === 1 ? "Luan Vinicius Dias" : "Luan V. Dias" }) });
+        return response(200).json({ data: aUser({ name: reads === 1 ? "Lauro Nunes Tavares" : "Lauro N. Tavares" }) });
       }),
       http.patch("/me", ({ response }) =>
         response(409).json(
@@ -118,7 +118,7 @@ describe("ProfilePage", () => {
     expect(alert).toHaveTextContent("Este registro já existe ou foi alterado por outra pessoa.");
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
 
-    await waitFor(() => expect(name()).toHaveValue("Luan V. Dias"));
+    await waitFor(() => expect(name()).toHaveValue("Lauro N. Tavares"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

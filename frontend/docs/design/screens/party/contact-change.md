@@ -97,7 +97,7 @@ Step 1, e-mail (desktop; the celular is the same with its own texts):
 | e-mail. O e-mail só muda depois que você digitar |
 | o código.                                        |
 |                                                  |
-| E-mail atual    luan@fazenda.com.br              |
+| E-mail atual    lauro@fazenda.com.br             |
 |                                                  |
 | Novo e-mail                                      |
 | [____________________________________]           |

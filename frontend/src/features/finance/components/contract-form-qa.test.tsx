@@ -286,7 +286,7 @@ describe("Cadastrar contrato: what the API refuses", () => {
     await continueTo(STEP_NAMES.delivery);
     await continueTo(STEP_NAMES.purchaseExtras);
     await userEvent.click(screen.getByRole("button", { name: "Corretor (opcional)" }));
-    await choose(/^Corretor/, "Vinicius");
+    await choose(/^Corretor/, "Valdemar");
     await userEvent.type(screen.getByRole("textbox", { name: /Comissão por saca/ }), "10");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     expect(await screen.findByText("Informe a comissão do corretor.")).toBeInTheDocument();

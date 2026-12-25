@@ -73908,7 +73908,7 @@
               "string",
               "null"
             ],
-            "example": "Luan"
+            "example": "Lauro"
           },
           "partner_id": {
             "type": "string",
@@ -76534,7 +76534,7 @@
               "string",
               "null"
             ],
-            "example": "Vinicius"
+            "example": "Valdemar"
           },
           "brokerage_id": {
             "type": "string",
@@ -77823,7 +77823,7 @@
               "string",
               "null"
             ],
-            "example": "Vinicius"
+            "example": "Valdemar"
           },
           "commissions_total": {
             "type": [
@@ -90695,7 +90695,7 @@
               "string",
               "null"
             ],
-            "example": "Luan"
+            "example": "Lauro"
           },
           "paid_amount": {
             "type": "integer",

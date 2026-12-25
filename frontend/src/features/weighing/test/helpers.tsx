@@ -33,7 +33,7 @@ export function lastQuery(served: Served): URLSearchParams {
 }
 
 export function serveMe(id = ME_ID) {
-  server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ id, name: "Luan Dias" }) })));
+  server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ id, name: "Lauro Tavares" }) })));
 }
 
 export function serveScaleProgram(program: ScaleProgram = { status: "not_configured" }): Served {

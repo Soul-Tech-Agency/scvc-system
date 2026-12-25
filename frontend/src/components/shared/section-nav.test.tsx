@@ -27,14 +27,14 @@ describe("LabeledValue", () => {
   it("pairs a term and its value, with a dash read as não informado when empty", () => {
     render(
       <LabeledValueList>
-        <LabeledValue label="E-mail" value="luan@fazenda.com.br" />
+        <LabeledValue label="E-mail" value="lauro@fazenda.com.br" />
         <LabeledValue label="Telefone" value={null} />
       </LabeledValueList>,
     );
 
     expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual(["E-mail", "Telefone"]);
     const definitions = screen.getAllByRole("definition");
-    expect(definitions[0]).toHaveTextContent("luan@fazenda.com.br");
+    expect(definitions[0]).toHaveTextContent("lauro@fazenda.com.br");
     expect(definitions[1]).toHaveTextContent("—não informado");
   });
 });
