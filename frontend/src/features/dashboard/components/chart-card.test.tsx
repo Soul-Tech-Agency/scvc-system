@@ -32,7 +32,11 @@ function show(chart: ColumnsChartId, change: Partial<ChartCardProps> = {}) {
 const cells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
-    .map((cell) => cell.textContent);
+    .map((cell) => {
+      const seen = cell.cloneNode(true) as HTMLElement;
+      seen.querySelector("[data-slot=chart-series]")?.remove();
+      return seen.textContent;
+    });
 const slots = (name: string) => document.querySelectorAll(`[data-slot=${name}]`);
 
 afterEach(() => vi.restoreAllMocks());

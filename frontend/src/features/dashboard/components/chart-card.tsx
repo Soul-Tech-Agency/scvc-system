@@ -23,9 +23,9 @@ import { ChartTable } from "./chart-table";
 import { stateAction, StateLines } from "./dashboard-card";
 import { UnsupportedBody } from "./unsupported-card";
 
-const SIDE_BY_SIDE = 560;
-const PLOT_HEIGHT = 128;
-const SMALL_PLOT_HEIGHT = 48;
+const SIDE_BY_SIDE = 35;
+const PLOT_HEIGHT = 8;
+const SMALL_PLOT_HEIGHT = 3;
 
 type DrawnColumns = Drawn<ColumnsChart>;
 
@@ -137,8 +137,8 @@ function MediumChart(drawn: DrawnColumns) {
 }
 
 function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolean }) {
-  const { ref, width } = useWidth<HTMLDivElement>();
-  const isWide = width !== null && width >= SIDE_BY_SIDE;
+  const { ref, width, rem } = useWidth<HTMLDivElement>();
+  const isWide = width !== null && width >= SIDE_BY_SIDE * rem;
   const table = <ChartTable {...drawn} density={fills ? (isWide ? "compact" : "tight") : "normal"} />;
   return (
     <>
@@ -164,7 +164,9 @@ function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolea
           >
             <ChartPlot chart={drawn.chart} className={cn("h-37", fills && "lg:h-auto lg:min-h-0 lg:grow")} />
           </div>
-          <div data-card-item="">{table}</div>
+          <div data-card-item="" className="@container">
+            {table}
+          </div>
         </>
       )}
       <ChartNotes {...drawn} />

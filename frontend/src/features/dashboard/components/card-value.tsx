@@ -12,9 +12,9 @@ import { CARD } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 
 const CHARACTER_WIDTH = 0.62;
-const SMALLEST_TEXT = 12;
+const SMALLEST_TEXT = 0.75;
 const LARGEST_TEXT = "1.875rem";
-const LINE_TEXT = 14;
+const LINE_TEXT = 0.875;
 
 function FigureText({ figure, short }: { figure: Figure; short: boolean }) {
   if (figure.isTooLarge) return <TooLargeValue explanation={CARD.exactValue(figure.text)} />;
@@ -35,8 +35,8 @@ function widthOf({ text, isTooLarge }: Figure, fontSize: number): number {
 }
 
 export function FigureNumber({ figure }: { figure: Figure }) {
-  const { ref, width } = useWidth<HTMLParagraphElement>();
-  const needs = widthOf(figure, SMALLEST_TEXT);
+  const { ref, width, rem } = useWidth<HTMLParagraphElement>();
+  const needs = widthOf(figure, SMALLEST_TEXT * rem);
   const narrow = width !== null && width < needs;
   const shown = figure.isTooLarge ? TOO_LARGE_VALUE_TEXT : narrow ? figure.short : figure.text;
   const fitting = width === null ? LARGEST_TEXT : `${width / (shown.length * CHARACTER_WIDTH)}px`;
@@ -45,7 +45,7 @@ export function FigureNumber({ figure }: { figure: Figure }) {
       ref={ref}
       data-card-item=""
       data-card-needs={needs}
-      style={{ fontSize: `clamp(${SMALLEST_TEXT}px, ${fitting}, ${LARGEST_TEXT})` }}
+      style={{ fontSize: `clamp(${SMALLEST_TEXT}rem, ${fitting}, ${LARGEST_TEXT})` }}
       className={cn("leading-9 font-semibold tabular-nums", !figure.isTooLarge && "whitespace-nowrap")}
     >
       <FigureText figure={figure} short={narrow} />
@@ -54,8 +54,8 @@ export function FigureNumber({ figure }: { figure: Figure }) {
 }
 
 export function FigureLine({ name, figure }: { name: ReactNode; figure: Figure }) {
-  const { ref, width } = useWidth<HTMLLIElement>();
-  const needs = widthOf(figure, LINE_TEXT);
+  const { ref, width, rem } = useWidth<HTMLLIElement>();
+  const needs = widthOf(figure, LINE_TEXT * rem);
   return (
     <li
       ref={ref}

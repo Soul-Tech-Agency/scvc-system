@@ -11,7 +11,7 @@ import { CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 import { ChartLine, ChartMoney, ChartNotes, PayrollNotice, type Drawn } from "./chart-lines";
 
-const IN_ONE_LINE = 480;
+const IN_ONE_LINE = 30;
 const TOP = 3;
 
 type DrawnBars = Drawn<BarsChart>;
@@ -28,12 +28,22 @@ export function PeriodLine({ card, chart }: Pick<DrawnBars, "card" | "chart">) {
   return period ? <ChartLine>{period}</ChartLine> : null;
 }
 
-function NameAndValue({ name, value, clamps = false }: { name: string; value: string; clamps?: boolean }) {
+function NameAndValue({
+  name,
+  value,
+  clamps = false,
+  className = "basis-24",
+}: {
+  name: string;
+  value: string;
+  clamps?: boolean;
+  className?: string;
+}) {
   return (
     <>
       <span
         data-card-clamp={clamps ? "" : undefined}
-        className={cn("min-w-0 flex-1 basis-24 wrap-anywhere", clamps && "lg:line-clamp-1")}
+        className={cn("min-w-0 flex-1 wrap-anywhere", className, clamps && "lg:line-clamp-1")}
       >
         {name}
       </span>
@@ -48,7 +58,7 @@ function Total({ total }: Pick<BarsChart, "total">) {
   if (!total) return null;
   return (
     <p data-card-item="" className="flex flex-wrap gap-x-3 border-t pt-1 text-sm font-semibold">
-      <NameAndValue name={CHART.total[total.kind]} value={total.value} />
+      <NameAndValue name={CHART.total[total.kind]} value={total.value} className="basis-10" />
     </p>
   );
 }
@@ -64,7 +74,7 @@ export function TopBars({ card, chart }: DrawnBars) {
         <p className="sr-only">{chartSentence(card, chart)}</p>
       </div>
       <PeriodLine card={card} chart={chart} />
-      <PayrollNotice notes={chart.notes} />
+      <PayrollNotice notes={chart.notes} className="text-xs" />
       <ul className="contents">
         {top.map(({ key, name, value }) => (
           <li key={key} data-card-item="" className="flex w-full shrink-0 flex-wrap gap-x-3 py-px text-sm">
@@ -121,11 +131,11 @@ function widestText(values: readonly string[]): number {
 }
 
 export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: boolean }) {
-  const { ref, width } = useWidth<HTMLDivElement>();
+  const { ref, width, rem } = useWidth<HTMLDivElement>();
   const rows = rowsOf(card, chart);
   const sizes = rows.map(({ value }) => Number(value));
   const { high, low } = rangeOf(sizes);
-  const isOneLine = width !== null && width >= IN_ONE_LINE;
+  const isOneLine = width !== null && width >= IN_ONE_LINE * rem;
   const columns = `minmax(0,2fr) minmax(0,3fr) ${widestText(rows.map(({ value }) => value)) + 1}ch`;
   return (
     <>

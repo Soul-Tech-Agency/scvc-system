@@ -10,16 +10,17 @@ import { CARD, CHART_NOTES } from "../lib/texts";
 
 export type Drawn<Chart extends ChartData> = { card: ChartCard; chart: Chart; names: ChartNames };
 
-export function ChartLine({ children }: { children: ReactNode }) {
+export function ChartLine({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p data-card-item="" className="text-sm wrap-anywhere text-muted-foreground">
+    <p data-card-item="" className={cn("text-sm wrap-anywhere text-muted-foreground", className)}>
       {children}
     </p>
   );
 }
 
-export function PayrollNotice({ notes }: Pick<ChartData, "notes">) {
-  return notes.includes("payroll_hidden") ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null;
+export function PayrollNotice({ notes, className }: Pick<ChartData, "notes"> & { className?: string }) {
+  if (!notes.includes("payroll_hidden")) return null;
+  return <ChartLine className={className}>{CHART_NOTES.payroll_hidden}</ChartLine>;
 }
 
 export function ChartNotes({ card, chart, names }: Drawn<ChartData>) {
