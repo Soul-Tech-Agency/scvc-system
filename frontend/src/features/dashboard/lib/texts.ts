@@ -150,16 +150,26 @@ export const WORDS = {
 
 const NO_MONEY_MOVED = "Nenhuma entrada ou saída neste período.";
 const NOTHING = "Nada neste período.";
+const NO_ACCOUNT = "Nenhuma conta cadastrada.";
+const NO_EXPENSE = "Nenhuma despesa paga neste período.";
+const NOTHING_OPEN = "Nada em aberto para receber ou pagar.";
 
 export const EMPTY_CHARTS: Record<ChartId, string> = {
   money_in_and_out: NO_MONEY_MOVED,
-  account_balance_by_month: "Nenhuma conta cadastrada.",
-  open_by_due_month: "Nada em aberto para receber ou pagar.",
+  account_balance_by_month: NO_ACCOUNT,
+  open_by_due_month: NOTHING_OPEN,
   money_left_by_month: NO_MONEY_MOVED,
   expected_cash: NOTHING,
   overdue_by_delay: "Nenhuma conta vencida.",
-  expenses_by_month: "Nenhuma despesa paga neste período.",
+  expenses_by_month: NO_EXPENSE,
   category_by_month: NOTHING,
+  expenses_by_category: NO_EXPENSE,
+  income_by_category: "Nenhuma receita neste período.",
+  balance_by_account: NO_ACCOUNT,
+  paid_by_supplier: NOTHING,
+  receivable_by_client: NOTHING_OPEN,
+  payable_by_supplier: NOTHING_OPEN,
+  payable_by_category: NOTHING_OPEN,
 };
 
 export const SERIES: Record<SeriesKey, string> = {
@@ -187,6 +197,26 @@ export const CHART = {
   noAccount: "Sem conta neste mês",
   received: "Recebido",
   paid: "Pago",
+  period: {
+    this_month: (month: string) => `Este mês: ${month}`,
+    last_month: (month: string) => `Mês passado: ${month}`,
+    this_year: (year: string) => `Este ano: ${year}`,
+  },
+  today: "hoje",
+  names: {
+    personnel: "Pessoal",
+    no_supplier: "Sem fornecedor informado",
+    no_client: "Sem cliente informado",
+    hidden: "Nome que você não pode ver",
+  },
+  rest: {
+    categories: (count: number) => (count === 1 ? "Outros (1 categoria)" : `Outros (${count} categorias)`),
+    accounts: (count: number) => (count === 1 ? "Outras (1 conta)" : `Outras (${count} contas)`),
+    people: (count: number) => (count === 1 ? "Outros (1 nome)" : `Outros (${count} nomes)`),
+  },
+  more: (count: number) => `Mais ${count}`,
+  total: { all: "Total", without_personnel: "Total sem pessoal" },
+  byName: (title: string, when: string) => `${title}, ${when}. Os valores estão na lista abaixo.`,
   byMonth: (title: string, from: string, to: string) =>
     `${title}, de ${from} a ${to}. Os valores estão na tabela abaixo.`,
   byDue: (title: string) => `${title}, por mês de vencimento. Os valores estão na tabela abaixo.`,

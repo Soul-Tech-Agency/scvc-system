@@ -1,9 +1,12 @@
 import { MONTH_SHORT_NAMES, spokenMonth, yearMonthParts } from "@/lib/month";
 
 import type {
+  BarName,
+  BarsChart,
   CategoryKind,
   ChartCard,
   ChartColumn,
+  ChartData,
   ChartNames,
   ChartNote,
   ChartPoint,
@@ -23,10 +26,11 @@ const LEFT_OUT: readonly ChartNote[] = [
 ];
 
 function categoryKind({ ready }: ChartCard, names: ChartNames): CategoryKind | undefined {
-  return ready.chart === "category_by_month" ? names.categoryKind : "expense";
+  if (ready.chart === "category_by_month") return names.categoryKind;
+  return ready.chart === "income_by_category" ? "income" : "expense";
 }
 
-export function noteTexts({ notes, empty }: ColumnsChart, card: ChartCard, names: ChartNames): string[] {
+export function noteTexts({ notes, empty }: Pick<ChartData, "notes" | "empty">, card: ChartCard, names: ChartNames): string[] {
   const kind = categoryKind(card, names);
   return notes
     .filter((note) => !empty || LEFT_OUT.includes(note))
@@ -63,19 +67,40 @@ export function missingText({ reason }: ChartPoint): string {
   return reason === "too_large" ? CARD.tooLarge : CHART.noAccount;
 }
 
+export function periodText({ ready }: ChartCard, { period }: BarsChart): string | null {
+  const chosen = ready.options.period;
+  if (!period || !chosen) return null;
+  const month = period.from.slice(0, 7);
+  return CHART.period[chosen](chosen === "this_year" ? month.slice(0, 4) : spokenMonth(month));
+}
+
+export function barName(name: BarName, { ready }: ChartCard): string {
+  if ("text" in name) return name.text;
+  if (name.code !== "no_partner") return CHART.names[name.code];
+  return ready.chart === "receivable_by_client" ? CHART.names.no_client : CHART.names.no_supplier;
+}
+
+export function restName(count: number, { ready }: ChartCard): string {
+  const definition = CHART_DEFINITIONS[ready.chart];
+  return CHART.rest[definition.shape === "bars" ? definition.names : "categories"](count);
+}
+
 export function chartSubtitle({ ready }: ChartCard, names: ChartNames): string | null {
   const { months, account_id: accountId } = ready.options;
   if (!months) return null;
+  const definition = CHART_DEFINITIONS[ready.chart];
+  const takesAccount = definition.shape === "columns" && definition.takesAccount;
   const account = accountId ? names.account && WORDS.account(names.account) : WORDS.allAccounts;
-  return [CHART_DEFINITIONS[ready.chart].takesAccount ? account : null, CHART.months(months)]
+  return [takesAccount ? account : null, CHART.months(months)]
     .filter(Boolean)
     .join(" · ");
 }
 
-export function chartSentence({ title, ready }: ChartCard, { columns }: ColumnsChart): string {
-  const { axis } = CHART_DEFINITIONS[ready.chart];
-  if (axis === "due") return CHART.byDue(title);
-  if (axis === "delay") return CHART.byDelay(title);
-  const months = columns.flatMap((column) => (column.month ? [spokenMonth(column.month)] : []));
+export function chartSentence(card: ChartCard, chart: ChartData): string {
+  const { title, ready } = card;
+  if (chart.shape === "bars") return CHART.byName(title, periodText(card, chart) ?? CHART.today);
+  if (ready.chart === "overdue_by_delay") return CHART.byDelay(title);
+  if (!ready.options.months) return CHART.byDue(title);
+  const months = chart.columns.flatMap((column) => (column.month ? [spokenMonth(column.month)] : []));
   return CHART.byMonth(title, months[0], months[months.length - 1]);
 }

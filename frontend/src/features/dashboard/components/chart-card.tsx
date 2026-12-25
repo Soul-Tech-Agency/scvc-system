@@ -6,9 +6,9 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-import type { ChartCard as Card, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
-import { chartModel, columnCount, currentColumn, type ChartModel } from "../lib/chart-model";
-import { chartSentence, chartSubtitle, columnName, missingText, noteTexts, seriesName } from "../lib/chart-text";
+import type { ChartCard as Card, ChartData, ChartNames, ChartValue, ColumnsChart } from "../api/chart-types";
+import { chartModel, currentColumn, type ChartModel } from "../lib/chart-model";
+import { chartSentence, chartSubtitle, columnName, missingText, seriesName } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import type { Place } from "../lib/grid/geometry";
 import { isKnownChartValue } from "../lib/known-chart";
@@ -16,6 +16,8 @@ import { BUSY, CARD, CHART, CHART_NOTES, EMPTY_CHARTS } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 import { CardFrame } from "./card-frame";
 import { FigureLine, FigureNumber } from "./card-value";
+import { BarsWhole, PeriodLine, TopBars } from "./chart-bars";
+import { ChartLine, ChartNotes, type Drawn } from "./chart-lines";
 import { ChartPlot, Swatch } from "./chart-plot";
 import { ChartTable } from "./chart-table";
 import { stateAction, StateLines } from "./dashboard-card";
@@ -25,26 +27,14 @@ const SIDE_BY_SIDE = 560;
 const PLOT_HEIGHT = 128;
 const SMALL_PLOT_HEIGHT = 48;
 
-type Drawn = { card: Card; chart: ColumnsChart; names: ChartNames };
+type DrawnColumns = Drawn<ColumnsChart>;
 
-function Line({ children }: { children: ReactNode }) {
-  return (
-    <p data-card-item="" className="text-sm wrap-anywhere text-muted-foreground">
-      {children}
-    </p>
-  );
-}
-
-function Notes({ card, chart, names }: Drawn) {
-  return noteTexts(chart, card, names).map((note) => <Line key={note}>{note}</Line>);
-}
-
-function Subtitle({ card, names }: Pick<Drawn, "card" | "names">) {
+function Subtitle({ card, names }: Pick<DrawnColumns, "card" | "names">) {
   const subtitle = chartSubtitle(card, names);
-  return subtitle ? <Line>{subtitle}</Line> : null;
+  return subtitle ? <ChartLine>{subtitle}</ChartLine> : null;
 }
 
-function HiddenTable(drawn: Drawn) {
+function HiddenTable(drawn: DrawnColumns) {
   return (
     <div className="sr-only">
       <p>{chartSentence(drawn.card, drawn.chart)}</p>
@@ -53,7 +43,7 @@ function HiddenTable(drawn: Drawn) {
   );
 }
 
-function SmallChart(drawn: Drawn) {
+function SmallChart(drawn: DrawnColumns) {
   const { card, chart, names } = drawn;
   const current = currentColumn(chart.columns);
   const column = chart.columns[current];
@@ -86,13 +76,13 @@ function SmallChart(drawn: Drawn) {
   });
   return (
     <>
-      <Line>
+      <ChartLine>
         {isAlone ? `${seriesName(chart.series[0].key, names)} · ` : null}
         {columnName(column)}
         {column.in_progress ? ` ${CHART.inProgress}` : null}
-      </Line>
+      </ChartLine>
       <ul className="contents">{figures}</ul>
-      {chart.notes.includes("payroll_hidden") ? <Line>{CHART_NOTES.payroll_hidden}</Line> : null}
+      {chart.notes.includes("payroll_hidden") ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null}
       <div
         data-card-item=""
         data-card-fill=""
@@ -106,7 +96,7 @@ function SmallChart(drawn: Drawn) {
   );
 }
 
-function Legend({ chart, names }: Pick<Drawn, "chart" | "names">) {
+function Legend({ chart, names }: Pick<DrawnColumns, "chart" | "names">) {
   if (chart.series.length < 2) return null;
   return (
     <div data-card-item="" aria-hidden="true" className="flex flex-wrap gap-x-4 pt-1 text-sm">
@@ -120,7 +110,7 @@ function Legend({ chart, names }: Pick<Drawn, "chart" | "names">) {
   );
 }
 
-function MediumChart(drawn: Drawn) {
+function MediumChart(drawn: DrawnColumns) {
   return (
     <>
       <Subtitle {...drawn} />
@@ -134,12 +124,12 @@ function MediumChart(drawn: Drawn) {
         <ChartPlot chart={drawn.chart} className="h-37 lg:h-auto lg:min-h-0 lg:grow" />
         <HiddenTable {...drawn} />
       </div>
-      <Notes {...drawn} />
+      <ChartNotes {...drawn} />
     </>
   );
 }
 
-function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
+function WholeChart({ fills = false, ...drawn }: DrawnColumns & { fills?: boolean }) {
   const { ref, width } = useWidth<HTMLDivElement>();
   const isWide = width !== null && width >= SIDE_BY_SIDE;
   const table = <ChartTable {...drawn} density={fills ? (isWide ? "compact" : "tight") : "normal"} />;
@@ -169,12 +159,28 @@ function WholeChart({ fills = false, ...drawn }: Drawn & { fills?: boolean }) {
           <div data-card-item="">{table}</div>
         </>
       )}
-      <Notes {...drawn} />
+      <ChartNotes {...drawn} />
     </>
   );
 }
 
-function LoadingChart({ model }: { model: ChartModel }) {
+function DrawnChart({
+  card,
+  chart,
+  names,
+  model = null,
+  fills = false,
+}: Drawn<ChartData> & { model?: ChartModel | null; fills?: boolean }) {
+  if (chart.shape === "bars") {
+    if (model === "bars_top") return <TopBars card={card} chart={chart} names={names} />;
+    return <BarsWhole card={card} chart={chart} names={names} fills={fills} />;
+  }
+  if (model === "chart_small") return <SmallChart card={card} chart={chart} names={names} />;
+  if (model === "chart") return <MediumChart card={card} chart={chart} names={names} />;
+  return <WholeChart card={card} chart={chart} names={names} fills={fills} />;
+}
+
+function LoadingChart({ model }: { model: ChartModel | null }) {
   return (
     <div
       data-card-item=""
@@ -184,7 +190,7 @@ function LoadingChart({ model }: { model: ChartModel }) {
     >
       <p className="text-sm text-muted-foreground">{CHART.loading}</p>
       <Skeleton
-        className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", model === "chart_small" ? "h-24" : "h-52")}
+        className={cn("w-full motion-reduce:animate-none lg:h-auto lg:grow", model === "chart_small" || model === "bars_top" ? "h-24" : "h-52")}
       />
     </div>
   );
@@ -216,7 +222,7 @@ export function ChartCard({
   canEdit = false,
 }: ChartCardProps) {
   const isKnown = value === undefined || isKnownChartValue(card, value);
-  const model = place && isKnown ? chartModel(place, columnCount(card.ready), card.model) : "chart_table";
+  const model = place && isKnown ? chartModel(place, card.ready, card.model) : null;
   const state = problem ? "failed" : value?.state;
   const chart = !problem && isKnown && state === "ok" ? value?.chart : null;
   const drawn = chart && !chart.empty ? { card, chart, names } : null;
@@ -225,15 +231,17 @@ export function ChartCard({
     if (problem) return <StateLines icon={TriangleAlert} main={problem === "busy" ? BUSY : CARD.failed} />;
     if (!value) return <LoadingChart model={model} />;
     if (!isKnown) return <UnsupportedBody />;
-    if (drawn && model === "chart_small") return <SmallChart {...drawn} />;
-    if (drawn && model === "chart") return <MediumChart {...drawn} />;
-    if (drawn) return <WholeChart {...drawn} fills={place !== undefined} />;
+    if (drawn) return <DrawnChart {...drawn} model={model} fills={place !== undefined} />;
     if (chart) {
       return (
         <>
           <p data-card-item="">{EMPTY_CHARTS[card.ready.chart]}</p>
-          <Subtitle card={card} names={names} />
-          <Notes card={card} chart={chart} names={names} />
+          {chart.shape === "columns" ? (
+            <Subtitle card={card} names={names} />
+          ) : (
+            <PeriodLine card={card} chart={chart} />
+          )}
+          <ChartNotes card={card} chart={chart} names={names} />
         </>
       );
     }
@@ -256,8 +264,8 @@ export function ChartCard({
       details={
         drawn
           ? {
-              always: place !== undefined && model !== "chart_table",
-              content: <WholeChart {...drawn} />,
+              always: place !== undefined && model !== "chart_table" && model !== "bars",
+              content: <DrawnChart {...drawn} />,
             }
           : undefined
       }

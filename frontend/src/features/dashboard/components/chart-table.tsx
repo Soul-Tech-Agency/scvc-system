@@ -1,10 +1,9 @@
-import { TooLargeValue } from "@/components/shared/too-large-value";
 import { cn } from "@/lib/utils";
 
 import type { ChartCard, ChartNames, ChartPoint, ColumnsChart } from "../api/chart-types";
 import { columnName, headerOf, missingText, seriesName } from "../lib/chart-text";
-import { formatFigure } from "../lib/figure";
-import { CARD, CHART } from "../lib/texts";
+import { CHART } from "../lib/texts";
+import { ChartMoney } from "./chart-lines";
 import { Swatch } from "./chart-plot";
 
 function PointValue({ point }: { point: ChartPoint }) {
@@ -16,9 +15,7 @@ function PointValue({ point }: { point: ChartPoint }) {
       </>
     );
   }
-  const figure = formatFigure(point.value, "brl", "auto");
-  if (figure.isTooLarge) return <TooLargeValue explanation={CARD.exactValue(figure.text)} />;
-  return <span className={cn(figure.negative && "text-destructive")}>{figure.text.replace("\u00a0", " ")}</span>;
+  return <ChartMoney value={point.value} />;
 }
 
 export function ChartTable({

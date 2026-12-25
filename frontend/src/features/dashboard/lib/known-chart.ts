@@ -1,11 +1,13 @@
 import { isYearMonth } from "@/lib/month";
 
-import type { ChartCard, ChartColumn, ChartNote, ChartValue } from "../api/chart-types";
+import type { BarNameCode, ChartCard, ChartColumn, ChartNote, ChartValue } from "../api/chart-types";
 import { CHART_DEFINITIONS, columnCount } from "./chart-model";
 import { isDecimal, isKnownEnvelope, isListOf, isObject, isOneOf, type Fields } from "./known-value";
 import { CHART, CHART_NOTES } from "./texts";
 
 const NOTES = { ...CHART_NOTES, offsets_included: "" } satisfies Record<ChartNote, string>;
+const NAME_CODES: Record<BarNameCode, true> = { personnel: true, no_partner: true, hidden: true };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const POINT_REASONS = { no_account: true, too_large: true };
 
 function isColumn(column: unknown): boolean {
@@ -29,17 +31,8 @@ function isPoint(point: unknown): boolean {
   );
 }
 
-export function isKnownChartValue({ ready }: ChartCard, answer: ChartValue): boolean {
-  const { state, unit, chart }: Fields = answer;
-  if (!Object.hasOwn(CHART_DEFINITIONS, ready.chart) || !isKnownEnvelope(answer)) return false;
-  if (state !== "ok") return true;
-  if (!isObject(chart) || unit !== "brl") return false;
-  const { shape, empty, notes, columns, series } = chart;
-  const keys = CHART_DEFINITIONS[ready.chart].series;
+function areColumns({ ready }: ChartCard, { columns, series }: Fields, keys: readonly string[]): boolean {
   return (
-    shape === "columns" &&
-    typeof empty === "boolean" &&
-    isListOf(notes, (note) => isOneOf(NOTES, note)) &&
     isListOf(columns, isColumn) &&
     columns.length > 0 &&
     columns.length === columnCount(ready) &&
@@ -49,5 +42,59 @@ export function isKnownChartValue({ ready }: ChartCard, answer: ChartValue): boo
       ({ key, points }, index) =>
         key === keys[index] && isListOf(points, isPoint) && points.length === columns.length,
     )
+  );
+}
+
+function hasCode(bar: unknown, code: BarNameCode): boolean {
+  return isObject(bar) && isObject(bar.name) && bar.name.code === code;
+}
+
+function isBar(bar: unknown): boolean {
+  return (
+    isObject(bar) &&
+    typeof bar.key === "string" &&
+    isObject(bar.name) &&
+    (typeof bar.name.text === "string" || isOneOf(NAME_CODES, bar.name.code)) &&
+    isDecimal(bar.value)
+  );
+}
+
+function isPeriod(period: unknown): boolean {
+  return isObject(period) && [period.from, period.to].every((day) => typeof day === "string" && DAY.test(day));
+}
+
+function areBars({ ready }: ChartCard, chart: Fields, hasPeriod: boolean): boolean {
+  const { bars, rest, total, period, notes, left_out: leftOut, without_price: withoutPrice } = chart;
+  const isPayrollHidden =
+    (isListOf(notes, () => true) && notes.includes("payroll_hidden")) ||
+    (isObject(total) && total.kind === "without_personnel");
+  const mayShowPayroll = ready.chart === "expenses_by_category" && !isPayrollHidden;
+  return (
+    isListOf(bars, isBar) &&
+    (bars.length > 0 || chart.empty === true) &&
+    (mayShowPayroll || !bars.some((bar) => hasCode(bar, "personnel"))) &&
+    (rest === null || (isObject(rest) && Number.isInteger(rest.count) && isDecimal(rest.value))) &&
+    (total === null || (isObject(total) && isOneOf(CHART.total, total.kind) && isDecimal(total.value))) &&
+    (hasPeriod ? isPeriod(period) && isOneOf(CHART.period, ready.options.period) : period === null) &&
+    leftOut === 0 &&
+    Array.isArray(withoutPrice) &&
+    withoutPrice.length === 0
+  );
+}
+
+export function isKnownChartValue(card: ChartCard, answer: ChartValue): boolean {
+  const { state, unit, chart }: Fields = answer;
+  if (!Object.hasOwn(CHART_DEFINITIONS, card.ready.chart) || !isKnownEnvelope(answer)) return false;
+  if (state !== "ok") return true;
+  const definition = CHART_DEFINITIONS[card.ready.chart];
+  return (
+    isObject(chart) &&
+    unit === "brl" &&
+    chart.shape === definition.shape &&
+    typeof chart.empty === "boolean" &&
+    isListOf(chart.notes, (note) => isOneOf(NOTES, note)) &&
+    (definition.shape === "columns"
+      ? areColumns(card, chart, definition.series)
+      : areBars(card, chart, definition.hasPeriod))
   );
 }
