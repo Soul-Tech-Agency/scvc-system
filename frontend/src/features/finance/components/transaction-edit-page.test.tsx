@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -470,15 +470,15 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
       serveRemovedSicredi();
     }
 
-    it("keeps the person in the field being typed when the state of the account arrives", async () => {
+    it("keeps the person in the field being typed when the account is restored meanwhile", async () => {
       removedSetup();
-      const loaded = Promise.withResolvers<void>();
-      server.use(http.get("/accounts/{id}", () => loaded.promise));
-      renderPage(<TransactionEditPage id={TX_ID} />);
-      const description = await screen.findByRole("textbox", { name: "Descrição" });
+      const { queryClient } = renderPage(<TransactionEditPage id={TX_ID} />);
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Data" })).toHaveFocus());
+      const description = screen.getByRole("textbox", { name: "Descrição" });
       await userEvent.type(description, " de");
-      loaded.resolve();
-      expect(await screen.findByText(/^A conta Sicredi PJ foi removida\./)).toBeInTheDocument();
+      serveAccounts([sicredi, caixa, bb]);
+      await act(() => queryClient.invalidateQueries());
+      expect(await screen.findByRole("textbox", { name: "Valor" })).toBeInTheDocument();
       expect(description).toHaveFocus();
       await userEvent.keyboard(" outubro");
       expect(description).toHaveValue("Conta de energia de outubro");
