@@ -87,6 +87,10 @@ export function signedIn({
       status: 200,
       body: { data: { metrics: [], accounts: [], products: [], harvests: [] } },
     }),
+    "POST /dashboard/suggestions": () => ({
+      status: 200,
+      body: { data: { version: 0, cards: [] }, meta: { truncated: false } },
+    }),
     "GET /company": (request) => {
       const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
       return company

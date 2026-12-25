@@ -1,36 +1,36 @@
-# Home: "Avisos" and "Meu painel"
+# Home, "Dashboard": "Avisos" and the cards
 
 **Route:** `/` (and the stable alias `/painel`, see Q-H1) · **Layout:** App · **Users:** owner or manager (the figures they follow), office clerk, any member who has a card or a notice · **Permission:** none to open; each card and each notice follows its own source's permission · **Company kinds:** every kind; the catalog and the suggestions follow the company's modules and kind · **Backlog:** #80, slice S1
 
-Rules: `docs/product/features/custom-dashboard.md` (AC-1 to AC-8b, AC-15, AC-16), `docs/adr/0030-custom-dashboard.md` (D2, D6, D7, D11) and its OpenAPI fragment. Patterns: `design-system.md` 3.5 (page header), 6.5 (confirmations), 6.6 to 6.8 (states, toasts), 6.21 (order buttons), 7.1, 7.2, 7.10, 7.12 (figures), 8 (permissions), 9 (errors), 10 (accessibility), 11 (voice).
+Rules: `docs/product/features/custom-dashboard.md` (AC-1, AC-4 to AC-8b, AC-15, AC-16), `docs/product/features/custom-dashboard-grid.md` (AC-61 to AC-68), `docs/adr/0030-custom-dashboard.md` (D2, D6, D7, D11) and its OpenAPI fragment. Patterns: `design-system.md` 3.5 (page header), 6.5 (confirmations), 6.6 to 6.8 (states, toasts), 6.21 (order buttons), 7.1, 7.2, 7.10, 7.12 (figures), 8 (permissions), 9 (errors), 10 (accessibility), 11 (voice).
 
 The files of this folder:
 
 | File | What it specifies |
 |---|---|
-| `home.md` (this one) | the page, "Avisos", "Meu painel", who lands here, the empty states, loading and partial failure, refresh, reorder, remove, clear, conflict, busy |
+| `home.md` (this one) | the page, "Avisos", the cards, who lands here, the states with no card, loading and partial failure, refresh, reorder, remove, starting over, conflict, busy |
 | `card.md` | one card on the page: its anatomy, formats, units warning, one line per harvest, and every card state |
 | `card-editor.md` | the page that creates and edits a card: title, size, format, preview, saving, conflict |
 | `formula-builder.md` | the "O que mostrar" block: the measure picker, the filters (product, safra, tipo, account, date), fixed numbers, operations, groups, and how it becomes the formula tree |
-| `suggestions.md` | "Começar com sugestões" |
+| `suggestions.md` | the ready-made dashboard: how an empty one fills itself |
 | `texts.md` | every pt-BR text of #80 in one table, with the ones that need the user's approval marked |
 
 ## Purpose
 
-One page where the member sees, on top, what needs attention today ("Avisos", the cards that exist already) and, below, the figures they chose ("Meu painel"). The page is read-first: values are computed live when it opens and on "Atualizar". Editing is one click away and never mixed with reading, except the explicit "Organizar" mode.
+One page where the member sees, on top, what needs attention today ("Avisos", the cards that exist already) and, below, their figures (the section "Cards"). The page is read-first: values are computed live when it opens and on "Atualizar". Editing is one click away and never mixed with reading, except the explicit "Organizar" mode.
 
 ## Who lands here (AC-1, Q-B)
 
 | Member | `/` does |
 |---|---|
-| Has at least one card in "Meu painel", or an "Avisos" card they may see | shows this page |
+| Has at least one card, or an "Avisos" card they may see | shows this page |
 | Has neither | redirects to the first menu entry, as today (`navigation.md`, Q144); nobody lands on an empty page |
 
 "Cadastros incompletos" does not open the page by itself (PO-3): the notice that counts here is the contracts', with `contract:read`.
 
-The sidebar entry **"Resumo"** (group "Geral", `LayoutDashboard`) is visible to **every member of every kind** (it was `contract:read` only), because every member has a dashboard and the entry is how a member with no card starts building one. It opens `/painel`, which always renders this page and never redirects (Q-H1). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
+The sidebar entry **"Dashboard"** (group "Geral", `LayoutDashboard`) is visible only to who may read some figure of the catalog or some notice (AC-66): owner or any of `account:read`, `title:read`, `stock_balance:read`, `contract:read`, and in a cerealista also `finance_report:read`, `receiving_capacity:read`, `board_price:read`. **A figure added to the catalog with another permission changes this list** (`src/lib/navigation.ts`). It opens `/painel`, which always renders this page and never redirects (Q-H1). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
 
-A member who opens "Resumo" with nothing yet sees the empty state of "Meu painel" below, and no "Avisos" section.
+Opening "Dashboard" once fills it, so from then on `/` lands there for a member who has cards. `/` itself never fills the dashboard of a member it redirects.
 
 ## Layout
 
@@ -38,7 +38,7 @@ Desktop (1280 px), a member with notices and 5 cards, one of them with one line 
 
 ```
 +-----------------------------------------------------------------------------------------+
-| Resumo                                                                                  |
+| Dashboard                                                                               |
 |                                                                                         |
 | Avisos                                                                                  |
 | +-------------------------+ +-------------------------------------------------------+   |
@@ -46,7 +46,7 @@ Desktop (1280 px), a member with notices and 5 cards, one of them with one line 
 | | 12  ...                 | | ...                                                   |   |
 | +-------------------------+ +-------------------------------------------------------+   |
 |                                                                                         |
-| Meu painel                                 Atualizado às 14:32  [Atualizar] [Adicionar card] [⋯]
+| Cards                                      Atualizado às 14:32  [Atualizar] [Adicionar card] [⋯]
 | 5 de 24 cards                                                                           |
 | +---------------------+ +---------------------+ +---------------------+                 |
 | | Saldo das contas  ⋯ | | A receber em aberto⋯| | A pagar em aberto ⋯ |                 |
@@ -65,11 +65,11 @@ Desktop (1280 px), a member with notices and 5 cards, one of them with one line 
 
 Regions, top to bottom:
 
-1. **`PageHeader`**: `h1` "Resumo", no description, no actions (the actions belong to "Meu painel").
+1. **`PageHeader`**: `h1` "Dashboard", no description, no actions (the actions belong to the section "Cards").
 2. **Section "Avisos"** (`h2`): the grid of notices **as they are today** (their own specs: `contract-signed-copies.md`, `contracts-totals-home-card.md`, the incomplete partners). Only the heading changes from "Precisa de atenção" to "Avisos". The "Saldos negativos" alert card of #72 is **not** there (decided 2026-11-26). The section is not drawn when no notice is visible. Notices cannot be removed, moved, or edited by the member and have no ⋯ menu.
-3. **Section "Meu painel"** (`h2`): a toolbar and the card grid.
+3. **Section "Cards"** (`h2`): a toolbar and the card grid.
 
-### The toolbar of "Meu painel"
+### The toolbar of the cards
 
 | Item | Component | What it does |
 |---|---|---|
@@ -77,9 +77,9 @@ Regions, top to bottom:
 | "Atualizado às 14:32" | muted text, `time` | `evaluated_at` of the last answer, in Brasília time (11, "A figure read live") |
 | "Atualizar" | `Button` `outline` `sm`, icon `RefreshCw` | reads the values again (all cards); pending: `Spinner` + "Atualizando…" |
 | "Adicionar card" | `Button` `default` `sm`, icon `Plus` | goes to `/painel/novo` (`card-editor.md`). It is the page's one primary action |
-| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do painel" | "Organizar cards" and "Limpar painel" |
+| ⋯ | `DropdownMenu`, `Button` `ghost` `icon`, name "Mais ações do painel" | "Organizar cards" and "Voltar ao dashboard pronto" |
 
-With no card the toolbar is only the section heading: the empty state carries the actions. At 24 cards "Adicionar card" is `disabled` and the line "O painel tem o máximo de 24 cards. Remova um para adicionar outro." is shown beside it (not a tooltip only).
+With no card the toolbar is only the section heading: the states below carry the actions. At 24 cards "Adicionar card" is `disabled` and the line "O painel tem o máximo de 24 cards. Remova um para adicionar outro." is shown beside it (not a tooltip only).
 
 Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the count; then "Adicionar card" full width at 44 px; "Atualizar" and ⋯ as 44 px buttons in the same row as the timestamp. See Responsive.
 
@@ -87,39 +87,25 @@ Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the coun
 
 A 3-column grid on 1024 px and wider; 2 columns from 640 to 1023 px (a card of width 3 spans both); one column below 640 px. Each card's `width` (1, 2, 3) is how many columns it spans; the order of the layout is the reading order, left to right and then down. `gap-4`. The card itself is specified in `card.md`.
 
-## Empty states (AC-2)
+## No card: the ready-made dashboard (AC-61 to AC-68)
 
-"Meu painel" has no card.
-
-```
-Meu painel
-+-----------------------------------------------------------------+
-|                          [LayoutDashboard 24 px]                |
-|                       Seu painel está vazio                     |
-|     Monte seu painel com os números que você acompanha.        |
-|                                                                 |
-|        [ Começar com sugestões ]   [ Adicionar card ]           |
-|  As sugestões seguem o que a sua companhia usa e o que você     |
-|  pode ver. Você muda ou remove qualquer uma depois.             |
-+-----------------------------------------------------------------+
-```
-
-`Empty` with the icon `LayoutDashboard`, the title, the sentence from AC-2, "Começar com sugestões" (`default`) and "Adicionar card" (`outline`), and the muted help line below the buttons. The two buttons are 44 px on phones, stacked, the suggestions first. Variants:
+The page is never empty. When it opens and the layout just read has no card, it fills itself once (`suggestions.md`); a dashboard that holds only cards this version does not know is not empty. What the section shows while it has no card:
 
 | Case | What the member sees |
 |---|---|
-| The member may read at least one catalog measure | the state above |
-| The catalog came back with **no measure** (the member may read nothing the company's modules have) | `Empty`, icon `Lock`, title "Você ainda não pode ver dados no painel", sentence "Peça a um dono da companhia para liberar o acesso.", **no buttons** |
-| The catalog failed (500, network) | `Alert` `destructive` "Não foi possível carregar os dados do painel." with "Tentar de novo"; the two buttons are `disabled` until it loads |
-| A suggestion call added nothing | the state stays and an `Alert` `info` says "Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel." (`suggestions.md`) |
+| Filling | "Montando seu dashboard…" (a polite status says it too) and 3 skeleton cards |
+| It failed | `Alert` `destructive` "Não foi possível montar o seu dashboard." with "Tentar de novo", and "Adicionar card" (`outline`) below. The page never repeats the attempt by itself |
+| Nothing has a value yet | `Empty`, icon `LayoutDashboard`, "Ainda não há números para mostrar." / "Eles aparecem quando a companhia tiver registros." and "Adicionar card". The next opening tries again |
+| The member removed the last card, or another screen did | `Empty`, icon `LayoutDashboard`, "Na próxima vez que você abrir, o dashboard pronto volta." / "Se preferir, volte a ele agora ou adicione um card.", with "Voltar ao dashboard pronto" (`default`) and "Adicionar card" (`outline`) |
+| The member may read no figure and no notice | `Empty`, icon `Lock`, "Você ainda não pode ver dados no dashboard." / "Peça a um dono da companhia para liberar o acesso.", **no buttons**, and no call that fills |
 
-"Começar com sugestões" exists **only here** (AC-2: the action is offered only while the dashboard is empty). After "Limpar painel" the member is back at this state and gets it again.
+"May read" is the same rule as the menu entry (Who lands here), so the two never disagree. The buttons are 44 px on phones, stacked.
 
 ## States of the section
 
 | State | What the member sees |
 |---|---|
-| **Loading, first load** | the `h2` "Meu painel" is real. The layout (`GET /dashboard`) is fast: as soon as it arrives, each card is drawn with its **real title** and a `Skeleton` in the value's place (the card's shape; no layout shift), `aria-busy="true"` on the grid. While the layout itself loads: 3 skeleton cards in the grid. "Atualizado às …" is not shown yet |
+| **Loading, first load** | the `h2` "Cards" is real. The layout (`GET /dashboard`) is fast: as soon as it arrives, each card is drawn with its **real title** and a `Skeleton` in the value's place (the card's shape; no layout shift), `aria-busy="true"` on the grid. While the layout itself loads: 3 skeleton cards in the grid. "Atualizado às …" is not shown yet |
 | **Layout failed** (`GET /dashboard` error) | `Alert` `destructive` in the section "Não foi possível carregar o seu painel." with "Tentar de novo" (reads only the layout and the values again). "Avisos" is never blocked |
 | **Values arrived** | the cards with their values; "Atualizado às 14:32"; a polite status "Painel atualizado às 14:32." for screen readers |
 | **One card failed** (state `failed`) | that card shows "Não foi possível calcular." with its own "Tentar de novo"; the other cards and "Avisos" are untouched (AC-6, `card.md`) |
@@ -137,8 +123,9 @@ Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do ca
 
 - Title: "Remover o card {título}?" (the member's own title, cut at 40 characters with "…" in the dialog title).
 - Body: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
+- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta." A member who may read nothing gets the usual body.
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
-- Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the empty state's heading when none is left.
+- Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the heading of the state with no card when none is left.
 - A card this version does not know also goes in `remove_unsupported` (`card.md`).
 - 409 `conflict`: see Conflict below. 422: toast with the API's message.
 
@@ -149,7 +136,7 @@ A member sees the ⋯ menu on every card, including cards in `no_permission`, `u
 "Organizar cards" in the panel's ⋯ menu turns the section into the reorder mode (AC-5). **Nothing is saved until "Salvar ordem"** (ADR 0030 D11: every `PUT` writes an audit record, so no save per step).
 
 ```
-Meu painel · Organizando
+Cards · Organizando
 [ Salvar ordem ]  [ Cancelar ]     Use Subir e Descer para mudar a ordem.
 +--------------------------+  +--------------------------+
 | 1 de 5  Saldo das contas |  | 2 de 5  A receber ...    |
@@ -162,19 +149,19 @@ Meu painel · Organizando
 - A polite status says "Estoque · Milho movido para a posição 1 de 5."; focus stays on the button just pressed (on the other one when it became disabled).
 - "Salvar ordem": `PUT /dashboard` with the new order and the `version`. Success: toast "Ordem salva.", back to the normal mode with the values re-shown (the old ones, no new evaluation); focus on "Organizar cards"'s trigger (the ⋯ button).
 
-## Limpar painel (reset)
+## Voltar ao dashboard pronto (reset)
 
-"Limpar painel" in the ⋯ menu, only with at least one card. `ConfirmDialog` `simple`:
+"Voltar ao dashboard pronto" in the ⋯ menu, only with at least one card and for a member who may read some figure. `ConfirmDialog` `simple`:
 
-- Title: "Limpar o painel?"
-- Body: "Todos os {n} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita."
-- Buttons: "Cancelar", "Limpar painel" (`destructive`); pending "Limpando…".
-- Call: `DELETE /dashboard` with `{ version }`. Success: toast "Painel limpo."; the empty state shows (with "Começar com sugestões" again); focus goes to its heading.
+- Title: "Voltar ao dashboard pronto?"
+- Body: "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita."
+- Buttons: "Cancelar", "Voltar ao dashboard pronto" (`destructive`); pending "Montando seu dashboard…".
+- Calls: `DELETE /dashboard` with `{ version }`, then the fill of `suggestions.md` with the version it answered. If the fill fails, the cards are already gone and the section shows the failure with "Tentar de novo"; the next opening fills too. Focus goes to the section heading.
 - A stale `version` is a conflict (below).
 
 ## Conflict (409 `conflict`, ADR 0030 D2)
 
-The same member opened the dashboard in two tabs or on two devices, and the other one saved first. Every write of the home (remove, "Salvar ordem", "Limpar painel", "Começar com sugestões") and of the editor can answer 409 `conflict`.
+The same member opened the dashboard in two tabs or on two devices, and the other one saved first. Every write of the home (remove, "Salvar ordem", "Voltar ao dashboard pronto") and of the editor can answer 409 `conflict`.
 
 `AlertDialog` (closes only by its button; focus on it):
 
@@ -192,11 +179,11 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 - The body is the API's `message`, as it comes (6.8), plus, for the reorder mode, the line "A nova ordem não foi salva." and, for a removal or a clear, nothing more.
 - "Recarregar painel" reads `GET /dashboard` and `GET /dashboard/values` again, leaves the reorder mode, closes the dialog, and moves focus to the section heading. A removal or clear the member wanted is **not repeated** by itself: they look at the current panel and do it again if it still makes sense.
 - The editor's conflict is different (the typed card is kept): `card-editor.md`.
-- `dashboard_not_empty` (409) on the suggestions: `suggestions.md`.
+- A 409 while the page fills itself opens no dialog: `suggestions.md`.
 
 ```mermaid
 flowchart TD
-  A[Member does a write: remove, Salvar ordem, Limpar, suggestions] --> B{PUT or DELETE or POST with version}
+  A[Member does a write: remove, Salvar ordem, Voltar ao dashboard pronto] --> B{PUT or DELETE with version}
   B -- 200 --> C[Toast, new version, keep values]
   B -- 409 conflict --> D[AlertDialog: O painel foi alterado em outra tela]
   D --> E[Recarregar painel: GET layout + values]
@@ -220,10 +207,10 @@ flowchart TD
 | Adicionar card / Editar | goes to the editor | `/painel/novo`, `/painel/{id}` |
 | Remover (confirmed) | removes the card | `PUT /dashboard` (`version`, cards without it) |
 | Salvar ordem | saves the order | `PUT /dashboard` |
-| Limpar painel (confirmed) | empties the panel | `DELETE /dashboard` (`version`) |
-| Começar com sugestões | fills the empty panel | `POST /dashboard/suggestions` (`version`) |
+| Voltar ao dashboard pronto (confirmed) | replaces every card | `DELETE /dashboard` (`version`), then `POST /dashboard/suggestions` |
+| Open the page with no card, or "Tentar de novo" after it failed | fills the dashboard | `POST /dashboard/suggestions` (`version`) |
 
-The page keeps the layout's `version` of its last read or write and sends it on every write. The catalog (`GET /dashboard/catalog`) is read when the empty state, the editor, or the card menu's "Editar" needs it, not on every open of a populated page.
+The page keeps the layout's `version` of its last read or write and sends it on every write. The catalog (`GET /dashboard/catalog`) is read when a card's filters, the editor, or the card menu's "Editar" needs it, not on every open of a populated page.
 
 ## Permissions and company kinds
 
@@ -243,11 +230,11 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 
 ## Accessibility
 
-- `h1` "Resumo"; `h2` "Avisos" and "Meu painel"; each card is a `section` with `aria-labelledby` its title (`h3`). The grid is a plain list of sections in the reading order; the order of the DOM is the order of the layout on every width.
+- `h1` "Dashboard"; `h2` "Avisos" and "Cards"; each card is a `section` with `aria-labelledby` its title (`h3`). The grid is a plain list of sections in the reading order; the order of the DOM is the order of the layout on every width.
 - The refresh result is announced by a polite status ("Painel atualizado às 14:32."); a loading grid has `aria-busy="true"`; no live region on the cards (they would read out on every refresh).
 - Errors: `role="alert"` for the section's errors after an action; `role="status"` for the others. A card's own state is text in the card, read in its place, with an icon that is `aria-hidden`.
 - Reorder: the buttons are real buttons in tab order with the card's title in their names; the position is announced politely; the mode has the visible text "Use Subir e Descer para mudar a ordem."; no gesture is required.
-- Focus: after a removal, to the next card's menu (or the fallback above); after the conflict dialog, to the section heading; after "Limpar painel", to the empty state's heading; the dialogs return focus to their trigger when they close without removing it.
+- Focus: after a removal, to the next card's menu (or the fallback above); after the conflict dialog, to the section heading; after "Voltar ao dashboard pronto" and "Tentar de novo", to the section heading; the dialogs return focus to their trigger when they close without removing it.
 - Color is never the only signal: states carry an icon and words; negative money carries the minus sign.
 - Contrast of every text and boundary follows `tokens-color.md` (muted text 4.5:1; card borders 3:1).
 - `prefers-reduced-motion`: no skeleton shimmer, the spinner is static.
@@ -256,8 +243,8 @@ The page keeps the layout's `version` of its last read or write and sends it on 
 
 | AC | Where |
 |---|---|
-| AC-1 (Avisos on top unchanged and renamed; "Meu painel" below; who lands; the menu entry) | Who lands here, Layout |
-| AC-2 (empty state, its sentence and two actions) | Empty states |
+| AC-1, AC-61, AC-66 (Avisos on top unchanged; the cards below; who lands; the menu entry) | Who lands here, Layout |
+| AC-62 to AC-65, AC-67, AC-68 (never empty, one fill, failure, nothing yet, starting over) | No card, Voltar ao dashboard pronto, `suggestions.md` |
 | AC-5 (reorder, edit, remove; saved for that member and company only) | Organizar, Card menu, Actions |
 | AC-6 (each card on its own; "Não foi possível calcular."; "Tentar de novo"; "Atualizado às 14:32") | States of the section, `card.md` |
 | AC-15 (only the member's own dashboard) | Permissions (no screen shows another member's) |

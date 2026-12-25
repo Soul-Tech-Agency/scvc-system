@@ -67,7 +67,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   const company = (await created).status();
   expect(company).toBe(201);
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.waitForLoadState("load");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("active_company_id")))

@@ -14,14 +14,14 @@ export const CATALOG_FAILED = "Não foi possível carregar os dados do painel.";
 export const LAYOUT_FAILED = "Não foi possível carregar o seu painel.";
 
 export const NOTHING_TO_READ = {
-  title: "Você ainda não pode ver dados no painel",
+  title: "Você ainda não pode ver dados no dashboard.",
   description: "Peça a um dono da companhia para liberar o acesso.",
 };
 
 export const PANEL = {
-  page: "Resumo",
-  title: "Meu painel",
-  organizing: "Meu painel · Organizando",
+  page: "Dashboard",
+  title: "Cards",
+  organizing: "Cards · Organizando",
   count: (cards: number) => `${cards} de ${MAX_CARDS} cards`,
   updatedAt: (time: string) => `Atualizado às ${time}`,
   updatedStatus: (time: string) => `Painel atualizado às ${time}.`,
@@ -31,25 +31,23 @@ export const PANEL = {
   valuesFailed: "Não foi possível calcular os números do painel.",
   menu: "Mais ações do painel",
   organize: "Organizar cards",
-  clear: "Limpar painel",
+  restore: "Voltar ao dashboard pronto",
   loading: "Carregando o painel…",
 };
 
-export const EMPTY = {
-  title: "Seu painel está vazio",
-  description: "Monte seu painel com os números que você acompanha.",
-  suggest: "Começar com sugestões",
-  help: "As sugestões seguem o que a sua companhia usa e o que você pode ver. Você muda ou remove qualquer uma depois.",
-};
-
-export const SUGGESTIONS = {
-  pending: "Montando seu painel…",
-  added: (count: number) => (count === 1 ? "1 card adicionado." : `${count} cards adicionados.`),
+export const READY = {
+  pending: "Montando seu dashboard…",
+  failed: "Não foi possível montar o seu dashboard.",
+  noValues: {
+    title: "Ainda não há números para mostrar.",
+    description: "Eles aparecem quando a companhia tiver registros.",
+  },
+  removed: {
+    title: "Na próxima vez que você abrir, o dashboard pronto volta.",
+    description: "Se preferir, volte a ele agora ou adicione um card.",
+  },
   truncated: `Nem todas as sugestões couberam: o painel aceita até ${MAX_CARDS} cards. Remova alguns cards para adicionar outros.`,
   dismiss: "Entendi",
-  none: "Não há sugestões para o que você pode ver agora. Use “Adicionar card” para montar o seu painel.",
-  notEmpty: "Seu painel já tem cards.",
-  failed: "Não foi possível montar o painel. Tente de novo.",
 };
 
 export const CARD_MENU = {
@@ -61,20 +59,16 @@ export const CARD_MENU = {
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
   description: "Ele sai do seu painel. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
+  lastDescription: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.",
   confirm: "Remover",
   pending: "Removendo…",
   done: "Card removido.",
 };
 
-export const CLEAR = {
-  title: "Limpar o painel?",
-  description: (cards: number) =>
-    cards === 1
-      ? "O card sai do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita."
-      : `Todos os ${cards} cards saem do seu painel. Os avisos de cima não mudam. Esta ação não pode ser desfeita.`,
-  confirm: "Limpar painel",
-  pending: "Limpando…",
-  done: "Painel limpo.",
+export const RESTORE = {
+  title: "Voltar ao dashboard pronto?",
+  description:
+    "Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita.",
 };
 
 export const ORGANIZE = {

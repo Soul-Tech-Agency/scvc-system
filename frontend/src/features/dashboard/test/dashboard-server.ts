@@ -34,6 +34,7 @@ export type FakeDashboard = {
 
 const MALFORMED: Failure = { status: 400, code: "bad_request", message: "Requisição inválida." };
 const OUTDATED: Failure = { status: 409, code: "conflict", message: CONFLICT_TEXT };
+const NOT_EMPTY: Failure = { status: 409, code: "dashboard_not_empty", message: "O painel já tem cards." };
 const FULL: Failure = { status: 422, code: "invalid", message: "O painel tem no máximo 24 cards.", field: "cards" };
 
 function merge(stored: readonly LayoutCard[], body: LayoutInput): { cards: LayoutCard[] } | Failure {
@@ -160,6 +161,7 @@ export function fakeDashboard(
       const refused = await enter("suggest", body);
       if (refused) return refused;
       if (isStale(body.version)) return conflict();
+      if (fake.dashboard.cards.length > 0) return refuse(NOT_EMPTY);
       if (fake.suggested.cards.length > 0) store(fake.suggested.cards);
       return response(200).json({ data: fake.dashboard, meta: { truncated: fake.suggested.truncated } });
     }),

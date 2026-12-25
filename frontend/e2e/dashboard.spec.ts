@@ -12,11 +12,11 @@ import {
   PAYABLE,
   RECEIVABLE,
 } from "@/features/dashboard/test/dashboard-factories";
-import { aCompany } from "@/test/factories";
+import { aCompany, errorBody } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const NOTHING = { value: null, unit: null };
 const CORN = { id: IDS.cornHarvest, name: "Milho 2026/27", crop: "milho" };
@@ -72,7 +72,7 @@ const restricted = aCompany({
   },
 });
 
-async function open(page: Page, path: string, cards: LayoutCard[] = CARDS, company = owner) {
+async function open(page: Page, path: string, cards: LayoutCard[] = CARDS, company = owner, extra: Handlers = {}) {
   await mockApi(page, {
     ...signedIn({ companies: [company] }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 1, cards } } }),
@@ -82,6 +82,7 @@ async function open(page: Page, path: string, cards: LayoutCard[] = CARDS, compa
     }),
     "GET /dashboard/catalog": () => ({ status: 200, body: { data: aCatalog() } }),
     "POST /dashboard/preview": () => ({ status: 200, body: { data: aValue() } }),
+    ...extra,
   });
   await storeActiveCompany(page, company.id);
   await page.goto(path);
@@ -104,7 +105,7 @@ test.describe("#80 the custom dashboard", () => {
 
     await page.getByRole("button", { name: "Mais ações do painel" }).click();
     await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    await expect(page.getByRole("heading", { name: "Meu painel · Organizando" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Cards · Organizando" })).toBeFocused();
     await expectClean(page);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Mais ações do painel" })).toBeFocused();
@@ -128,15 +129,39 @@ test.describe("#80 the custom dashboard", () => {
     await open(page, "/", CARDS, restricted);
     await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page).toHaveTitle(/^Resumo · /);
-    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Meu painel"]);
+    await expect(page).toHaveTitle(/^Dashboard · /);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Cards"]);
   });
 
-  test("starts empty with two ways to begin", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/painel", []);
-    await expect(page.getByRole("button", { name: "Começar com sugestões" })).toBeEnabled();
+  test("fills the empty dashboard by itself", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/painel", [], owner, {
+      "POST /dashboard/suggestions": () => ({
+        status: 200,
+        body: { data: { version: 1, cards: CARDS }, meta: { truncated: false } },
+      }),
+    });
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Saldo das contas" })).toBeVisible();
+    await expectClean(page);
+  });
+
+  test("says when it could not fill the dashboard, and when nothing has a value yet", { tag: "@visual" }, async ({ page }) => {
+    let attempts = 0;
+    await open(page, "/painel", [], owner, {
+      "POST /dashboard/suggestions": () => {
+        attempts += 1;
+        return attempts === 1
+          ? { status: 500, body: errorBody("internal", "Erro interno.") }
+          : { status: 200, body: { data: { version: 0, cards: [] }, meta: { truncated: false } } };
+      },
+    });
+    await expect(page.getByText("Não foi possível montar o seu dashboard.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Adicionar card" })).toBeVisible();
     await expectClean(page);
+    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByRole("heading", { name: "Ainda não há números para mostrar." })).toBeVisible();
+    await expectClean(page);
+    expect(attempts).toBe(2);
   });
 
   test("builds a new card from one choice", { tag: "@visual" }, async ({ page }) => {

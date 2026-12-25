@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { BUSY_CODE, isApiError } from "@/lib/api/api-error";
@@ -8,7 +8,7 @@ import { dashboardKeys, type CompanyId } from "./keys";
 import type { Card, CardFormat, CardValue, Catalog, Dashboard, DashboardValues, Formula, LayoutInput } from "./types";
 
 export const BUSY_RETRY_MS = 2_000;
-export const NOT_EMPTY_CODE = "dashboard_not_empty";
+const NOT_EMPTY_CODE = "dashboard_not_empty";
 
 const PREVIEW_CARD_ID = "00000000-0000-4000-8000-000000000000";
 const PREVIEW_TITLE = "Prévia";
@@ -21,7 +21,7 @@ export function isConflict(error: unknown): boolean {
   return isApiError(error) && error.status === 409 && error.code === "conflict";
 }
 
-export function isNotEmpty(error: unknown): boolean {
+function isNotEmpty(error: unknown): boolean {
   return isApiError(error) && error.code === NOT_EMPTY_CODE;
 }
 
@@ -173,13 +173,32 @@ export function useResetDashboard() {
   });
 }
 
-export function useSuggestCards() {
+export function useReadyDashboard(version: number | null) {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
-  return useMutation({
-    mutationFn: async (version: number) =>
-      dataOf(await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) })),
-    onSuccess: ({ data }) => cache.storeLayout(data),
+  return useQuery({
+    queryKey: dashboardKeys.ready(companyId, version),
+    queryFn:
+      version === null
+        ? skipToken
+        : async () => {
+            try {
+              const { data, meta } = dataOf(
+                await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) }),
+              );
+              cache.storeLayout(data);
+              return { filled: data.cards.length > 0, truncated: meta.truncated };
+            } catch (error) {
+              if (!isNotEmpty(error) && !isConflict(error)) throw error;
+              const current = await cache.reloadLayout();
+              if (current.cards.length === 0) throw error;
+              return { filled: true, truncated: false };
+            }
+          },
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    ...readOnce,
   });
 }
 

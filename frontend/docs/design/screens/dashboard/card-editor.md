@@ -15,7 +15,7 @@ Create a card or change one, with the live result in front of the member. One jo
 Desktop (1280 px): the form on the left (`max-w-2xl`), the preview sticky on the right.
 
 ```
-Resumo / Novo card                                                             
+Dashboard / Novo card                                                          
 Novo card
 Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 
@@ -43,7 +43,7 @@ Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta.
 
 Regions:
 
-1. **`PageHeader`**: breadcrumb "Resumo" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Resumo" goes to `/painel`.
+1. **`PageHeader`**: breadcrumb "Dashboard" > "Novo card" (or "Editar card"), `h1` "Novo card" / "Editar card", description "Escolha o que o card mostra. Você vê o resultado ao lado enquanto monta." (edit: "Mude o que o card mostra ou como ele aparece."). The breadcrumb's "Dashboard" goes to `/painel`.
 2. **Form** (`FieldGroup`): "Título", then the block "O que mostrar" (`formula-builder.md`), then the "Aparência" `FieldSet` ("Tamanho", "Formato").
 3. **Preview** (`Card` headed "Prévia", sticky at `top-20` from 1024 px): the card of `card.md`, evaluated live; below it the line "Atualizado agora" or the state.
 4. **`FormActions`**: "Cancelar" (`outline`) and "Salvar card" (`default`), sticky on phones; summary text (left): empty, or "Há alterações não salvas" once dirty.
