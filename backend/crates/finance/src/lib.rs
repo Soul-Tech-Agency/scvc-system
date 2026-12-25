@@ -232,7 +232,7 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
 }
 
 pub use infra::database::dashboard_queries::{
-    AccountName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
+    AccountBalance, AccountName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
     ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
     count_unsigned_contracts, find_account_balance_total, find_account_names,
     find_cards_owed_total, find_contract_open_quantities, find_harvest_trade_totals,
