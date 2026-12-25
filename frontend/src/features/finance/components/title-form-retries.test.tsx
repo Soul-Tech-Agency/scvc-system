@@ -16,7 +16,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany } from "@/test/render";
 
 import { titleKeys } from "../api/keys";
-import { PARTNER_ID, TITLE_ID, aCategory, aTitle } from "../test/factories";
+import { INCOME_ID, PARTNER_ID, TITLE_ID, aCategory, aTitle } from "../test/factories";
 import { serveCategories, servePartners } from "../test/helpers";
 import { TitleCreatePage } from "./title-form";
 
@@ -36,7 +36,7 @@ type Sent = { key: string | null; company: string | null };
 
 function serveTitles() {
   servePartners([aPartner({ id: PARTNER_ID, name: "CPFL", types: ["customer"] })]);
-  serveCategories([aCategory()]);
+  serveCategories([aCategory(), aCategory({ id: INCOME_ID, name: "Venda de grão", kind: "income" })]);
   const sent: Sent[] = [];
   const saved = new Map<string, string>();
   const world = { sent, saved, answers: true };
@@ -56,10 +56,10 @@ function serveTitles() {
   return world;
 }
 
-function open() {
+function open(kind: "payable" | "receivable" = "payable") {
   return renderInCompany(
     <NuqsTestingAdapter searchParams={`?parceiro=${PARTNER_ID}`} hasMemory>
-      <TitleCreatePage kind="payable" />
+      <TitleCreatePage kind={kind} />
     </NuqsTestingAdapter>,
     {
       company: aCompany({ id: "c1" }),
@@ -69,11 +69,11 @@ function open() {
   );
 }
 
-async function fill(description = "Energia de setembro") {
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+async function fill(description = "Energia de setembro", partner = "Pagar a (opcional)", category = /^Energia/) {
+  await waitFor(() => expect(screen.getByRole("combobox", { name: partner })).toHaveTextContent("CPFL"));
   await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), description);
   await userEvent.click(screen.getByRole("combobox", { name: "Categoria" }));
-  await userEvent.click(await screen.findByRole("option", { name: /^Energia/ }));
+  await userEvent.click(await screen.findByRole("option", { name: category }));
   await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
 }
 
@@ -126,6 +126,28 @@ describe("TitleCreatePage: sending again", () => {
     await press(SUBMIT);
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(world.saved.size).toBe(1);
+  });
+
+  it("keeps the pending key of a conta a pagar apart from a conta a receber", async () => {
+    const world = serveTitles();
+    const payable = open();
+    await fill();
+    await loseAnswer(world);
+    payable.unmount();
+
+    const receivable = open("receivable");
+    await fill("Venda no balcão", "Receber de", /^Venda de grão/);
+    await press("Registrar conta a receber");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-receber/${TITLE_ID}`));
+    expect(world.sent[1].key).not.toBe(world.sent[0].key);
+    receivable.unmount();
+
+    open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    expect(world.sent[2].key).toBe(world.sent[0].key);
+    expect(world.saved.size).toBe(2);
   });
 
   it("keeps the key after an edit, offers the list, and registers as new only when asked", async () => {

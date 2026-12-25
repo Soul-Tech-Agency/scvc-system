@@ -219,8 +219,8 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     mode: "onTouched",
     defaultValues: defaultsOf(mode, url.parceiro, today),
   });
-  const register = useRegisterTitle();
-  const { renew: renewKey } = useRegisterKey(REGISTER_TITLE_PATH);
+  const register = useRegisterTitle(kind);
+  const { renew: renewKey } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   const update = useUpdateTitle(current?.id ?? "");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");

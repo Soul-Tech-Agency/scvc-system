@@ -74,11 +74,11 @@ async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>
   }
 }
 
-export function useRegisterKey(path: string) {
+export function useRegisterKey(path: string, form?: string) {
   const active = useActiveCompany();
   const companyId = active?.company.id;
   const member = active?.userId ?? active?.membership.member_id ?? "";
-  const name = `${STORAGE_PREFIX}${companyId ?? ""}:${member}:${path}`;
+  const name = `${STORAGE_PREFIX}${companyId ?? ""}:${member}:${path}${form ? `:${form}` : ""}`;
   return {
     companyId,
     send: <T>(request: (key: string) => Promise<T>) => sendWithKey(name, request),

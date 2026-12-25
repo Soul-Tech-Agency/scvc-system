@@ -10,7 +10,7 @@ import { LOST_ANSWER_CODE, LOST_ANSWER_MESSAGE, useRegisterKey } from "./registe
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function keyFor({ company = "c1", user = "u1", path = "/titles" } = {}) {
+function keyFor({ company = "c1", user = "u1", path = "/titles", form }: { company?: string; user?: string; path?: string; form?: string } = {}) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ActiveCompanyProvider
       value={{ company: aCompany({ id: company }), membership: { member_id: "m1", role: "owner", permissions: [] }, userId: user }}
@@ -18,7 +18,7 @@ function keyFor({ company = "c1", user = "u1", path = "/titles" } = {}) {
       {children}
     </ActiveCompanyProvider>
   );
-  return renderHook(() => useRegisterKey(path), { wrapper }).result.current;
+  return renderHook(() => useRegisterKey(path, form), { wrapper }).result.current;
 }
 
 function refused(status: number, code = "invalid") {
@@ -74,12 +74,13 @@ describe("useRegisterKey", () => {
     expect(await sendAndGet(keyFor())).not.toBe(first);
   });
 
-  it("separates the companies, the members and the paths", async () => {
+  it("separates the companies, the members, the paths and the forms", async () => {
     const lost = await sendAndGet(keyFor(), networkError());
 
     expect(await sendAndGet(keyFor({ company: "c2" }))).not.toBe(lost);
     expect(await sendAndGet(keyFor({ user: "u2" }))).not.toBe(lost);
     expect(await sendAndGet(keyFor({ path: "/transactions" }))).not.toBe(lost);
+    expect(await sendAndGet(keyFor({ form: "receivable" }))).not.toBe(lost);
     expect(await sendAndGet(keyFor())).toBe(lost);
   });
 

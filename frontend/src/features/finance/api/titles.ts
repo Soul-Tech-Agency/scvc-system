@@ -133,9 +133,9 @@ function keepTitle(queryClient: QueryClient, title: TitleDetail, companyId: stri
   queryClient.setQueryData(inCompany(titleKeys.detail(title.id), companyId), title);
 }
 
-export function useRegisterTitle() {
+export function useRegisterTitle(kind: RegisterTitleBody["kind"]) {
   const queryClient = useQueryClient();
-  const { companyId: company, send } = useRegisterKey(REGISTER_TITLE_PATH);
+  const { companyId: company, send } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   return useMutation({
     mutationFn: (body: RegisterTitleBody) => send((key) => registerTitle(body, key, company)),
     onMutate: () => company ?? getActiveCompanyId() ?? undefined,
