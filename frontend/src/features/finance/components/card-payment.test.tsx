@@ -116,10 +116,11 @@ describe("paying with a debit card", () => {
     expect(bodies[0]).not.toHaveProperty("card_id");
   });
 
-  it("closes and says so when the card was removed while paying", async () => {
+  it("stays open and asks for another choice when the card was removed while paying", async () => {
     serveAccounts([anAccount(), otherBank]);
     const cards = serveCards([aDebitCard()]);
     server.use(
+      http.get("/titles/{id}", ({ response }) => response(200).json({ data: aTitle() })),
       http.post("/settlements", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
     );
     const onOpenChange = vi.fn();
@@ -130,8 +131,12 @@ describe("paying with a debit card", () => {
     const before = cards.queries.length;
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(said).toHaveBeenCalledWith("Registro não encontrado.");
+    const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await waitFor(() =>
+      expect(field).toHaveAccessibleDescription("Esta conta não está disponível para esta companhia."),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
     await waitFor(() => expect(cards.queries.length).toBeGreaterThan(before));
   });
 
