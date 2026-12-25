@@ -60,7 +60,11 @@ test.describe("Balança with the keyboard only", () => {
     await expect(name).toHaveAccessibleDescription(/Informe o nome da balança\./);
   });
 
-  test("goes back to the save button when a confirmed weight is refused without a field", async ({ page }) => {
+  test("goes back to the save button when a confirmed weight is refused while the focus is in the dialog", async ({ page }) => {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
     const ticket = aTicket({
       id: "f5",
       scale_code: "M-12",
@@ -83,7 +87,10 @@ test.describe("Balança with the keyboard only", () => {
       "/balanca/tickets/f5/corrigir",
       weighing({
         "GET /tickets/*": () => ({ status: 200, body: { data: ticket } }),
-        "PATCH /tickets/*": () => ({ status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }),
+        "PATCH /tickets/*": async () => {
+          await waiting;
+          return { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") };
+        },
       }),
     );
     await page.getByRole("textbox", { name: "Peso bruto" }).fill("62300");
@@ -94,9 +101,14 @@ test.describe("Balança with the keyboard only", () => {
     const confirm = page.getByRole("button", { name: "Confirmar e salvar" });
     await confirm.focus();
     await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("button", { name: "Salvando…" })).toBeDisabled();
+    await dialog.getByRole("heading").click();
+    await expect(dialog).toBeFocused();
+    answer();
 
     await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
     await expect(save).toBeFocused();
   });
 
