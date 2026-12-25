@@ -60,7 +60,7 @@ export function CardPurchasePreview({
             <ul
               aria-label={CARD_TEXTS.purchaseBills}
               tabIndex={0}
-              className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex max-h-64 flex-col gap-1 overflow-y-auto rounded-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {bills.map((bill) => (
                 <li key={bill.installment} className="flex flex-col gap-1">
