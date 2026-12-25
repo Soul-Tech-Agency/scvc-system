@@ -424,11 +424,15 @@ where
     type Rejection = Response;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let Some(header) = request.headers().get("idempotency-key") else {
+        let mut headers = request.headers().get_all("idempotency-key").iter();
+        let Some(header) = headers.next() else {
             let ApiJson(value) =
                 <ApiJson<T> as FromRequest<S>>::from_request(request, state).await?;
             return Ok(Self(value, None));
         };
+        if headers.next().is_some() {
+            return Err(bad_request());
+        }
         let key = header
             .to_str()
             .ok()
@@ -1315,6 +1319,19 @@ mod tests {
             assert_eq!(response.status(), StatusCode::BAD_REQUEST);
             assert_eq!(body_of(response).await, bad_request_body());
         }
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_rejects_more_than_one_key_with_bad_request() {
+        let mut request = idempotent("POST", "/idempotent-json", KEY, "{}");
+        request
+            .headers_mut()
+            .append("idempotency-key", KEY.parse().unwrap());
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
     }
 
     #[tokio::test]

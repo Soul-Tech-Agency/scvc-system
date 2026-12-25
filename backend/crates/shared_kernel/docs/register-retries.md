@@ -30,7 +30,7 @@ pub mod idempotency {
 }
 ```
 
-- `IdempotentJson` reads the body as `ApiJson` does. Without the header the key is `None` and nothing else changes; a header that isn't a UUID is 400 `bad_request`. `request_hash` is the lowercase hex SHA-256 of the method, the path and the JSON with its keys sorted at every level, so the order of the keys and the spaces don't matter.
+- `IdempotentJson` reads the body as `ApiJson` does. Without the header the key is `None` and nothing else changes; a header that isn't a UUID, or more than one header, is 400 `bad_request`. `request_hash` is the lowercase hex SHA-256 of the method, the path and the JSON with its keys sorted at every level, so the order of the keys and the spaces don't matter.
 - An `Attempt` is a key within its company and caller (`user` or `integration`, and its id): the same key of another company, user or integration key is independent. `System` and an anonymous caller have no attempts.
 
 ## The table of each module
@@ -63,3 +63,4 @@ CREATE INDEX write_idempotency_created_idx ON <module>.write_idempotency (create
 5. On any error of `write`, `once` looks the key up again and replays what it finds. If it finds nothing, or that lookup fails, it returns the original error.
 6. A key found with another `request_hash`, in either lookup, is 422 `idempotency_key_reused` ("A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro."), never the conflict.
 7. `Outcome::Replayed` carries only the record's id. The module loads the record and shows only what the creation shows to that caller; it also decides what to answer when the record was removed since. A replay answers 200, and a new record 201.
+8. The OpenAPI of each route that uses `IdempotentJson` documents the optional `Idempotency-Key` header, the 200 of a replay beside the 201, and the 422 `idempotency_key_reused`.
