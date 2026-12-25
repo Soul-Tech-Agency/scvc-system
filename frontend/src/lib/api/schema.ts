@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_account_removed_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{id}": {
         parameters: {
             query?: never;
@@ -175,6 +191,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["finance_statement_match_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_account_restore"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -751,6 +783,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["finance_card_bill_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cards/{id}/purchase-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The bills a purchase would enter, by the rule `POST /settlements` uses, before it is saved. Nothing is written, and nothing is held: the register checks again. */
+        get: operations["finance_card_purchase_bills"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4970,6 +5019,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-requests/{id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_mark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-requests/{id}/quotes": {
         parameters: {
             query?: never;
@@ -5044,6 +5109,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["procurement_purchase_request_undo_choice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/unmark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_unmark"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7782,6 +7863,41 @@ export interface components {
             data: components["schemas"]["CardData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @description One installment and the bill it would enter */
+        CardPurchaseBillData: {
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            amount: number;
+            /** @description The month was already checked against the printed bill: the purchase is refused */
+            closed: boolean;
+            /** Format: date */
+            closes_on: string;
+            /** Format: date */
+            due_on: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment: number;
+            /** @example 2026-01 */
+            month: string;
+            /** @description The bill holds something and nothing of it is open: the purchase opens it again */
+            paid: boolean;
+        };
+        CardPurchaseBillsBody: {
+            data: components["schemas"]["CardPurchaseBillsData"];
+        };
+        CardPurchaseBillsData: {
+            /** @description In installment order */
+            bills: components["schemas"]["CardPurchaseBillData"][];
+            /**
+             * @description `POST /settlements` would answer `period_closed`: a bill here is closed, or the month of
+             *     `settled_on` is
+             */
+            refused: boolean;
+        };
         CatalogBody: {
             data: components["schemas"]["CatalogData"];
         };
@@ -10283,6 +10399,7 @@ export interface components {
             origin: string;
             /** Format: uuid */
             origin_id: string;
+            payment: ("open" | "partial" | "paid") | null;
             recorded: boolean;
         };
         ExpenseOutsideData: {
@@ -10382,6 +10499,32 @@ export interface components {
             open: number;
             /** Format: int64 */
             overdue: number;
+        };
+        FirstQuoteBody: {
+            /**
+             * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            /** @example https://loja-a.example/modelo-1 */
+            link?: string | null;
+            /** @example Modelo 1 */
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
+             * @example 25000
+             */
+            product_unit_price: number;
+            /** @example 2 */
+            quantity?: string | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            service_unit_price: number;
+            /** @example Loja A */
+            store_name?: string | null;
         };
         /** @enum {string} */
         FiscalMissingFieldData: "address" | "state_registration";
@@ -11093,6 +11236,13 @@ export interface components {
             id: string;
             invoice_number: string | null;
             items: components["schemas"]["InputPurchaseItemData"][];
+            /**
+             * Format: uuid
+             * @description The purchase request this input purchase is the expense of
+             */
+            purchase_request_id: string | null;
+            /** @example 012/2026 */
+            purchase_request_number: string | null;
             /** Format: date */
             purchased_on: string;
             /** @example registered */
@@ -11761,6 +11911,29 @@ export interface components {
         };
         /** @enum {string} */
         ManualReasonData: "scale_down" | "other_scale" | "paper_ticket" | "other";
+        MarkBody: {
+            /** Format: uuid */
+            quote_id: string;
+            /** @example Entrega no mesmo dia */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
+        MarkData: {
+            /** Format: date-time */
+            marked_at: string;
+            /** Format: uuid */
+            marked_by: string | null;
+            /** @example Ana */
+            marked_by_name: string | null;
+            /** Format: uuid */
+            quote_id: string;
+            /** @example Entrega no mesmo dia */
+            reason: string | null;
+        };
         MatchedDocumentData: {
             /** Format: uuid */
             id: string;
@@ -13968,6 +14141,7 @@ export interface components {
              * @example 41000
              */
             lowest_total: number | null;
+            mark: components["schemas"]["MarkData"] | null;
             notes: string | null;
             /** @example 012/2026 */
             number: string;
@@ -13985,6 +14159,7 @@ export interface components {
             requested_on: string;
             /** @example quoting */
             status: string;
+            task: components["schemas"]["TaskRef"] | null;
             /** @example bag */
             unit: string;
             /** Format: int64 */
@@ -14011,6 +14186,7 @@ export interface components {
              * @example 41000
              */
             lowest_total: number | null;
+            mark: components["schemas"]["MarkData"] | null;
             notes: string | null;
             /** @example 012/2026 */
             number: string;
@@ -14021,6 +14197,7 @@ export interface components {
             product_name: string | null;
             /** @example 10 */
             quantity: string;
+            quotes?: components["schemas"]["QuoteData"][] | null;
             /** @example 3 */
             quotes_count: number | null;
             /** @example Zé (oficina) */
@@ -14029,6 +14206,7 @@ export interface components {
             requested_on: string;
             /** @example quoting */
             status: string;
+            task: components["schemas"]["TaskRef"] | null;
             /** @example bag */
             unit: string;
             /** Format: int64 */
@@ -14099,14 +14277,26 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         QuoteData: {
+            /**
+             * Format: int64
+             * @example 8000
+             */
+            freight: number;
             /** Format: uuid */
             id: string;
+            /** @example https://loja-a.example/modelo-1 */
+            link: string | null;
             lowest: boolean;
+            /** @example Modelo 1 */
+            model: string | null;
+            notes: string | null;
             /**
              * Format: int64
              * @example 3800
              */
             product_unit_price: number;
+            /** @example 2 */
+            quantity: string | null;
             /**
              * Format: int64
              * @example 500
@@ -14892,6 +15082,11 @@ export interface components {
             items: components["schemas"]["InputPurchaseItemBody"][];
             paid_from?: components["schemas"]["PaidFromBody"] | null;
             /**
+             * Format: uuid
+             * @description The bought purchase request this input purchase is the expense of
+             */
+            purchase_request_id?: string | null;
+            /**
              * Format: date
              * @example 2026-03-10
              */
@@ -15190,6 +15385,7 @@ export interface components {
             product_id?: string | null;
             /** @example 10 */
             quantity?: string | null;
+            quote?: components["schemas"]["FirstQuoteBody"] | null;
             /** @example Zé (oficina) */
             requested_by?: string | null;
             /**
@@ -15197,15 +15393,29 @@ export interface components {
              * @example 2026-10-14
              */
             requested_on?: string | null;
+            /** Format: uuid */
+            task_id?: string | null;
             /** @example bag */
             unit?: string | null;
         };
         RegisterQuoteBody: {
             /**
              * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            /** @example https://loja-a.example/modelo-1 */
+            link?: string | null;
+            /** @example Modelo 1 */
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
              * @example 3800
              */
             product_unit_price: number;
+            /** @example 2 */
+            quantity?: string | null;
             /**
              * Format: int64
              * @example 500
@@ -15517,6 +15727,11 @@ export interface components {
             partner_id?: string | null;
             /** Format: uuid */
             planting_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Only on a payable: the bought purchase request it is the expense of
+             */
+            purchase_request_id?: string | null;
         };
         RegisterTransactionBody: {
             /** Format: uuid */
@@ -15616,6 +15831,23 @@ export interface components {
             name: string | null;
             /** Format: uuid */
             user_id: string;
+        };
+        RemovedAccountData: components["schemas"]["AccountData"] & {
+            /**
+             * @description Whether it was offered to another company when it was removed; the restore withdraws that
+             * @example false
+             */
+            shared: boolean;
+            /**
+             * Format: int64
+             * @description The version `POST /accounts/{id}/restore` expects
+             * @example 1
+             */
+            version: number;
+        };
+        RemovedAccountListBody: {
+            data: components["schemas"]["RemovedAccountData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         RemovedContractLinkBody: {
             data: components["schemas"]["RemovedContractLinkData"];
@@ -15926,6 +16158,13 @@ export interface components {
             status: string;
             /** Format: uuid */
             user_id: string | null;
+        };
+        RestoreAccountBody: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            version: number;
         };
         RetryInvoiceBody: {
             additional_info?: string | null;
@@ -17748,6 +17987,17 @@ export interface components {
             /** Format: uuid */
             observation_id: string | null;
         };
+        TaskRef: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            number: number;
+            /** @example Cotação das câmeras */
+            title: string | null;
+        };
         /** @enum {string} */
         TaskSituationData: "on_schedule" | "due_today" | "overdue" | "on_time" | "late";
         /** @enum {string} */
@@ -18299,6 +18549,13 @@ export interface components {
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
             planting_name: string | null;
+            /**
+             * Format: uuid
+             * @description The purchase request this manual payable is the expense of
+             */
+            purchase_request_id: string | null;
+            /** @example 012/2026 */
+            purchase_request_number: string | null;
             /**
              * Format: int64
              * @description What was settled with money (payments, inter-company, barter): every live settlement but
@@ -19224,9 +19481,19 @@ export interface components {
         UpdateQuoteBody: {
             /**
              * Format: int64
+             * @example 8000
+             */
+            freight?: number | null;
+            link?: string | null;
+            model?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
              * @example 3700
              */
             product_unit_price?: number | null;
+            /** @example 2 */
+            quantity?: string | null;
             /** Format: int64 */
             service_unit_price?: number | null;
             store_name?: string | null;
@@ -20255,6 +20522,80 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_account_removed_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's removed accounts, the latest removed first, each with its balance and the version its restore expects */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedAccountListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `account:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -21309,6 +21650,91 @@ export interface operations {
             };
         };
     };
+    finance_account_restore: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The removed account's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreAccountBody"];
+            };
+        };
+        responses: {
+            /** @description The account, back in the list with the transactions it had */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such account in the company, or it isn't removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_statement_upload: {
         parameters: {
             query?: never;
@@ -21523,6 +21949,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per transfer, sent again with every retry of the same request. For 7 days, the same key and body answer the transfer the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The account the money leaves */
@@ -21536,6 +21964,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key`, account and body again: the transfer the first request saved, as it is now with `transaction:read`, and as it was registered without it; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferResultBody"];
+                };
+            };
             /** @description The two transactions of the transfer, with the same `transfer_id` as their `origin_id` */
             201: {
                 headers: {
@@ -21545,7 +21982,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransferResultBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -21590,7 +22027,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`) */
+            /** @description The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another account or body (`idempotency_key_reused`), or the transfer was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24743,6 +25180,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The bill's id */
@@ -24756,6 +25195,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the payment the first request saved, whatever the bill has open now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBillPaymentBody"];
+                };
+            };
             /** @description The payment only, never the bill */
             201: {
                 headers: {
@@ -24765,7 +25213,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardBillPaymentBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -24810,7 +25258,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening */
+            /** @description More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was undone since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24911,6 +25359,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -24921,6 +25371,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the card the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardBody"];
+                };
+            };
             /** @description The card */
             201: {
                 headers: {
@@ -24930,7 +25389,7 @@ export interface operations {
                     "application/json": components["schemas"]["CardBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -24975,7 +25434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card */
+            /** @description Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card; the `Idempotency-Key` already saved a record with another body, or the card changed since and the caller lacks `account:read` (`idempotency_key_reused`); the card was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -25316,6 +25775,100 @@ export interface operations {
                 };
             };
             /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_purchase_bills: {
+        parameters: {
+            query: {
+                /**
+                 * @description What the card would pay, in cents: amount + interest − discount
+                 * @example 120000
+                 */
+                amount: number;
+                /** @example 2026-01-20 */
+                settled_on: string;
+                /**
+                 * @description 1 when absent
+                 * @example 3
+                 */
+                installments?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit card's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One bill per installment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPurchaseBillsBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such card in the company, or a debit card (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27821,6 +28374,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per contract, sent again with every retry of the same request. For 7 days, the same key and body answer the contract the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -27832,6 +28387,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the contract the first request saved, as it is now, or as it was registered for a caller without `contract:read`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractBody"];
+                };
+            };
             /** @description The contract, open, with its `number` and its `brokerage`; a `fixed` commission is earned at once and, with a `due_on`, becomes the broker's payable (`Comissão de corretagem: contrato de {compra|venda} de {produto} ({safra})`, in the category `Comissão de corretagem`) */
             201: {
                 headers: {
@@ -27841,7 +28405,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContractBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -27886,7 +28450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract ("Só contratos de venda têm padrão de classificação.") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`) */
+            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract ("Só contratos de venda têm padrão de classificação.") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`); the `Idempotency-Key` already saved a contract with another body, or one changed since or with a barter part for a caller without `contract:read` (`idempotency_key_reused`), or that contract was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -32240,6 +32804,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -32251,6 +32817,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the payment the first request saved, as it is now; nothing is saved and no automatic launch is canceled. `salary_duplicate` is `null`, or `outcome: warning` while an automatic launch of that employee and month still stands. For a caller without `employee_payment:read`, `salary_duplicate` and the payable's fields are always `null` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredEmployeePaymentBody"];
+                };
+            };
             /** @description The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`). For a `salary`, the automatic launches of that employee and month with no settlement at all are canceled in the same operation (the clerk as actor) and listed in `salary_duplicate` (`outcome: canceled`); when every one has a settlement nothing changes (`outcome: warning`); `salary_duplicate` is `null` when there is no automatic launch of that month, and for every other kind */
             201: {
                 headers: {
@@ -32260,7 +32835,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredEmployeePaymentBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -32305,7 +32880,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`) */
+            /** @description A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -33563,6 +34138,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per punch, sent again with every retry of the same request. For 7 days, the same key and body answer the punch the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The employee's id */
@@ -33576,6 +34153,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the punch the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePunchBody"];
+                };
+            };
             /** @description The punch added by the manager, to the minute, with its `add` adjustment */
             201: {
                 headers: {
@@ -33585,7 +34171,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimePunchBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -33630,7 +34216,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`) */
+            /** @description It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`); the `Idempotency-Key` already saved a punch with another body, or one adjusted since for a caller without `time_punch:read` (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -34114,6 +34700,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per application, sent again with every retry of the same request. For 7 days, the same key and body answer the application the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -34124,6 +34712,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the application the first request saved, as it is now for a caller with `field_application:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and the stock is not asked again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationBody"];
+                };
+            };
             /** @description The application, `Requested`: its products are asked of the farm's own stock */
             201: {
                 headers: {
@@ -34133,7 +34730,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApplicationBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -34178,7 +34775,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items) */
+            /** @description The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35972,6 +36569,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per fixation, sent again with every retry of the same request. For 7 days, the same key and body answer the fixation the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -35982,6 +36581,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the fixation the first request saved, as it is now; for a caller without `fixation:read`, `used_quantity` is 0 and the receivable's fields are `null`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FixationBody"];
+                };
+            };
             /** @description The fixation of a sale contract a fixar, at the buyer's price; it prices the contract's sales waiting for a price, oldest first, and its receivable is generated with their value, due by the contract's payment modality */
             201: {
                 headers: {
@@ -35991,7 +36599,7 @@ export interface operations {
                     "application/json": components["schemas"]["FixationBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36036,7 +36644,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future */
+            /** @description A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36306,6 +36914,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per freight, sent again with every retry of the same request. For 7 days, the same key and body answer the freight the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -36317,6 +36927,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the freight the first request saved, as it is now, with the payable's fields `null` for a caller without `freight:read`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreightBody"];
+                };
+            };
             /** @description The freight; when the company pays, its payable to the carrier is generated */
             201: {
                 headers: {
@@ -36326,7 +36945,7 @@ export interface operations {
                     "application/json": components["schemas"]["FreightBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36362,7 +36981,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay */
+            /** @description Invalid data (`invalid`, with `field`), such as a payment when the company doesn't pay; the `Idempotency-Key` already saved a freight with another body, or one corrected since for a caller without `freight:read` (`idempotency_key_reused`), or that freight was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37462,6 +38081,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per colheita, sent again with every retry of the same request. For 7 days, the same key and body answer the colheita the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -37472,6 +38093,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the colheita the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
             /** @description The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change */
             201: {
                 headers: {
@@ -37481,7 +38111,7 @@ export interface operations {
                     "application/json": components["schemas"]["HarvestRecordBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -37526,7 +38156,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future) */
+            /** @description The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future); the `Idempotency-Key` already saved a colheita with another body, or one corrected since for a caller without `field_harvest:read` (`idempotency_key_reused`), or that colheita was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -38573,6 +39203,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -38584,6 +39216,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the input purchase the first request saved, as it is now, with `barter_contract_id` always `null`, and the payable's fields `null` for a caller without `input_purchase:read`; nothing is saved, and `inventory` registers no other entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputPurchaseBody"];
+                };
+            };
             /** @description The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock */
             201: {
                 headers: {
@@ -38593,7 +39234,7 @@ export interface operations {
                     "application/json": components["schemas"]["InputPurchaseBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -38620,7 +39261,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The supplier, a product, the category, or the account doesn't exist in the company (`not_found`) */
+            /** @description The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -38629,7 +39270,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category or the account was removed at the same time (`conflict`) */
+            /** @description The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -38638,7 +39279,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39246,6 +39887,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -39256,6 +39899,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the payment the first request saved in B's view; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyPaymentBody"];
+                };
+            };
             /** @description The payment in B's view */
             201: {
                 headers: {
@@ -39265,7 +39917,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntercompanyPaymentBody"];
                 };
             };
-            /** @description Malformed body or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed body or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -39310,7 +39962,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`) */
+            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41638,6 +42290,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per ticket, sent again with every retry of the same request. For 7 days, the same key and body answer the ticket the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -41649,6 +42303,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the ticket the first request saved, as it is now for a caller with `ticket:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and no number is used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
             /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`) or never goes (`skipped`, final weight 0) */
             201: {
                 headers: {
@@ -41658,7 +42321,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description Malformed request or unknown field (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request, unknown field or invalid `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -41703,7 +42366,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written */
+            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42899,6 +43562,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per movement, sent again with every retry of the same request. For 7 days, the same key and body answer the movement the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -42910,6 +43575,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the movement the first request saved, with `negative_balances` empty; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredMovementBody"];
+                };
+            };
             /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
             201: {
                 headers: {
@@ -42919,7 +43593,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredMovementBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -42964,7 +43638,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
+            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43706,6 +44380,15 @@ export interface operations {
             };
             /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 observations registered by this user in 10 minutes (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -44717,6 +45400,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per partner contract, sent again with every retry of the same request. For 7 days, the same key and body answer the partner contract the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -44728,6 +45413,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the partner contract the first request saved, as it is now, or as it was registered for a caller without `partner_contract:read`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerContractBody"];
+                };
+            };
             /** @description A partner contract (contrato de sócio): a sale of a sócio's own grain, kept in the warehouse, to a buyer, in the sócio's name. It is never part of the company's contracts, totals, coverage, or figures. `label` is always "Contrato de sócio"; `number` (`NNN/AAAA`) has its own sequence, apart from company contracts. `delivered` is the sum of the linked withdrawals' quantities, `to_deliver` `max(quantity - delivered, 0)`, and `over_delivered` `max(delivered - quantity, 0)`; quantities in grams, `price_per_sack` in cents. `seller_is_shareholder` is false once the seller left the finance settings' sócios; a partner no longer found has its name `null` */
             201: {
                 headers: {
@@ -44737,7 +45431,7 @@ export interface operations {
                     "application/json": components["schemas"]["PartnerContractBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -44782,7 +45476,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The seller is not a current sócio (`partner_contract_seller_not_shareholder`, "Só um sócio cadastrado nas configurações pode ser o vendedor."), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`; the buyer as the seller: `buyer_id`, "O comprador não pode ser o próprio vendedor.") */
+            /** @description The seller is not a current sócio (`partner_contract_seller_not_shareholder`, "Só um sócio cadastrado nas configurações pode ser o vendedor."), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`; the buyer as the seller: `buyer_id`, "O comprador não pode ser o próprio vendedor."); the `Idempotency-Key` already saved a partner contract with another body, or one changed since for a caller without `partner_contract:read` (`idempotency_key_reused`), or that partner contract was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46384,6 +47078,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per partner, sent again with every retry of the same request. For 7 days, the same key and body answer the partner the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -46394,6 +47090,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the partner the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerBody"];
+                };
+            };
             /** @description The partner */
             201: {
                 headers: {
@@ -46403,7 +47108,7 @@ export interface operations {
                     "application/json": components["schemas"]["PartnerBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -46448,7 +47153,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a partner with another body, or one changed since for a caller without `partner:read` (`idempotency_key_reused`), or that partner was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -50835,7 +51540,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sent with `upload_id`, and the run already has the same bytes: the document already attached, nothing stored again */
+            /** @description The run already has the same bytes, sent as `file` or in parts: the document already attached, nothing stored again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56051,6 +56756,7 @@ export interface operations {
                 /** @example Zé (oficina) */
                 requested_by?: string;
                 product_id?: string;
+                task_id?: string;
                 /** @example 12/2026 */
                 search?: string;
             };
@@ -56063,7 +56769,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded ("Falta lançar"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes`, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`) */
+            /** @description The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded ("Falta lançar"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `task_id` keeps the requests of that task, in the order of their numbers (`year`, then `sequence`, both ascending), each with its `quotes` too, and is empty for a task the company doesn't have; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes` unless `task_id` comes, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`; with `task_id`, the task's responsible sees them too) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56090,7 +56796,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:read` (`forbidden`) */
+            /** @description Without `purchase_request:read`: any list but the one of a task he is responsible for, or a `task_id` that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56130,14 +56836,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional) */
+        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), `notes` (optional), `task_id` (optional: the task the request is born in, one the caller can open; it never changes), and `quote` (optional: the first quote, as in `procurement_quote_register` without `version`, saved in the same transaction: a refused quote leaves no request and spends no number) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseRequestBody"];
             };
         };
         responses: {
-            /** @description The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
+            /** @description The request, `Aguardando` (`waiting`), or `Em cotação` (`quoting`) with a quote, with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -56164,7 +56870,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:create` (`forbidden`) */
+            /** @description Without `purchase_request:create`, or without `quote:create` when `quote` comes: a request outside a task he is responsible for; also a task he can't open or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56173,7 +56879,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The product doesn't exist in the company (`not_found`) */
+            /** @description No such product, or, for who has `task:read`, no such task in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -56191,8 +56897,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters */
+            /** @description A grain product (`product_is_grain`), a task that already has 20 requests, canceled ones included, when the caller acts only as its responsible (`task_request_limit`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters; on the first quote as in `procurement_quote_register`, with the field prefixed (`quote.link`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -56353,7 +57068,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `total`, the quantity times both unit prices rounded half up to the cent, and `lowest` for the lowest total, every tie marked), `lowest_total` (`null` without quotes), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`. `product_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
+            /** @description The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked "Escolhida", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open` with nothing paid, `partial`, or `paid` only when it is fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone or its account isn't found). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56380,7 +57095,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase_request:read` (`forbidden`) */
+            /** @description Without `purchase_request:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56423,7 +57138,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing */
+        /** @description Only the fields that change; `null` clears `product_id` and `notes`. A change of `quantity` that changes the marked quote's total takes the mark off. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseRequestBody"];
@@ -56613,7 +57328,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future) */
+        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future). `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BuyBody"];
@@ -56674,7 +57389,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, or `bought_by`) */
+            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, `bought_by`, or `version` missing on a request with a task) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56803,7 +57518,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`) */
+        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChooseBody"];
@@ -56864,8 +57579,112 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, or `reason`) */
+            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, `reason`, or `version` missing on a request with a task) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_mark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Marks one of the request's quotes as "Escolhida" (`quote_id`), with an optional `reason`: buying above the lowest total still requires one. It changes no status and locks nothing; the last mark wins. The same quote with the same reason writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkBody"];
+            };
+        };
+        responses: {
+            /** @description The whole request, with `mark`, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or no such quote in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or an invalid reason (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -56898,7 +57717,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Any number of stores; the first quote moves `waiting` to `quoting` */
+        /** @description One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Optional: `link` (an `http` or `https` address without user or password, stored normalized, up to 2,000 characters), `model` (up to 200 characters), `quantity` (a decimal string above 0 with up to 3 places; without it, the request's), `freight` (cents for the whole quote, 0 when absent), and `notes` (up to 2,000 characters, line breaks allowed). Any number of stores; the first quote moves `waiting` to `quoting` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterQuoteBody"];
@@ -56932,7 +57751,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:create` (`forbidden`) */
+            /** @description Without `quote:create`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -56959,8 +57778,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents) */
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents, a `link` that isn't a web address, a `quantity` of 0 or less, a negative `freight` or one of R$ 100.000.000,00 or more, or a text too long), or `request_quote_limit` when the caller acts only as the task's responsible and the request already has 30 quotes */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57000,7 +57828,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`. The quote is deleted, and its audit record keeps it */
+            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -57090,7 +57918,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change, while no store is chosen (`quoting` or `rejected`) */
+        /** @description Only the fields that change, while no store is chosen (`quoting` or `rejected`); `null` clears `link`, `model`, `quantity`, and `notes`; `freight` takes 0. When the quote is the marked one and its store or total changes, the mark falls (`mark` comes `null`) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateQuoteBody"];
@@ -57124,7 +57952,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `quote:update` (`forbidden`) */
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -57153,6 +57981,15 @@ export interface operations {
             };
             /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: as in `procurement_quote_register`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57457,6 +58294,110 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    procurement_purchase_request_unmark: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: the request's `version` the client read. Takes the mark off; without a mark it writes nothing */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VersionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The whole request, with `mark` `null`, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 120 writes by this user in 10 minutes among registering a request, registering or updating a quote, marking, and unmarking (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_purchase_withholding_list: {
         parameters: {
             query: {
@@ -57727,6 +58668,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -57738,6 +58681,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredPurchaseBody"];
+                };
+            };
             /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration */
             201: {
                 headers: {
@@ -57747,7 +58699,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPurchaseBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -57792,7 +58744,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price or taxes withheld changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60276,6 +61228,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per service contract, sent again with every retry of the same request. For 7 days, the same key and body answer the service contract the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -60287,6 +61241,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the service contract the first request saved, as it is now, or as it was registered for a caller without `service_contract:read`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceContractBody"];
+                };
+            };
             /** @description A service contract (contrato de prestação de serviço, ADR 0034): cleaning and drying of a client's grain, which stays the client's. `label` is always "Contrato de prestação de serviço"; `number` has its own sequence. Weights in grams, money in cents, moisture as decimal strings. `figures` are computed: `billed_grams` (each billed ticket's basis weight once), `billed_amount` (confirmed statements), `received` (settled on their receivables), `open`, and `progress` (billed over `estimated_quantity`, `null` without an estimate). A partner, product, or harvest no longer found has its name `null` */
             201: {
                 headers: {
@@ -60296,7 +61259,7 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceContractBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -60341,7 +61304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`) */
+            /** @description Invalid data or a trading field (`invalid`, with `field`), a product outside `Grain` (`product_not_grain`), or a harvest of another crop (`harvest_crop_mismatch`); the `Idempotency-Key` already saved a service contract with another body, or one changed since for a caller without `service_contract:read` (`idempotency_key_reused`), or that service contract was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -62110,6 +63073,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per settlement, sent again with every retry of the same request. For 7 days, the same key and body answer the settlement the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -62120,6 +63085,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the settlement the first request saved, as it is now with `settlement:read`, and as it was registered without it; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementBody"];
+                };
+            };
             /** @description The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it */
             201: {
                 headers: {
@@ -62129,7 +63103,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettlementBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -62174,7 +63148,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`) */
+            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -62866,6 +63840,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per price, sent again with every retry of the same request. For 7 days, the same key and body answer the price the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -62877,6 +63853,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the price the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencePriceResponseBody"];
+                };
+            };
             /** @description The stored price */
             201: {
                 headers: {
@@ -62886,7 +63871,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReferencePriceResponseBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -62922,7 +63907,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`) */
+            /** @description A price of zero or above the money cap (`invalid`, field `price_per_sack`), a partner who is not a current sócio (`not_a_shareholder`), or a product outside `Grain` (`product_not_grain`); the `Idempotency-Key` already saved a price with another body (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -67159,6 +68144,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per punch, sent again with every retry of the same punch; another punch takes another key. For 7 days, the same key answers the punch the first request saved, at its time, and saves nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -67169,6 +68156,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` again: the punch the first request saved, with its own time; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredPunchBody"];
+                };
+            };
             /** @description The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed */
             201: {
                 headers: {
@@ -67178,7 +68174,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPunchBody"];
                 };
             };
-            /** @description No active company (`company_required`) or a malformed body (`bad_request`) */
+            /** @description Malformed `Idempotency-Key` or body (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -67205,7 +68201,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The caller isn't a current employee of the company (`not_an_employee`) */
+            /** @description The caller isn't a current employee of the company (`not_an_employee`); the `Idempotency-Key` was already used in another request, or its punch is of another employee the account was linked to (`idempotency_key_reused`), or the punch was disregarded since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -67594,6 +68590,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per title, sent again with every retry of the same request. For 7 days, the same key and body answer the title the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -67604,6 +68602,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty, and its amounts as if nothing was settled for a caller without `title:read`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleBody"];
+                };
+            };
             /** @description The manual title, its installments numbered by due date */
             201: {
                 headers: {
@@ -67613,7 +68620,7 @@ export interface operations {
                     "application/json": components["schemas"]["TitleBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -67640,7 +68647,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner (when sent), the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`) */
+            /** @description The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -67649,7 +68656,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category was removed at the same time (`conflict`) */
+            /** @description The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -67658,7 +68665,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -68375,6 +69382,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per transaction, sent again with every retry of the same request. For 7 days, the same key and body answer the transaction the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -68385,6 +69394,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the transaction the first request saved, as it is now with `transaction:read`; without it, as it was registered and with `balance_after` `null`; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionBody"];
+                };
+            };
             /** @description The manual transaction, with the account's balance after it */
             201: {
                 headers: {
@@ -68394,7 +69412,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -68439,7 +69457,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`) */
+            /** @description An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
