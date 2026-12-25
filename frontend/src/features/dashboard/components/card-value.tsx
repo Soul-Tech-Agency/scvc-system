@@ -11,7 +11,7 @@ import { formatFigure, productUnitOf, type Figure } from "../lib/figure";
 import { CARD } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
 
-const CHARACTER_WIDTH = 0.62;
+export const CHARACTER_WIDTH = 0.62;
 const SMALLEST_TEXT = 0.75;
 const LARGEST_TEXT = "1.875rem";
 const LINE_TEXT = 0.875;

@@ -57,8 +57,8 @@ function NameAndValue({
 function Total({ total }: Pick<BarsChart, "total">) {
   if (!total) return null;
   return (
-    <p data-card-item="" className="flex flex-wrap gap-x-3 border-t pt-1 text-sm font-semibold">
-      <NameAndValue name={CHART.total[total.kind]} value={total.value} className="basis-10" />
+    <p data-card-item="" className="@container flex flex-wrap gap-x-3 border-t pt-1 text-sm font-semibold">
+      <NameAndValue name={CHART.total[total.kind]} value={total.value} className={total.kind === "all" ? "basis-10" : "basis-24"} />
     </p>
   );
 }
@@ -77,7 +77,7 @@ export function TopBars({ card, chart }: DrawnBars) {
       <PayrollNotice notes={chart.notes} className="text-xs" />
       <ul className="contents">
         {top.map(({ key, name, value }) => (
-          <li key={key} data-card-item="" className="flex w-full shrink-0 flex-wrap gap-x-3 py-px text-sm">
+          <li key={key} data-card-item="" className="@container flex w-full shrink-0 flex-wrap gap-x-3 py-px text-sm">
             <NameAndValue name={name} value={value} clamps />
           </li>
         ))}
@@ -153,7 +153,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
           const bar = <Bar value={sizes[index]} high={high} low={low} isRest={isRest} />;
           if (!isOneLine) {
             return (
-              <li key={key} data-card-item="" className="w-full shrink-0 py-0.5 text-sm">
+              <li key={key} data-card-item="" className="@container w-full shrink-0 py-0.5 text-sm">
                 <span className="flex flex-wrap gap-x-3">
                   <NameAndValue name={name} value={value} clamps={fills} />
                 </span>
@@ -165,7 +165,7 @@ export function BarsWhole({ card, chart, names, fills }: DrawnBars & { fills: bo
             <li
               key={key}
               data-card-item=""
-              className="grid w-full shrink-0 items-center gap-x-3 py-1.5 text-sm"
+              className="@container grid w-full shrink-0 items-center gap-x-3 py-1.5 text-sm"
               style={{ gridTemplateColumns: columns }}
             >
               <span

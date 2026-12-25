@@ -34,7 +34,7 @@ function Difference({ difference, month }: { difference: string; month: string }
   return (
     <p data-card-item="" className="flex items-start gap-1.5 text-sm">
       <Arrow aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0">
+      <span className="@container min-w-0 flex-1">
         <span className="font-medium tabular-nums">
           <ChartMoney value={difference.replace("-", "")} />
         </span>{" "}
@@ -50,7 +50,7 @@ function ComparisonLines({ value, chart, answer }: Pick<Shown, "value" | "answer
   if (point.value === null && point.reason !== "too_large") return <ChartLine>{HISTORY.nothing}</ChartLine>;
   return (
     <>
-      <ChartLine>
+      <ChartLine className="@container">
         {HISTORY.past(month)} {point.value === null ? CARD.tooLarge : <ChartMoney value={point.value} />}
       </ChartLine>
       {answer.comparison && answer.value === value.value ? (

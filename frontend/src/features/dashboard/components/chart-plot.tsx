@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import type { CSSProperties } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -17,10 +18,10 @@ export function Swatch({ index }: { index: number }) {
   return <span aria-hidden="true" className={cn("inline-block size-2.5 shrink-0 rounded-[3px]", FILLS[index])} />;
 }
 
-function Missing({ points, bottom }: { points: readonly ChartPoint[]; bottom: string }) {
+function Missing({ points, style }: { points: readonly ChartPoint[]; style: CSSProperties }) {
   const isTooLarge = points.some(({ reason }) => reason === "too_large");
   return (
-    <span className="absolute inset-x-0 flex justify-center" style={{ bottom }}>
+    <span className="absolute inset-x-0 flex justify-center" style={style}>
       {isTooLarge ? <TriangleAlert data-slot="chart-too-large" className="mb-0.5 size-3 shrink-0" /> : "—"}
     </span>
   );
@@ -54,6 +55,7 @@ export function ChartPlot({
   );
   const { high, low, range } = scaleOf(values.flat());
   const percent = (value: number) => `${(Math.abs(value) / range) * 100}%`;
+  const roomy = high >= -low ? { bottom: percent(low) } : { top: percent(high) };
   const columns = {
     gridTemplateColumns: chart.columns
       .map(({ kind }) => `minmax(0,${(!bare && WIDER[kind]) || "1fr"})`)
@@ -79,7 +81,7 @@ export function ChartPlot({
               )}
             >
               {values.every((points) => points[index] === null) ? (
-                <Missing points={chart.series.map(({ points }) => points[index])} bottom={percent(low)} />
+                <Missing points={chart.series.map(({ points }) => points[index])} style={roomy} />
               ) : (
                 values.map((points, series) => {
                   const value = points[index];
@@ -92,7 +94,7 @@ export function ChartPlot({
                       )}
                     >
                       {value === null ? (
-                        <Missing points={[chart.series[series].points[index]]} bottom={percent(low)} />
+                        <Missing points={[chart.series[series].points[index]]} style={roomy} />
                       ) : value === 0 ? (
                         <span
                           data-slot="chart-zero"

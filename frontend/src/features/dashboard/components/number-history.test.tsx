@@ -160,3 +160,11 @@ describe("Número e gráfico", () => {
     expect(text(region)).toContain("R$ 70.000,00");
   });
 });
+
+it("puts the mark of a missing month on the side with more room", () => {
+  const region = show(aHistory("-90000.00", "-80000.00", { difference: "-10000.00" }), {
+    place: CHART,
+    value: { value: "-90000.00" },
+  });
+  expect(within(region).getAllByText("—")[0].style.top).not.toBe("");
+});

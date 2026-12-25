@@ -7,6 +7,7 @@ import type { ChartCard, ChartData, ChartNames } from "../api/chart-types";
 import { noteTexts } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
 import { CARD, CHART_NOTES } from "../lib/texts";
+import { CHARACTER_WIDTH } from "./card-value";
 
 export type Drawn<Chart extends ChartData> = { card: ChartCard; chart: Chart; names: ChartNames };
 
@@ -31,5 +32,13 @@ export function ChartNotes({ card, chart, names }: Drawn<ChartData>) {
 export function ChartMoney({ value }: { value: string }) {
   const figure = formatFigure(value, "brl", "auto");
   if (figure.isTooLarge) return <TooLargeValue explanation={CARD.exactValue(figure.text)} />;
-  return <span className={cn(figure.negative && "text-destructive")}>{figure.text.replace("\u00a0", " ")}</span>;
+  const [, digits] = figure.text.split("\u00a0");
+  return (
+    <span
+      className={cn("wrap-normal", figure.negative && "text-destructive")}
+      style={{ fontSize: `min(1em, calc(100cqi / ${(digits.length * CHARACTER_WIDTH).toFixed(2)}))` }}
+    >
+      {figure.text.replace("\u00a0", " ")}
+    </span>
+  );
 }

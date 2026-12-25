@@ -11,6 +11,22 @@ function isNarrow(number: HTMLElement): boolean {
   return number.clientWidth > 0 && number.clientWidth < Number(number.dataset.cardNeeds);
 }
 
+const measures = new Map<Element, () => void>();
+let shared: ResizeObserver | null = null;
+
+function onResize(element: Element, measure: () => void): () => void {
+  shared ??= new ResizeObserver((entries) =>
+    flushSync(() => entries.forEach(({ target }) => measures.get(target)?.())),
+  );
+  const observer = shared;
+  measures.set(element, measure);
+  observer.observe(element);
+  return () => {
+    measures.delete(element);
+    observer.unobserve(element);
+  };
+}
+
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -23,9 +39,7 @@ export function useWidth<T extends HTMLElement>() {
       setRem(remInPixels());
     };
     measure();
-    const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(element);
-    return () => observer.disconnect();
+    return onResize(element, measure);
   }, []);
   return { ref, width, rem };
 }
