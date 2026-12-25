@@ -160,7 +160,7 @@ The target route accepts a text field **`upload_id`** (UUID) **in place of** the
 **`claim`** (Ferrolho I-6, Alicerce N4): one compare-and-set
 `UPDATE upload.sessions SET state = 'claimed', lease_id = $new, leased_until = now() + interval '15 minutes' WHERE id = $1 AND company_id = $2 AND user_id = $3 AND purpose = $4 AND target_key = $5 AND (state = 'complete' OR (state = 'claimed' AND leased_until < now()))`. When no row changes, a read gives the answer:
 - unknown, another user's or company's: 404 `not_found` (field `upload_id`, "Envio não encontrado. Selecione o arquivo de novo.");
-- another purpose or another record: 422 `invalid` (field `upload_id`, "Este envio é de outro arquivo ou registro. Selecione o arquivo de novo.");
+- another purpose or another record: 422 `invalid` (field `upload_id`, "Este envio é de outro arquivo ou registro. Escolha o arquivo de novo.");
 - `open`: 409 `upload_incomplete` ("O arquivo ainda não terminou de ser enviado.");
 - `claimed` with a live lease: 409 `upload_in_use` ("Este arquivo já está sendo anexado. Aguarde um instante.");
 - ended (`settled`, `expired`, `canceled`, `failed`): 410 `upload_expired`.
