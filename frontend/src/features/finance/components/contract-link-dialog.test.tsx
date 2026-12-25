@@ -95,6 +95,20 @@ describe("ContractLinkDialog", () => {
     expect(success).toHaveBeenCalledWith("Contratos ligados.");
   });
 
+  it("keeps the person in the quantity when the contracts arrive", async () => {
+    serveContracts(() => [producerA, aContract({ id: "other", partner_name: "Produtor B" })]);
+    serveContractLinks(() => []);
+    const loaded = Promise.withResolvers<void>();
+    server.use(http.get("/contracts", () => loaded.promise));
+    renderPage(<Harness />);
+    const dialog = await screen.findByRole("dialog", { name: "Ligar a contrato de compra" });
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade ligada" });
+    await userEvent.type(quantity, "30");
+    loaded.resolve();
+    expect(await within(dialog).findByRole("combobox", { name: "Contrato de compra" })).toBeInTheDocument();
+    expect(quantity).toHaveFocus();
+  });
+
   it("leaves out what is already linked or full and offers to register a contract", async () => {
     serveContracts(() => [producerA, aContract({ id: "full", partner_name: "Cheio", uncovered: 0 })]);
     serveContractLinks(() => [aContractLink()]);

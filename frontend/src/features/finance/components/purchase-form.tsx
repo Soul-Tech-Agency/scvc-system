@@ -50,6 +50,7 @@ import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { stockBalanceListQueryOptions, type StockBalance } from "@/lib/records/stock-balances";
 import { formatQuantity } from "@/lib/units";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -508,9 +509,7 @@ function PurchaseForm({
   const productMissing = useMissingProduct(locked ? null : product);
   const harvestMissing = useMissingHarvest(locked || harvest === WITHOUT_HARVEST ? null : harvest);
 
-  useEffect(() => {
-    form.setFocus(locked ? "quantity" : "producer");
-  }, [form, locked]);
+  useInitialFocus(true, () => form.setFocus(locked ? "quantity" : "producer"));
 
   useEffect(() => {
     if (producerMissing && form.getValues("producer") !== null) form.setValue("producer", null);

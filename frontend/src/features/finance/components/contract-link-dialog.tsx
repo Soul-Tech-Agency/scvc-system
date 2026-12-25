@@ -29,6 +29,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
@@ -238,7 +239,6 @@ function LinkForm({
   const maximum = freeThere === null ? freeHere : smallerOf(freeHere, freeThere);
   const typed = useRef(link !== null);
   const preset = useRef(false);
-  const focused = useRef(false);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const quantity = typeof values.quantity === "number" ? values.quantity : null;
   const preview = there
@@ -261,11 +261,7 @@ function LinkForm({
     form.setValue("quantity", smallerOf(freeHere, freeThere));
   }, [freeHere, freeThere, chosenId, form]);
 
-  useEffect(() => {
-    if (focused.current || loadingCandidates) return;
-    focused.current = true;
-    form.setFocus(link || onlyOne ? "quantity" : "contract");
-  }, [link, loadingCandidates, onlyOne, form]);
+  useInitialFocus(!loadingCandidates, () => form.setFocus(link || onlyOne ? "quantity" : "contract"));
 
   const refreshCandidates = async () => {
     setBlocking(null);

@@ -268,6 +268,7 @@ test("a manual transaction whose answer was lost moves the balance once, also af
       path: "/transactions",
       reload,
       fill: async () => {
+        await expect(page.getByRole("combobox", { name: "Conta", exact: true })).toContainText("Caixa Reenvio");
         await page.getByRole("textbox", { name: "Valor" }).fill("38,00");
         await page.getByRole("textbox", { name: "Descrição" }).fill("Tarifa bancária");
         await chooseEnergia(page);
