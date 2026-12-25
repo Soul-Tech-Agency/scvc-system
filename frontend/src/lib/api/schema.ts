@@ -7851,7 +7851,10 @@ export interface components {
              * @example 40000
              */
             amount: number;
-            /** @example Energia */
+            /**
+             * @description "Pagamento de pessoal" for a payroll title, without `payroll:read`
+             * @example Energia
+             */
             description: string;
             /** Format: uuid */
             entry_id: string;

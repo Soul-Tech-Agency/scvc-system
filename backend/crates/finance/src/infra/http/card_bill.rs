@@ -35,6 +35,7 @@ pub struct CardBillLineData {
     /// `opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`
     #[schema(example = "purchase")]
     kind: String,
+    /// "Pagamento de pessoal" for a payroll title, without `payroll:read`
     #[schema(example = "Energia")]
     description: String,
     /// `null` for what was already owed when the card started and for the rest of another bill

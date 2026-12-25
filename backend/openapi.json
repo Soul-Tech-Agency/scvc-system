@@ -73632,6 +73632,7 @@
           },
           "description": {
             "type": "string",
+            "description": "\"Pagamento de pessoal\" for a payroll title, without `payroll:read`",
             "example": "Energia"
           },
           "entry_id": {

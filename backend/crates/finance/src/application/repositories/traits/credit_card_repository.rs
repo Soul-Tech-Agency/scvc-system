@@ -176,6 +176,8 @@ pub struct BillLine {
     pub amount: i64,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    /// The title paid is a payroll one.
+    pub payroll: bool,
     pub reversed: bool,
 }
 

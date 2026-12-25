@@ -5,6 +5,9 @@ use crate::application::repositories::traits::credit_card_repository::BillDetail
 use crate::application::usecases::Repositories;
 use crate::application::usecases::document::sees_payroll;
 
+/// What who has no Folha reads instead of a payroll title's description.
+const PAYROLL_LINE: &str = "Pagamento de pessoal";
+
 pub struct GetCardBillRequest {
     pub id: Uuid,
 }
@@ -39,6 +42,10 @@ impl GetCardBillUseCase {
         if sees_payroll(actor) {
             for payment in &mut data.payments {
                 payment.documents_restricted = false;
+            }
+        } else {
+            for line in data.lines.iter_mut().filter(|line| line.payroll) {
+                line.description = Some(PAYROLL_LINE.to_string());
             }
         }
         Ok(GetCardBillResponse { data })
