@@ -38,6 +38,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |
 | Start over: dialog body | Todos os seus cards saem e o dashboard pronto entra no lugar. Esta ação não pode ser desfeita. | approve |
 | Start over: nothing to suggest · failed (toasts) | Ainda não há números para o dashboard pronto. Seus cards continuam aqui. · Não foi possível voltar ao dashboard pronto. Seus cards continuam aqui. | approve |
+| Start over: failed, and the cards could not be read (toast) | Não foi possível voltar ao dashboard pronto. Recarregue a página para conferir seus cards. | approve |
 | Start over: button · pending | Voltar ao dashboard pronto · Montando seu dashboard… | approve |
 | Organize help | Use Subir e Descer para mudar a ordem. | approve |
 | Organize buttons | Salvar ordem · Cancelar | approve |

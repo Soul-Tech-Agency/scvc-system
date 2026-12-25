@@ -148,6 +148,7 @@ export function useDashboardCache() {
       return queryClient.fetchQuery({
         queryKey: dashboardKeys.layout(companyId),
         queryFn: ({ signal }) => fetchDashboard(companyId, signal),
+        networkMode: "always",
         staleTime: 0,
       });
     },
