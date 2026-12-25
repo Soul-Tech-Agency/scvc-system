@@ -202,14 +202,14 @@ async fn the_receipt_of_a_bill_with_a_payroll_purchase_is_restricted(pool: PgPoo
     assert_eq!(listed(&docs, docs.clerk(), &paid).await, 0);
     assert_eq!(listed(&docs, docs.owner(), &paid).await, 1);
     assert!(hidden().await);
-    let refused = LinkDocumentUseCase::new(docs.documents())
+    let linking = LinkDocumentUseCase::new(docs.documents())
         .handle(
             &docs.clerk(),
             receipt.view.document.id(),
             vec![target(&paid)],
         )
         .await;
-    assert!(refused.is_err());
+    assert!(linking.is_err());
     let (status, _) = api
         .owner(Method::DELETE, &at("card-bill-payments", &paid), None)
         .await;

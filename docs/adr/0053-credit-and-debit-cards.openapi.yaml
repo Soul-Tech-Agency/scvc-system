@@ -414,7 +414,7 @@ components:
                   closes_on: { type: string, format: date }
                   due_on: { type: string, format: date }
                   amount: { $ref: '#/components/schemas/Money' }
-                  open_amount: { type: integer, format: int64, description: "what the whole bill has open after the purchase, less the credit it receives" }
+                  open_amount: { oneOf: [ { $ref: '#/components/schemas/Money' }, { type: 'null' } ], description: "what the whole bill has open after the purchase, less the credit it receives; null without title:read" }
                   paid: { type: boolean, description: "it holds something and nothing of it is open" }
                   closed: { type: boolean, description: "its month was already checked against the printed bill" }
     PayBill:

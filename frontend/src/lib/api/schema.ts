@@ -7887,10 +7887,10 @@ export interface components {
             month: string;
             /**
              * Format: int64
-             * @description What the whole bill has open after the purchase, less the credit it receives
+             * @description What the whole bill has open after the purchase, less the credit it receives; `null` without `title:read`
              * @example 40000
              */
-            open_amount: number;
+            open_amount: number | null;
             /** @description The bill holds something and nothing of it is open before the purchase */
             paid: boolean;
         };

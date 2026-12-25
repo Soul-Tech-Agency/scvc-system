@@ -364,8 +364,13 @@ async fn the_bills_of_a_purchase_need_its_permission_its_company_and_a_credit_ca
     let card = api.credit_card(&bank, NewCard::default()).await;
     let uri = Api::preview_uri(&card, 200, "2026-01-21", 2);
 
-    let (status, _) = api.call(Some(PAY), Method::GET, &uri, None).await;
+    let (status, shown) = api.call(Some(PAY), Method::GET, &uri, None).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(shown["data"]["bills"][0]["amount"], 100);
+    assert_eq!(shown["data"]["bills"][0]["open_amount"], Value::Null);
+    let reads = Some(&["settlement:create", "title:read"][..]);
+    let (_, shown) = api.call(reads, Method::GET, &uri, None).await;
+    assert_eq!(shown["data"]["bills"][0]["open_amount"], 100);
     let (status, _) = api
         .call(
             Some(&["title:read", "account:read"]),

@@ -73235,9 +73235,12 @@
             "example": "2026-01"
           },
           "open_amount": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "What the whole bill has open after the purchase, less the credit it receives",
+            "description": "What the whole bill has open after the purchase, less the credit it receives; `null` without `title:read`",
             "example": 40000
           },
           "paid": {
