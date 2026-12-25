@@ -46,6 +46,11 @@ export function isSamePlaces(one: Places, other: Places): boolean {
   });
 }
 
+export function isSameCards(one: Cards, other: Cards): boolean {
+  if (one.length !== other.length) return false;
+  return one.every((card, index) => card === other[index] || JSON.stringify(card) === JSON.stringify(other[index]));
+}
+
 function settle(start: Places, gesture: Gesture, target: Place): Gesture {
   return { ...gesture, target, places: closeEmptyRows(arrange(start, gesture.id, target)) };
 }

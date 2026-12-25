@@ -45,8 +45,8 @@ const at = (x: number, y: number, change: Pointer = {}) => ({
 let hasColumns = true;
 let scrolled = 0;
 
-async function edit() {
-  const fake = fakeDashboard(CARDS());
+async function edit(cards = CARDS()) {
+  const fake = fakeDashboard(cards);
   renderInCompany(<DashboardPage />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Editar" }));
@@ -68,6 +68,7 @@ beforeEach(() => {
     });
   });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.tagName === "ASIDE") return new DOMRect(COLUMN * 12, 0, 300, 800);
     const [col, row] = this instanceof HTMLElement ? cells(this) : [];
     if (!col || !row) return new DOMRect(0, -scrolled, COLUMN * 12 - GAP, 1000);
     const [[x, w], [y, h]] = [col, row].map((part) => part.split(" / span ").map(Number));
@@ -249,8 +250,8 @@ describe("dragging on the grid", () => {
   describe("from the gallery", () => {
     const OUTSIDE = COLUMN * 12 + 100;
 
-    async function openGallery() {
-      const { fake, user } = await edit();
+    async function openGallery(cards = CARDS()) {
+      const { fake, user } = await edit(cards);
       await user.click(button("Adicionar"));
       return { fake, user, item: await screen.findByRole("button", { name: /^A pagar em aberto/ }) };
     }
@@ -304,6 +305,28 @@ describe("dragging on the grid", () => {
       fireEvent.pointerDown(item.querySelector("[data-card-handle]")!, at(OUTSIDE, 20, touch));
       fireEvent.pointerMove(grid(), at(430, 30, touch));
       expect(landing()).not.toBeNull();
+    });
+
+    it("counts as a click when the pointer slips and ends over the list", async () => {
+      const { user, item } = await openGallery();
+      fireEvent.pointerDown(item, at(OUTSIDE, 20));
+      fireEvent.pointerMove(item, at(OUTSIDE + 9, 26));
+      fireEvent.pointerUp(item, at(OUTSIDE + 9, 26, { buttons: 0 }));
+      fireEvent.click(item);
+      expect(screen.getByRole("region", { name: "A pagar em aberto" })).toBeInTheDocument();
+      await user.click(button("Desfazer"));
+      expect(button("Salvar")).toBeDisabled();
+    });
+
+    it("carries nothing when the dashboard is full", async () => {
+      const { item } = await openGallery([
+        aCard(1, { title: "Saldo" }),
+        ...Array.from({ length: 23 }, (_, index) => aCard(index + 2)),
+      ]);
+      fireEvent.pointerDown(item, at(OUTSIDE, 20));
+      fireEvent.pointerMove(grid(), at(430, 30));
+      expect(landing()).toBeNull();
+      expect(screen.queryByRole("region", { name: "A pagar em aberto" })).not.toBeInTheDocument();
     });
 
     it("opens the panel at the product when the element needs one", async () => {

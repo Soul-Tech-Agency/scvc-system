@@ -150,6 +150,80 @@ describe("the gallery of Editar", () => {
     expect(button("Salvar")).toBeDisabled();
   });
 
+  it("says the place again only when it changes, never while the title is typed", async () => {
+    const { user } = await openGallery();
+    await user.click(await screen.findByRole("button", { name: /^Estoque/ }));
+    const status = screen.getByText("Estoque, coluna 5, linha 1, 4 por 2");
+    const said = vi.fn();
+    const watch = new MutationObserver(said);
+    watch.observe(status, { childList: true, characterData: true, subtree: true });
+    await user.type(screen.getByRole("textbox", { name: "Título" }), " novo");
+    expect(card("Estoque novo")).toBeInTheDocument();
+    expect(said).not.toHaveBeenCalled();
+    await choose(user, "Milho");
+    expect(status).toHaveTextContent("Estoque, coluna 5, linha 1, 4 por 3");
+    watch.disconnect();
+  });
+
+  it("counts nothing as changed when what was added is removed, or a title is typed back", async () => {
+    const { user } = await openGallery();
+    await user.click(await screen.findByRole("button", { name: /^Estoque/ }));
+    expect(button("Salvar")).toBeEnabled();
+    await user.click(await screen.findByRole("button", { name: "Remover" }));
+    expect(button("Salvar")).toBeDisabled();
+    await user.click(button("Ações do card Saldo"));
+    await user.click(await screen.findByRole("button", { name: "Detalhes do número" }));
+    const title = await screen.findByRole("textbox", { name: "Título" });
+    await user.type(title, "s");
+    expect(button("Salvar")).toBeEnabled();
+    await user.type(title, "{Backspace}");
+    expect(button("Salvar")).toBeDisabled();
+    await user.click(button("Cancelar"));
+    expect(await screen.findByRole("button", { name: "Editar" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["Esc", "Fechar"])("closes the panel with %s, back to the list or to the card it came from", async (way) => {
+    const { user } = await openGallery();
+    const close = () => (way === "Esc" ? user.keyboard("{Escape}") : user.click(button("Fechar")));
+    await user.click(await screen.findByRole("button", { name: /^Estoque/ }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus());
+    await close();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Buscar número" })).toHaveFocus());
+    await close();
+    await waitFor(() => expect(button("Adicionar")).toHaveFocus());
+
+    await user.click(button("Ações do card Saldo"));
+    await user.click(await screen.findByRole("button", { name: "Detalhes do número" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveFocus());
+    await close();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    await waitFor(() => expect(button("Mover: Saldo")).toHaveFocus());
+  });
+
+  it("says under Formato what the server refuses", async () => {
+    const { fake, user } = await openGallery();
+    const refusal = "Este formato só serve para contas sem unidade.";
+    fake.fail("preview", { status: 422, code: "invalid", message: refusal, field: "card/format" });
+    await user.click(button("Ações do card Saldo"));
+    await user.click(await screen.findByRole("button", { name: "Detalhes do número" }));
+    await user.click(await screen.findByRole("combobox", { name: "Formato" }));
+    await user.click(await screen.findByRole("option", { name: "Porcentagem" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Formato" })).toHaveAccessibleDescription(expect.stringContaining(refusal)));
+    expect(screen.queryByRole("button", { name: "Tentar de novo: Saldo" })).not.toBeInTheDocument();
+  });
+
+  it("offers no element while the edit is being saved", async () => {
+    const { fake, user } = await openGallery();
+    const item = await screen.findByRole("button", { name: /^A receber em aberto/ });
+    await user.click(item);
+    const release = fake.hold("save");
+    await user.click(button("Salvar"));
+    expect(item).toBeDisabled();
+    release();
+    await screen.findByRole("button", { name: "Editar" });
+  });
+
   it("closes with Esc and gives the focus back", async () => {
     const { user } = await openGallery();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Buscar número" })).toHaveFocus());

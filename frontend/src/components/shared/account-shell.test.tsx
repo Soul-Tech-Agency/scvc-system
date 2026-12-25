@@ -235,7 +235,7 @@ describe("AccountShell", () => {
     server.use(
       http.delete("/auth/sessions/current", ({ response }) => {
         ended();
-        return response(204).empty();
+        return response(404).json(errorBody("not_found", "A sessão não está mais ativa."));
       }),
     );
     setActiveCompanyId("c1");

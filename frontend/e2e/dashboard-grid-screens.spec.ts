@@ -657,23 +657,33 @@ test.describe("the gallery of Editar (G5)", () => {
     });
   }
 
-  test("keeps the list and the panel usable with the text at 200%", async ({ page }, info) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await edit(page);
-    const gallery = await openGallery(page);
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = "200%";
+  for (const width of [1024, 1440]) {
+    test(`leaves room for the grid with the text at 200% at ${width} px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await edit(page);
+      const gallery = await openGallery(page);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      const expectRoom = async (name: string) => {
+        const aside = page.getByRole("complementary", { name });
+        expect(await aside.evaluate((element) => element.scrollWidth > element.clientWidth + 1)).toBe(false);
+        await expect(async () => {
+          const [list, grid] = [(await aside.boundingBox())!, (await page.locator("[data-grid]").boundingBox())!];
+          const room = await aside.evaluate((element) => element.parentElement!.clientWidth);
+          expect(grid.width, "the grid keeps most of the width").toBeGreaterThan(room * 0.55);
+          expect(list.x >= grid.x + grid.width - 1 || grid.y >= list.y + list.height - 1, "side by side or stacked").toBe(true);
+        }).toPass({ timeout: 5000 });
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      };
+      await expectRoom("Adicionar");
+      await page.screenshot({ path: info.outputPath(`${width}-text-200-gallery.png`) });
+      await gallery.getByRole("button", { name: /^Estoque/ }).click();
+      await expect(page.getByRole("combobox", { name: "Produto" })).toBeFocused();
+      await expectRoom("Detalhes do número");
+      await page.screenshot({ path: info.outputPath(`${width}-text-200-panel.png`) });
     });
-    const isCut = (name: string) =>
-      page.getByRole("complementary", { name }).evaluate((aside) => aside.scrollWidth > aside.clientWidth + 1);
-    expect(await isCut("Adicionar")).toBe(false);
-    await page.screenshot({ path: info.outputPath("text-200-gallery.png") });
-    await gallery.getByRole("button", { name: /^Estoque/ }).click();
-    await expect(page.getByRole("combobox", { name: "Produto" })).toBeFocused();
-    expect(await isCut("Detalhes do número")).toBe(false);
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: info.outputPath("text-200-panel.png") });
-  });
+  }
 });
 
 test.describe("the notices above the grid", () => {

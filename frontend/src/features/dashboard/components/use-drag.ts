@@ -23,6 +23,7 @@ type Moving = { id: string; mode: DragMode; card?: LayoutCard };
 type Drag = Moving & {
   pointerId: number;
   area: HTMLElement;
+  list: Element | null;
   grid: HTMLElement;
   start: Place;
   origin: Position;
@@ -42,6 +43,12 @@ function measure(grid: HTMLElement): GridMeasures | null {
 
 function sectionOf(grid: HTMLElement, id: string | undefined): HTMLElement | undefined {
   return [...grid.querySelectorAll<HTMLElement>("section[data-card-id]")].find(({ dataset }) => dataset.cardId === id);
+}
+
+function isStarting({ list, point, origin }: Drag): boolean {
+  if (!list) return Math.hypot(point.x - origin.x, point.y - origin.y) >= THRESHOLD;
+  const { left, right, top, bottom } = list.getBoundingClientRect();
+  return point.x < left || point.x > right || point.y < top || point.y > bottom;
 }
 
 function isOver({ grid, point }: Drag): boolean {
@@ -194,7 +201,8 @@ export function useDrag({
       if (!fresh) return;
       const { card, size } = fresh;
       const start = { x: 0, y: 0, ...size };
-      const drag = { id: card.id, card, mode, pointerId, area, grid, start, origin: point, point };
+      const list = target.closest("aside");
+      const drag = { id: card.id, card, mode, pointerId, area, list, grid, start, origin: point, point };
       current.current = { ...drag, grab: NEW_CARD_GRAB, started: false, sent: "" };
       return;
     }
@@ -205,7 +213,7 @@ export function useDrag({
     if (!id || !section || !start || !measure(grid)) return;
     const { left, top, right, bottom } = section.getBoundingClientRect();
     const grab = mode === "move" ? { x: x - left, y: y - top } : { x: x - right, y: y - bottom };
-    current.current = { id, mode, pointerId, area, grid, start, origin: point, point, grab, started: false, sent: "" };
+    current.current = { id, mode, pointerId, area, list: null, grid, start, origin: point, point, grab, started: false, sent: "" };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -217,7 +225,7 @@ export function useDrag({
     }
     drag.point = { x: event.clientX, y: event.clientY };
     if (!drag.started) {
-      if (Math.hypot(drag.point.x - drag.origin.x, drag.point.y - drag.origin.y) < THRESHOLD) return;
+      if (!isStarting(drag)) return;
       drag.started = true;
       drag.area.setPointerCapture(drag.pointerId);
       onTake(drag.id, drag.card);
