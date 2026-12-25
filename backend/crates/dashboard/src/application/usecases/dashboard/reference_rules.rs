@@ -87,14 +87,14 @@ pub fn check_one(
         Err(Unusable::TooDeep) => {
             let title = title(id);
             format!(
-                "Com esta mudança, a conta do card {title} tem parênteses ou funções demais. Simplifique uma das contas."
+                "Com esta mudança, a fórmula do card {title} tem parênteses ou funções demais. Simplifique uma das fórmulas."
             )
         }
         Err(Unusable::TooManyNumbers) if is_edited => return Err(too_many_numbers(field.formula)),
         Err(Unusable::TooManyNumbers) => {
             let title = title(id);
             format!(
-                "Com esta mudança, a conta do card {title} passa de 12 números. Use menos números em uma das contas."
+                "Com esta mudança, a fórmula do card {title} passa de 12 números. Use menos números neste card ou no card {title}."
             )
         }
         Err(Unusable::SeveralValues(used)) if !is_edited => format!(
@@ -107,12 +107,12 @@ pub fn check_one(
             title(used)
         ),
         Err(Unusable::Circle(used)) if !is_edited => format!(
-            "Com esta mudança, a conta do card {} ficaria dando voltas com {}.",
+            "Com esta mudança, o card {} usaria {}. Um não pode depender do outro.",
             title(id),
             title(used)
         ),
         Err(Unusable::Circle(used)) => format!(
-            "Este card já depende de {}. A conta ficaria dando voltas.",
+            "Este card já usa {}. Um não pode depender do outro.",
             title(used)
         ),
     };
@@ -145,11 +145,9 @@ mod tests {
                 .to_string()
         };
 
-        assert!(refusal(true).contains("Este card já depende de Metade."));
-        assert!(
-            refusal(false).contains(
-                "Com esta mudança, a conta do card Caixa ficaria dando voltas com Metade."
-            )
-        );
+        assert!(refusal(true).contains("Este card já usa Metade."));
+        assert!(refusal(false).contains(
+            "Com esta mudança, o card Caixa usaria Metade. Um não pode depender do outro."
+        ));
     }
 }

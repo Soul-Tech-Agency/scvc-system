@@ -237,7 +237,7 @@ impl Formula {
         if !operator.takes(args.len()) {
             return Err(invalid(
                 field,
-                "A conta tem uma operação com a quantidade errada de números.",
+                "Uma operação da fórmula tem números a mais ou a menos.",
             ));
         }
         Ok(Self::Operation { operator, args })
@@ -516,13 +516,13 @@ fn folded(
 }
 
 pub fn too_many_numbers(field: &'static str) -> DomainError {
-    invalid(field, "A conta tem números demais.")
+    invalid(field, "A fórmula tem números demais. O máximo é 12.")
 }
 
 pub fn too_deep(field: &'static str) -> DomainError {
     invalid(
         field,
-        "A conta tem parênteses ou funções demais, uns dentro dos outros. Simplifique a conta para salvar.",
+        "A fórmula tem parênteses ou funções demais, uns dentro dos outros. Simplifique a fórmula para salvar.",
     )
 }
 

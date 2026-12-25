@@ -2245,7 +2245,7 @@ async fn a_function_out_of_the_rules_is_refused_by_the_save_and_the_preview(pool
         deep = function("abs", &[deep]);
     }
     let untyped = world.stock(world.corn, json!({}));
-    let count = "função com a quantidade errada";
+    let count = "Uma função da fórmula tem números a mais ou a menos.";
 
     for (formula, message) in [
         (
@@ -2264,7 +2264,7 @@ async fn a_function_out_of_the_rules_is_refused_by_the_save_and_the_preview(pool
         ),
         (
             function("median", &[one.clone(), one.clone()]),
-            "ler a conta",
+            "ler a fórmula",
         ),
         (deep, "funções demais"),
         (
@@ -2399,8 +2399,7 @@ async fn a_card_that_uses_another_is_saved_and_follows_it(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_circle_is_refused_in_one_save_in_two_and_from_two_tabs(pool: PgPool) {
     let api = api(&pool).await;
-    let circle =
-        |title: &str| format!("Este card já depende de {title}. A conta ficaria dando voltas.");
+    let circle = |title: &str| format!("Este card já usa {title}. Um não pode depender do outro.");
     let mut itself = titled("Sozinho", balance());
     itself["formula"] = half(&itself);
     refused(
@@ -2448,7 +2447,7 @@ async fn a_change_that_breaks_a_card_that_uses_it_is_refused_by_its_name(pool: P
     refused(
         &api.put(1, &with(numbers(7))).await,
         "cards/1/formula",
-        "Com esta mudança, a conta do card Soma passa de 12 números. Use menos números em uma das contas.",
+        "Com esta mudança, a fórmula do card Soma passa de 12 números. Use menos números neste card ou no card Soma.",
     );
     let deep = (0..23).fold(json!({ "const": "1" }), |inner, _| {
         function("abs", &[inner])
@@ -2456,7 +2455,7 @@ async fn a_change_that_breaks_a_card_that_uses_it_is_refused_by_its_name(pool: P
     refused(
         &api.put(1, &with(deep)).await,
         "cards/1/formula",
-        "Com esta mudança, a conta do card Soma tem parênteses ou funções demais. Simplifique uma das contas.",
+        "Com esta mudança, a fórmula do card Soma tem parênteses ou funções demais. Simplifique uma das fórmulas.",
     );
     let lines = api
         .world
@@ -2489,7 +2488,7 @@ async fn a_change_that_breaks_a_card_that_uses_it_is_refused_by_its_name(pool: P
     refused(
         &api.put(1, &[seven, own]).await,
         "cards/1/formula",
-        "A conta tem números demais.",
+        "A fórmula tem números demais. O máximo é 12.",
     );
     assert_eq!(api.stored().await, json!(with(balance())));
 }
@@ -2643,7 +2642,7 @@ async fn a_preview_uses_the_unsaved_cards_over_the_stored_ones(pool: PgPool) {
     refused(
         &api.preview(json!({ "card": circle, "uses": [user] })).await,
         "card/formula",
-        "Este card já depende de Metade. A conta ficaria dando voltas.",
+        "Este card já usa Metade. Um não pode depender do outro.",
     );
     let untyped = api.world.stock(api.world.corn, json!({}));
     changed["formula"] = op("add", &[balance(), untyped]);
@@ -3304,7 +3303,7 @@ async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
         &api.chart(json!({ "card_id": cards[0]["id"], "uses": [known()] }))
             .await,
         "uses",
-        "Informe no máximo 23 cards usados, só com um card novo.",
+        "Esta fórmula usa cards demais. Use no máximo 23.",
     );
 }
 

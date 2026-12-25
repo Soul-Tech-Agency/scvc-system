@@ -59,7 +59,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: invalid, message: "A conta tem números demais.", field: cards/3/formula } }
+              example: { error: { code: invalid, message: "A fórmula tem números demais. O máximo é 12.", field: cards/3/formula } }
     delete:
       operationId: dashboard_reset
       tags: [dashboard]

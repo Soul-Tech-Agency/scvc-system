@@ -55,6 +55,7 @@ import {
 } from "@/lib/company-required";
 import { purgeExpiredDrafts } from "@/lib/drafts";
 import { isUnauthenticated } from "@/lib/query-client";
+import { leavePage } from "@/lib/leaving";
 import { isActiveHref } from "@/lib/navigation";
 import { hasAnyPermission } from "@/lib/permissions";
 import {
@@ -259,7 +260,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
       email={me.data.email}
       phone={me.data.phone}
       showExports={showExports}
-      onSignOut={() => logout.mutate()}
+      onSignOut={() => leavePage(() => logout.mutate())}
     />
   );
 
