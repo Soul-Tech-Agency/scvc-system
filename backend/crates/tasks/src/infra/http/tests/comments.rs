@@ -90,13 +90,12 @@ async fn ac23_ac24_a_responsible_comments_and_only_he_corrects_it_and_the_audit_
             Some(json!({ "text": "Outra", "seen_text": "Entrega na quinta" })),
         )
         .await;
+    let correction = json!({ "text": "Entrega na quarta", "seen_text": "Entrega na\nterça" });
     let (corrected, edited) = api
-        .call(
-            joao,
-            Method::PATCH,
-            &comment,
-            Some(json!({ "text": "Entrega na quarta", "seen_text": "Entrega na\nterça" })),
-        )
+        .call(joao, Method::PATCH, &comment, Some(correction.clone()))
+        .await;
+    let (sent_again, answered_again) = api
+        .call(joao, Method::PATCH, &comment, Some(correction))
         .await;
     let (by_owner, _) = api
         .owner(Method::PATCH, &comment, Some(json!({ "text": "Do dono" })))
@@ -112,6 +111,8 @@ async fn ac23_ac24_a_responsible_comments_and_only_he_corrects_it_and_the_audit_
     assert_eq!(unchanged["data"], written);
     assert_eq!(stale, StatusCode::CONFLICT);
     assert_eq!(corrected, StatusCode::OK, "{edited}");
+    assert_eq!(sent_again, StatusCode::OK);
+    assert_eq!(answered_again, edited);
     assert!(edited["data"]["edited_at"].is_string());
     assert_eq!(edited["data"]["at"], written["at"]);
     assert_eq!(by_owner, StatusCode::FORBIDDEN);
@@ -174,6 +175,11 @@ async fn who_may_read_the_timeline_comment_and_correct(pool: PgPool) {
             [yes, yes, no, no],
         ),
         (
+            "someone who only updates tasks",
+            As::Member(api.ana, &["task:update"]),
+            [no, yes, made, no],
+        ),
+        (
             "requester who cannot open the task",
             As::Member(api.ana, NOBODY),
             [no; 4],
@@ -207,6 +213,11 @@ async fn who_may_read_the_timeline_comment_and_correct(pool: PgPool) {
             "integration key that reads tasks",
             As::Key(&["task:read", "task:update"]),
             [yes, yes, no, no],
+        ),
+        (
+            "integration key that only updates tasks",
+            As::Key(&["task:update"]),
+            [no; 4],
         ),
         ("integration key without it", As::Key(NOBODY), [no; 4]),
         ("owner of another company", As::Stranger, [gone; 4]),
@@ -458,7 +469,10 @@ async fn ac28_a_task_from_before_the_history_shows_only_what_is_known(pool: PgPo
     api.status(As::Owner, &task, json!({ "status": "to_do" }))
         .await;
     let reopened = api.timeline(As::Owner, &task).await;
+    let reopened_in_pages = api.pages(&task, 1).await;
     api.status(As::Owner, &task, json!({ "status": "done" }))
+        .await;
+    api.status(As::Owner, &task, json!({ "status": "to_do" }))
         .await;
     let again = api.timeline(As::Owner, &task).await;
 
@@ -473,8 +487,54 @@ async fn ac28_a_task_from_before_the_history_shows_only_what_is_known(pool: PgPo
         kinds(&Value::from(with_comment)),
         ["comment", "concluded", "created"]
     );
-    assert_eq!(kinds(&reopened), ["status", "comment", "created"]);
-    assert_eq!(kinds(&again), ["status", "status", "comment", "created"]);
+    assert_eq!(
+        kinds(&reopened),
+        ["status", "comment", "concluded", "created"]
+    );
+    assert_eq!(reopened[2], old[0]);
+    assert_eq!(Value::from(reopened_in_pages), reopened);
+    assert_eq!(
+        kinds(&again),
+        [
+            "status",
+            "status",
+            "status",
+            "comment",
+            "concluded",
+            "created"
+        ]
+    );
+    assert_eq!(again[4], old[0]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_old_conclusion_of_today_stays_before_the_reopening_and_a_new_one_is_told_once(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let old = api.task(&area, vec![api.joao], None).await;
+    let recent = api.task(&area, vec![api.joao], None).await;
+    for task in [&old, &recent] {
+        api.status(As::Owner, task, json!({ "status": "done" }))
+            .await;
+    }
+    sqlx::query("DELETE FROM tasks.task_events WHERE task_id = $1 AND to_status = 'done'")
+        .bind(Uuid::parse_str(old["id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    for task in [&old, &recent] {
+        api.status(As::Owner, task, json!({ "status": "to_do" }))
+            .await;
+    }
+
+    let shown = api.timeline(As::Owner, &old).await;
+    let told = api.timeline(As::Owner, &recent).await;
+
+    assert_eq!(kinds(&shown), ["status", "concluded", "created"]);
+    assert_eq!(shown[1]["concluded_on"], json!(day(0)));
+    assert_eq!(kinds(&told), ["status", "status", "created"]);
 }
 
 #[sqlx::test(migrations = false)]

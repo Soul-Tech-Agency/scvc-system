@@ -14,8 +14,9 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::timeline_kind::TimelineKind;
 
 /// One branch per source, each one with the task, the cursor, the order and the limit, so a page
-/// never reads more than a page of each (ADR 0054 D6). `IS NOT DISTINCT FROM 'done'` keeps the
-/// task's primary key: with `=` the planner may read every concluded task of the company.
+/// never reads more than a page of each (ADR 0054 D6). An event from `done` to `done` is a
+/// conclusion older than the events. No condition on the task's status: with one, the planner may
+/// read every concluded task of the company instead of the task's primary key.
 pub(super) const PAGE: &str = r#"
 SELECT * FROM (
   (SELECT 'comment' COLLATE "C" AS kind, c.created_at AS at, c.id, c.author_id AS person,
@@ -34,7 +35,7 @@ SELECT * FROM (
           NULL, NULL, NULL,
           e.from_status, e.to_status
    FROM tasks.task_events e
-   WHERE e.company_id = $1 AND e.task_id = $2 AND e.from_status IS NOT NULL
+   WHERE e.company_id = $1 AND e.task_id = $2 AND e.from_status <> e.to_status
      AND e.changed_at <= COALESCE($3::timestamptz, 'infinity'::timestamptz)
      AND ($3::timestamptz IS NULL
           OR (e.changed_at, 'status' COLLATE "C", e.id) < ($3, $4::text, $5::uuid))
@@ -69,18 +70,24 @@ SELECT * FROM (
           OR (first.at, 'created' COLLATE "C", t.id) < ($3, $4::text, $5::uuid)))
   UNION ALL
   (SELECT 'concluded' COLLATE "C", old.at, t.id, NULL,
-          false, NULL, NULL, NULL, t.concluded_on,
+          false, NULL, NULL, NULL, (old.at AT TIME ZONE 'America/Sao_Paulo')::date,
           NULL, NULL, NULL,
           NULL, NULL
    FROM tasks.tasks t
+   LEFT JOIN LATERAL (
+     SELECT e.from_status, e.changed_at FROM tasks.task_events e
+     WHERE e.company_id = $1 AND e.task_id = $2 AND e.to_status = 'done'
+     ORDER BY e.changed_at, e.id LIMIT 1
+   ) event ON true
    CROSS JOIN LATERAL (
-     SELECT ((t.concluded_on + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
-            - interval '1 microsecond' AS at
+     SELECT CASE
+       WHEN event.from_status = 'done' THEN event.changed_at
+       WHEN event.changed_at IS NULL THEN
+         ((t.concluded_on + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+         - interval '1 microsecond'
+     END AS at
    ) old
-   WHERE t.company_id = $1 AND t.id = $2 AND t.status IS NOT DISTINCT FROM 'done'
-     AND NOT EXISTS (
-       SELECT 1 FROM tasks.task_events e
-       WHERE e.company_id = $1 AND e.task_id = $2 AND e.to_status = 'done')
+   WHERE t.company_id = $1 AND t.id = $2 AND old.at IS NOT NULL
      AND ($3::timestamptz IS NULL
           OR (old.at, 'concluded' COLLATE "C", t.id) < ($3, $4::text, $5::uuid)))
 ) entries

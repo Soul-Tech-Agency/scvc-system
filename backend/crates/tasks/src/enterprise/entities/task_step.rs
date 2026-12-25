@@ -101,9 +101,12 @@ impl TaskStep {
         }
     }
 
-    pub fn rename(&mut self, text: &str) -> Result<(), DomainError> {
-        self.text = STEP_TEXT.required(text)?;
-        Ok(())
+    /// Whether the text changed.
+    pub fn rename(&mut self, text: &str) -> Result<bool, DomainError> {
+        let text = STEP_TEXT.required(text)?;
+        let changed = text != self.text;
+        self.text = text;
+        Ok(changed)
     }
 
     /// Ticking a step already done keeps who did it first.

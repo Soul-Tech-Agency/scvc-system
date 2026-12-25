@@ -267,11 +267,16 @@ async fn take_number(conn: &mut PgConnection, company_id: Uuid) -> Result<i64, R
     Ok(number)
 }
 
+/// An event from `done` to `done` is a conclusion older than the events: it is skipped when an
+/// event already tells a conclusion of the task, whose row this transaction has locked.
 async fn insert_event(conn: &mut PgConnection, event: &TaskEvent) -> Result<(), RepositoryError> {
     sqlx::query(
         "INSERT INTO tasks.task_events
            (id, company_id, task_id, from_status, to_status, changed_by, changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         SELECT $1, $2, $3, $4, $5, $6, $7
+         WHERE $4::text IS DISTINCT FROM $5::text OR NOT EXISTS (
+           SELECT 1 FROM tasks.task_events
+           WHERE company_id = $2 AND task_id = $3 AND to_status = 'done')",
     )
     .bind(event.id)
     .bind(event.company_id)

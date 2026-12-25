@@ -57,10 +57,10 @@ impl UpdateTaskStepUseCase {
         let (mut step, place) = found(steps, request.step_id)?;
         let before = step_state(&step, place);
         if let Some(text) = &request.text {
-            if request.seen_text.is_some_and(|seen| seen != step.text()) {
+            let stale = request.seen_text.is_some_and(|seen| seen != step.text());
+            if step.rename(text)? && stale {
                 return Err(RepositoryError::Conflict("task_steps".to_string()).into());
             }
-            step.rename(text)?;
         }
         if let Some(done) = request.done {
             step.mark(done, access.user_id);
@@ -271,7 +271,10 @@ mod tests {
             ));
         }
         assert!(case.world.store.actions().is_empty());
-        case.update(&owner, rename("Medir")).await.unwrap();
+        for seen in ["Medir", "Medir"] {
+            case.update(&owner, rename(seen)).await.unwrap();
+        }
+        assert_eq!(case.world.store.actions().len(), 1);
         assert_eq!(
             case.update(&owner, up(3, second)).await.unwrap(),
             ["Medir o vão", "Comprar", "Cotar"]
