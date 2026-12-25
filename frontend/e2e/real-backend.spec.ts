@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { randomCpf, randomMobile } from "./support/documents";
-import { codeFor, codesSent, hasNewCode } from "./support/real-backend";
+import { codeFor, codesSent, hasNewCode, waitForAuthLimit } from "./support/real-backend";
 
 const LOG = process.env.E2E_BACKEND_LOG;
 
@@ -15,6 +15,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   page,
 }) => {
   test.setTimeout(240_000);
+  await waitForAuthLimit();
   const suffix = Date.now().toString(36);
   const email = `e2e-${suffix}@example.com`;
   const mobile = randomMobile();
