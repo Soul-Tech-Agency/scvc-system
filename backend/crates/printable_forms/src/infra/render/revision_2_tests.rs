@@ -155,8 +155,8 @@ fn each_ready_made_style_builds_its_reference_tree() {
 async fn each_ready_made_style_prints_every_text_in_its_accent_and_section_look() {
     for preset in StylePreset::ALL {
         let definition = parse_any_definition(&reference(*preset, "definition")).unwrap();
-        let tree = tree(&definition);
-        let pages = page_texts(document_job(&tree, "Nº 0001", true)).unwrap();
+        let document = tree(&definition);
+        let pages = page_texts(document_job(&document, "Nº 0001", true)).unwrap();
         assert_eq!(pages.len(), 2, "{preset:?}");
         for text in ["CLÁUSULA PRIMEIRA", "Grão limpo e seco.", "Página 1 de 2"] {
             assert!(pages[0].contains(text), "{preset:?} {text}\n{}", pages[0]);
@@ -165,12 +165,18 @@ async fn each_ready_made_style_prints_every_text_in_its_accent_and_section_look(
             assert!(pages[1].contains(text), "{preset:?} {text}\n{}", pages[1]);
         }
 
-        let svg = rendered(&tree).await.svg_pages.concat();
         let accent = preset.style().accent.hex().to_lowercase();
-        assert!(svg.contains(&format!("fill=\"{accent}\"")), "{preset:?}");
-        if preset.style().section != SectionLook::Plain {
-            assert!(svg.contains(&format!("stroke=\"{accent}\"")), "{preset:?}");
-        }
+        let drawn = rendered(&document).await.svg_pages.concat();
+        assert!(drawn.contains(&format!("fill=\"{accent}\"")), "{preset:?}");
+        let mut plain = definition.clone();
+        plain.design.as_mut().unwrap().style.section = SectionLook::Plain;
+        let plain = rendered(&tree(&plain)).await;
+        let plain = plain.svg_pages.concat();
+        assert_eq!(
+            drawn.matches(&accent).count() > plain.matches(&accent).count(),
+            preset.style().section != SectionLook::Plain,
+            "{preset:?}"
+        );
     }
 }
 
@@ -193,6 +199,25 @@ async fn a_converted_document_keeps_the_page_of_every_block() {
         assert_eq!(first.page_count, designed.page_count, "{case}");
         assert_eq!(first.metadata, designed.metadata, "{case}");
     }
+}
+
+#[test]
+fn a_converted_justified_text_keeps_its_lines_without_hyphenation() {
+    let definition = DocumentDefinition {
+        body: vec![BodyBlock::Paragraph {
+            align: Align::Justify,
+            content: vec![text(
+                &"responsabilidade comercialização international information ".repeat(20),
+            )],
+        }],
+        ..DocumentDefinition::empty()
+    };
+    let lines = |definition: &DocumentDefinition| {
+        page_texts(document_job(&tree(definition), "Nº 0001", false)).unwrap()
+    };
+    let first = lines(&definition);
+    assert!(!first.concat().contains('-'), "{}", first[0]);
+    assert_eq!(lines(&definition.into_designed()), first);
 }
 
 #[tokio::test]
