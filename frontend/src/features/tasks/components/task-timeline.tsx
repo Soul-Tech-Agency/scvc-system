@@ -44,6 +44,10 @@ export const TIMELINE_TEXTS = {
   see: "Ver",
 };
 
+export function currentTextOf(text: string): string {
+  return `Texto atual: ${text}`;
+}
+
 const COMMENT_ERRORS = { codes: REGISTER_KEY_ERRORS };
 
 type Save = (change: CommentChange) => Promise<void>;
@@ -308,6 +312,11 @@ export function TaskTimeline({
                 setEditing(null);
               }}
             >
+              {conflicted ? (
+                <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                  {currentTextOf(shown(editing))}
+                </p>
+              ) : null}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setEditing(null)} className="max-sm:h-11">
                   {CANCEL_LABEL}

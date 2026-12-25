@@ -183,7 +183,7 @@ describe("TaskTimeline", () => {
     state.refuse = (method) => (method === "PATCH" ? conflict() : null);
     await userEvent.click(dialog.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(state.sent).toHaveLength(1));
-    await waitFor(() => expect(screen.getByText("Quinta")).toBeInTheDocument());
+    expect(await dialog.findByText("Texto atual: Quinta")).toBeInTheDocument();
     expect(field).toHaveValue("Quarta");
 
     state.refuse = null;

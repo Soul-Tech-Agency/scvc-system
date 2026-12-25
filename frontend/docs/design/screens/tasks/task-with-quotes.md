@@ -71,6 +71,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Não foi possível saber quantos passos faltam. · Tentar de novo | Concluir | A leitura dos passos falhou; não impede |
 | Passo {n} de {total} | Passos | Só para o leitor de tela, depois de mover um passo |
 | Nome atual: {nome} | Renomear o passo | O passo mudou enquanto o diálogo estava aberto (409); o nome digitado fica |
+| Texto atual: {texto} | Editar comentário | O comentário mudou enquanto o diálogo estava aberto (409); o texto digitado fica |
 | O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
 | Verificando se esta tarefa tem pedido de compra aberto… | Concluir e Cancelar | Enquanto lê os pedidos abertos |
 | Não foi possível saber se esta tarefa tem pedido de compra aberto. · Tentar de novo | Concluir e Cancelar | A leitura falhou; não impede. Quem não pode ver os pedidos não vê aviso |
