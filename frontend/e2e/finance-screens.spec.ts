@@ -166,7 +166,7 @@ test.describe("Contas e caixa", () => {
       await expect(page.getByRole("link", { name: "Nova conta" })).toBeVisible();
       await expect(page.locator("[data-slot=sidebar-gap]")).toHaveCSS("width", menu === "open" ? "256px" : "48px");
       const actions = await rightEdges("main a[data-slot=button]");
-      expect(actions).toHaveLength(3);
+      expect(actions).toHaveLength(4);
       expect.soft(Math.max(...actions), `header actions end at ${actions.join(", ")}`).toBeLessThanOrEqual(744);
 
       await page.getByRole("link", { name: "Contas removidas" }).click();

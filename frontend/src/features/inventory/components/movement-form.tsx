@@ -1403,6 +1403,7 @@ function MovementForm() {
         }
         restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={hasPreset}
+        filledByForm={["productCategory", "harvest", "destinationHarvest", "destinationProduct", "usedInHarvest"]}
         submitDisabled={blockers.length > 0}
         submitDescribedBy={blockers.length > 0 ? blockingId : undefined}
       />

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { setActiveCompanyId } from "@/lib/active-company";
+import { endSharedSession, setActiveCompanyId } from "@/lib/active-company";
 
 import { ApiError } from "./api-error";
 import { uploadWithProgress } from "./upload";
@@ -155,6 +155,23 @@ describe("uploadWithProgress", () => {
 
     await expect(sent).rejects.toMatchObject({ name: "AbortError" });
     expect(current().aborted).toBe(true);
+  });
+
+  it.each([
+    ["is stored", (request: FakeRequest) => request.respond(201, {})],
+    ["is refused", (request: FakeRequest) => request.respond(422, {})],
+    ["gets no answer", (request: FakeRequest) => request.onerror?.()],
+    ["takes too long", (request: FakeRequest) => request.ontimeout?.()],
+  ])("tells nothing after Sair when it %s", async (_name, answer) => {
+    const told = vi.fn();
+    void uploadWithProgress("/x", new Blob(["x"])).then(told, told);
+    const request = current();
+
+    endSharedSession();
+    answer(request);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(told).not.toHaveBeenCalled();
   });
 
   it("never sends the device's file name", async () => {
