@@ -43,6 +43,7 @@ import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
@@ -306,7 +307,7 @@ function useTicketAccess() {
 }
 
 function FreightFormBody({ mode }: { mode: Mode }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const valueId = useId();
   const editing = mode.kind === "edit";
@@ -328,6 +329,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
   const canReadFreights = useCan("freight:read");
+  const leavePath = canReadFreights ? OPERATION_PATHS.freights : "/";
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
     ...ticketQueryOptions(current?.ticket_id ?? ""),
@@ -446,11 +448,11 @@ function FreightFormBody({ mode }: { mode: Mode }) {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.freights);
+      router.push(leavePath);
       return;
     }
     const back = mode.kind === "create" && mode.fromTicket && valid.ticket ? ticketPath(valid.ticket) : null;
-    router.push(back ?? OPERATION_PATHS.freights);
+    router.push(back ?? leavePath);
   };
 
   const paymentBlock = companyPays ? (
@@ -757,7 +759,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
         <FormActions
           submitLabel={editing ? "Salvar" : FREIGHT_FORM_TEXTS.submit}
           pendingLabel={editing ? "Salvando…" : "Registrando…"}
-          onCancel={() => router.push(OPERATION_PATHS.freights)}
+          onCancel={() => router.push(leavePath)}
           submitDisabled={blockers.length > 0}
         />
         {editing && current?.company_pays && !paymentLocked ? (
@@ -887,6 +889,7 @@ function FreightEdit({ id }: { id: string }) {
 }
 
 function FreightCreate() {
+  const canReadFreights = useCan("freight:read");
   const [url] = useQueryStates({ ticket: parseAsString });
   const access = useTicketAccess();
   const prefill = useQuery({
@@ -899,7 +902,12 @@ function FreightCreate() {
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={FREIGHT_FORM_TEXTS.newTitle}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={FREIGHT_FORM_TEXTS.newTitle} />}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={canReadFreights ? TRAIL : [{ label: FREIGHT_FORM_TEXTS.list }]}
+            current={FREIGHT_FORM_TEXTS.newTitle}
+          />
+        }
       />
       {loading ? (
         <div className="flex flex-col gap-4">

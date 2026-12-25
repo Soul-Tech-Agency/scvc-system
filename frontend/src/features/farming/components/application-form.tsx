@@ -814,6 +814,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
   const productNames = useRef(new Map<string, string>());
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   const canReadApplications = useCan("field_application:read");
+  const leavePath = canReadApplications ? FARMING_PATHS.applications : "/";
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadProducts = useCan("product:read");
@@ -905,11 +906,11 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
     outcome.saved(alreadySaved, APPLICATION_FORM_TEXTS.done);
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(FARMING_PATHS.applications);
+      router.push(leavePath);
       return;
     }
     if (!context.another && !repeatAnother) {
-      router.push(applicationPath(id));
+      router.push(canReadApplications ? applicationPath(id) : leavePath);
       return;
     }
     cleared.current = APPLICATION_FORM_TEXTS.anotherAnnouncement.replace(
@@ -1201,7 +1202,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
         submitLabel={APPLICATION_FORM_TEXTS.submit}
         pendingLabel={APPLICATION_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(FARMING_PATHS.applications)}
+        onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         another={{
           label: APPLICATION_FORM_TEXTS.another,
@@ -1229,6 +1230,7 @@ function ApplicationFormBody({ preset, presetLoading = false }: { preset: Planti
 }
 
 function ApplicationFormLoader() {
+  const canReadApplications = useCan("field_application:read");
   const [plantio] = useQueryState("plantio", parseAsString);
   const preset = useQuery({
     ...plantingQueryOptions(plantio ?? ""),
@@ -1260,7 +1262,7 @@ function ApplicationFormLoader() {
             trail={[
               {
                 label: APPLICATION_FORM_TEXTS.list,
-                href: FARMING_PATHS.applications,
+                href: canReadApplications ? FARMING_PATHS.applications : undefined,
               },
             ]}
             current={APPLICATION_FORM_TEXTS.title}

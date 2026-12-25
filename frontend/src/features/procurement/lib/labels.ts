@@ -103,6 +103,25 @@ export function lowestAnnouncement(quotes: readonly Quote[]): string | null {
   return `Menor preço: ${joinNames(cheapestQuotes(quotes).map((quote) => quote.store_name))}.`;
 }
 
+export function cheaperText(quotes: readonly Quote[]): string | null {
+  const cheapest = cheapestQuotes(quotes)[0];
+  if (!cheapest) return null;
+  return `Há uma mais barata: ${[cheapest.store_name, cheapest.model, formatMoney(cheapest.total)].filter(Boolean).join(", ")}.`;
+}
+
+export function chosenText(request: Pick<PurchaseRequest, "mark" | "quotes" | "lowest_total">): string | null {
+  const quote = request.quotes?.find((item) => item.id === request.mark?.quote_id);
+  if (!quote) return null;
+  const more = quote.total - (request.lowest_total ?? quote.total);
+  return [
+    `Escolhida: ${quote.store_name}, ${formatMoney(quote.total)}`,
+    request.mark?.reason ? `Motivo: ${request.mark.reason}` : null,
+    (request.quotes?.length ?? 0) < 2 ? null : more > 0 ? `${formatMoney(more)} a mais que o menor preço.` : "É o menor preço.",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function storeCountText(count: number): string {
   return count === 1 ? "1 loja" : `${count} lojas`;
 }

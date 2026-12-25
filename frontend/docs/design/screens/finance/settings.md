@@ -48,7 +48,6 @@ The page says what each setting does and what saving it will cause, because sett
 |                                                [ Salvar ]        |
 | ---------------------------------------------------------------- |
 | Prazos de pagamento                                (cerealista)  |
-| Servem só para calcular a folga na capacidade de recebimento.    |
 | Contam de segunda a sexta, sem os feriados nacionais.            |
 |                                                                  |
 | Prazo do comprador                                               |
@@ -62,8 +61,9 @@ The page says what each setting does and what saving it will cause, because sett
 | [ 5 ] dias úteis                                                 |
 | Vencimento proposto ao aprovar uma taxa de retirada a cobrar.    |
 |                                                                  |
-| O painel só calcula a folga quando os dois prazos estão          |
-| informados. Os prazos não mudam o vencimento das contas.         |
+| Os prazos do comprador e do produtor só são usados quando você   |
+| pergunta ao assistente quanto grão a companhia ainda pode        |
+| receber. Eles não mudam o vencimento das contas.                 |
 |                                                [ Salvar ]        |
 +------------------------------------------------------------------+
 ```
@@ -113,10 +113,10 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
 | Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `shortfall_charge_term_business_days` (`service-contract-waiver.md`, section 5) |
 
-- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel and the proposed due date of a waiver charge; nothing existing changes.
-- **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
-- **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout's short line is its first half; the helper may wrap).
-- **They change nothing else:** "Os prazos não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
+- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the receiving capacity that the assistant answers and the proposed due date of a waiver charge; nothing existing changes.
+- **Both are needed for the folga:** while either is empty the receiving capacity has no folga (`receiving-capacity.md`).
+- **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout shows its first half; the helper may wrap).
+- **They change nothing else:** "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
 - A value outside 0 to 365 is also refused by the API with 422 `invalid` on the field; the screen's message is the same.
 
 ## Actions

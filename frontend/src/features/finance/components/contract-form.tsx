@@ -1529,6 +1529,7 @@ const prefillParsers = {
 };
 
 function ContractCreate() {
+  const canReadContracts = useCan("contract:read");
   const [url] = useQueryStates(prefillParsers);
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const [prefill] = useState<Prefill>(() => ({
@@ -1542,7 +1543,7 @@ function ContractCreate() {
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={CONTRACT_FORM_TEXTS.newTitle}
-        breadcrumb={<PageBreadcrumb trail={[LIST_STEP]} current={CONTRACT_FORM_TEXTS.newTitle} />}
+        breadcrumb={<PageBreadcrumb trail={[canReadContracts ? LIST_STEP : { label: LIST_STEP.label }]} current={CONTRACT_FORM_TEXTS.newTitle} />}
       />
       <ContractCreateForm prefill={prefill} hasPreset={hasPreset} />
     </div>

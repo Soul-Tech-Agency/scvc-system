@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
@@ -18,13 +19,13 @@ import { CONFLICT, LAYOUT_FAILED } from "../lib/texts";
 
 export function ConflictDialog({
   message,
-  orderNotSaved = false,
   onReload,
+  onBack,
   onClosed,
 }: {
   message: string | null;
-  orderNotSaved?: boolean;
   onReload: () => Promise<void>;
+  onBack?: () => void;
   onClosed: () => void;
 }) {
   const reloadButton = useRef<HTMLButtonElement>(null);
@@ -59,18 +60,22 @@ export function ConflictDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{CONFLICT.title}</AlertDialogTitle>
           <AlertDialogDescription>{message ?? lastMessage}</AlertDialogDescription>
-          {orderNotSaved ? <p className="text-sm text-muted-foreground">{CONFLICT.orderNotSaved}</p> : null}
+          {onBack ? <p className="text-sm text-muted-foreground">{CONFLICT.editLost}</p> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
+          {onBack ? (
+            <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
+              {CONFLICT.back}
+            </Button>
+          ) : null}
           <PendingButton
             ref={reloadButton}
             type="button"
-            className="max-md:h-11"
             pending={pending}
             pendingLabel={CONFLICT.reloading}
             onClick={() => void reload()}
           >
-            {CONFLICT.reload}
+            {onBack ? CONFLICT.reloadEdit : CONFLICT.reload}
           </PendingButton>
         </AlertDialogFooter>
       </AlertDialogContent>

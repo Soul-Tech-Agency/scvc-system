@@ -50,7 +50,7 @@ export function StepActions({
         pendingLabel={pendingLabel ?? submitLabel}
         disabled={submitDisabled}
         aria-describedby={submitDescribedBy}
-        className="max-md:flex-1"
+        className="max-md:h-auto max-md:min-h-11 max-md:flex-1 max-md:whitespace-normal"
       >
         {submitLabel}
       </PendingButton>

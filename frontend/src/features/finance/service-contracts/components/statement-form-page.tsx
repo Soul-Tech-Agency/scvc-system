@@ -565,7 +565,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
     else if (confirmError.kind === "ticket") {
       body = (
         <>
-          <p>{`Nada foi cobrado. ${confirmError.code ? `O ticket ${confirmError.code}` : "Um ticket da prévia"}: ${confirmError.message}`}</p>
+          <p>{`${confirmError.code ? `O ticket ${confirmError.code}` : "Um ticket da prévia"}: ${confirmError.message} Confira as medições do contrato e refaça a prévia.`}</p>
           {redoButton}
         </>
       );

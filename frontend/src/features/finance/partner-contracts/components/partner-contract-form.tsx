@@ -647,6 +647,7 @@ function NoShareholders() {
 
 export function PartnerContractNewPage() {
   const canCreate = useCan("partner_contract:create");
+  const canReadContracts = useCan("partner_contract:read");
   const company = useActiveCompany()?.company;
   const isFarm = company?.kind === "farm";
   const search = useSearchParams();
@@ -661,7 +662,7 @@ export function PartnerContractNewPage() {
       <PageHeader
         title={PARTNER_FORM_TEXTS.newTitle}
         description={PARTNER_FORM_TEXTS.description}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={PARTNER_FORM_TEXTS.newTitle} />}
+        breadcrumb={<PageBreadcrumb trail={canReadContracts ? TRAIL : [{ label: TRAIL[0].label }]} current={PARTNER_FORM_TEXTS.newTitle} />}
       />
       {sellers.isPending ? (
         <FormSkeleton />

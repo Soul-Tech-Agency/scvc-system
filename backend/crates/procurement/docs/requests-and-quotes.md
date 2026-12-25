@@ -49,7 +49,7 @@ One store's prices for the request. Exists only inside a `PurchaseRequest`.
 | notes | `Option<String>` | up to 2,000 characters ("A anotação deve ter no máximo 2.000 caracteres."), line breaks allowed (`\r\n` is stored as `\n`), no other control character |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-**Invariant:** the two prices aren't both 0 (`invalid` on `product_unit_price`: "Informe o preço do produto ou do serviço.").
+**Invariant:** the two prices aren't both 0 (`invalid` on `product_unit_price`: "Informe o preço por unidade.").
 
 **Invariant:** every quote's total, freight included, fits in cents, and its goods and labor, rounded, are above R$ 0,00 before the freight: freight alone is not a quote. A quote registered or fixed with a total that doesn't fit answers `invalid` on `product_unit_price` ("O total desta cotação passa do limite. Confira a quantidade e os preços."), and one whose total rounds to R$ 0,00 ("O total desta cotação fica em R$ 0,00. Confira a quantidade e os preços."); a change of the request's quantity that would do either to one of its quotes answers `invalid` on `quantity` ("Com essa quantidade, o total de uma cotação passa do limite. Confira a quantidade e os preços." / "Com essa quantidade, o total de uma cotação fica em R$ 0,00. Confira a quantidade e os preços."). A total never saturates.
 

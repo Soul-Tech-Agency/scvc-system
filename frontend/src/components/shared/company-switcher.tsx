@@ -17,6 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import type { Company } from "@/lib/account/queries";
 import { formatDocument } from "@/lib/formatters";
+import { leavePage } from "@/lib/leaving";
 import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 
 export const COMPANIES_LABEL = "Companhias";
@@ -61,8 +62,10 @@ export function CompanySwitcher({
   const choose = (company: Company) => {
     setOpen(false);
     if (company.id === active.id) return;
-    setAnnouncement(`Companhia ativa: ${company.name}`);
-    onChoose(company);
+    leavePage(() => {
+      setAnnouncement(`Companhia ativa: ${company.name}`);
+      onChoose(company);
+    });
   };
 
   return (
@@ -134,7 +137,7 @@ export function CompanySwitcher({
             className="w-full justify-start px-2 font-normal max-md:min-h-11"
             onClick={() => {
               setOpen(false);
-              router.push(CREATE_COMPANY_PATH);
+              leavePage(() => router.push(CREATE_COMPANY_PATH));
             }}
           >
             <Plus aria-hidden="true" />
@@ -147,7 +150,7 @@ export function CompanySwitcher({
               className="w-full justify-start px-2 font-normal max-md:min-h-11"
               onClick={() => {
                 setOpen(false);
-                router.push(REMOVED_COMPANIES_PATH);
+                leavePage(() => router.push(REMOVED_COMPANIES_PATH));
               }}
             >
               <Archive aria-hidden="true" />
