@@ -250,6 +250,17 @@ describe("the texts of a chart", () => {
     );
   });
 
+  it.each(["field_cost_per_hectare", "field_yield_per_hectare"] as const)("says the harvest of %s, never today", (id) => {
+    const card = aChartCard(id, { title: "Talhões" });
+    const past = { product: null, harvest: { text: "Soja 2025/26" } };
+    expect(chartSentence(card, { ...SAMPLE_BARS[id], chosen: past })).toBe(
+      "Talhões, Safra: Soja 2025/26. Os valores estão na lista abaixo.",
+    );
+    expect(chartSentence(aChartCard("stock_by_product", { title: "Estoque" }), SAMPLE_BARS.stock_by_product)).toBe(
+      "Estoque, hoje. Os valores estão na lista abaixo.",
+    );
+  });
+
   it("names the columns and the series", () => {
     expect(months("2026-12", 2).map(columnName)).toEqual(["dez/26", "jan/27"]);
     expect(columnName({ kind: "late", days: "over_90" })).toBe("Mais de 90 dias");

@@ -2128,6 +2128,19 @@ async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: 
             { "name": "months", "required": true },
         ])
     );
+    let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let named = &document["components"]["schemas"]["DashboardChartOptionNameData"]["enum"];
+    for option in all["data"]["charts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|chart| chart["options"].as_array().unwrap())
+    {
+        assert!(
+            named.as_array().unwrap().contains(&option["name"]),
+            "{option}"
+        );
+    }
     let (_, chosen) = read(api.world.member(&["stock_balance:read"])).await;
     assert_eq!(names(&chosen, "charts", "id"), ["stock_by_product"]);
     assert_eq!(
