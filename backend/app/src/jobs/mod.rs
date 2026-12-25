@@ -606,6 +606,7 @@ mod tests {
         audit::migrate(&pool).await.unwrap();
         inventory::migrate(&pool).await.unwrap();
         weighing::migrate(&pool).await.unwrap();
+        farming::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         staff::migrate(&pool).await.unwrap();
         fiscal::migrate(&pool).await.unwrap();
