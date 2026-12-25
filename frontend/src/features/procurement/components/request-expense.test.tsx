@@ -11,7 +11,7 @@ import { resetNavigation } from "@/test/navigation";
 
 import type { PurchaseRequest } from "../api/purchase-requests";
 import { expenseDescription, expenseState } from "../lib/expense";
-import { aChoice, aListItem, quoting } from "../test/factories";
+import { aChoice, aListItem, cameras, quoting } from "../test/factories";
 import { BUYER, member, renderPage, serveList, serveMe, serveNames, serveRequest, serveSettings } from "../test/helpers";
 import { PurchaseRequestPage } from "./purchase-request-page";
 import { PurchaseRequestsPage } from "./purchase-requests-page";
@@ -120,6 +120,15 @@ describe("the expense of a request", () => {
     expect(screen.queryByRole("link", { name: "Lançar despesa" })).not.toBeInTheDocument();
     expect(await screen.findByText("Despesa lançada: R$ 400,00.")).toBeInTheDocument();
     expect(reads).toBe(2);
+  });
+
+  it.each([
+    ["a purchase with no expense", bought()],
+    ["a request not bought", cameras({ id: "request-12" })],
+  ])("claims no expense when the address was typed by hand: %s", async (_name, request) => {
+    openRequest(request, undefined, "?despesa=lancada");
+    expect(await screen.findByRole("heading", { level: 1, name: `Pedido ${request.number}` })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Despesa lançada");
   });
 
   it("lists the state, the queue of what is missing and its action", async () => {

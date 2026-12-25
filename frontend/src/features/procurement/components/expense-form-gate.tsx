@@ -3,7 +3,7 @@
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, useQueryState } from "nuqs";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ErrorAlert } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -34,11 +34,12 @@ const OTHER_FORM: Record<ExpenseKind, { text: string; button: string }> = {
 
 type Render = (preset: ExpensePreset | null) => ReactNode;
 
-function RequestNotice({ request, kind }: { request: PurchaseRequest; kind: ExpenseKind }) {
+function RequestNotice({ request, live, kind }: { request: PurchaseRequest; live: PurchaseRequest; kind: ExpenseKind }) {
   const rights = useExpenseRights();
   const other = otherKind(kind);
   return (
     <div className="mb-4 flex flex-col gap-4">
+      {awaitsExpense(live) ? null : <Blocked request={live} />}
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
         <AlertTitle>{`Despesa do pedido ${request.number}`}</AlertTitle>
@@ -61,11 +62,15 @@ function RequestNotice({ request, kind }: { request: PurchaseRequest; kind: Expe
   );
 }
 
-function presetOf(request: PurchaseRequest, kind: ExpenseKind): ExpensePreset {
+function awaitsExpense(request: PurchaseRequest): boolean {
+  return request.status === "bought" && request.pending_expense;
+}
+
+function presetOf(request: PurchaseRequest, live: PurchaseRequest, kind: ExpenseKind): ExpensePreset {
   return {
     requestId: request.id,
     requestHref: requestHref(request.id),
-    notice: <RequestNotice request={request} kind={kind} />,
+    notice: <RequestNotice request={request} live={live} kind={kind} />,
     description: expenseDescription(request),
     storeName: request.choice?.store_name ?? null,
     amount: request.choice?.amount ?? null,
@@ -80,7 +85,7 @@ function presetOf(request: PurchaseRequest, kind: ExpenseKind): ExpensePreset {
 function Blocked({ request }: { request: PurchaseRequest }) {
   const recorded = request.status === "bought";
   return (
-    <Alert variant={recorded ? "info" : "warning"}>
+    <Alert variant={recorded ? "info" : "warning"} role="status">
       {recorded ? <Info aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
       <AlertTitle>{recorded ? "Este pedido já tem despesa lançada" : "O pedido ainda não foi comprado"}</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
@@ -99,15 +104,20 @@ function Blocked({ request }: { request: PurchaseRequest }) {
 
 function WithRequest({ id, kind, title, children }: { id: string; kind: ExpenseKind; title: string; children: Render }) {
   const request = usePurchaseRequest(id);
-  if (isApiError(request.error) && request.error.status === 403) return <WithoutRequest>{children(null)}</WithoutRequest>;
+  const forbidden = isApiError(request.error) && request.error.status === 403;
+  const refreshing = request.isFetching && !request.isFetchedAfterMount;
+  const [opened, setOpened] = useState<PurchaseRequest | "without" | null>(null);
+  if (opened === null && forbidden) setOpened("without");
+  else if (opened === null && !refreshing && request.data && awaitsExpense(request.data)) setOpened(request.data);
+  if (opened !== null && opened !== "without") return children(presetOf(opened, request.data ?? opened, kind));
+  if (opened === "without" || forbidden) return <WithoutRequest>{children(null)}</WithoutRequest>;
   if (isApiError(request.error) && request.error.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
   }
-  if (request.data?.status === "bought" && request.data.pending_expense) return children(presetOf(request.data, kind));
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader title={title} />
-      {request.data ? (
+      {request.data && !awaitsExpense(request.data) ? (
         <Blocked request={request.data} />
       ) : request.error ? (
         <ErrorAlert message={errorMessage(request.error)} onRetry={() => void request.refetch()} />
@@ -130,9 +140,14 @@ function WithoutRequest({ children }: { children: ReactNode }) {
   );
 }
 
-export function ExpenseFormGate({ kind, title, children }: { kind: ExpenseKind; title: string; children: Render }) {
+export function ExpenseFormGate(props: { kind: ExpenseKind; title: string; children: Render }) {
   const [id] = useQueryState("pedido", parseAsString);
-  const canRead = useCan("purchase_request:read");
+  return <GateOf key={id} id={id} {...props} />;
+}
+
+function GateOf({ id, kind, title, children }: { id: string | null; kind: ExpenseKind; title: string; children: Render }) {
+  const canReadNow = useCan("purchase_request:read");
+  const [canRead] = useState(canReadNow);
   const canLaunch = useExpenseRights()[kind];
   if (!id || !canLaunch) return children(null);
   if (!canRead) return <WithoutRequest>{children(null)}</WithoutRequest>;

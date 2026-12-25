@@ -1,6 +1,7 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http as mswHttp, HttpResponse } from "msw";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
@@ -8,8 +9,10 @@ import { serveCategories, servePartners } from "@/features/finance/test/helpers"
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, cameras, quoting } from "@/features/procurement/test/factories";
 import { errorJson, member, renderPage, serveRequest } from "@/features/procurement/test/helpers";
+import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner } from "@/test/factories";
+import { aCompany, aPartner } from "@/test/factories";
+import { purchaseRequestKeys } from "@/features/procurement/api/keys";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -110,6 +113,67 @@ describe("PayableCreateView", () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o pedido" })).toHaveAttribute("href", REQUEST);
     expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["another amount", () => HttpResponse.json({ data: bought({ version: 9, choice: aChoice({ quote_id: "cam-a", store_name: "Loja A", amount: 999900 }) }) }), null],
+    ["the expense recorded by someone else", () => HttpResponse.json({ data: bought({ version: 9, pending_expense: false }) }), "Este pedido já tem despesa lançada"],
+    ["the purchase undone", () => HttpResponse.json({ data: cameras({ version: 9 }) }), "O pedido ainda não foi comprado"],
+    ["no permission any more", () => HttpResponse.json(errorJson("forbidden", "Você não tem permissão para esta ação."), { status: 403 }), null],
+  ])("keeps what was typed and the link to the request when a new read brings %s", async (_name, answer, warning) => {
+    serveRequest(bought());
+    const bodies = setup();
+    const { queryClient } = open();
+    await fill();
+    const description = screen.getByRole("textbox", { name: "Descrição" });
+    await userEvent.clear(description);
+    await userEvent.type(description, "Câmeras do pátio");
+    let reads = 0;
+    server.use(
+      mswHttp.get(`${API_URL}/purchase-requests/request-20`, () => {
+        reads += 1;
+        return answer();
+      }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-20") });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(reads).toBe(1);
+    if (warning) expect(await screen.findByText(warning)).toBeInTheDocument();
+    else expect(screen.queryByText(/^Este pedido já tem despesa|^O pedido ainda não foi/)).not.toBeInTheDocument();
+    expect(description).toBeInTheDocument();
+    expect(description).toHaveValue("Câmeras do pátio");
+    expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.080,00");
+    expect(screen.getByText(/Comprado: Loja A, R\$ 2\.080,00/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ purchase_request_id: "request-20", description: "Câmeras do pátio" });
+  });
+
+  it("keeps the form and the link when the permission to read the request is taken away", async () => {
+    serveRequest(bought());
+    const bodies = setup();
+    const launch = ["title:create", "category:read", "partner:read"];
+    function Page() {
+      const [permissions, setPermissions] = useState([...launch, "purchase_request:read"]);
+      return (
+        <ActiveCompanyProvider value={{ company: aCompany(), membership: member(permissions) }}>
+          <PayableCreateView />
+          <button type="button" onClick={() => setPermissions(launch)}>
+            Tirar
+          </button>
+        </ActiveCompanyProvider>
+      );
+    }
+    renderPage(<Page />, { searchParams: "?pedido=request-20" });
+    await fill();
+    await userEvent.click(screen.getByRole("button", { name: "Tirar" }));
+    expect(screen.queryByText(/o formulário abriu vazio/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ purchase_request_id: "request-20", partner_id: PARTNER_ID });
   });
 
   it("points to the other form when the request names a stock product", async () => {

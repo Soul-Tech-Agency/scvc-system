@@ -73,9 +73,6 @@ export function RequestExpense({
     return (
       <Alert variant="info" role="status">
         <Spinner aria-hidden="true" />
-        <AlertTitle>
-          <h2 className="text-base font-semibold">Despesa lançada</h2>
-        </AlertTitle>
         <AlertDescription>
           {timedOut ? <StillWaitingNotice who="O financeiro" onRefresh={onRefresh} /> : <p>Estamos atualizando o pedido.</p>}
         </AlertDescription>

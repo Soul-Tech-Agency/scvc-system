@@ -531,7 +531,8 @@ function RequestView({
 
   const arrived = launched && !request.pending_expense;
   const [cameFromLaunch] = useState(launched);
-  const arrival = cameFromLaunch && !request.pending_expense ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
+  const recorded = request.status === "bought" && !request.pending_expense;
+  const arrival = cameFromLaunch && recorded ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
   useEffect(() => {
     if (arrived) onArrived();
   }, [arrived, onArrived]);
