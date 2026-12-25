@@ -140,8 +140,9 @@ describe("TitleCreatePage: sending again", () => {
     expect(window.sessionStorage).toHaveLength(0);
   });
 
-  it("keeps the key when the page is opened again", async () => {
+  it("asks in a form opened again, and registers another only when asked", async () => {
     const world = serveTitles();
+    const info = vi.spyOn(notify, "info");
     const first = open();
     await fill();
     await loseAnswer(world);
@@ -150,8 +151,19 @@ describe("TitleCreatePage: sending again", () => {
     open();
     await fill();
     await press(SUBMIT);
-    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
+    await press("Registrar e cadastrar outra");
+    await waitFor(() => expect(world.sent).toHaveLength(3));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(screen.getByRole("link", { name: "Ver contas a pagar (abre em outra aba)" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
+    expect(info).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
     expect(world.saved.size).toBe(1);
+
+    await press("Registrar como novo");
+    expect(await screen.findByText("Conta a pagar registrada. Formulário limpo.")).toBeInTheDocument();
+    expect(world.saved.size).toBe(2);
   });
 
   it("keeps the pending key of a conta a pagar apart from a conta a receber", async () => {
@@ -171,7 +183,7 @@ describe("TitleCreatePage: sending again", () => {
     open();
     await fill();
     await press(SUBMIT);
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
     expect(world.sent[2].key).toBe(world.sent[0].key);
     expect(world.saved.size).toBe(2);
   });

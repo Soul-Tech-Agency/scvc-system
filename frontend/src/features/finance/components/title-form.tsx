@@ -31,6 +31,7 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
+  LOST_ANSWER_CODE,
   REGISTER_KEY_ERRORS,
   useRegisterKey,
 } from "@/lib/api/register-key";
@@ -228,6 +229,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
   const lastAnother = useRef(false);
+  const answerLost = useRef(false);
   const outcome = useRegisterOutcome();
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
@@ -308,6 +310,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     let created: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
       created = await register.mutateAsync({
+        answerLost: answerLost.current,
         kind,
         ...(values.partner ? { partner_id: values.partner } : {}),
         description: values.description,
@@ -316,10 +319,12 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
       });
     } catch (error) {
+      if (isApiError(error) && error.code === LOST_ANSWER_CODE) answerLost.current = true;
       handleError(error);
       if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
+    answerLost.current = false;
     const { title, alreadySaved } = created;
     outcome.saved(alreadySaved, formTexts.done);
     if (outcome.hasLeft()) return;
@@ -409,6 +414,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           label={`Ver ${kindTexts.listLower}`}
           onRegisterAsNew={() => {
             renewKey();
+            answerLost.current = false;
             another.current = lastAnother.current;
           }}
         />

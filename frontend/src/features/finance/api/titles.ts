@@ -9,7 +9,7 @@ import {
 
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { isLostAnswer, useRegisterKey } from "@/lib/api/register-key";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -137,7 +137,8 @@ export function useRegisterTitle(kind: RegisterTitleBody["kind"]) {
   const queryClient = useQueryClient();
   const { companyId: company, send } = useRegisterKey(REGISTER_TITLE_PATH, kind);
   return useMutation({
-    mutationFn: (body: RegisterTitleBody) => send((key) => registerTitle(body, key, company)),
+    mutationFn: ({ answerLost, ...body }: RegisterTitleBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerTitle(body, key, company), answerLost)),
     onMutate: () => company ?? getActiveCompanyId() ?? undefined,
     onSuccess: ({ title, alreadySaved }, _body, companyId) => {
       if (alreadySaved) return queryClient.invalidateQueries({ queryKey: titleKeys.all });

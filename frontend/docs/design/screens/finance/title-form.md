@@ -103,7 +103,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | No permission | `ForbiddenState` |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias"); a required one keeps the button disabled with an `Alert` info at the top |
 | Lost answer (new: no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
-| Already saved (new: 200) | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (new: 200), in the form that lost the answer | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
 | 422 `idempotency_key_reused`, `idempotency_record_removed` (new) | `Alert` destructive at the top, focused, with the API's message ("A tentativa anterior já foi salva. Confira na lista antes de registrar outro." or "Este registro já tinha sido salvo e depois foi removido."); under it, the link "Ver contas a pagar" ("Ver contas a receber"), in another tab, and the button "Registrar como novo"; what was typed stays |
 | Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
@@ -114,7 +114,8 @@ Registering sends the header `Idempotency-Key`, so the same conta sent again is 
 
 - **Kept:** the key is stored in `sessionStorage` before the request goes, under `chave_envio:{company}:{user}:{path}:{form}`, with the path of the request (`/titles`) and the kind of the form (`payable` or `receivable`), so a pagar and a receber never share a pending key. If the storage is refused or full, it stays in memory. Only the key is stored, never what was typed.
 - **After a lost answer** the same key goes again, also when the member edits the fields, reloads the page, or leaves and comes back. A refusal of that new attempt (session, permission, validation) keeps it too, since it doesn't say what happened to the first one.
-- **Renewed** by a 201 or a 200, by a refusal of a first attempt, and by "Registrar como novo", which sends the form at once with a new key and keeps the choice of "Registrar e cadastrar outra".
+- **A 200 in a form that lost no answer itself** (the page was reloaded or opened again) doesn't clear the form or leave it: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver contas a pagar" ("Ver contas a receber") and "Registrar como novo". The key is kept until "Registrar como novo". The baixa and the lançamento follow the same rule.
+- **Renewed** by a 201, by a 200 in the form that lost the answer, by a refusal of a first attempt, and by "Registrar como novo", which sends the form at once with a new key and keeps the choice of "Registrar e cadastrar outra".
 - **Two requests with the same key** (the member left while the first was going, came back and sent again): the key is renewed only when both are answered, so a lost one always keeps it. After "Registrar como novo", an older request still going changes nothing in the new key.
 - **The form was left** (the menu, Back, another company) before the answer: a refusal or a lost answer is told in an error toast, with the same text (except the ones the app shell handles: the end of the session and the choice of the company), and a success in its usual toast. The member stays on the screen where they are.
 - **Two tabs** have a key each. A request goes to the company on the screen; when another tab changes the company, the form starts clean in the new one, and a success that arrives before the screen changes takes the member to the list instead of the conta's page.
@@ -122,7 +123,7 @@ Registering sends the header `Idempotency-Key`, so the same conta sent again is 
 - **Known limits:**
   - The API keeps a key for 7 days. In a tab restored after that, sending a pending conta again registers it as a new one.
   - The key belongs to the tab: closing it, or reloading it when the storage is refused or full, loses the pending key, and the conta sent again is registered as a new one.
-  - While a key is pending, a second conta identical to the first on purpose is taken as the first sent again ("Este registro já tinha sido salvo. Nada foi duplicado."). Sending it once more registers it.
+  - While a key is pending, a second conta identical to the first on purpose is taken as the first sent again ("Este registro já tinha sido salvo. Nada foi duplicado."). In the form that lost the answer, sending it once more registers it; in a form opened again, "Registrar como novo" registers it.
 
 ## Responsive
 

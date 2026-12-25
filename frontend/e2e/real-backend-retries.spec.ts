@@ -147,6 +147,10 @@ test("a bill whose answer was lost is saved once, also after a reload", async ({
     });
     expect(await world.titles()).toBe(saved);
   }
+  await expect(page.getByRole("link", { name: "Ver contas a pagar (abre em outra aba)" })).toBeVisible();
+  await registerAsNew(page);
+  await expect(page.getByText("Conta a pagar registrada.")).toBeVisible();
+  expect(await world.titles()).toBe(3);
 });
 
 test("a baixa whose answer was lost pays once, also after a reload", async ({ page }) => {

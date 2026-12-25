@@ -9,6 +9,7 @@ import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type 
 
 const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
+const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
 const REUSED = "A tentativa anterior já foi salva. Confira na lista antes de registrar outro.";
 const SUBMIT = "Registrar conta a pagar";
 
@@ -88,7 +89,7 @@ async function expectFocusedAlert(page: Page, text: string) {
 }
 
 test.describe("Registering a conta again after the answer was lost", () => {
-  test("saves one record when the page is reloaded and the same data is sent", async ({ page }) => {
+  test("asks before a second one when the page was reloaded", async ({ page }) => {
     const saved = await openForm(page);
     await fill(page, "Energia de setembro");
     await page.getByRole("button", { name: SUBMIT }).click();
@@ -98,9 +99,13 @@ test.describe("Registering a conta again after the answer was lost", () => {
     await fill(page, "Energia de setembro");
     await page.getByRole("button", { name: SUBMIT }).click();
 
-    await expect(page.getByText("Este registro já tinha sido salvo. Nada foi duplicado.")).toBeVisible();
-    await page.waitForURL(`**/financeiro/contas-a-pagar/${TITLE_ID}`);
+    await expectFocusedAlert(page, ALREADY_SAVED);
     expect(saved.size).toBe(1);
+
+    await page.getByRole("button", { name: "Registrar como novo" }).click();
+    await expect(page.getByText("Conta a pagar registrada.")).toBeVisible();
+    await page.waitForURL(`**/financeiro/contas-a-pagar/${TITLE_ID}`);
+    expect(saved.size).toBe(2);
   });
 
   test("saves one record when the session ends in between and the member signs in again", async ({ page }) => {
@@ -121,7 +126,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
 
     await fill(page, "Energia de setembro");
     await page.getByRole("button", { name: SUBMIT }).click();
-    await expect(page.getByText("Este registro já tinha sido salvo. Nada foi duplicado.")).toBeVisible();
+    await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
     expect(saved.size).toBe(1);
   });
 
@@ -140,7 +145,7 @@ test.describe("Registering a conta again after the answer was lost", () => {
 
     await page.bringToFront();
     await page.getByRole("button", { name: SUBMIT }).click();
-    await expect(page.getByText("Este registro já tinha sido salvo. Nada foi duplicado.")).toBeVisible();
+    await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
     expect(saved.size).toBe(2);
   });
 
