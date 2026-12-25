@@ -508,6 +508,8 @@ hc_port=${HC_TEST_PORT:-55498}
 python3 -I -m http.server "$hc_port" --bind 127.0.0.1 --directory "$tmp/www" 2> "$tmp/hc.log" > /dev/null &
 hc=$!
 i=1; while [ $i -le 40 ]; do printf 'file %s\n' "$i" > "$tmp/src/scvc/tasks/c1/f$i"; i=$((i + 1)); done
+mkdir -p "$tmp/src/scvc/upload/c1"
+i=1; while [ $i -le 15 ]; do printf 'part %s\n' "$i" > "$tmp/src/scvc/upload/c1/s.$i"; i=$((i + 1)); done
 files_self() { files_env sh -c 'echo $$ > "$BACKUP_TMP/backup-files.lock/pid"; exec sh "$0" once' "$tmp/backup-files-script"; }
 files() { files_env sh "$tmp/backup-files-script" "$@"; }
 files_env() {
@@ -520,8 +522,14 @@ files_env() {
 check "files: first run" files once
 [ "$(find "$tmp/r2/files/current" -name '*.bin' | wc -l)" -eq 40 ] && ok "files: 40 encrypted copies" || not_ok "files: 40 encrypted copies"
 ls "$tmp/r2/files/runs/" | grep -q '\.ok$' && ok "files: an .ok marker" || not_ok "files: an .ok marker"
+[ ! -e "$tmp/r2/files/current/upload" ] && ok "files: the temporary parts of uploads are not copied" || not_ok "files: the temporary parts of uploads are not copied"
+files rclone copy "source:$tmp/src/scvc/upload" enc:current/upload
+[ "$(find "$tmp/r2/files/current/upload" -name '*.bin' | wc -l)" -eq 15 ] && ok "files: 15 parts copied by an older version" || not_ok "files: 15 parts copied by an older version"
+rm -r "$tmp/src/scvc/upload"
 rm "$tmp/src/scvc/tasks/c1/f1" "$tmp/src/scvc/tasks/c1/f2"; sleep 1
-check "files: a few deletions are moved to deleted/" files once
+check "files: a few deletions are moved to deleted/, and the parts an older version copied do not count as deletions" files once
+[ "$(find "$tmp/r2/files/current/upload" -name '*.bin' | wc -l)" -eq 15 ] && ok "files: the parts an older version copied are left alone" || not_ok "files: the parts an older version copied are left alone"
+rm -r "$tmp/r2/files/current/upload"
 [ "$(find "$tmp/r2/files/deleted" -name '*.bin' | wc -l)" -eq 2 ] && ok "files: 2 versions kept in deleted/" || not_ok "files: 2 versions kept in deleted/"
 i=3; while [ $i -le 20 ]; do rm "$tmp/src/scvc/tasks/c1/f$i"; i=$((i + 1)); done; sleep 1
 check_fails "files: a mass deletion (18 of 38) is refused" files once

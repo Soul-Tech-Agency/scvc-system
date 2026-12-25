@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-shared_kernel = { workspace = true, features = ["export", "http", "photo", "postgres", "storage"] }
+shared_kernel = { workspace = true, features = ["export", "http", "office", "photo", "postgres", "storage"] }
 
 async-trait.workspace = true
 axum = { workspace = true, features = ["multipart"] }
@@ -29,6 +29,7 @@ uuid.workspace = true
 image.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

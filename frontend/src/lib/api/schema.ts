@@ -5994,6 +5994,54 @@ export interface paths {
         patch: operations["tasks_task_comment_update"];
         trace?: never;
     };
+    "/tasks/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_file_list"];
+        put?: never;
+        post: operations["tasks_task_file_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_file_file"];
+        put?: never;
+        post?: never;
+        delete: operations["tasks_task_file_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/files/{file_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_file_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/status": {
         parameters: {
             query?: never;
@@ -7247,6 +7295,18 @@ export interface components {
             targets: components["schemas"]["AttachTargetData"][];
             /** @description The `doc_type`s every `ok` target accepts; `[]` for a contract */
             types: string[];
+        };
+        AttachTaskFileBody: {
+            /**
+             * @description The name the file had; kept only as `name`.
+             * @example orcamento.pdf
+             */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts with the purpose `tasks_task_file`.
+             */
+            upload_id: string;
         };
         AttachmentBody: {
             data: components["schemas"]["AttachmentData"];
@@ -17930,6 +17990,30 @@ export interface components {
             /** @example Trocar lâmpada da moega */
             title: string;
         };
+        TaskFileBody: {
+            data: components["schemas"]["TaskFileData"];
+        };
+        TaskFileData: {
+            /** @example application/pdf */
+            content_type: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["TaskFileKindData"];
+            /** @example orcamento.pdf */
+            name: string | null;
+            /** @description Whether the caller may remove it. */
+            removable: boolean;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by: components["schemas"]["ResponsibleData"];
+        };
+        /** @enum {string} */
+        TaskFileKindData: "excel" | "pdf" | "photo" | "word";
+        TaskFileListBody: {
+            data: components["schemas"]["TaskFileData"][];
+        };
         TaskListBody: {
             data: components["schemas"]["TaskData"][];
             meta: components["schemas"]["PageMeta"];
@@ -18502,9 +18586,10 @@ export interface components {
              * @description The date of a conclusion made before the history existed.
              */
             concluded_on: string | null;
+            file: components["schemas"]["TimelineFileData"] | null;
             /**
              * Format: uuid
-             * @description The comment's, the observation's or the change's id; the task's on `created` and
+             * @description The comment's, the observation's, the change's or the file's id; the task's on `created` and
              *     `concluded`.
              */
             id: string;
@@ -18512,14 +18597,22 @@ export interface components {
             integration: boolean;
             /**
              * @description `comment`, `observation`, `status` and `concluded` come with the field of their name;
-             *     `created` with none.
+             *     `file_added` and `file_removed` with `file`; `created` with none.
              */
             kind: components["schemas"]["TimelineKindData"];
             observation: components["schemas"]["TimelineObservationData"] | null;
             status: components["schemas"]["TimelineStatusData"] | null;
         };
+        TimelineFileData: {
+            kind: components["schemas"]["TaskFileKindData"];
+            /**
+             * @description `null` once the file was removed, and always for the assistant.
+             * @example orcamento.pdf
+             */
+            name: string | null;
+        };
         /** @enum {string} */
-        TimelineKindData: "comment" | "concluded" | "created" | "observation" | "status";
+        TimelineKindData: "comment" | "concluded" | "created" | "file_added" | "file_removed" | "observation" | "status";
         TimelineObservationData: {
             /** @description The photos and videos not removed. */
             attachments: components["schemas"]["TimelineAttachmentData"][];
@@ -19903,7 +19996,8 @@ export interface components {
              * @description The record the file is for, by purpose: `{ links: [{ target: "title" | "settlement", id }],
              *     type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
-             *     attachments, and `{ run_id }` for `payroll_run_document`
+             *     attachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for
+             *     `tasks_task_file`
              */
             target: Record<string, never>;
         };
@@ -19925,7 +20019,7 @@ export interface components {
          *     types and the largest size that route takes.
          * @enum {string}
          */
-        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document";
+        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file";
         UploadSessionBody: {
             data: components["schemas"]["UploadSessionData"];
         };
@@ -64990,6 +65084,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per comment, sent again with every retry of the same request. For 7 days, the same key and body answer the comment the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The task's id */
@@ -65004,6 +65100,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key`, task and body again: the comment the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentBody"];
+                };
+            };
             /** @description The comment */
             201: {
                 headers: {
@@ -65013,7 +65118,7 @@ export interface operations {
                     "application/json": components["schemas"]["TaskCommentBody"];
                 };
             };
-            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -65049,7 +65154,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid text (`invalid`, with `field`) */
+            /** @description Invalid text (`invalid`, with `field`), or the `Idempotency-Key` already saved a comment with another body (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -65231,6 +65336,438 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_file_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task's files not removed, in the order they were sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskFileListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read` or `task:update`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_file_send: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The upload of a photo (JPG, PNG or WEBP, up to 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (up to 20 MB), told by their content */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachTaskFileBody"];
+            };
+        };
+        responses: {
+            /** @description The task already has the same bytes: the file already there, nothing stored again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskFileBody"];
+                };
+            };
+            /** @description The file, on the task */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskFileBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read` or `task:update`, no such task in the company, or no such upload of the caller (`not_found`, field `upload_id`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload has parts missing (`upload_incomplete`) or is being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload expired or ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another type, one with macros, or a photo that can't be read (`invalid` on `file`); an upload of another record (`invalid` on `upload_id`); bytes that don't match (`upload_corrupt`); 20 files already (`task_file_limit`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    tasks_task_file_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file as stored, with its `Content-Type`, `Content-Disposition` `inline` for a photo and `attachment` for the others (with `Content-Security-Policy: sandbox`), each with `filename="tarefa-<number>.<ext>"`, and `Cache-Control: no-store` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such file on the task, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_file_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good: the file and its preview are deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:update`: a file someone else sent, or a task he can no longer open (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such file on the task, or it was already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_file_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+                /** @description The file's id */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A photo's preview: a JPEG of 320 px on the long side, with `Cache-Control: no-store` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such file on the task, removed, or not a photo (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -65694,7 +66231,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The task's comments, observations and changes of status, newest first */
+            /** @description The task's comments, observations, files sent and removed, and changes of status, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;

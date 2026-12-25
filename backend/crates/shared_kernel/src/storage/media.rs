@@ -6,6 +6,7 @@ const VIDEO_LIMIT: u64 = 60 * MEGABYTE;
 pub const DOCUMENT_LIMIT: u64 = 20 * MEGABYTE;
 pub const XML_LIMIT: u64 = MEGABYTE;
 pub const ARCHIVE_LIMIT: u64 = 50 * MEGABYTE;
+pub const OFFICE_LIMIT: u64 = 20 * MEGABYTE;
 const XML_STARTS: &[&[u8]] = &[b"<?xml", b"<nfeProc", b"<NFe"];
 const MP4_BRANDS: &[&[u8; 4]] = &[
     b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ",
@@ -27,6 +28,8 @@ pub enum MediaKind {
     Video,
     Document,
     Archive,
+    /// Word and Excel: never told by the first bytes, only by `office_type`.
+    Office,
 }
 
 impl MediaKind {
@@ -36,6 +39,7 @@ impl MediaKind {
             Self::Video => VIDEO_LIMIT,
             Self::Document => DOCUMENT_LIMIT,
             Self::Archive => ARCHIVE_LIMIT,
+            Self::Office => OFFICE_LIMIT,
         }
     }
 
@@ -44,7 +48,9 @@ impl MediaKind {
         invalid(&match self {
             Self::Photo => format!("A foto passa de {size} MB."),
             Self::Video => format!("O vídeo passa de {size} MB. Grave um vídeo mais curto."),
-            Self::Document | Self::Archive => format!("O arquivo passa de {size} MB."),
+            Self::Document | Self::Archive | Self::Office => {
+                format!("O arquivo passa de {size} MB.")
+            }
         })
     }
 }
@@ -60,6 +66,8 @@ pub enum MediaType {
     Pdf,
     Xml,
     Zip,
+    Docx,
+    Xlsx,
 }
 
 impl MediaType {
@@ -87,6 +95,8 @@ impl MediaType {
             Self::Pdf => "application/pdf",
             Self::Xml => "application/xml",
             Self::Zip => "application/zip",
+            Self::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Self::Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         }
     }
 
@@ -96,6 +106,7 @@ impl MediaType {
             Self::Mp4 | Self::QuickTime | Self::Webm => MediaKind::Video,
             Self::Pdf | Self::Xml => MediaKind::Document,
             Self::Zip => MediaKind::Archive,
+            Self::Docx | Self::Xlsx => MediaKind::Office,
         }
     }
 
