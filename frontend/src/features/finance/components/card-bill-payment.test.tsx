@@ -48,7 +48,7 @@ beforeEach(() => {
   serveCategories([aCategory()]);
   server.use(
     http.get("/card-bills/{id}", ({ response }) =>
-      response(200).json({ data: { bill, lines: [aCardBillLine()], lines_restricted: false, payments } }),
+      response(200).json({ data: { bill, lines: [aCardBillLine()], lines_restricted: false, payments, carries: [] } }),
     ),
   );
 });

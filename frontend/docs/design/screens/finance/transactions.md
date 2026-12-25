@@ -6,11 +6,12 @@ Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Tran
 
 ## Purpose
 
-The extrato: every entrada and saída of money in the company's accounts, newest first. A lançamento has three origins, and the list says which:
+The extrato: every entrada and saída of money in the company's accounts, newest first. A lançamento has four origins, and the list says which:
 
 - **Manual:** typed by the clerk (a deposit, a bank fee, a payment with no conta), with a category.
 - **Baixa:** made by a baixa on a conta a pagar or a receber; it is read here, never typed, and leaves with the estorno of the baixa.
 - **Transferência:** one side of a move between two accounts of the company; the other side is in the other account.
+- **Cartão de crédito:** "Pagamento de fatura" (`card_bill`) and "Reembolso no cartão" (`card_refund`), read here and undone on the bill (`card-bills.md`). They have no "Editar", and "Remover" is disabled with "É de uma fatura de cartão. Estorne pela fatura.". A charge is a manual lançamento: editing or removing it shows the API's refusal (422 `transaction_on_card`); so does the interest of a bill's payment (422 `transaction_of_card_bill`).
 
 With the filter "Conta" set, the page is the extrato of that account, and its header says the account's balance now.
 

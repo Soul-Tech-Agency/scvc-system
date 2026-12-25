@@ -29,6 +29,7 @@ import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePe
 import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
 import { useTransactions, type Transaction } from "../api/transactions";
+import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
 import { withCard } from "../lib/card-texts";
 import {
   DIRECTIONS,
@@ -169,6 +170,8 @@ function OriginLine({
     }
     return <>{text}</>;
   }
+  if (transaction.origin === "card_bill") return <>{CARD_BILL_TEXTS.payment}</>;
+  if (transaction.origin === "card_refund") return <>{CARD_BILL_TEXTS.refund}</>;
   const planting = transaction.planting_name ? ` · ${transaction.planting_name}` : "";
   return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}${planting}`}</>;
 }
@@ -215,9 +218,10 @@ function useTransactionActions(selectAccount: (id: string) => void) {
     const counterpart = transaction.counterpart_account_id;
     const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
     const fromSettlement = transaction.origin === "settlement";
+    const fromCard = transaction.origin === "card_bill" || transaction.origin === "card_refund";
     const intercompany = intercompanyTransactionOf(transaction);
     return [
-      ...(!fromSettlement && !intercompany && canEditTransactions
+      ...(!fromSettlement && !fromCard && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
         : []),
       ...(fromSettlement && titleHrefOf && canSeeTitles
@@ -272,7 +276,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
                   : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
                 : transaction.origin === "settlement"
                   ? TRANSACTIONS_TEXTS.fromSettlement
-                  : null,
+                  : fromCard
+                    ? CARD_BILL_TEXTS.changedInBill
+                    : null,
             },
           ]
         : []),

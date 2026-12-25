@@ -39,6 +39,7 @@ function serveBill(read: () => ReturnType<typeof aCardBillPayment>) {
           lines: [aCardBillLine()],
           lines_restricted: false,
           payments: [read()],
+          carries: [],
         },
       }),
     ),

@@ -18,6 +18,7 @@ export const CARD_TEXTS = {
   overLimit: "Esta compra passa do limite do cartão.",
   purchaseBills: "Faturas da compra",
   purchaseRefused: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.",
+  chargeRefused: "A fatura deste encargo, ou o mês dele, já foi fechado. O dono precisa reabrir o mês antes.",
   accountsGroup: "Contas",
   chooseAccountOrCard: "Escolha a conta ou o cartão",
   noBankAccount: "Nenhuma conta do tipo Banco encontrada.",
@@ -95,6 +96,15 @@ export function purchaseBillText(installment: number, count: number, dueOn: stri
 export function reopensBillText(open: number | null): string {
   if (open === null) return "Esta fatura já foi paga, e a compra entra nela.";
   return `Esta fatura já foi paga. A compra vai deixar ${formatMoney(open)} em aberto nela.`;
+}
+
+export function chargeReopensBillText(open: number | null): string {
+  if (open === null) return "Esta fatura já foi paga, e o encargo entra nela.";
+  return `Esta fatura já foi paga. O encargo vai deixar ${formatMoney(open)} em aberto nela.`;
+}
+
+export function laterBillReopensText(bill: { due_on: string; open_amount: number }): string {
+  return `A fatura que vence em ${formatCalendarDate(bill.due_on)} volta a ter ${formatMoney(bill.open_amount)} em aberto.`;
 }
 
 export function reversePurchaseText(name: string, installment: number): string {

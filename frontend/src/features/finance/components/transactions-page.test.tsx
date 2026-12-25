@@ -272,6 +272,21 @@ describe("TransactionsPage", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
   });
 
+  it.each([
+    ["card_bill", "Pagamento de fatura"],
+    ["card_refund", "Reembolso no cartão"],
+  ])("names a %s entry and leaves it to the bill", async (origin, label) => {
+    setup([aTransaction({ origin, origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />);
+    expect((await screen.findAllByText(label))[0]).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Ações do lançamento Tarifa bancária" })[0]);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("É de uma fatura de cartão. Estorne pela fatura.");
+  });
+
   it("explains why a baixa's lançamento is not removed here", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />);

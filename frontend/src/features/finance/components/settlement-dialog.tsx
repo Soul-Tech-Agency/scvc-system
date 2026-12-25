@@ -927,7 +927,7 @@ export function ReverseSettlementDialog({
       }
       confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
           <Button

@@ -1,8 +1,8 @@
 # Faturas do cartão
 
-**Route:** `/financeiro/contas/cartoes/{id}/faturas` (a card's bills), `/financeiro/contas-a-pagar/faturas/{id}` (one bill) · **Layout:** App · **Users:** the owner and the financial clerk · **Permission:** `title:read`; `settlement:create` to pay and `settlement:delete` to undo; `account:read` adds the card's own link, and paying needs it to choose the account · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/contas/cartoes/{id}/faturas` (a card's bills), `/financeiro/contas-a-pagar/faturas/{id}` (one bill) · **Layout:** App · **Users:** the owner and the financial clerk · **Permission:** `title:read`; `settlement:create` to pay and `settlement:delete` to undo; `transaction:create` for a charge or a refund and `transaction:delete` to undo it; `settlement:update` to move an entry and to take the rest of a bill; `account:read` adds the card's own link, and paying needs it to choose the account · **Company kinds:** farm and grain merchant
 
-Rules: `docs/product/features/credit-and-debit-cards.md` (AC-8, 9, 15 to 18) and `backend/crates/finance/docs/card-bills.md`. Contract: `GET /cards/{id}/bills`, `GET /card-bills/{id}`, `POST /card-bills/{id}/payments`, `DELETE /card-bill-payments/{id}`. Patterns: `design-system.md` 6.1, 6.6, 6.9, 7.1.
+Rules: `docs/product/features/credit-and-debit-cards.md` (AC-8, 9, 15 to 25) and `backend/crates/finance/docs/card-bills.md`. Contract: `GET /cards/{id}/bills`, `GET /card-bills/{id}`, `POST /card-bills/{id}/payments`, `DELETE /card-bill-payments/{id}`, `POST /cards/{id}/charges`, `POST /cards/{id}/refunds`, `POST /card-entries/{id}/move`, `DELETE /card-entries/{id}`, `POST /card-bills/{id}/carry`. Patterns: `design-system.md` 6.1, 6.6, 6.9, 7.1.
 
 ## Purpose
 
@@ -38,6 +38,28 @@ h1 "Fatura {cartão}, vence {dd/mm/aaaa}", with the badge. It works with `title:
 - **O que está na fatura:** Data ("—" for what was already owed), Descrição (link to the conta when there is one; "2 de 3" when there is more than one installment), Valor. A reversed line stays, struck through and marked "Estornada", with "O que foi estornado continua na lista e não entra no total." under the table. Empty: "Nada foi lançado nesta fatura.". With `lines: null`: "Os lançamentos desta fatura não podem ser mostrados aqui.".
 - **Pagamentos:** Data, Conta, Valor, Juros e multa. An undone payment is struck through and marked "Estornado"; one without a document is marked "Sem comprovante". Empty: "Nenhum pagamento nesta fatura.".
 - "Ver faturas" goes to the card's bills.
+- A credit is a negative value, with "−". A moved entry says "Movido uma fatura para a frente" or "Movido uma fatura para trás" (`shift`).
+- What was taken to the next bills comes under the values of "A fatura" (`carries`): "{valor} levados para a fatura de {data}", or "{valor} levados em {n} partes, a partir da fatura de {data}", with "Estornar"; an undone one is struck through and marked "Estornado".
+
+## Encargo, reembolso, mover e levar
+
+All of it is shown only while `CREDIT_CARDS_OFFERED` is on (`cards.md`), with the permission, and not on a removed card. Under "O que está na fatura" and in the header of the card's bills: "Adicionar encargo" and "Lançar reembolso". Each line has the menu "Ações de {descrição}":
+
+| Item | On | Permission |
+|---|---|---|
+| Lançar reembolso | a purchase or a charge | `transaction:create` |
+| Mover para a próxima fatura · Mover para a fatura anterior | a purchase, a charge or a refund, up to one bill from the one its date gives | `settlement:update` |
+| Estornar | a charge or a refund; the rest of another bill | `transaction:delete`; `settlement:update` |
+
+A purchase is reversed on its conta. A reversed line, and what was already owed, have no menu.
+
+- **Adicionar encargo** (`Dialog`, described by the card): "O que é" (Juros, Anuidade, IOF, Outro; "Escolha o que é o encargo."), "Descrição" with Outro only ("Informe a descrição.", up to 200 characters), "Valor", "Data do encargo" (today; "A data diz em qual fatura ele entra."), "Categoria da despesa". The API has one `description`: the choice's name, or what was typed. With `settlement:create`, the bill it enters and the warnings of a purchase, said of the charge (`settlement-dialog.md`). Toast "Encargo adicionado na fatura que vence em {data}.".
+- **Lançar reembolso:** from a line, described by "Reembolso de {descrição}" (`entry_id`), with "Até o valor da compra, menos o que já foi reembolsado."; from the button, for a purchase that is not in the system, with "Categoria da despesa" (`category_id`) and a text that says where to refund one that is. "Valor do reembolso", "Data do reembolso" (today). 422 `card_refund_over_purchase` shows on the value. Toast "Reembolso lançado na fatura que vence em {data}.".
+- **Mover:** `ConfirmDialog` "Mover para a próxima fatura?" · "{descrição} sai desta fatura e entra na seguinte. A data, o valor e a despesa não mudam."; with installments, "As {n} parcelas mudam juntas, uma fatura cada.". It sends the entry's `shift` plus or minus one. Toast "Movido para a fatura que vence em {data}.".
+- **Levar para a próxima fatura:** in the header of a bill that closed and has something open. "Falta pagar {valor}. Tudo isso sai desta fatura e entra na próxima.", "Em quantas partes" (1 to 99, starts at 1; "Informe de 1 a 99 partes."), "Não é uma despesa e nenhum dinheiro sai das contas.". It sends the open amount shown; a 409 `conflict` works as in a payment. Toast "{valor} levados para a próxima fatura." or "… para as próximas {n} faturas.".
+- **Estornar:** `ConfirmDialog` "Estornar {descrição}?", with what comes back for each kind. Toast "Lançamento estornado."; when someone else did it, "Este lançamento já foi estornado.".
+
+Every dialog carries the company of the page. A charge, a refund and the rest of a bill carry an `Idempotency-Key` with the rules of a payment. The API's refusals (`card_bill_has_payment`, `card_purchase_has_refund`, `card_before_start`, `card_bill_open`, `card_removed`, `period_closed`) show in the dialog. The focus goes to "O que está na fatura"; after taking the rest, to "A fatura".
 
 ## Pagar fatura
 
