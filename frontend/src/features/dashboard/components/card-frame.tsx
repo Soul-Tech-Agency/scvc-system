@@ -67,7 +67,7 @@ export function CardFrame({
         place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
       )}
     >
-      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0">
+      <CardBox size="sm" className="h-full gap-2 border shadow-none ring-0 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
         <CardHeader>
           <h3
             id={titleId}
@@ -76,12 +76,17 @@ export function CardFrame({
             data-card-clamp=""
             className={cn(
               "rounded-sm text-sm font-medium wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "@max-[7rem]/card-header:col-span-full",
               place && "lg:line-clamp-2",
             )}
           >
             {title}
           </h3>
-          {menu ? <CardAction className="-mt-2 -mr-2">{menu}</CardAction> : null}
+          {menu ? (
+            <CardAction className="-mt-2 -mr-2 @max-[7rem]/card-header:col-start-1 @max-[7rem]/card-header:row-start-2 @max-[7rem]/card-header:-ml-2 @max-[7rem]/card-header:justify-self-start">
+              {menu}
+            </CardAction>
+          ) : null}
         </CardHeader>
         <CardContent data-card-body="" className={cn("min-h-0 flex-1 gap-0", dimmed && "**:text-muted-foreground!")}>
           <div

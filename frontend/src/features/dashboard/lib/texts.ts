@@ -101,10 +101,38 @@ export const ORGANIZE = {
   done: "Ordem salva.",
 };
 
+export const EDIT_GRID = {
+  open: "Editar",
+  save: "Salvar",
+  saving: "Salvando…",
+  cancel: "Cancelar",
+  undo: "Desfazer",
+  help: "Pelo teclado: Enter pega o card, as setas movem, Shift com as setas muda o tamanho, Enter solta e Esc desfaz.",
+  handle: (title: string) => `Mover: ${title}`,
+  place: (title: string, column: number, row: number, width: number, height: number) =>
+    `${title}, coluna ${column}, linha ${row}, ${width} por ${height}`,
+  move: "Mover",
+  size: "Tamanho",
+  moves: {
+    left: "Mover para a esquerda",
+    right: "Mover para a direita",
+    up: "Mover para cima",
+    down: "Mover para baixo",
+  },
+  resizes: { left: "Mais estreito", right: "Mais largo", up: "Mais baixo", down: "Mais alto" },
+  discardTitle: "Descartar as alterações?",
+  discardDescription: "O lugar e o tamanho dos cards voltam a ser os de antes.",
+  discardCancel: "Voltar",
+  discard: "Descartar",
+};
+
 export const CONFLICT = {
   title: "O painel foi alterado em outra tela",
   message: "O painel foi alterado em outra tela. Recarregue para ver a versão atual.",
   orderNotSaved: "A nova ordem não foi salva.",
+  editLost: "Se você recarregar, esta edição será perdida.",
+  reloadEdit: "Recarregar",
+  back: "Voltar",
   reload: "Recarregar painel",
   reloading: "Recarregando…",
 };

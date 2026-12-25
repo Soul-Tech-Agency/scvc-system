@@ -1,4 +1,4 @@
-import { Plus, RefreshCw } from "lucide-react";
+import { Pencil, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 
@@ -9,15 +9,17 @@ import { formatTime } from "@/lib/formatters";
 
 import { MAX_CARDS } from "../lib/limits";
 import { NEW_CARD_PATH } from "../lib/paths";
-import { ADD_CARD, FULL_PANEL, PANEL } from "../lib/texts";
+import { ADD_CARD, EDIT_GRID, FULL_PANEL, PANEL } from "../lib/texts";
 
 export const ADD_CARD_ID = "adicionar-card";
+export const EDIT_GRID_ID = "editar-dashboard";
 
 export function DashboardToolbar({
   count,
   evaluatedAt,
   refreshing,
   onRefresh,
+  onEdit,
   onOrganize,
   onRestore,
 }: {
@@ -25,6 +27,7 @@ export function DashboardToolbar({
   evaluatedAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
+  onEdit: () => void;
   onOrganize?: () => void;
   onRestore?: () => void;
 }) {
@@ -51,6 +54,17 @@ export function DashboardToolbar({
           <RefreshCw aria-hidden="true" />
           {PANEL.refresh}
         </PendingButton>
+        <Button
+          type="button"
+          id={EDIT_GRID_ID}
+          variant="outline"
+          size="sm"
+          className="max-lg:hidden"
+          onClick={onEdit}
+        >
+          <Pencil aria-hidden="true" />
+          {EDIT_GRID.open}
+        </Button>
         <div className="max-sm:order-last max-sm:w-full">
           {isFull ? (
             <Button

@@ -46,7 +46,8 @@ import {
 import { focusElement, useNextFocus, type FindTarget } from "../lib/use-next-focus";
 import { ConflictDialog } from "./conflict-dialog";
 import { DashboardGrid, DashboardGridSkeleton } from "./dashboard-grid";
-import { ADD_CARD_ID, DashboardToolbar } from "./dashboard-toolbar";
+import { ADD_CARD_ID, DashboardToolbar, EDIT_GRID_ID } from "./dashboard-toolbar";
+import { EditGrid } from "./edit-grid";
 import { EmptyPanel, type EmptyPanelState } from "./empty-panel";
 import { OrganizePanel } from "./organize-panel";
 import { RemoveCardDialog } from "./remove-card-dialog";
@@ -87,12 +88,14 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
 
   const [organizing, setOrganizing] = useState<Dashboard | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Dashboard | null>(null);
+  const [editError, setEditError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [removing, setRemoving] = useState<{ card: LayoutCard; cards: readonly LayoutCard[]; open: boolean } | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [keepsOld, setKeepsOld] = useState(false);
   const [isNoticeClosed, setIsNoticeClosed] = useState(false);
-  const [conflict, setConflict] = useState<{ message: string; order: boolean } | null>(null);
+  const [conflict, setConflict] = useState<{ message: string; order: boolean; edit?: boolean } | null>(null);
 
   const section = useRef<HTMLElement>(null);
   const afterDialog = useRef<FindTarget | null>(null);
@@ -247,6 +250,26 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     }
   };
 
+  const leaveEditing = () => {
+    setEditing(null);
+    setEditError(null);
+    focusNext(() => document.getElementById(EDIT_GRID_ID));
+  };
+
+  const saveEdit = async (edited: LayoutCard[]) => {
+    if (!editing) return;
+    setEditError(null);
+    try {
+      await save.mutateAsync({ version: editing.version, cards: edited });
+      leaveEditing();
+    } catch (error) {
+      if (isConflict(error)) setConflict({ message: errorMessage(error), order: false, edit: true });
+      else if (!settleWrite(error) && !isHandledByTheShell(error)) {
+        setEditError({ message: errorMessage(error), canRetry: !(isApiError(error) && error.status === 422) });
+      }
+    }
+  };
+
   const status = () => {
     if (layout.data && !hasCards && isOpen) {
       const state = emptyState();
@@ -278,6 +301,21 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
         />
       );
     }
+    if (editing) {
+      return (
+        <EditGrid
+          cards={editing.cards}
+          values={values.data}
+          catalog={catalog.data}
+          fetching={values.isFetching}
+          failed={valuesFailed}
+          saving={save.isPending}
+          error={editError}
+          onSave={(edited) => void saveEdit(edited)}
+          onLeave={leaveEditing}
+        />
+      );
+    }
     if (!hasCards) {
       return <EmptyPanel state={emptyState()} onPrepare={prepare} />;
     }
@@ -288,6 +326,10 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           evaluatedAt={values.data?.evaluated_at ?? null}
           refreshing={refreshing}
           onRefresh={() => void refresh()}
+          onEdit={() => {
+            setEditing(layout.data);
+            focusNext(findHeading);
+          }}
           onOrganize={
             cards.some((card) => card.grid)
               ? undefined
@@ -390,8 +432,11 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           await reload();
           setOrganizing(null);
           setOrderError(null);
+          setEditing(null);
+          setEditError(null);
           setConflict(null);
         }}
+        onBack={conflict?.edit ? () => setConflict(null) : undefined}
         onClosed={() => focusElement(findHeading())}
       />
     </section>

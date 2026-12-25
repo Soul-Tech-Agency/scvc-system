@@ -243,6 +243,46 @@ test.describe("#80 the custom dashboard against the real API", () => {
     expect(new Set(saved).size).toBe(saved.length);
   });
 
+  test("saves the places of the cards at once, and overwrites nothing from another tab", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await ownerWithAccount(page);
+    await store(session, [card("Primeiro", BALANCE), { ...card("Segundo", PAYABLE), width: 2 }, card("Terceiro", BALANCE)]);
+    const before = await stored(session);
+    await open(page, "/painel");
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Terceiro" }).focus();
+    for (const key of ["Enter", "ArrowUp", "Shift+ArrowRight", "Enter"]) await page.keyboard.press(key);
+    expect(await stored(session)).toEqual(before);
+    const save = page.getByRole("button", { name: "Salvar", exact: true });
+    await save.click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
+
+    const after = await stored(session);
+    expect(after.version).toBe(before.version + 1);
+    const grids = Object.fromEntries(after.cards.map(({ title, grid }) => [title, grid]));
+    expect(grids).toEqual({
+      Primeiro: { x: 0, y: 2, w: 4, h: 2 },
+      Segundo: { x: 4, y: 2, w: 8, h: 2 },
+      Terceiro: { x: 0, y: 0, w: 5, h: 2 },
+    });
+    for (const one of before.cards) {
+      const saved = after.cards.find(({ id }) => id === one.id);
+      expect(saved).toEqual({ ...one, grid: saved?.grid, width: expect.any(Number) });
+    }
+
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Segundo" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+    await store(session, [...after.cards, card("De outra aba", BALANCE)]);
+    const other = await stored(session);
+    await save.click();
+    const dialog = page.getByRole("alertdialog", { name: "O painel foi alterado em outra tela" });
+    await dialog.getByRole("button", { name: "Recarregar" }).click();
+    await expect(page.getByRole("region", { name: "De outra aba" })).toBeVisible();
+    expect(await stored(session)).toEqual(other);
+  });
+
   test("goes back to the ready dashboard, in place of the member's cards", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);

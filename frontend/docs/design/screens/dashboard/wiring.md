@@ -6,11 +6,13 @@ Paths are under `frontend/src/features/dashboard/`.
 
 ## The user's four decisions
 
+Decided on 2026-12-25: option (a) in all four. "Avisos" stays fixed, the phone edits everything but the size, empty rows close, and formulas come before charts.
+
 | | Question | Changes |
 |---|---|---|
 | D-1 | "Avisos" fixed on top, or cards | nothing here if fixed. As cards, it is a new slice with a server part, not in this plan |
 | D-2 | the phone edits, or only shows | G6 |
-| D-3 | empty rows close, or stay | G3b: one call to `closeEmptyRows` in the save and in each gesture, or none |
+| D-3 | empty rows close, or stay | done: `cardsInPlace` and each gesture call `closeEmptyRows` |
 | D-4 | formulas or charts first | only the order of G7 against G8 and G9 |
 
 ## The slices
@@ -19,7 +21,7 @@ Hours are of one agent, with its tests and GitHub runs, without review rounds. T
 
 | Slice | Ready | To do | Files | Waits for | Alone in a publish? | Hours |
 |---|---|---|---|---|---|---|
-| **G3b** "Editar" | geometry: `arrange`, `moveCard`, `resizeCard`, steps, `boundsOf`; the grid; the server | the mode, its draft and undo, "Mover" and "Tamanho", keyboard and announcements, one save, leave warning, conflict | new `components/edit-grid.tsx` and `lib/grid/use-draft.ts`; `dashboard-section.tsx`, `dashboard-grid.tsx`, `card-frame.tsx`, `lib/texts.ts` | D-3; G1 and G2 in production | only together with G3a | 2.5 |
+| **G3b** "Editar" | **done**: `home.md`, "Editar" | nothing | `components/edit-grid.tsx`, `lib/grid/use-draft.ts`, `lib/use-leave-guard.ts` | G1 and G2 in production | only together with G3a | |
 | **G4** dragging | `cellAt`, `sizeAt` | pointer events, landing mark, handle for touch, page scroll at the edges, reduced motion | new `components/use-drag.ts`; `edit-grid.tsx` | G3b | yes | 2 |
 | **G5** gallery | `freePlace`, the pickers of today | the panel with groups and search, tap or drag, filters in the panel | new `components/gallery.tsx`; `edit-grid.tsx`, `measure-filters.tsx` | G3b; G4 for the drag from the gallery | yes | 2.5 |
 | **G6** phone | `phoneOrder` | add, change, remove, "Subir" and "Descer"; end "Organizar cards" | `edit-grid.tsx`, `dashboard-section.tsx`; remove `organize-panel.tsx` | D-2; G5 | yes | 1.5 (only showing: 1) |

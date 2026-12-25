@@ -47,7 +47,7 @@ const PLACED: LayoutCard[] = [
   aCard(4, { title: "Preço da soja", grid: { x: 0, y: 2, w: 3, h: 2 } }),
   aCard(5, { title: "Cálculo com falha", grid: { x: 9, y: 3, w: 3, h: 2 } }),
   aCard(6, { title: "Dado reservado", grid: { x: 0, y: 4, w: 3, h: 2 } }),
-  { ...anUnsupportedCard(7), grid: { x: 0, y: 7, w: 12, h: 1 } },
+  { ...anUnsupportedCard(7), grid: { x: 0, y: 6, w: 12, h: 1 } },
   aCard(8, { title: "Relação" }),
 ];
 
@@ -282,5 +282,134 @@ test.describe("the dashboard's grid (G3a)", () => {
     await page.setViewportSize({ width: 1024, height: 900 });
     await expect.poll(async () => (await painted.jsonValue()).widths.length).toBeGreaterThan(1);
     expect((await painted.jsonValue()).excess).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("Editar on the dashboard's grid (G3b)", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
+
+  async function edit(page: Page, cards = PLACED, values = VALUES) {
+    const calls = await open(page, cards, undefined, values);
+    await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeVisible();
+    return calls;
+  }
+  const soundAt = (page: Page, width: number) =>
+    expect(async () => expectSound(await readCards(page), width)).toPass({ timeout: 5000 });
+  const expectNoWrites = (calls: string[]) =>
+    expect(calls.filter((call) => /^(PUT|POST) \/dashboard/.test(call))).toEqual([]);
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const width of [360, 768]) {
+      test(`offers no edit of the grid at ${width} px in ${colorScheme}`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, PLACED);
+        await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeHidden();
+        await page.screenshot({ fullPage: true, path: info.outputPath(`${width}-${colorScheme}.png`) });
+      });
+    }
+
+    for (const width of [1024, 1440]) {
+      test(`moves and resizes with the keyboard and with buttons at ${width} px in ${colorScheme}`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: 900 });
+        const calls = await edit(page);
+        await soundAt(page, width);
+        await page.screenshot({ fullPage: true, path: info.outputPath(`${width}-${colorScheme}-edit.png`) });
+        expect(await wcagViolations(page)).toEqual([]);
+
+        const handle = page.getByRole("button", { name: "Mover: Saldo das contas" });
+        await handle.focus();
+        await page.keyboard.press("Enter");
+        for (const key of ["ArrowLeft", "ArrowDown", "ArrowDown", "Shift+ArrowRight", "ArrowDown", "ArrowDown"]) {
+          await page.keyboard.press(key);
+          await expect(handle).toBeFocused();
+          await expect(handle).toBeInViewport({ ratio: 1 });
+          await soundAt(page, width);
+        }
+        await page.screenshot({ fullPage: true, path: info.outputPath(`${width}-${colorScheme}-taken.png`) });
+        expect(await wcagViolations(page)).toEqual([]);
+        await page.keyboard.press("Enter");
+
+        await page.getByRole("button", { name: "Ações do card Estoque · Milho" }).click();
+        const panel = page.getByRole("dialog", { name: "Ações do card Estoque · Milho" });
+        const right = panel.getByRole("button", { name: "Mover para a direita" });
+        await panel.evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)));
+        const before = await right.boundingBox();
+        await right.click();
+        expect(await right.boundingBox(), "the button stays under the pointer").toEqual(before);
+        await panel.getByRole("button", { name: "Pequeno" }).click();
+        await panel.getByRole("button", { name: "Mais baixo" }).click();
+        await soundAt(page, width);
+        await page.screenshot({ path: info.outputPath(`${width}-${colorScheme}-buttons.png`) });
+        expect(await wcagViolations(page)).toEqual([]);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("button", { name: "Ações do card Estoque · Milho" })).toBeFocused();
+        expectNoWrites(calls);
+      });
+    }
+  }
+
+  test("keeps the edit, and the way to save it, when the window gets narrow", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await edit(page);
+    await page.getByRole("button", { name: "Mover: Saldo das contas" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+    for (const width of [768, 360, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await soundAt(page, width);
+      for (const name of ["Salvar", "Cancelar", "Desfazer"]) {
+        await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
+      }
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      expect(await wcagViolations(page)).toEqual([]);
+    }
+  });
+
+  test("can be used with the text at 200%", async ({ page }, info) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await edit(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page.screenshot({ fullPage: true, path: info.outputPath("text-200.png") });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    for (const { title = "" } of PLACED) {
+      const card = page.getByRole("region", { name: title, exact: true });
+      const heading = await card.getByRole("heading", { name: title, exact: true }).boundingBox();
+      expect(heading!.width, `${title}: room for the title`).toBeGreaterThan(100);
+      for (const name of [`Mover: ${title}`, `Ações do card ${title}`]) {
+        const [box, own] = [await card.getByRole("button", { name }).boundingBox(), await card.boundingBox()];
+        expect(box!.x, name).toBeGreaterThanOrEqual(own!.x - 1);
+        expect(box!.x + box!.width, name).toBeLessThanOrEqual(own!.x + own!.width + 1);
+      }
+    }
+    await page.getByRole("button", { name: "Ações do card Saldo das contas" }).click();
+    const panel = page.getByRole("dialog", { name: "Ações do card Saldo das contas" });
+    await panel.getByRole("button", { name: "Mais alto" }).click();
+    await page.screenshot({ path: info.outputPath("text-200-buttons.png") });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("keeps 24 cards sound at every step of a resize", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cards = Array.from({ length: 24 }, (_, index) => aCard(index + 1, { title: `Card ${index + 1}` }));
+    await edit(page, cards, cards.map(({ id }) => aValue({ id, value: "-123456789.10" })));
+    const handle = page.getByRole("button", { name: "Mover: Card 2", exact: true });
+    await handle.focus();
+    await page.keyboard.press("Enter");
+    for (const key of ["Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowDown", "Shift+ArrowDown", "ArrowLeft"]) {
+      await page.keyboard.press(key);
+      await soundAt(page, 1440);
+      await expect(handle).toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await soundAt(page, 1440);
+    expect((await readCards(page)).map(({ title }) => title)).toEqual(cards.map(({ title }) => title));
   });
 });

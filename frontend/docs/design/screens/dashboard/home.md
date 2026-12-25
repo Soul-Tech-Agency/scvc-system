@@ -89,7 +89,7 @@ Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the coun
 The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Rows have a fixed height of `5rem` (80 px, proposed) with `gap-4`, so 2 rows are 176 px: a card never changes height when its value arrives.
 
 - **A card without a place** (every card of release 1) is placed when the page opens: width 1, 2 or 3 is 4, 8 or 12 cells; 2 rows, or 3 with one line per harvest; left to right in the stored order, after the last row of the cards that have a place. **Nothing is written.**
-- **Empty cells and empty rows stay as stored.** Closing the empty rows waits for the user (D-3). **Open for "Editar" (G3b):** with rows closing by themselves, one step of "Mover para baixo" shows no change until the card passes the one below, so the step should jump past that neighbour; and a series of steps is always computed from the places at its start, or the card pushes its neighbour forever.
+- **Empty rows close by themselves** (D-3, decided on 2026-12-25), on opening and in each change of "Editar"; empty cells beside or under a card stay. Opening still writes nothing: the stored rows change only with "Salvar" in "Editar".
 - **The last row is 999.** A card pushed below it, or with no place left after it, goes to the first free place from the top.
 - **Order:** the cards are in the DOM by row, then by column, so what is read and what Tab follows is what is seen, on every width.
 - **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of 144 px, and nothing is hidden.
@@ -160,6 +160,23 @@ Cards · Organizando
 - While organizing, the values are hidden (a skeleton-free compact card shows only the title, the position, and the buttons), so the member moves cards of the same height and nothing recomputes. ⋯ menus, "Atualizar" and "Adicionar card" are not shown. Leaving the page or pressing Esc asks nothing if the order is unchanged; with a changed order the browser's `beforeunload` guard and a `ConfirmDialog` `simple` on "Cancelar" ("Descartar a nova ordem?" / "A ordem dos cards volta a ser a de antes." / "Voltar" and "Descartar") protect it.
 - A polite status says "Estoque · Milho movido para a posição 1 de 5."; focus stays on the button just pressed (on the other one when it became disabled).
 - "Salvar ordem": `PUT /dashboard` with the new order and the `version`. Success: toast "Ordem salva.", back to the normal mode with the values re-shown (the old ones, no new evaluation); focus on "Organizar cards"'s trigger (the ⋯ button).
+
+## Editar (place and size, from 1024 px)
+
+"Editar" (`outline`, `Pencil`) in the toolbar turns the grid into the edit mode (AC-71 to AC-78, `components/edit-grid.tsx`). Below 1024 px the button isn't shown.
+
+- **Toolbar:** "Salvar" (`default`, disabled without a change; pending "Salvando…"), "Cancelar" and "Desfazer" (`outline`), and the line that explains the keyboard. "Atualizar", "Adicionar card" and the panel's ⋯ menu are not shown.
+- **Grid:** the cells show behind the cards in `muted`. The values already read stay and nothing is asked to the server. A card has no link and no new try; "Ver tudo" still works.
+- **Each card** has, in place of its menu, a handle ("Mover: {título}", `GripVertical`) and a ⋯ button ("Ações do card {título}").
+- **Handle, by keyboard:** Enter or Space takes the card (a ring around it, `aria-pressed`), the arrows move it, Shift with the arrows resizes it, Enter or leaving the handle drops it, Esc puts it back. The page follows the card and the focus stays on the handle.
+- **⋯ button:** a `Popover` with "Mover" (four arrows) and "Tamanho" ("Pequeno", "Médio" and "Largo", which are 4, 8 and 12 cells wide, and one-cell steps). It stays where it opened while the card moves, so the arrow stays under the pointer. Everything done while it is open is one change.
+- **One step always shows something:** a step that only pushes a card that comes back when the rows close goes on until the places change. At the edges and at the limits of size it stops. Every step is computed from the places at the start of the change, so going back returns everybody.
+- **Status** (polite) after taking, each step, putting back and undoing: "{título}, coluna {n}, linha {n}, {largura} por {altura}".
+- **"Desfazer"** returns the last change, one at a time; after the first change is undone, focus goes to that card's handle.
+- **"Salvar":** one `PUT /dashboard` with every card in reading order, each with its `grid`; everything else goes as it came. Then the normal mode, with focus on "Editar".
+- **"Cancelar"** with changes, or a link to another page: `ConfirmDialog` "Descartar as alterações?". Closing the tab uses the browser's warning. Without changes, nothing is asked and nothing is written.
+- **409:** the dialog of Conflict adds "Se você recarregar, esta edição será perdida.", with "Voltar" (the edit stays on the screen) and "Recarregar". **422:** an `Alert` with the API's message. **Any other failure:** an `Alert` with "Tentar de novo", and the edit stays.
+- **A window that gets narrower** keeps the edit and the toolbar; the buttons of each card come back at 1024 px.
 
 ## Voltar ao dashboard pronto (reset)
 

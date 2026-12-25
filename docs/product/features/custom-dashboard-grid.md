@@ -272,7 +272,9 @@ If S2a's server is already approved with width 2 or 3, it isn't published before
 - A sheet with cells, intervals or copied formulas: only the way of writing is that of Sheets.
 - Positions of their own for a tablet.
 
-## Open questions
+## Questions, answered
+
+The user chose **(a) in all four** on 2026-12-25.
 
 | # | Question | Options | Recommendation | Blocks |
 |---|---|---|---|---|
