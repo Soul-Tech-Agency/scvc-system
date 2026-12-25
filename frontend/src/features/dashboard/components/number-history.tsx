@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Lock, TriangleAlert } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MONTH_NAMES, yearMonthParts } from "@/lib/month";
 
-import type { ChartCard, ColumnsChart, FigureStyle, NumberHistory } from "../api/chart-types";
+import type { ChartCard, ChartPoint, ColumnsChart, FigureStyle, NumberHistory } from "../api/chart-types";
 import type { Card, CardValue } from "../api/types";
 import { chartSentence, missingText } from "../lib/chart-text";
 import { HISTORY_MONTHS, LAST_MONTH, type NumberModel } from "../lib/number-model";
@@ -12,14 +12,14 @@ import { ChartFigure, ChartLine } from "./chart-lines";
 import { ChartPlot } from "./chart-plot";
 import { ChartTable, PlotWithTable } from "./chart-table";
 
-type Shown = { card: Card; value: CardValue; answer: NumberHistory };
+type Shown = { card: Card; value: CardValue; figure: FigureStyle; answer: NumberHistory };
 
 function monthName(month: string): string {
   return MONTH_NAMES[yearMonthParts(month).month - 1];
 }
 
-function styleOf({ format }: Card, { unit }: CardValue): FigureStyle {
-  return { unit, format };
+function hasNothing({ value, reason }: ChartPoint): boolean {
+  return value === null && (reason === "no_account" || reason === "no_board_price");
 }
 
 function chartOf({ id, title, width }: Card): ChartCard {
@@ -30,8 +30,8 @@ function chartOf({ id, title, width }: Card): ChartCard {
 export function drawnMonths(chart: ColumnsChart, isSameToday: boolean): ColumnsChart {
   const count = isSameToday ? chart.columns.length : chart.columns.length - 1;
   const series = chart.series.map((one) => ({ ...one, points: one.points.slice(0, count) }));
-  const hasNothing = series.every(({ points }) => points.every(({ value, reason }) => value === null && reason === "no_account"));
-  return { ...chart, columns: chart.columns.slice(0, count), series, empty: chart.empty || hasNothing };
+  const empty = chart.empty || series.every(({ points }) => points.every(hasNothing));
+  return { ...chart, columns: chart.columns.slice(0, count), series, empty };
 }
 
 function DatedAhead({ chart, className }: { chart: ColumnsChart; className?: string }) {
@@ -53,11 +53,10 @@ function Difference({ difference, month, figure }: { difference: string; month: 
   );
 }
 
-function ComparisonLines({ card, value, chart, answer }: Shown & { chart: ColumnsChart }) {
-  const figure = styleOf(card, value);
+function ComparisonLines({ value, figure, chart, answer }: Omit<Shown, "card"> & { chart: ColumnsChart }) {
   const month = monthName(chart.columns[LAST_MONTH].month ?? "");
   const point = chart.series[0].points[LAST_MONTH];
-  if (point.value === null && point.reason === "no_account") return <ChartLine>{HISTORY.nothing}</ChartLine>;
+  if (hasNothing(point)) return <ChartLine>{HISTORY.nothing}</ChartLine>;
   return (
     <>
       <ChartLine className="@container">
@@ -74,6 +73,7 @@ function ComparisonLines({ card, value, chart, answer }: Shown & { chart: Column
 export function HistoryLines({
   card,
   value,
+  figure,
   model,
   answer,
   failed,
@@ -94,7 +94,7 @@ export function HistoryLines({
     );
   }
   if (!failed && answer?.state === "ok" && answer.chart) {
-    if (!isChart) return <ComparisonLines card={card} value={value} chart={answer.chart} answer={answer} />;
+    if (!isChart) return <ComparisonLines value={value} figure={figure} chart={answer.chart} answer={answer} />;
     const chart = drawnMonths(answer.chart, answer.value === value.value);
     if (chart.empty) {
       return (
@@ -107,7 +107,7 @@ export function HistoryLines({
     return (
       <>
         <ChartLine>{CHART.months(chart.columns.length)}</ChartLine>
-        <PlotWithTable card={chartOf(card)} chart={chart} names={{ figure: styleOf(card, value) }} />
+        <PlotWithTable card={chartOf(card)} chart={chart} names={{ figure }} />
         <DatedAhead chart={chart} />
       </>
     );
@@ -125,8 +125,7 @@ export function HistoryLines({
   );
 }
 
-export function WholeHistory({ card, value, chart }: { card: Card; value: CardValue; chart: ColumnsChart }) {
-  const figure = styleOf(card, value);
+export function WholeHistory({ card, figure, chart }: { card: Card; figure: FigureStyle; chart: ColumnsChart }) {
   const drawn = { card: chartOf(card), chart, names: { figure } };
   return (
     <>

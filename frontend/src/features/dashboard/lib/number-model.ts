@@ -1,25 +1,34 @@
-import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
+import type { Card, CardValue, Catalog, Formula, LayoutCard, MetricLeaf } from "../api/types";
 import type { Size } from "./grid/geometry";
-import { isCardLeaf, isMetric, leavesOf } from "./leaves";
+import { isKnownValue } from "./known-value";
+import { answersByHarvest, isCardLeaf, isMetric, leavesOf } from "./leaves";
 import { catalogMetric } from "./metrics";
 import { reachedFrom } from "./references";
 
 export type NumberModel = "number" | "number_details" | "number_comparison" | "number_chart";
 
-const WITH_PAST_VALUES = "finance.account_balance";
+const WITH_PAST_VALUES: readonly string[] = ["finance.account_balance", "inventory.stock", "finance.board_price"];
 
 export const HISTORY_MONTHS = 6;
 export const LAST_MONTH = HISTORY_MONTHS - 2;
 
+function hasDatedRecords({ metric, params }: MetricLeaf): boolean {
+  return WITH_PAST_VALUES.includes(metric) && params?.owner !== "third_parties";
+}
+
+function allLeaves(formula: Formula, cards: readonly LayoutCard[]) {
+  return [{ formula }, ...reachedFrom(formula, cards)].flatMap((card) => leavesOf(card.formula));
+}
+
 export function readsOnlyPastFigures(card: Pick<Card, "formula" | "format">, cards: readonly LayoutCard[] = []): boolean {
   if (card.format === "percent") return false;
   const used = reachedFrom(card.formula, cards);
-  const leaves = [card, ...used].flatMap(({ formula }) => leavesOf(formula));
+  const leaves = allLeaves(card.formula, cards);
   return (
     leaves.some(isMetric) &&
     leaves.every((leaf) => {
       if (isCardLeaf(leaf)) return used.some(({ id }) => id === leaf.card);
-      return !isMetric(leaf) || leaf.metric === WITH_PAST_VALUES;
+      return !isMetric(leaf) || hasDatedRecords(leaf);
     })
   );
 }
@@ -31,7 +40,9 @@ export function hasPastValues(
 ): boolean {
   return (
     readsOnlyPastFigures(card, cards) &&
-    catalogMetric(catalog, WITH_PAST_VALUES)?.reads.includes("month_end") === true
+    allLeaves(card.formula, cards)
+      .filter(isMetric)
+      .every((leaf) => !answersByHarvest(leaf, catalog) && catalogMetric(catalog, leaf.metric)?.reads.includes("month_end"))
   );
 }
 
@@ -53,5 +64,5 @@ export function isHistoryModel(model: NumberModel | null): model is "number_comp
 }
 
 export function showsHistory(model: NumberModel | null, value: CardValue | null): model is "number_comparison" | "number_chart" {
-  return isHistoryModel(model) && value?.state === "ok" && (value.unit === "brl" || value.unit === "none");
+  return isHistoryModel(model) && value?.state === "ok" && isKnownValue(value) && value.value !== null;
 }

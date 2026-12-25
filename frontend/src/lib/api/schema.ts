@@ -28498,7 +28498,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One chart, or the past months of one number card whose figures are all `finance.account_balance`, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for a number), `no_permission` and no chart */
+            /** @description One chart, or the past months of one number card whose figures are all `finance.account_balance`, `finance.board_price` or the `company`'s `inventory.stock` of one harvest or none, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for the past months of a balance), `no_permission` and no chart */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -28543,7 +28543,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Both or neither of `card` and `card_id`, a number card with a figure that has no past months or with none (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`) */
+            /** @description Both or neither of `card` and `card_id`, a number card with a figure that has no past months, with none or with a value for each harvest (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`) */
             422: {
                 headers: {
                     [name: string]: unknown;

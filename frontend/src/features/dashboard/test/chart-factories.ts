@@ -369,7 +369,14 @@ export function catalogWithCharts(change: Partial<Catalog> = {}): Catalog {
 
 export function catalogWithPast(): Catalog {
   const catalog = aCatalog();
-  return { ...catalog, metrics: catalog.metrics.map((metric) => ({ ...metric, reads: ["now", "month_end"] })) };
+  const lousa: Catalog["metrics"][number] = {
+    id: "finance.board_price",
+    name: "Lousa",
+    unit: "brl_per_sc",
+    params: ["product_id"],
+    reads: ["now"],
+  };
+  return { ...catalog, metrics: [...catalog.metrics, lousa].map((metric) => ({ ...metric, reads: ["now", "month_end"] })) };
 }
 
 export function aHistory(

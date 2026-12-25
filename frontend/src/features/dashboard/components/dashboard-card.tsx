@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 import type { NumberHistory } from "../api/chart-types";
 import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
-import { mixedUnitsText } from "../lib/figure";
+import { mixedUnitsText, productUnitOf } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
 import type { Place } from "../lib/grid/geometry";
 import { mayHaveLines } from "../lib/grid/placed-cards";
@@ -201,6 +201,7 @@ export function DashboardCard({
     hasHistory && model === "number_chart" && !isHistoryFailed && answer?.chart
       ? drawnMonths(answer.chart, answer.value === shown?.value)
       : null;
+  const figure = { unit: shown?.unit ?? null, format: card.format, productUnit: productUnitOf(card, catalog, cards) };
   const action = () => {
     if (!shown || isUnsupported) return null;
     if (hasHistory && isHistoryFailed) {
@@ -231,7 +232,7 @@ export function DashboardCard({
               content: (
                 <>
                   {today}
-                  <WholeHistory card={card} value={shown} chart={chart} />
+                  <WholeHistory card={card} figure={figure} chart={chart} />
                 </>
               ),
             }
@@ -263,7 +264,7 @@ export function DashboardCard({
       {hasHistory && shown ? (
         <>
           <StaleTime since={history?.staleSince} />
-          <HistoryLines card={card} value={shown} model={model} answer={answer} failed={isHistoryFailed} />
+          <HistoryLines card={card} value={shown} figure={figure} model={model} answer={answer} failed={isHistoryFailed} />
         </>
       ) : null}
     </CardFrame>

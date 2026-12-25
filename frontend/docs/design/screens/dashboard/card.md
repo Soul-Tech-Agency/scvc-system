@@ -52,7 +52,7 @@ From 1024 px the card has the cells of its place (`home.md`, "The grid") and sho
 
 ### Past months (G10)
 
-Only for a card whose every figure is the accounts' balance, never as a percentage, when the catalog's `reads` has `month_end`. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
+Only for a card whose every figure is the accounts' balance, the own stock or the lousa, never as a percentage, when the catalog's `reads` has `month_end` for each. A stock that shows one line per harvest has none, and neither has the stock of third parties. Every value is written in the unit of the card. The number comes from `GET /dashboard/values` and never waits for the rest, which is the answer of `POST /dashboard/charts/preview`.
 
 | Element | Size | Shows, after the filters |
 |---|---|---|
@@ -64,17 +64,17 @@ Only for a card whose every figure is the accounts' balance, never as a percenta
 - The note about money dated ahead comes before the difference, so it is not the line that hides behind "Ver tudo". It also shows when no month has a value yet.
 - The value may have no unit (a balance divided by a balance): it is written with the card's format. A month with a division by zero says "Divisão por zero.", never "Sem valor".
 - The request goes through the queue of the charts (`charts.md`), after the numbers.
-- The figures are followed through functions and through the cards used. One that is not the balance, or a card used that is gone, means no past months.
+- The figures are followed through functions and through the cards used. One without past months, or a card used that is gone, means none for the card.
 - A wide amount shrinks to its line, down to 0.75rem.
 
 | Past months | Text |
 |---|---|
-| Last month without an account, the first month included | Sem valor no mês passado. |
+| Last month without an account or without a lousa, the first month included | Sem valor no mês passado. |
 | Last month was zero | Fim de {mês}: R$ 0,00, and the difference |
 | Last month too large to calculate | Fim de {mês}: Valor grande demais para mostrar. |
 | Loading | a skeleton, under the number |
 | Failed, or not known to this version | Não foi possível calcular os meses passados. · Tentar de novo |
-| Without `transaction:read` | the model is not offered; if it was lost meanwhile, "Sem permissão para ver os meses passados." |
+| Without `transaction:read`, for a balance | the model is not offered; if it was lost meanwhile, "Sem permissão para ver os meses passados." |
 | `money_dated_ahead` | O valor de hoje inclui lançamento ou abertura de conta com data depois deste mês. |
 
 **Texts that wait for approval:** "Fim de {mês}: {valor}", "Não foi possível calcular os meses passados.", "Sem permissão para ver os meses passados.", "O valor de hoje inclui…", "Valor no fim do mês" (the column of the table), "Últimos 5 meses" (when the month in progress is left out), and "Sem valor nos meses passados." (in place of the columns when it is left out and no other month has a value, as with an account opened this month).
