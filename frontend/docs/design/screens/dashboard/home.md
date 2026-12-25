@@ -88,7 +88,8 @@ Phone (360 px): the heading, then a row with "Atualizado às 14:32" and the coun
 The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Rows have a fixed height of `5rem` (80 px, proposed) with `gap-4`, so 2 rows are 176 px: a card never changes height when its value arrives.
 
 - **A card without a place** (every card of release 1) is placed when the page opens: width 1, 2 or 3 is 4, 8 or 12 cells; 2 rows, or 3 with one line per harvest; left to right in the stored order, after the last row of the cards that have a place. **Nothing is written.**
-- **Empty cells and empty rows stay as stored.** Closing the empty rows waits for the user (D-3).
+- **Empty cells and empty rows stay as stored.** Closing the empty rows waits for the user (D-3). **Open for "Editar" (G3b):** with rows closing by themselves, one step of "Mover para baixo" shows no change until the card passes the one below, so the step should jump past that neighbour; and a series of steps is always computed from the places at its start, or the card pushes its neighbour forever.
+- **The last row is 999.** A card pushed below it, or with no place left after it, goes to the first free place from the top.
 - **Order:** the cards are in the DOM by row, then by column, so what is read and what Tab follows is what is seen, on every width.
 - **640 to 1023 px:** two columns; a card wider than 6 cells takes both. **Below 640 px:** one column. In both, a card grows with its content, from a minimum of its own rows (at most 3), and nothing is hidden.
 - **A card with a place** makes "Organizar cards" leave the ⋯ menu: the stored order no longer moves anything.

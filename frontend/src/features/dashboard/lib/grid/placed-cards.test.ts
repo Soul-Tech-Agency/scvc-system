@@ -35,6 +35,15 @@ describe("cardsInPlace", () => {
     expect(placesOf(cards).map((place) => place.at(-1))).toEqual([3, 2, 2]);
   });
 
+  it("counts an omitted harvest as the current one, only where there is a harvest", () => {
+    const cards = [
+      titled("A", { formula: { metric: "inventory.stock", params: { product_id: IDS.corn } } }),
+      titled("B", { formula: { metric: "finance.board_price", params: { product_id: IDS.corn } } }),
+      titled("C", { formula: { metric: "inventory.stock", params: { product_id: IDS.corn, harvest: IDS.soyPast } } }),
+    ];
+    expect(placesOf(cards).map((place) => place.at(-1))).toEqual([3, 2, 2]);
+  });
+
   it("answers in reading order, whatever the stored order", () => {
     const cards = [
       titled("A", { grid: { x: 0, y: 4, w: 4, h: 2 } }),

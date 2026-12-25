@@ -75,7 +75,7 @@ describe("the places on the panel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Ações do card Embaixo" })).toHaveFocus());
     const [below, , unknown] = PLACED();
     const [call] = fake.callsTo("save");
-    expect((call.body as LayoutInput).cards).toEqual([unknown, below]);
+    expect((call.body as LayoutInput).cards).toStrictEqual([unknown, below]);
     expect(fake.dashboard.cards).toEqual([unknown, below]);
   });
 
@@ -97,6 +97,10 @@ describe("the places on the panel", () => {
     await user.click(screen.getByRole("button", { name: /Salvar/ }));
     await waitFor(() => expect(fake.callsTo("save")).toHaveLength(1));
     const [below, ...others] = PLACED();
+    const { cards } = fake.callsTo("save")[0].body as LayoutInput;
+    expect(cards.slice(1)).toStrictEqual(others);
+    expect(cards[0]).toMatchObject({ id: cardId(1), title: "Outro nome" });
+    for (const field of ["grid", "model", "phone"]) expect(cards[0]).not.toHaveProperty(field);
     await waitFor(() => expect(fake.dashboard.cards).toEqual([{ ...below, title: "Outro nome" }, ...others]));
   });
 
@@ -175,6 +179,26 @@ describe("what doesn't fit", () => {
     height = 60;
     measure();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("gives the focus to the title when everything came to fit while it was open", async () => {
+    height = 40;
+    const user = userEvent.setup();
+    const region = show({ x: 0, y: 0, w: 4, h: 2 });
+    await user.click(within(region).getByRole("button", { name: "Ver tudo: Conta" }));
+    await screen.findByRole("dialog", { name: "Conta" });
+    height = 60;
+    measure();
+    expect(screen.getByRole("dialog", { name: "Conta" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(within(region).getByRole("heading", { name: "Conta" })).toHaveFocus());
+    expect(within(region).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("announces a number wider than its card", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100);
+    show({ x: 0, y: 0, w: 4, h: 2 });
+    expect(screen.getByRole("button", { name: "Ver tudo: Conta" })).toBeInTheDocument();
   });
 
   it("announces a text that is cut by its lines", () => {

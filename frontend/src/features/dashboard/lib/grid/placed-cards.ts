@@ -1,13 +1,15 @@
 import type { Card, LayoutCard } from "../../api/types";
 import { isKnownCard } from "../known-card";
 import { isMetric } from "../leaves";
+import { metricParams } from "../metrics";
 import { CURRENT_HARVEST } from "../rows";
 import { placeCards, readingOrder, type CardKind, type PlacedCard } from "./geometry";
 
 export function mayHaveLines({ formula }: Pick<Card, "formula">): boolean {
   if (!isMetric(formula)) return false;
-  const { harvest, season } = formula.params ?? {};
-  return harvest === CURRENT_HARVEST && season === undefined;
+  const { harvest = CURRENT_HARVEST, season, product_id } = formula.params ?? {};
+  const readsHarvest = product_id !== undefined && metricParams(formula.metric).includes("harvest");
+  return readsHarvest && harvest === CURRENT_HARVEST && season === undefined;
 }
 
 function kindOf(card: LayoutCard): CardKind {

@@ -26,6 +26,7 @@ function isCut(section: HTMLElement): boolean {
   const clamped = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")];
   return (
     needed > body.clientHeight - action ||
+    items.some((item) => item.scrollWidth > item.clientWidth) ||
     clamped.some((text) => text.scrollHeight > text.clientHeight + 1) ||
     [...body.querySelectorAll<HTMLElement>("[data-card-needs]")].some(isNarrow)
   );

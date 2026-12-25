@@ -148,6 +148,28 @@ test.describe("the dashboard's grid (G3a)", () => {
           await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
           await page.evaluate(() => document.fonts.ready);
           await expect(async () => expectSound(await readCards(page), width)).toPass({ timeout: 5000 });
+          const cards = await readCards(page);
+          const find = (title: string) => cards.find((card) => card.title === title)!;
+          const widthOf = (title: string) => find(title).right - find(title).left;
+          if (name === "placed" && width >= 1024) {
+            const [first] = cards;
+            const column = (widthOf("Vendas por mês") + 16) / 12;
+            for (const { title, grid } of layout) {
+              if (!grid) continue;
+              const { left, top, right, bottom } = find(title);
+              expect(Math.abs(left - first.left - grid.x * column), title).toBeLessThanOrEqual(1);
+              expect(Math.abs(right - left + 16 - grid.w * column), title).toBeLessThanOrEqual(1);
+              expect([top - first.top, bottom - first.top], title).toEqual([grid.y * 96, (grid.y + grid.h) * 96 - 16]);
+            }
+            expect(find("Saldo das contas").left).toBeGreaterThan(find("Estoque · Milho").right);
+          }
+          if (width === 768) {
+            const one = widthOf("Saldo das contas");
+            for (const { title, grid, width: size } of layout) {
+              const cells = grid?.w ?? (size ?? 1) * 4;
+              expect(widthOf(title ?? ""), title).toBeCloseTo(cells > 6 ? one * 2 + 16 : one, -1);
+            }
+          }
           expect(await readCards(page)).toHaveLength(8);
           expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
           expect(await wcagViolations(page)).toEqual([]);

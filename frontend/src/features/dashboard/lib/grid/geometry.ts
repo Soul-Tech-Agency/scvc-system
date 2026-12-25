@@ -89,6 +89,27 @@ function rowsFrom(top: number): (size: Size) => Place {
   };
 }
 
+function firstFree(cards: readonly Place[], { w, h }: Size): Place | null {
+  for (let y = 0; y <= MAX_ROW; y += 1) {
+    for (let x = 0; x + w <= COLUMNS; x += 1) {
+      const place = { x, y, w, h };
+      if (!cards.some((card) => overlaps(place, card))) return place;
+    }
+  }
+  return null;
+}
+
+function keepInRows(cards: readonly PlacedCard[]): PlacedCard[] {
+  const kept: PlacedCard[] = cards.filter((card) => card.y <= MAX_ROW);
+  const moved = new Map<string, PlacedCard>();
+  for (const card of readingOrder(cards.filter(({ y }) => y > MAX_ROW))) {
+    const next = { ...card, ...firstFree(kept, card) };
+    kept.push(next);
+    moved.set(card.id, next);
+  }
+  return cards.map((card) => moved.get(card.id) ?? card);
+}
+
 export function placeCards(cards: readonly StoredCard[]): PlacedCard[] {
   const taken: Place[] = [];
   const stored = cards.map((card) => {
@@ -99,7 +120,7 @@ export function placeCards(cards: readonly StoredCard[]): PlacedCard[] {
   });
   const placeNext = rowsFrom(bottomOf(taken));
   const placed = cards.map((card, index) => ({ id: card.id, ...(stored[index] ?? placeNext(release1Size(card))) }));
-  return cards.reduce<PlacedCard[]>((places, card) => resizeCard(places, card.id, card.kind, {}), placed);
+  return cards.reduce<PlacedCard[]>((places, card) => resizeCard(places, card.id, card.kind, {}), keepInRows(placed));
 }
 
 export function arrange(start: readonly PlacedCard[], id: string, place: Place): PlacedCard[] {
@@ -119,7 +140,7 @@ export function arrange(start: readonly PlacedCard[], id: string, place: Place):
     settled.set(card.id, next);
   }
   const cards = start.map((card) => settled.get(card.id) ?? card);
-  return start.some((card) => card.id === id) ? cards : [...cards, active];
+  return keepInRows(start.some((card) => card.id === id) ? cards : [...cards, active]);
 }
 
 export function moveCard(start: readonly PlacedCard[], id: string, to: Partial<Position>): PlacedCard[] {
@@ -167,13 +188,14 @@ export function freePlace(cards: readonly Place[], size: Size): Place {
   const last = readingOrder(cards).at(-1);
   if (!last) return { x: 0, y: 0, w, h };
   const bottom = bottomOf(cards);
-  for (let y = last.y; y < bottom; y += 1) {
+  for (let y = last.y; y < Math.min(bottom, MAX_ROW + 1); y += 1) {
     for (let x = y === last.y ? last.x + last.w : 0; x + w <= COLUMNS; x += 1) {
       const place = { x, y, w, h };
       if (!cards.some((card) => overlaps(place, card))) return place;
     }
   }
-  return { x: 0, y: bottom, w, h };
+  const after = { x: 0, y: bottom, w, h };
+  return bottom <= MAX_ROW ? after : (firstFree(cards, after) ?? after);
 }
 
 export function cellAt(point: Position, { width, rowHeight, gap }: GridMeasures): Position {

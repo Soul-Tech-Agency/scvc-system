@@ -113,6 +113,26 @@ describe("placeCards", () => {
   });
 });
 
+describe("the last row", () => {
+  it("sends a pushed card to the first free place from the top", () => {
+    const start = [at("a", 0, 0, 4, 2), at("b", 4, 998, 4, 2), at("c", 0, 998, 4, 2)];
+    expect(moveCard(start, "a", { x: 2, y: MAX_ROW })).toEqual([
+      at("a", 2, MAX_ROW, 4, 2),
+      at("b", 4, 0, 4, 2),
+      at("c", 0, 0, 4, 2),
+    ]);
+  });
+
+  it("does the same with a card without a place and with a new one", () => {
+    expect(placeCards([stored("a", grid(0, 998, 12, 4)), old("b", 2), old("c", 2)])).toEqual([
+      at("a", 0, 998, 12, 4),
+      at("b", 0, 0, 8, 2),
+      at("c", 0, 2, 8, 2),
+    ]);
+    expect(freePlace([at("a", 0, 998, 12, 4)], { w: 4, h: 2 })).toEqual(grid(0, 0, 4, 2));
+  });
+});
+
 describe("boundsOf", () => {
   it.each<[CardKind, number[]]>([
     ["number", [3, 2, 12, 4]],
@@ -296,12 +316,12 @@ describe("random layouts", () => {
     };
   }
 
-  function randomCards(random: ReturnType<typeof randomFrom>): StoredCard[] {
+  function randomCards(random: ReturnType<typeof randomFrom>, low: number): StoredCard[] {
     return Array.from({ length: random(1, 24) }, (_, index) => ({
       id: `card-${index}`,
       kind: KINDS[random(0, 3)],
       width: random(0, 4),
-      grid: random(0, 3) === 0 ? undefined : grid(random(-1, 11), random(-1, 30), random(0, 12), random(0, 9)),
+      grid: random(0, 3) === 0 ? undefined : grid(random(-1, 11), random(-1, 30) + low, random(0, 12), random(0, 9)),
     }));
   }
 
@@ -312,6 +332,7 @@ describe("random layouts", () => {
       expect(Math.min(card.x, card.y)).toBeGreaterThanOrEqual(0);
       expect(Math.min(card.w, card.h)).toBeGreaterThanOrEqual(1);
       expect(card.x + card.w).toBeLessThanOrEqual(COLUMNS);
+      expect(card.y).toBeLessThanOrEqual(MAX_ROW);
       const hit = cards
         .slice(index + 1)
         .filter((b) => card.x < b.x + b.w && b.x < card.x + card.w && card.y < b.y + b.h && b.y < card.y + card.h);
@@ -321,7 +342,8 @@ describe("random layouts", () => {
 
   it.each(seeds)("holds every rule with seed %i", (seed) => {
     const random = randomFrom(seed);
-    const cards = randomCards(random);
+    const low = seed % 5 === 0 ? 970 : 0;
+    const cards = randomCards(random, low);
     const ids = cards.map((card) => card.id);
     let start = placeCards(cards);
     expectSound(start, ids);
@@ -336,7 +358,7 @@ describe("random layouts", () => {
       const { id, kind } = cards[random(0, cards.length - 1)];
       const before = structuredClone(start);
       const active = cardOf(start, id);
-      const to = { x: random(0, COLUMNS - active.w), y: random(0, 40) };
+      const to = { x: random(0, COLUMNS - active.w), y: random(0, low === 0 ? 40 : MAX_ROW) };
       const moved = moveCard(start, id, to);
       expectSound(moved, ids);
       expect(cardOf(moved, id)).toEqual({ ...active, ...to });
@@ -349,8 +371,9 @@ describe("random layouts", () => {
       for (const next of [moved, resized]) {
         next.forEach((card, index) => {
           if (card.id === id) return;
-          expect(card).toEqual({ ...start[index], y: card.y });
-          expect(card.y).toBeGreaterThanOrEqual(start[index].y);
+          const { x, w, h } = start[index];
+          expect(card).toEqual({ id: card.id, x: low === 0 ? x : card.x, y: card.y, w, h });
+          if (low === 0) expect(card.y).toBeGreaterThanOrEqual(start[index].y);
         });
       }
 
@@ -371,7 +394,7 @@ describe("random layouts", () => {
       const free = freePlace(moved, { w: random(1, 12), h: random(1, 8) });
       const added = [...moved, { id: "new", ...free }];
       expectSound(added, [...ids, "new"]);
-      expect(readingOrder(added).at(-1)?.id).toBe("new");
+      if (low === 0) expect(readingOrder(added).at(-1)?.id).toBe("new");
       expect(arrange(moved, "new", free)).toEqual(added);
       start = random(0, 1) === 0 ? moved : resized;
     }

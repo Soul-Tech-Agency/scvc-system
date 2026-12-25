@@ -18,7 +18,7 @@ const NARROW_WIDTH = 4;
 const TALLEST_RESERVED = 3;
 
 function linesFor(h: number): number {
-  return h <= 2 ? 1 : (h - 2) * 3;
+  return h <= 2 ? 1 : 1 + (h - 2) * 3;
 }
 
 function placeStyle({ x, y, w, h }: Place): CSSProperties {
@@ -92,7 +92,7 @@ export function CardFrame({
           >
             {children}
           </div>
-          {action || overflows || open ? (
+          <Dialog open={open} onOpenChange={setOpen}>
             <div className="flex shrink-0 flex-wrap items-center gap-x-3">
               {action ? (
                 <div data-card-action="" className="pt-2 group-data-[narrow=true]/place:has-[a]:lg:hidden">
@@ -100,29 +100,34 @@ export function CardFrame({
                 </div>
               ) : null}
               {overflows || open ? (
-                <Dialog open={open} onOpenChange={setOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="h-6 px-0"
-                      aria-label={CARD.seeAllName(title)}
-                    >
-                      {CARD.seeAll}
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent aria-describedby={undefined}>
-                    <DialogHeader>
-                      <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
-                    </DialogHeader>
-                    <div className="@container flex flex-col text-sm">{children}</div>
-                    {action ? <div>{action}</div> : null}
-                  </DialogContent>
-                </Dialog>
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-6 px-0"
+                    aria-label={CARD.seeAllName(title)}
+                  >
+                    {CARD.seeAll}
+                  </Button>
+                </DialogTrigger>
               ) : null}
             </div>
-          ) : null}
+            <DialogContent
+              aria-describedby={undefined}
+              onCloseAutoFocus={(event) => {
+                if (overflows) return;
+                event.preventDefault();
+                document.getElementById(titleId)?.focus();
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+              </DialogHeader>
+              <div className="@container flex flex-col text-sm">{children}</div>
+              {action ? <div>{action}</div> : null}
+            </DialogContent>
+          </Dialog>
         </CardContent>
       </CardBox>
     </section>
