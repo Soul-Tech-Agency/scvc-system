@@ -1608,3 +1608,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Three points (user, 2026-12-24, "aprovo os três textos"), the two that change this repository's rules:**
   - **A confirmation whose batch changed after the preview, with some item already saved:** "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta."
   - **A whole category marked as payroll later (#147):** expenses already linked to purchase requests stay linked; only new links are refused.
+- **Debit cards and money charts, texts and screens (user, 2026-12-24, "o que ainda precisa do meu OK, você tem a minha permissão"):** the user allowed the proposed texts and screens to go ahead without going through them one by one, so any of them can still be changed at the user's word.
+  - **Debit cards (#146, C1):** the texts proposed in `agent/debit-cards` and `agent/cards-number-rule`, among them "Remover {nome}?", "Com {nome}" and "Já existe uma conta ou um cartão com este nome nesta companhia."
+  - **Money charts (#80, S2a):** the texts proposed in `agent/charts-s2a-screens` and `agent/charts-s2a-dashboard`. The order stays: the tolerant dashboard is published alone first.
+  - **Not covered:** each redeploy, and converting today's card accounts, which still waits for the preview and the user's "pode aplicar".
