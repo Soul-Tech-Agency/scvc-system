@@ -11,7 +11,7 @@ export function EarlierRecordActions({
   label,
   onRegisterAsNew,
 }: {
-  href: string;
+  href?: string;
   label: string;
   onRegisterAsNew: () => void;
 }) {
@@ -19,11 +19,13 @@ export function EarlierRecordActions({
   if (!isEarlierRecordError(errors.root?.api?.type)) return null;
   return (
     <div className="flex flex-wrap gap-2">
-      <Button asChild variant="outline" className="max-md:h-11">
-        <Link href={href} target="_blank" rel="noopener">
-          {label} <span className="sr-only">(abre em outra aba)</span>
-        </Link>
-      </Button>
+      {href ? (
+        <Button asChild variant="outline" className="max-md:h-11">
+          <Link href={href} target="_blank" rel="noopener">
+            {label} <span className="sr-only">(abre em outra aba)</span>
+          </Link>
+        </Button>
+      ) : null}
       <Button
         type="button"
         variant="outline"

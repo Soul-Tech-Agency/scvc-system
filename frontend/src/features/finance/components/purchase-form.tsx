@@ -617,7 +617,7 @@ function PurchaseForm({
       if (confirmed.current === typed) await saveConfirmed();
       else {
         await save(valid).catch((refusal: unknown) => {
-          if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
+          if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
           return negativeBalance.ask(refusal, saveConfirmed);
         });
       }
