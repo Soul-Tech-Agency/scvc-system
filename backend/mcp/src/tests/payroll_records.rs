@@ -267,6 +267,18 @@ fn write_server(resource: String, ledger: Shared) -> Router {
                 Json(json!({ "data": { "id": id, "name": "Energia", "kind": "expense", "is_payroll": false, "version": 1 } }))
             }),
         )
+        .route(
+            "/transactions/{id}",
+            get(|Path(id): Path<String>| async move {
+                Json(json!({ "data": {
+                    "id": id, "origin": "manual", "direction": "out", "title_id": null,
+                    "account_id": OPEN_TITLE, "account_name": "Caixa",
+                    "category_id": null, "category_name": "Diesel",
+                    "planting_id": null, "planting_name": null, "amount": 100,
+                    "occurred_on": "2026-11-05", "description": "Pagamento", "version": 1,
+                } }))
+            }),
+        )
         .fallback_service(write_api(resource, ledger))
 }
 
@@ -276,6 +288,20 @@ fn input_purchase(category: &str) -> Value {
         "items": [{ "product_id": OPEN_TITLE, "quantity": 10, "cost": 100 }],
         "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
     } })
+}
+
+fn transaction(category: &str) -> Value {
+    json!({ "operation_id": "finance_transaction_register", "body": {
+        "account_id": OPEN_SETTLEMENT, "direction": "out", "amount": 100,
+        "occurred_on": "2026-11-05", "description": "Pagamento", "category_id": category,
+    } })
+}
+
+fn transaction_correction(category: &str) -> Value {
+    json!({
+        "operation_id": "finance_transaction_update", "path_params": { "id": OPEN_SETTLEMENT },
+        "body": { "version": 1, "category_id": category },
+    })
 }
 
 #[tokio::test]
@@ -291,6 +317,8 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
         input_purchase(PAYROLL_CATEGORY),
+        transaction(PAYROLL_CATEGORY),
+        transaction_correction(PAYROLL_CATEGORY),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
         json!({ "operation_id": "finance_settlement_update", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "amount": 100 } }),
@@ -314,6 +342,8 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
             "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
         } }),
         input_purchase(ENERGY_CATEGORY),
+        transaction(ENERGY_CATEGORY),
+        transaction_correction(ENERGY_CATEGORY),
     ] {
         let (_, text) = server
             .call_as(FULL, "preview_write", json!({ "items": [item.clone()] }))

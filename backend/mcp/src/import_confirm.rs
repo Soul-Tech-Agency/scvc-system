@@ -17,7 +17,14 @@ const MAX_TEXT: usize = 120;
 pub(crate) fn is_invisible(character: char) -> bool {
     matches!(
         character,
-        '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200d}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{206a}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
     )
 }
 
@@ -326,10 +333,16 @@ mod tests {
         assert!(clean(&json!("x\u{2067}y\n")).eq("xy"));
         for hidden in [
             '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
             '\u{200b}',
             '\u{200c}',
             '\u{200d}',
             '\u{2060}',
+            '\u{2061}',
+            '\u{2064}',
+            '\u{206a}',
+            '\u{206f}',
             '\u{feff}',
             '\u{e0000}',
             '\u{e0041}',
@@ -337,5 +350,6 @@ mod tests {
         ] {
             assert_eq!(clean(&json!(format!("São{hidden} João"))), "São João");
         }
+        assert_eq!(clean(&json!("Sa\u{303}o")), "Sa\u{303}o");
     }
 }

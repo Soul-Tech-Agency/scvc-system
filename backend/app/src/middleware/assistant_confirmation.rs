@@ -48,8 +48,8 @@ fn ids_in(value: &Value, ids: &mut Vec<Uuid>) {
 
 /// A write the assistant never runs (#111, AC-8c), in every scope: one that makes an employee or
 /// names one anywhere in its path or body, one on a payroll title or its settlements, or that
-/// links a document to one, one that sets a category's `is_payroll`, or a title or an input
-/// purchase in a payroll category; and one on a title made elsewhere when the scope doesn't follow the member.
+/// links a document to one, one that sets a category's `is_payroll`, or a title, an input
+/// purchase or a transaction in a payroll category; and one on a title made elsewhere when the scope doesn't follow the member.
 async fn refused(
     pool: &PgPool,
     actor: &Actor,
@@ -73,7 +73,7 @@ async fn refused(
     ids_in(body, &mut ids);
     match segments.as_slice() {
         ["categories", ..] if body.get("is_payroll").is_some() => return Ok(true),
-        ["titles" | "input-purchases", ..] => {
+        ["titles" | "input-purchases" | "transactions", ..] => {
             if let Some(category_id) = id_of(&body["category_id"])
                 && finance::find_payroll_category_ids(pool, company_id)
                     .await?
