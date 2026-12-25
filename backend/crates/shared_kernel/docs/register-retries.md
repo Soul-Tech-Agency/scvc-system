@@ -54,6 +54,7 @@ CREATE INDEX write_idempotency_created_idx ON <module>.write_idempotency (create
 ```
 
 - **Life:** 7 days. The module calls `sweep` in a daily job; it deletes the older keys of every company. After that, the same key saves a new record.
+- **Known limit:** the wait of `claim` has no `lock_timeout` of its own, so while a slow register runs, each retry of it holds a pool connection until it ends.
 - **Company purge:** the module's purge of a company deletes its rows here too.
 
 ## Rules
