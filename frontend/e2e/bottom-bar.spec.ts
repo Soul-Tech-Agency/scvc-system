@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { anAccount } from "@/features/finance/test/factories";
+import { aCashBox, anAccount } from "@/features/finance/test/factories";
 import { bottomBarItems } from "@/lib/bottom-bar";
 import { NAV_ITEMS } from "@/lib/navigation";
 import { aPartnerListItem, pageOf } from "@/test/factories";
@@ -15,6 +15,7 @@ async function open(page: Page, path: string, width = 360, height = 700) {
   await mockApi(page, {
     ...signedIn(),
     "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "DELETE /accounts/*": () => ({ status: 200, body: { data: aCashBox() } }),
     "GET /partners": () => ({ status: 200, body: pageOf([aPartnerListItem()]) }),
   });
   await storeActiveCompany(page, owner.id);
@@ -140,6 +141,58 @@ test.describe("the phone's bottom bar", () => {
     await search.blur();
     await expect(bar(page)).toBeVisible();
   });
+
+  test("does not come back in the middle of the tap that leaves a text field", async ({ page }) => {
+    await open(page, "/parceiros");
+    await expect(bar(page)).toBeVisible();
+    await page.locator("main").getByRole("textbox", { name: "Buscar parceiros" }).focus();
+    await expect(bar(page)).toBeHidden();
+    const { y } = await bar(page).evaluate((nav) => nav.getBoundingClientRect().toJSON());
+    const under = await page.evaluate((top) => {
+      const button = document.createElement("button");
+      button.textContent = "Na página";
+      Object.assign(button.style, { position: "fixed", top: `${top}px`, left: "0", right: "0", height: "56px" });
+      button.addEventListener("click", () => (button.textContent = "Tocado"));
+      document.querySelector("main")!.append(button);
+      (document.activeElement as HTMLElement).blur();
+      const nav = document.querySelector("[data-slot=bottom-bar]")!;
+      const { visibility, display } = getComputedStyle(nav);
+      return { visibility, display, taken: document.elementFromPoint(100, top + 20) === button };
+    }, y);
+    expect(under).toEqual({ visibility: "hidden", display: "block", taken: true });
+    await expect(bar(page)).toBeVisible();
+
+    await page.locator("main").getByRole("textbox", { name: "Buscar parceiros" }).focus();
+    await expect(bar(page)).toBeHidden();
+    await page.mouse.click(100, y + 20);
+    await expect(page.getByRole("button", { name: "Tocado" })).toBeAttached();
+    expect(new URL(page.url()).pathname).toBe("/parceiros");
+  });
+
+  for (const { width, text } of [
+    { width: 360, text: "100%" },
+    { width: 360, text: "200%" },
+    { width: 700, text: "100%" },
+  ]) {
+    test(`is not covered by a toast at ${width} px with the text at ${text}`, async ({ page }) => {
+      await open(page, "/financeiro/contas", width);
+      await expect(bar(page).getByRole("link")).toHaveCount(4);
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, text);
+      await page.getByRole("button", { name: "Ações da conta Conta 1", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Remover" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
+      const toast = page.locator("[data-sonner-toast]");
+      await expect(toast).toHaveAttribute("data-mounted", "true");
+      await expect
+        .poll(async () => {
+          const { y, height } = await box(toast);
+          return (await box(bar(page))).y - (y + height);
+        })
+        .toBeGreaterThan(0);
+    });
+  }
 
   test("keeps two destinations and Mais with the text at 200%", async ({ page }) => {
     await open(page, "/financeiro/contas");

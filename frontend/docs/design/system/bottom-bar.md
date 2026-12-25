@@ -45,11 +45,12 @@ Short labels, only in the bar: "A pagar", "A receber", "Novo ticket". All others
 
 ## Never two bars
 
-Every sticky or fixed **action bar of a page** carries `data-bottom-actions`. While one is on screen, the bottom bar is not. One CSS rule, no state:
+Every sticky or fixed **action bar of a page** carries `data-bottom-actions`. While one is on screen, the bottom bar is not. CSS only, no state:
 
 ```css
-body:has([data-bottom-actions]) [data-slot="bottom-bar"],
-body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="file"])):focus) [data-slot="bottom-bar"] { display: none; }
+body:has([data-bottom-actions]) [data-slot="bottom-bar"] { display: none; }
+[data-slot="bottom-bar"] { transition: visibility 0s 300ms; }
+body:has(:is(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="file"])):focus) [data-slot="bottom-bar"] { visibility: hidden; transition-delay: 0s; }
 ```
 
 | Screen | Bar |
@@ -65,9 +66,9 @@ Footers inside a `Sheet` or `Dialog` are not marked: the overlay already covers 
 
 ## Keyboard open, dialogs, toasts, focus
 
-- **Keyboard open:** the second selector above hides the bar while a text field has focus.
+- **Keyboard open:** the second selector above hides the bar while a text field has focus. It comes back 300 ms after the field loses the focus, so it never takes the tap that left the field.
 - **Dialogs and sheets:** they sit above the bar (`z-50`); nothing to do.
-- **Toasts:** `Toaster` `mobileOffset.bottom` becomes `calc(80px + env(safe-area-inset-bottom))` (check that the installed sonner accepts a string).
+- **Toasts:** 24 px above whichever is taller: the bar (`--bottom-bar-height`), the page's own action bar on the phone (`--bottom-actions-height`) or the safe area. The same at every width, because the bar goes up to 767 px.
 - **Focus never hidden (2.4.11):** under the same conditions that show the bar, `main` gets `padding-bottom` and `html` gets `scroll-padding-bottom` equal to the bar's height plus the safe area. While a text field hides the bar they keep its last visible height, so the control that Tab reaches next is not behind the returning bar; with a page action bar or on a short screen the padding is 0.
 - **iPhone safe area:** `padding-bottom: env(safe-area-inset-bottom)` on the bar. The root layout must export `viewport = { viewportFit: "cover" }`; without it every `env(safe-area-inset-*)` in the app is 0 on iOS. Check landscape: header and page need the left and right insets.
 

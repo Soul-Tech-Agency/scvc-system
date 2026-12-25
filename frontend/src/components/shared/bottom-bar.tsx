@@ -2,7 +2,7 @@
 
 import { Menu, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 
 import { useFocusBackWhenMenuCloses } from "@/components/shared/use-focus-back";
 import { useShellNavigation } from "@/components/shared/use-shell-navigation";
@@ -10,6 +10,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { bottomBarItems } from "@/lib/bottom-bar";
 import type { CompanyKind } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
+import { useHeightVariable } from "@/lib/use-height-variable";
 import { cn } from "@/lib/utils";
 
 const BAR_TEXTS = {
@@ -19,7 +20,6 @@ const BAR_TEXTS = {
   toReview: (count: number) => `, ${count} para revisar`,
 };
 
-const HEIGHT_VARIABLE = "--bottom-bar-height";
 const DESTINATIONS_WHEN_NARROW = 2;
 
 const PLACE_CLASSES =
@@ -50,21 +50,6 @@ function Place({ icon: Icon, label, isActive, hasDot }: {
   );
 }
 
-function useLastVisibleHeight() {
-  return useCallback((bar: HTMLElement | null) => {
-    if (!bar) return;
-    const root = document.documentElement;
-    const observer = new ResizeObserver(() => {
-      if (bar.offsetHeight > 0) root.style.setProperty(HEIGHT_VARIABLE, `${bar.offsetHeight}px`);
-    });
-    observer.observe(bar);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty(HEIGHT_VARIABLE);
-    };
-  }, []);
-}
-
 export function BottomBar({ kind, membership }: { kind: CompanyKind; membership: Membership }) {
   const { isMobile } = useSidebar();
   return isMobile ? <PhoneBar kind={kind} membership={membership} /> : null;
@@ -76,7 +61,7 @@ function PhoneBar({ kind, membership }: { kind: CompanyKind; membership: Members
   const { destinations, hasMore } = bottomBarItems(kind, membership, options);
   const more = useRef<HTMLButtonElement>(null);
   const openedHere = useRef(false);
-  const reserveHeight = useLastVisibleHeight();
+  const reserveHeight = useHeightVariable("--bottom-bar-height");
   useFocusBackWhenMenuCloses(() => {
     if (openedHere.current) more.current?.focus();
     openedHere.current = false;

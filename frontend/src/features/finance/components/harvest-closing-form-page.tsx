@@ -683,7 +683,7 @@ function ClosingForm({
         noValidate
         onSubmit={(event) => void form.handleSubmit(openConfirmation)(event)}
         onFocus={showAboveBar}
-        className="flex flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+        className="flex flex-col gap-8 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
       >
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />

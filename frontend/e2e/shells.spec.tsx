@@ -188,6 +188,13 @@ test.describe("error alert", () => {
     );
 
     expect(await wcagViolations(page)).toEqual([]);
+
+    await page.emulateMedia({ media: "print" });
+    const { border, text } = await page.getByRole("status").evaluate((alert) => {
+      const style = getComputedStyle(alert);
+      return { border: style.borderTopColor, text: style.color };
+    });
+    expect(border).toBe(text);
   });
 });
 

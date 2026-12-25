@@ -67,3 +67,22 @@ for (const width of [360, 320]) {
     expect(await brokenWords(page.getByRole("link", { name: "Caixa da balança" }))).toEqual([]);
   });
 }
+
+test("a field that takes the focus stays below the header of two lines", async ({ page }) => {
+  await openWithLargeText(page, 360);
+  await page.goto("/financeiro/contas/nova");
+  const name = page.getByRole("textbox", { name: "Nome" });
+  await expect(name).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const header = page.getByRole("banner");
+  await expect.poll(async () => (await header.boundingBox())?.height ?? 0).toBeGreaterThan(150);
+  await name.evaluate((field) => {
+    window.scrollTo(0, window.scrollY + field.getBoundingClientRect().bottom);
+    field.focus();
+  });
+  await expect
+    .poll(async () => ((await name.boundingBox())?.y ?? 0) - ((await header.boundingBox())?.height ?? 0))
+    .toBeGreaterThanOrEqual(0);
+});
