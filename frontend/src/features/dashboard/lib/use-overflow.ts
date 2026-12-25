@@ -1,6 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+const USUAL_REM = 16;
+
+function remInPixels(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || USUAL_REM;
+}
+
 function isNarrow(number: HTMLElement): boolean {
   return number.clientWidth > 0 && number.clientWidth < Number(number.dataset.cardNeeds);
 }
@@ -8,16 +14,20 @@ function isNarrow(number: HTMLElement): boolean {
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState<number | null>(null);
+  const [rem, setRem] = useState(USUAL_REM);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const measure = () => setWidth(element.clientWidth || null);
+    const measure = () => {
+      setWidth(element.clientWidth || null);
+      setRem(remInPixels());
+    };
     measure();
     const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  return { ref, width };
+  return { ref, width, rem };
 }
 
 function isCut(section: HTMLElement): boolean {
@@ -25,7 +35,11 @@ function isCut(section: HTMLElement): boolean {
   if (!body) return false;
   const action = body.querySelector<HTMLElement>("[data-card-action]")?.offsetHeight ?? 0;
   const items = [...body.querySelectorAll<HTMLElement>("[data-card-item]")];
-  const needed = items.reduce((total, item) => total + Number(item.dataset.cardHeight ?? item.offsetHeight), 0);
+  const rem = remInPixels();
+  const needed = items.reduce(
+    (total, { dataset, offsetHeight }) => total + (dataset.cardHeight ? Number(dataset.cardHeight) * rem : offsetHeight),
+    0,
+  );
   const clamped = [...section.querySelectorAll<HTMLElement>("[data-card-clamp]")];
   return (
     needed > body.clientHeight - action ||

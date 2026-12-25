@@ -32,6 +32,7 @@ function nameClass(columns: readonly ChartColumn[], index: number): string {
   const isMany = columns.length > MANY_NAMES;
   return cn(
     "flex justify-center whitespace-nowrap",
+    fromEnd === 0 && (isMany ? "@max-[24rem]:justify-end" : "@max-[18rem]:justify-end"),
     fromEnd % 2 === 1 && (isMany ? "@max-[24rem]:invisible" : "@max-[18rem]:invisible"),
     fromEnd % 4 === 2 && (isMany ? "@max-[12rem]:invisible" : "@max-[9rem]:invisible"),
   );

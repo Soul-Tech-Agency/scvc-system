@@ -267,12 +267,13 @@ test.describe("the dashboard's grid (G3a)", () => {
     const painted = await number.evaluateHandle((element) => {
       const seen = { excess: 0, widths: [] as number[] };
       const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => {
+      port1.onmessage = ({ data }) => {
+        if (data !== innerWidth) return;
         seen.excess = Math.max(seen.excess, element.scrollWidth - element.clientWidth);
         if (seen.widths.at(-1) !== element.clientWidth) seen.widths.push(element.clientWidth);
       };
       const look = () => {
-        port2.postMessage(null);
+        port2.postMessage(innerWidth);
         requestAnimationFrame(look);
       };
       look();

@@ -10,7 +10,7 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 |---|---|---|
 | Resumido (`chart_small`) | 4 × 3 | the account when the chart is of one, the month, the value of each series, small columns |
 | Gráfico (`chart`) | 6 × 4; more than 8 columns need 8 of width | account and months, names of the series, columns with the scale and the months, notes |
-| Gráfico e tabela (`chart_table`) | 8 × 6 | account and months, columns, table, notes; from 560 px inside the card the table goes beside the columns |
+| Gráfico e tabela (`chart_table`) | 8 × 6 | account and months, columns, table, notes; from 35rem inside the card the table goes beside the columns |
 
 - The richest model that fits, or the member's choice while it fits. A name this version does not know is automatic. Below 1024 px the card keeps the model of its cells and grows.
 - The month of "Resumido" is the one in progress; in a chart of what falls due, the first month; in "Contas vencidas por atraso", the first column ("Até 30 dias").
@@ -30,7 +30,7 @@ The component takes the answer of `POST /dashboard/charts/preview` and the cells
 
 ## Accessibility
 
-The table of values is always there for a screen reader, after one sentence about the chart. "Ver tudo" is reached by keyboard and returns the focus. At 360 px a wide value breaks after "R$", never inside the number.
+The table of values is always there for a screen reader, after one sentence about the chart. "Ver tudo" is reached by keyboard and returns the focus. At 360 px a wide value breaks after "R$", never inside the number. With larger text on a narrow screen (under 17rem inside the card), each month becomes a block with the name of the series beside its value, and the table keeps its roles.
 
 ## Texts that wait for approval
 
