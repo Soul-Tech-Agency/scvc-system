@@ -73,6 +73,7 @@ describe("InputPurchaseCreateView", () => {
         category_id: EXPENSE_ID,
         purchased_on: "2026-10-14",
         purchase_request_id: "request-12",
+        purchase_request_version: bought({}).version,
         installments: [{ due_on: "2026-10-14", amount: 41000 }],
       }),
     ]);
@@ -138,6 +139,61 @@ describe("InputPurchaseCreateView", () => {
     if (quantity) expect(screen.getByRole("textbox", { name: "Quantidade do item 1" })).toHaveValue(quantity);
     expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeEnabled();
     expect(bodies).toEqual([]);
+  });
+
+  const redone = async (queryClient: ReturnType<typeof setup>["queryClient"]) => {
+    serveRequest(
+      bought({
+        version: 9,
+        unit: "liter",
+        quantity: "2.5",
+        choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 52000 }),
+        bought: { bought_on: "2026-10-20", bought_by: "Ana" },
+      }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-12") });
+    });
+  };
+
+  it("keeps the due date the clerk typed when he takes the new values", async () => {
+    const { queryClient } = setup({ quantity: "2.5", unit: "liter" });
+    const due = await screen.findByRole("textbox", { name: "Vencimento da parcela 1" });
+    await userEvent.clear(due);
+    await userEvent.type(due, "25/11/2026");
+    await redone(queryClient);
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(due).toHaveValue("25/11/2026");
+    expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("520,00");
+  });
+
+  it("writes the new cost only on the line that came from the request", async () => {
+    const { queryClient } = setup({ quantity: "2.5", unit: "liter" });
+    await screen.findByRole("textbox", { name: "Custo total do item 1" });
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Custo total do item 2" }), "7700");
+    await userEvent.click(screen.getByRole("button", { name: "Remover o item 1" }));
+    await redone(queryClient);
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("77,00");
+    expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("20/10/2026");
+  });
+
+  it("rereads the request when the API says it changed, and shows the purchase redone", async () => {
+    setup({ quantity: "2.5", unit: "liter" });
+    server.use(
+      mswHttp.post(`${API_URL}/input-purchases`, () => {
+        serveRequest(bought({ version: 9, unit: "liter", quantity: "2.5", choice: aChoice({ quote_id: null, store_name: "Posto Um", amount: 52000 }) }));
+        return HttpResponse.json(errorJson("purchase_request_changed", "Atualize o pedido e tente de novo."), { status: 422 });
+      }),
+    );
+    await userEvent.click(await screen.findByRole("combobox", { name: "Fornecedor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Posto Um/ }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Categoria" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Combustível/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar compra de insumos" }));
+    expect(await screen.findByText("O pedido mudou enquanto você preenchia")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar compra de insumos" })).toBeDisabled();
   });
 
   it("asks for another product when the request's is gone", async () => {

@@ -523,6 +523,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                     settled_on: date("2026-10-10"),
                 }),
                 purchase_request_id: None,
+                purchase_request_version: None,
             },
         )
         .await;

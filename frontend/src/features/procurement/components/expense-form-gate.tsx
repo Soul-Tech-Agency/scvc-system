@@ -16,7 +16,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { SEE_REQUEST, type ExpensePreset } from "@/lib/expense-preset";
 
 import { usePurchaseRequest, type PurchaseRequest } from "../api/purchase-requests";
-import { expenseDescription, launchHref, noticeText, otherKind, purchaseText, suggestedKind, type ExpenseKind } from "../lib/expense";
+import { chosenModel, expenseDescription, launchHref, noticeText, otherKind, purchaseText, suggestedKind, type ExpenseKind } from "../lib/expense";
 import { quantityText } from "../lib/labels";
 import { REQUESTS_PATH, requestHref } from "../lib/paths";
 import { useExpenseRights } from "./request-expense";
@@ -67,13 +67,20 @@ function awaitsExpense(request: PurchaseRequest): boolean {
 }
 
 function purchaseKey(request: PurchaseRequest): string {
-  return `${request.product_id ?? ""} ${purchaseText(request)}`;
+  return `${request.product_id ?? ""} ${chosenModel(request) ?? ""} ${purchaseText(request)}`;
 }
 
-function presetOf(request: PurchaseRequest, live: PurchaseRequest, kind: ExpenseKind): ExpensePreset {
+function presetOf(
+  request: PurchaseRequest,
+  live: PurchaseRequest,
+  kind: ExpenseKind,
+  reread: () => Promise<unknown>,
+): ExpensePreset {
   return {
     requestId: request.id,
     requestHref: requestHref(request.id),
+    version: live.version,
+    reread,
     notice: <RequestNotice request={request} live={live} kind={kind} />,
     description: expenseDescription(request),
     storeName: request.choice?.store_name ?? null,
@@ -118,11 +125,11 @@ function WithRequest({ id, kind, title, children }: { id: string; kind: ExpenseK
     const live = request.data ?? opened;
     const changed = awaitsExpense(live) && purchaseKey(live) !== purchaseKey(opened);
     return children({
-      ...presetOf(opened, live, kind),
+      ...presetOf(opened, live, kind, request.refetch),
       change: changed
         ? {
             text: purchaseText(live),
-            preset: presetOf(live, live, kind),
+            preset: presetOf(live, live, kind, request.refetch),
             kept: kept === purchaseKey(live),
             take: () => setOpened(live),
             keep: () => setKept(purchaseKey(live)),

@@ -29,6 +29,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import {
   REQUEST_REFUSALS,
+  rereadIfChanged,
   SEE_REQUEST,
   launchedHref,
   supplierHint,
@@ -315,10 +316,11 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         category_id: values.category,
         installments: values.installments ?? [],
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
-        ...(preset ? { purchase_request_id: preset.requestId } : {}),
+        ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
       });
     } catch (error) {
       handleError(error);
+      await rereadIfChanged(error, preset);
       throw error;
     }
     notify.success(formTexts.done);
@@ -356,6 +358,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   };
 
   const change = preset?.change ?? null;
+  const [taken, setTaken] = useState(false);
 
   const takeChange = (next: ExpensePreset) => {
     if (!preset) return;
@@ -363,6 +366,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     if (form.getValues("description") === preset.description) form.setValue("description", next.description, typed);
     if (next.storeName !== preset.storeName) form.setValue("partner", null, typed);
     form.setValue("total", next.amount, typed);
+    setTaken(true);
     form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
   };
 
@@ -566,6 +570,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
               expectedTotal={expectedTotal}
               defaultDueOn={preset?.boughtOn || today}
               initialAutomatic={!editing}
+              showMismatch={taken}
             />
           </>
         )}

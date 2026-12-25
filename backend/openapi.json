@@ -24668,7 +24668,7 @@
             }
           },
           "422": {
-            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`)",
+            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64525,7 +64525,7 @@
             }
           },
           "422": {
-            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)",
+            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -92569,6 +92569,14 @@
             "format": "uuid",
             "description": "The bought purchase request this input purchase is the expense of"
           },
+          "purchase_request_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
+          },
           "purchased_on": {
             "type": "string",
             "format": "date",
@@ -94297,6 +94305,14 @@
             ],
             "format": "uuid",
             "description": "Only on a payable: the bought purchase request it is the expense of"
+          },
+          "purchase_request_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
           }
         }
       },

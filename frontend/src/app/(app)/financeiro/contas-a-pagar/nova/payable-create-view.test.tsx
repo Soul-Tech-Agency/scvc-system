@@ -89,6 +89,7 @@ describe("PayableCreateView", () => {
         category_id: EXPENSE_ID,
         installments: [{ due_on: "2026-10-14", amount: 208000 }],
         purchase_request_id: "request-20",
+        purchase_request_version: bought().version,
       },
     ]);
   });
@@ -182,6 +183,7 @@ describe("PayableCreateView", () => {
     ["amount", again({ choice: aChoice({ quote_id: "cam-a", store_name: "Loja A", amount: 999900 }), bought: bought().bought }), /Comprado: Loja A, R\$ 9\.999,00, em 14\/10\/2026\.$/],
     ["store", again({ choice: aChoice({ quote_id: "cam-b", store_name: "Loja B", amount: 208000 }), bought: bought().bought }), /Comprado: Loja B, R\$ 2\.080,00, em 14\/10\/2026\.$/],
     ["date", again({ choice: bought().choice }), /Comprado: Loja A, R\$ 2\.080,00, em 20\/10\/2026\.$/],
+    ["model", again({ choice: bought().choice, bought: bought().bought, quotes: bought().quotes?.map((quote) => ({ ...quote, model: "Modelo 9" })) }), /Comprado: Loja A, R\$ 2\.080,00, em 14\/10\/2026\.$/],
   ])("warns and holds the registration when the purchase was redone with another %s", async (_name, next, now) => {
     const { bodies } = await openChanged(next);
     const alert = within((await screen.findByText(CHANGED)).closest("[role=alert]") as HTMLElement);
@@ -210,6 +212,90 @@ describe("PayableCreateView", () => {
       partner_id: PARTNER_ID,
       installments: [{ due_on: "2026-10-20", amount: 999900 }],
     });
+  });
+
+  it("keeps the due date the clerk typed, and says at once that several installments no longer add up", async () => {
+    serveRequest(bought());
+    setup();
+    const { queryClient } = open();
+    const due = await screen.findByRole("textbox", { name: "Vencimento da parcela 1" });
+    await userEvent.clear(due);
+    await userEvent.type(due, "25/11/2026");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar parcela" }));
+    const amount = screen.getByRole("textbox", { name: "Valor da parcela 1" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "108000");
+    const second = screen.getByRole("textbox", { name: "Valor da parcela 2" });
+    await userEvent.clear(second);
+    await userEvent.type(second, "100000");
+    const mismatch = /^A soma das parcelas deve ser igual a/;
+    expect(screen.queryByText(mismatch)).not.toBeInTheDocument();
+    serveRequest(again());
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-20") });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(screen.getByRole("textbox", { name: "Vencimento da parcela 1" })).toHaveValue("25/11/2026");
+    expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("1.080,00");
+    expect(screen.getByText(mismatch)).toHaveTextContent("R$ 9.999,00");
+    expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveFocus();
+  });
+
+  it("keeps the due date the clerk typed on a single installment, with the new amount", async () => {
+    serveRequest(bought());
+    setup();
+    const { queryClient } = open();
+    const due = await screen.findByRole("textbox", { name: "Vencimento da parcela 1" });
+    await userEvent.clear(due);
+    await userEvent.type(due, "25/11/2026");
+    serveRequest(again());
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: purchaseRequestKeys.detail("request-20") });
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Usar os valores novos" }));
+    expect(due).toHaveValue("25/11/2026");
+    expect(screen.getByRole("textbox", { name: "Valor da parcela 1" })).toHaveValue("9.999,00");
+  });
+
+  const STALE = "Atualize o pedido e tente de novo.";
+  const refusing = (now: PurchaseRequest) => {
+    const answers = [
+      () => HttpResponse.json(errorJson("purchase_request_changed", STALE), { status: 422 }),
+      () => HttpResponse.json({ data: aTitle() }, { status: 201 }),
+    ];
+    return setup(() => {
+      serveRequest(now);
+      return (answers.shift() as () => Response)();
+    });
+  };
+
+  it("rereads the request when the API says it changed, and the next press goes through when the purchase is the same", async () => {
+    serveRequest(bought());
+    const bodies = refusing(bought({ version: 9 }));
+    open();
+    await fill();
+    await userEvent.click(submit());
+    await waitFor(() => expect(submit()).toBeEnabled());
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.queryByText(CHANGED)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(submit());
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${REQUEST}?despesa=lancada`));
+    expect(bodies).toMatchObject([{ purchase_request_version: bought().version }, { purchase_request_version: 9 }]);
+  });
+
+  it("shows the purchase the page had not seen when the API says it changed", async () => {
+    serveRequest(bought());
+    const bodies = refusing(again());
+    open();
+    await fill();
+    await userEvent.click(submit());
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Manter o que digitei" }));
+    await userEvent.click(submit());
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ purchase_request_version: 9, installments: [{ due_on: "2026-10-14", amount: 208000 }] });
   });
 
   it("registers the old values only after the choice to keep them, and asks again at another change", async () => {

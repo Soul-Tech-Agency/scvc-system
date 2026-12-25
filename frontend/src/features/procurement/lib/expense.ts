@@ -65,9 +65,13 @@ export function expenseLink(request: Pick<PurchaseRequest, "expense">): { kind: 
   return null;
 }
 
+export function chosenModel(request: PurchaseRequest): string | null {
+  return request.quotes?.find((quote) => quote.id === request.choice?.quote_id)?.model ?? null;
+}
+
 export function expenseDescription(request: PurchaseRequest): string {
   const start = `Pedido ${request.number}: ${quantityText(request)} `.replaceAll("\u00a0", " ");
-  const model = request.quotes?.find((quote) => quote.id === request.choice?.quote_id)?.model;
+  const model = chosenModel(request);
   const item = [...(model ? `${request.item}, ${model}` : request.item)];
   const room = TEXT_MAX - [...start].length;
   return start + (item.length > room ? `${item.slice(0, room - 1).join("")}…` : item.join(""));

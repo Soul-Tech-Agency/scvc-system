@@ -14578,6 +14578,11 @@ export interface components {
              */
             purchase_request_id?: string | null;
             /**
+             * Format: int64
+             * @description The version of that purchase request the caller saw; when sent, another one refuses the register
+             */
+            purchase_request_version?: number | null;
+            /**
              * Format: date
              * @example 2026-03-10
              */
@@ -15217,6 +15222,11 @@ export interface components {
              * @description Only on a payable: the bought purchase request it is the expense of
              */
             purchase_request_id?: string | null;
+            /**
+             * Format: int64
+             * @description The version of that purchase request the caller saw; when sent, another one refuses the register
+             */
+            purchase_request_version?: number | null;
         };
         RegisterTransactionBody: {
             /** Format: uuid */
@@ -37894,7 +37904,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`) */
+            /** @description A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -67051,7 +67061,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable) */
             422: {
                 headers: {
                     [name: string]: unknown;
