@@ -19,6 +19,7 @@ use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::ports::harvest_catalog::HarvestInfo;
@@ -57,6 +58,7 @@ struct Api {
     tickets: Arc<FakeTicketDirectory>,
     members: Arc<FakeMemberDirectory>,
     plantings: Arc<FakePlantingDirectory>,
+    purchase_requests: Arc<FakePurchaseRequestDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
 }
 
@@ -147,6 +149,7 @@ async fn api(pool: &PgPool) -> Api {
     let stock = Arc::new(FakeStockDirectory::default());
     let members = Arc::new(FakeMemberDirectory::default());
     let plantings = Arc::new(FakePlantingDirectory::default());
+    let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
     let storage = Arc::new(InMemoryFileStorage::default());
     Api {
         pool: pool.clone(),
@@ -159,6 +162,7 @@ async fn api(pool: &PgPool) -> Api {
             stock.clone(),
             members.clone(),
             plantings.clone(),
+            purchase_requests.clone(),
             storage.clone(),
         )
         .merge(sharing_router(
@@ -174,6 +178,7 @@ async fn api(pool: &PgPool) -> Api {
             stock.clone(),
             members.clone(),
             plantings.clone(),
+            purchase_requests.clone(),
             storage.clone(),
         ),
         events: subscribers(
@@ -185,6 +190,7 @@ async fn api(pool: &PgPool) -> Api {
             stock.clone(),
             members.clone(),
             plantings.clone(),
+            purchase_requests.clone(),
             storage.clone(),
         ),
         storage,
@@ -205,6 +211,7 @@ async fn api(pool: &PgPool) -> Api {
         tickets,
         members,
         plantings,
+        purchase_requests,
     }
 }
 
@@ -2142,7 +2149,22 @@ fn every_operation_documents_the_responses_it_can_give() {
                     continue;
                 }
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
-                if status != success && !same_bytes && !revalidated {
+                let replay = [
+                    "/titles",
+                    "/settlements",
+                    "/transactions",
+                    "/intercompany-payments",
+                    "/accounts/{id}/transfer",
+                    "/purchases",
+                    "/employee-payments",
+                    "/input-purchases",
+                    "/fixations",
+                    "/freights",
+                ]
+                .contains(&path.as_str())
+                    && method == "post"
+                    && status == "200";
+                if status != success && !same_bytes && !revalidated && !replay {
                     assert_eq!(
                         response["content"]["application/json"]["schema"]["$ref"],
                         "#/components/schemas/ErrorBody",
@@ -2191,6 +2213,7 @@ impl Api {
             tickets: self.tickets.clone(),
             members: self.members.clone(),
             plantings: self.plantings.clone(),
+            purchase_requests: self.purchase_requests.clone(),
             events: self.events.clone(),
         }
     }
@@ -8927,4 +8950,185 @@ async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPo
         changed["data"]["statement_mode"], read["data"]["statement_mode"],
         "the PATCH answer must agree with the GET after a kind change"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_never_takes_it(
+    pool: PgPool,
+) {
+    use crate::application::ports::purchase_request_directory::PurchaseRequestInfo;
+
+    let api = api(&pool).await;
+    let requests = [
+        ("012/2026", "bought"),
+        ("013/2026", "bought"),
+        ("014/2026", "approved"),
+    ]
+    .map(|(number, status)| {
+        let id = Uuid::now_v7();
+        api.purchase_requests.set(
+            api.company_id,
+            PurchaseRequestInfo {
+                id,
+                number: number.to_string(),
+                status: status.to_string(),
+                item: "Cimento".to_string(),
+            },
+        );
+        id
+    });
+    let energy = api.category("Energia").await;
+    let title = |kind: &str, category: &str, request: Uuid| {
+        json!({
+            "kind": kind, "partner_id": api.supplier, "description": "Cimento",
+            "category_id": category, "purchase_request_id": request,
+            "installments": [{ "due_on": "2026-04-10", "amount": 50_000 }]
+        })
+    };
+    let supplies = |request: Uuid| {
+        json!({
+            "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": energy,
+            "purchase_request_id": request,
+            "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 50_000 }],
+            "installments": [{ "due_on": "2026-04-10", "amount": 50_000 }]
+        })
+    };
+
+    let payable = api
+        .created("/titles", title("payable", &energy, requests[0]))
+        .await;
+    let purchase = api.created("/input-purchases", supplies(requests[1])).await;
+
+    for (path, created, request, number) in [
+        ("/titles", &payable, requests[0], "012/2026"),
+        ("/input-purchases", &purchase, requests[1], "013/2026"),
+    ] {
+        let read = api
+            .ok(Method::GET, &format!("{path}/{}", id(created)), None)
+            .await["data"]
+            .clone();
+        let listed = api.ok(Method::GET, path, None).await["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == created["id"])
+            .unwrap()
+            .clone();
+        for answer in [created, &read, &listed] {
+            assert_eq!(answer["purchase_request_id"], json!(request), "{path}");
+            assert_eq!(answer["purchase_request_number"], number, "{path}");
+        }
+    }
+
+    let income = api.category("Outras receitas").await;
+    let receivable = title("receivable", &income, requests[0]);
+    for (path, body, status, code) in [
+        ("/titles", receivable, 422, "invalid"),
+        (
+            "/titles",
+            title("payable", &energy, requests[1]),
+            422,
+            "purchase_request_has_expense",
+        ),
+        (
+            "/input-purchases",
+            supplies(requests[0]),
+            422,
+            "purchase_request_has_expense",
+        ),
+        (
+            "/titles",
+            title("payable", &energy, requests[2]),
+            422,
+            "purchase_request_not_bought",
+        ),
+        (
+            "/input-purchases",
+            supplies(requests[2]),
+            422,
+            "purchase_request_not_bought",
+        ),
+        (
+            "/titles",
+            title("payable", &energy, Uuid::now_v7()),
+            404,
+            "not_found",
+        ),
+        (
+            "/input-purchases",
+            supplies(Uuid::now_v7()),
+            404,
+            "not_found",
+        ),
+    ] {
+        let (answered, body) = api.owner(Method::POST, path, Some(body)).await;
+        assert_eq!(answered.as_u16(), status, "{path} {body}");
+        assert_eq!(body["error"]["code"], code, "{path} {body}");
+    }
+
+    let (status, code) = api
+        .error(
+            Method::PATCH,
+            &format!("/titles/{}", id(&payable)),
+            Some(json!({ "purchase_request_id": requests[1] })),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::BAD_REQUEST, "bad_request")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_category(pool: PgPool) {
+    use crate::application::ports::purchase_request_directory::PurchaseRequestInfo;
+
+    let api = api(&pool).await;
+    let request = Uuid::now_v7();
+    api.purchase_requests.set(
+        api.company_id,
+        PurchaseRequestInfo {
+            id: request,
+            number: "012/2026".to_string(),
+            status: "bought".to_string(),
+            item: "Cimento".to_string(),
+        },
+    );
+    let energy = api.category("Energia").await;
+    let salaries = api.category("Salários").await;
+    api.ok(
+        Method::PATCH,
+        &format!("/categories/{salaries}"),
+        Some(json!({ "is_payroll": true })),
+    )
+    .await;
+    let payable = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Cimento",
+                "category_id": energy, "purchase_request_id": request,
+                "installments": [{ "due_on": "2026-04-10", "amount": 50_000 }]
+            }),
+        )
+        .await;
+    let path = format!("/titles/{}", id(&payable));
+
+    let (status, answer) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "category_id": salaries })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(answer["error"]["code"], "invalid", "{answer}");
+    assert_eq!(answer["error"]["field"], "category_id", "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra."
+    );
+    let kept = api.ok(Method::GET, &path, None).await;
+    assert_eq!(kept["data"]["category_id"], json!(energy));
 }

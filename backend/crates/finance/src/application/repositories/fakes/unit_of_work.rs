@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::CLAIMED;
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
@@ -18,7 +19,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    PURCHASE_REQUEST_HAS_EXPENSE, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored,
+    TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -795,7 +797,29 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
     Err(refusal_of(closed, name.as_deref()))
 }
 
+fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for (company_id, request_id) in changes.named_purchase_requests() {
+        let titled = state.titles.iter().any(|title| {
+            title.company_id() == company_id
+                && title.purchase_request_id() == Some(request_id)
+                && !title.is_removed()
+        });
+        if titled
+            || state
+                .input_purchases
+                .iter()
+                .any(|purchase| purchase.is_live_expense_of(company_id, request_id))
+        {
+            return Err(RepositoryError::Conflict(
+                PURCHASE_REQUEST_HAS_EXPENSE.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    check_purchase_requests(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_cards(state, changes)?;
@@ -1127,6 +1151,12 @@ fn settled_salary_events(
 impl UnitOfWork for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
         let mut state = self.state();
+        if let Some((attempt, _)) = &changes.idempotency
+            && super::write_idempotency_repository::stored(&state.write_idempotency, attempt)
+                .is_some()
+        {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
         if let Some(inbox) = &changes.inbox
             && state
                 .inbox
@@ -1207,6 +1237,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            idempotency,
             periods: _,
             sharing_links,
             account_offers,
@@ -1265,6 +1296,7 @@ impl UnitOfWork for FakeFinance {
             inbox,
             salary_month: _,
         } = changes;
+        state.write_idempotency.extend(idempotency);
 
         state
             .shareholder_prices

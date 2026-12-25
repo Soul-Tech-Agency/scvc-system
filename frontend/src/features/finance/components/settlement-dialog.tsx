@@ -8,6 +8,7 @@ import { useForm, useFormState, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -26,19 +27,32 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  LOST_ANSWER_CODE,
+  REGISTER_KEY_ERRORS,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  useRegisterKeys,
+} from "@/lib/api/register-key";
 import { isReleased } from "@/lib/api/upload-release";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useFileUpload } from "@/lib/use-file-upload";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
 import { useAccounts } from "../api/accounts";
 import { useCards } from "../api/cards";
 import { cardKeys, financeAccountKeys, titleKeys } from "../api/keys";
-import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../api/settlements";
+import {
+  REGISTER_SETTLEMENT_PATH,
+  useRegisterSettlement,
+  useRemoveSettlement,
+  type Settlement,
+} from "../api/settlements";
 import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import { CARD_TEXTS } from "../lib/card-texts";
 import {
@@ -49,6 +63,7 @@ import {
   type TitleKind,
 } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   settlementFormSchema,
@@ -102,6 +117,7 @@ export const SETTLEMENT_TEXTS = {
   reversePending: "Estornando…",
   reversed: "Baixa estornada.",
   gone: "Essa baixa não existe mais.",
+  seeTitle: { payable: "Ver a conta a pagar", receivable: "Ver a conta a receber" },
   afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
   reverseOffsetConfirm: "Estornar compensação",
   offsetReversed: "Compensação estornada.",
@@ -132,6 +148,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
     [PERIOD_CLOSED]: "alert",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     amount: "amount",
@@ -195,7 +212,8 @@ export function NetLine({
 
 function SettlementForm({
   register,
-  title,
+  registerIntercompany,
+  title: given,
   startOn,
   onDone,
   onCancel,
@@ -205,6 +223,7 @@ function SettlementForm({
   onBusy,
 }: {
   register: ReturnType<typeof useRegisterSettlement>;
+  registerIntercompany: ReturnType<typeof useRegisterIntercompanyPayment>;
   title: SettlementTitle;
   startOn: number | null;
   onDone: () => void;
@@ -215,11 +234,14 @@ function SettlementForm({
   onBusy: (busy: boolean) => void;
 }) {
   const upload = useFileUpload("finance_document", companyId);
+  const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
+  const outcome = useRegisterOutcome();
+  const [kept, setKept] = useState<SettlementTitle | null>(null);
+  const title = kept ?? given;
   const [showReceipt] = useState(canShowReceipt);
   const receipt = useReceiptDraft(upload.companyId);
   const [sending, setSending] = useState(false);
   const queryClient = useQueryClient();
-  const registerIntercompany = useRegisterIntercompanyPayment();
   const kind = kindOf(title);
   const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
@@ -254,6 +276,7 @@ function SettlementForm({
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
   const [typedAmount, setTypedAmount] = useState(false);
+  const answerLost = useRef(false);
   const accountTouched = useRef(false);
   const focused = useRef(false);
   const interacted = useRef(false);
@@ -311,19 +334,46 @@ function SettlementForm({
     if (installment && !typedAmount) form.setValue("amount", installment.open);
   };
 
+  const readTitle = () =>
+    queryClient
+      .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
+      .then(setKept)
+      .catch(() => setKept(null));
+
   const refresh = async () => {
     setConflict(false);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
       queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+      readTitle(),
     ]);
   };
 
+  const keepOrRead = (error: ApiError) => {
+    if (isFirstAnswerLost(error)) answerLost.current = true;
+    if (error.code === LOST_ANSWER_CODE) setKept(title);
+    if (isEarlierRecordError(error.code)) void refresh();
+  };
+
+  const placeNotFound = async (error: ApiError) => {
+    const titleStillThere = await queryClient
+      .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
+      .then(() => true)
+      .catch((reason: unknown) => !isNotFound(reason));
+    if (titleStillThere) return;
+    notify.error(error.message);
+    void refresh();
+    onCancel();
+    throw error;
+  };
+
   const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
+    let alreadySaved: boolean;
     try {
-      await registerIntercompany.mutateAsync({
+      ({ alreadySaved } = await registerIntercompany.mutateAsync({
         companyId: upload.companyId,
+        answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -332,25 +382,17 @@ function SettlementForm({
         discount: valid.discount,
         settled_on: valid.date,
         version: title.version,
-      });
+      }));
     } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error)) {
+        keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+          void readTitle();
         }
-        if (isNotFound(error)) {
-          const titleStillThere = await queryClient
-            .fetchQuery({ ...titleQueryOptions(title.id, upload.companyId), staleTime: 0 })
-            .then(() => true)
-            .catch((reason: unknown) => !isNotFound(reason));
-          if (!titleStillThere) {
-            notify.error(error.message);
-            void refresh();
-            onCancel();
-            throw error;
-          }
-        }
+        if (isNotFound(error)) await placeNotFound(error);
         if (error.code === "account_not_offered" || isNotFound(error)) {
           form.setValue("account", null);
           void queryClient.invalidateQueries({ queryKey: OFFERED_KEY });
@@ -364,8 +406,8 @@ function SettlementForm({
       }
       throw error;
     }
-    notify.success(intercompanyDone(company));
-    onDone();
+    outcome.saved(alreadySaved, intercompanyDone(company));
+    if (!outcome.hasLeft()) onDone();
   };
 
   const onSubmit = async (valid: SettlementFormValues) => {
@@ -385,9 +427,11 @@ function SettlementForm({
     const withReceipt = showReceipt && receipt.file !== null;
     if (withReceipt && !receipt.validate()) return;
     let registered: Settlement;
+    let alreadySaved: boolean;
     try {
-      registered = await register.mutateAsync({
+      ({ settlement: registered, alreadySaved } = await register.mutateAsync({
         companyId: upload.companyId,
+        answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
         account_id: cardChoice?.bank_account_id ?? valid.account,
@@ -397,25 +441,35 @@ function SettlementForm({
         discount: valid.discount,
         settled_on: valid.date,
         version: title.version,
-      });
+      }));
     } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error)) {
+        keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+          void readTitle();
         }
         if (error.code === "card_account_changed") {
           form.setValue("account", null);
           void queryClient.invalidateQueries({ queryKey: cardKeys.all });
         }
         if (isNotFound(error)) {
-          notify.error(error.message);
-          void refresh();
-          onCancel();
+          await placeNotFound(error);
+          form.setValue("account", null);
+          void queryClient.invalidateQueries({ queryKey: cardKeys.all });
+          void queryClient.invalidateQueries({ queryKey: financeAccountKeys.all });
+          throw new ApiError({
+            status: 422,
+            code: "account_not_offered",
+            message: INTERCOMPANY_TEXTS.notAvailable,
+          });
         }
       }
       throw error;
     }
+    if (!withReceipt || alreadySaved) outcome.saved(alreadySaved, SETTLEMENT_TEXTS.done);
     if (withReceipt) {
       const snapshot = {
         file: receipt.file,
@@ -435,6 +489,10 @@ function SettlementForm({
         });
         await refreshAfterDocumentChange(queryClient);
       } catch (error) {
+        if (outcome.hasLeft()) {
+          outcome.saved(false, RECEIPT_TEXTS.withoutReceipt);
+          return;
+        }
         onReceiptFailed({
           companyId: upload.companyId,
           settlementId: registered.id,
@@ -448,12 +506,9 @@ function SettlementForm({
         setSending(false);
         onBusy(false);
       }
-      notify.success(RECEIPT_TEXTS.done);
-      onDone();
-      return;
+      outcome.saved(false, RECEIPT_TEXTS.done);
     }
-    notify.success(SETTLEMENT_TEXTS.done);
-    onDone();
+    if (!outcome.hasLeft()) onDone();
   };
 
   const blocked = !canReadAccounts;
@@ -468,6 +523,14 @@ function SettlementForm({
       >
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
+          <EarlierRecordActions
+            href={titleHref(title.id, kind)}
+            label={SETTLEMENT_TEXTS.seeTitle[kind]}
+            onRegisterAsNew={() => {
+              keyOf(title.id, upload.companyId).renew();
+              answerLost.current = false;
+            }}
+          />
           <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
           {pickInstallment ? (
             <FormField
@@ -663,7 +726,8 @@ export function SettlementDialog({
 }: SettlementDialogProps) {
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const register = useRegisterSettlement();
-  const pending = register.isPending;
+  const registerIntercompany = useRegisterIntercompanyPayment();
+  const pending = register.isPending || registerIntercompany.isPending;
   const kind = title ? kindOf(title) : "payable";
   const [failure, setFailure] = useState<ReceiptFailure | null>(null);
   const [busy, setBusy] = useState(false);
@@ -726,6 +790,7 @@ export function SettlementDialog({
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
               register={register}
+              registerIntercompany={registerIntercompany}
               title={title}
               startOn={installmentNumber}
               onDone={() => {

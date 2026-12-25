@@ -32,6 +32,9 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
+const TITLE_REGISTER: &str = "finance_title_register";
+const INPUT_PURCHASE_REGISTER: &str = "finance_input_purchase_register";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
 pub const SHORTFALL_CHARGE_APPROVE: &str = "finance_waiver_shortfall_charge_approve";
 pub const SHORTFALL_CHARGE_DISMISS: &str = "finance_waiver_shortfall_charge_dismiss";
@@ -484,6 +487,30 @@ pub fn shown_name(value: &Value) -> Option<String> {
         .as_str()
         .map(|_| clean(value))
         .filter(|name| !name.trim().is_empty())
+}
+
+/// The task of a new purchase request: number and title, the number alone
+/// without a readable title, or the id when the task cannot be read.
+fn task_line(task: Option<&Value>, id: &str) -> String {
+    let number = task.and_then(|task| task["number"].as_i64());
+    let title = task.and_then(|task| shown_name(&task["title"]));
+    match (number, title) {
+        (Some(number), Some(title)) => format!("Da tarefa nº {number}: {title}"),
+        (Some(number), None) => format!("Da tarefa nº {number}"),
+        (None, _) => format!("Da tarefa {}", crate::stock::unknown_name(id)),
+    }
+}
+
+/// The purchase request a new expense names: number and item, the number alone
+/// without a readable item, or the id when the request cannot be read.
+fn purchase_request_line(request: Option<&Value>, id: &str) -> String {
+    let number = request.and_then(|request| shown_name(&request["number"]));
+    let item = request.and_then(|request| shown_name(&request["item"]));
+    match (number, item) {
+        (Some(number), Some(item)) => format!("Do pedido de compra nº {number}: {item}"),
+        (Some(number), None) => format!("Do pedido de compra nº {number}"),
+        (None, _) => format!("Do pedido de compra {}", crate::stock::unknown_name(id)),
+    }
 }
 
 fn uuid(value: &Value) -> Option<Uuid> {
@@ -1030,6 +1057,14 @@ impl Assistant {
             PURCHASE_REGISTER => Ok(self
                 .purchase_balance(identity, employees, body, batch)
                 .await),
+            REQUEST_REGISTER => {
+                self.request_task(identity, employees, &body["task_id"], batch)
+                    .await
+            }
+            TITLE_REGISTER | INPUT_PURCHASE_REGISTER => {
+                self.expense_request(identity, employees, &body["purchase_request_id"], batch)
+                    .await
+            }
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
@@ -1057,6 +1092,70 @@ impl Assistant {
             }
             _ => Ok(Enriched::default()),
         }
+    }
+
+    /// The task a purchase request is born in, read once per batch.
+    async fn request_task(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        task: &Value,
+        batch: &mut Batch,
+    ) -> Result<Enriched, ToolFailure> {
+        if task.is_null() {
+            return Ok(Enriched::default());
+        }
+        let path = record_path("tasks", task)?;
+        let line = match batch.task_lines.get(&path) {
+            Some(line) => line.clone(),
+            None => {
+                let mut read = self.state.api.get_json(identity, &path).await.ok();
+                let task = read.as_mut().and_then(|body| {
+                    privacy::filter_employees("tasks_task_get", body, employees).ok()?;
+                    Some(&body["data"])
+                });
+                let line = task_line(task, path.trim_start_matches("/tasks/"));
+                batch.task_lines.insert(path, line.clone());
+                line
+            }
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            ..Enriched::default()
+        })
+    }
+
+    /// The purchase request a new expense names, read once per batch.
+    pub(crate) async fn expense_request(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        request: &Value,
+        batch: &mut Batch,
+    ) -> Result<Enriched, ToolFailure> {
+        if request.is_null() {
+            return Ok(Enriched::default());
+        }
+        let path = record_path("purchase-requests", request)?;
+        let line = match batch.purchase_request_lines.get(&path) {
+            Some(line) => line.clone(),
+            None => {
+                let mut read = self.state.api.get_json(identity, &path).await.ok();
+                let request = read.as_mut().and_then(|body| {
+                    privacy::filter_employees("procurement_purchase_request_get", body, employees)
+                        .ok()?;
+                    Some(&body["data"])
+                });
+                let line =
+                    purchase_request_line(request, path.trim_start_matches("/purchase-requests/"));
+                batch.purchase_request_lines.insert(path, line.clone());
+                line
+            }
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            ..Enriched::default()
+        })
     }
 
     /// AC-3b: the balance the purchase leaves the producer with, in the

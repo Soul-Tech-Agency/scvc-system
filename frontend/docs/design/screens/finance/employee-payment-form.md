@@ -130,10 +130,22 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
 | 409 `conflict` | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab, and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toast above |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/employee-payments`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, and otherwise goes to the payment.
+- After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
+- **Automatic salary:** a repeated payment taken as a success says only that it was already saved, and goes to the list instead of the payment. The answer of a repeated one doesn't tell whether an automatic salary was canceled, so nothing is said about it; the list shows it.
+- **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
 
 ## Responsive
 
@@ -144,6 +156,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 - 6.20 for the steps. The consequence line is `role="status"` and updates politely, at most once per second.
 - After "Registrar e adicionar outro" a polite status says "Pagamento registrado. Formulário limpo. Etapa 1 de 2." and focus follows 6.20.
 - The helper under "Mês de referência" and under the vale is tied to its field by `aria-describedby`.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

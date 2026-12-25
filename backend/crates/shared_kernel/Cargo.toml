@@ -8,7 +8,7 @@ publish.workspace = true
 [features]
 default = []
 postgres = ["dep:sqlx"]
-http = ["dep:axum", "dep:tracing", "dep:utoipa"]
+http = ["dep:axum", "dep:sha2-v0-10", "dep:tracing", "dep:utoipa"]
 export = ["dep:chrono-tz", "dep:rust_decimal"]
 storage = ["dep:bytes", "dep:futures-util"]
 photo = ["dep:bytes", "dep:image", "dep:tokio"]

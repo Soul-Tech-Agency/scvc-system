@@ -33,6 +33,9 @@ pub mod period_lock;
 mod period_lock_tests;
 pub mod producer_withholding;
 pub mod purchase;
+pub mod purchase_request_expense;
+#[cfg(test)]
+mod purchase_request_expense_tests;
 pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
@@ -58,6 +61,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, RequestKey};
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
@@ -66,6 +70,7 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
@@ -105,6 +110,7 @@ use crate::application::repositories::traits::transaction_repository::Transactio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
 use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxRepository;
+use crate::application::repositories::traits::write_idempotency_repository::WriteIdempotencyRepository;
 use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
@@ -155,6 +161,7 @@ pub struct Repositories {
     pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
+    pub write_idempotency: Arc<dyn WriteIdempotencyRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -167,6 +174,7 @@ pub struct Ports {
     pub stock: Arc<dyn StockDirectory>,
     pub members: Arc<dyn MemberDirectory>,
     pub plantings: Arc<dyn PlantingDirectory>,
+    pub purchase_requests: Arc<dyn PurchaseRequestDirectory>,
 }
 
 pub fn rule(code: &'static str, message: &str) -> UseCaseError {
@@ -174,6 +182,24 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
         code,
         message: message.to_string(),
     })
+}
+
+/// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
+/// checks.
+pub fn attempt_of(
+    actor: &Actor,
+    retry: Option<&RequestKey>,
+) -> Result<Option<Attempt>, UseCaseError> {
+    retry
+        .map(|retry| Attempt::new(actor, retry.clone()))
+        .transpose()
+}
+
+pub fn record_removed() -> UseCaseError {
+    rule(
+        "idempotency_record_removed",
+        "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro.",
+    )
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
@@ -451,6 +477,7 @@ pub struct Labels {
     origin_statuses: HashMap<Uuid, String>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
+    purchase_requests: HashMap<Uuid, String>,
     offsets: HashMap<Uuid, Offset>,
     intercompany: HashMap<Uuid, PaymentView>,
     members: HashMap<Uuid, String>,
@@ -522,6 +549,13 @@ impl Labels {
         self.settlement_cards.get(&settlement_id)
     }
 
+    pub fn set_settlement_card(&mut self, settlement_id: Uuid, card: Option<CardLabel>) {
+        match card {
+            Some(card) => self.settlement_cards.insert(settlement_id, card),
+            None => self.settlement_cards.remove(&settlement_id),
+        };
+    }
+
     pub fn category(&self, id: Uuid) -> Option<&Category> {
         self.categories.get(&id)
     }
@@ -566,6 +600,10 @@ impl Labels {
         Some(format!("{} · {harvest}", planting.field_name))
     }
 
+    pub fn purchase_request_number(&self, id: Uuid) -> Option<&str> {
+        self.purchase_requests.get(&id).map(String::as_str)
+    }
+
     pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
         self.commissions.get(&delivery_id)
     }
@@ -603,6 +641,7 @@ pub struct LabelIds {
     pub origin_statuses: Vec<TitleOrigin>,
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
+    pub purchase_requests: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
     pub members: Vec<Uuid>,
@@ -701,6 +740,24 @@ pub async fn load_labels(
         for planting in ports.plantings.find(company_id, &planting_ids).await? {
             harvests.push(planting.harvest_id);
             labels.plantings.insert(planting.id, planting);
+        }
+    }
+    let purchase_request_ids = unique(ids.purchase_requests);
+    if !purchase_request_ids.is_empty() {
+        match ports
+            .purchase_requests
+            .find(company_id, &purchase_request_ids)
+            .await
+        {
+            Ok(requests) => {
+                labels.purchase_requests = requests
+                    .into_iter()
+                    .map(|request| (request.id, request.number))
+                    .collect();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the purchase requests' numbers could not be read");
+            }
         }
     }
     let document_ids = unique(ids.documents);

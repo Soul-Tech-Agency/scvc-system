@@ -1,6 +1,6 @@
 # Module: procurement
 
-The company's internal purchases before the money: purchase requests (an item or service someone needs, how much, who asked), the quotes of the stores asked (the product's and the labor's unit prices), the store chosen, its approval when the company requires one, the purchase, and whether its expense was recorded in `finance`.
+The company's internal purchases before the money: purchase requests (an item or service someone needs, how much, who asked), the quotes of the stores asked (the product's and the labor's unit prices, the freight), the quote marked "Escolhida", the store chosen, its approval when the company requires one, the purchase, and whether its expense was recorded in `finance`.
 
 **Not this module's responsibility:**
 - The expense, its payable, and paying it: `finance` (an input purchase or a manual payable that names the request; see `crates/finance/docs/purchase-request-expenses.md`)
@@ -14,8 +14,8 @@ This file is the module's index: the rules every task here needs are below, and 
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/requests-and-quotes.md` | `PurchaseRequest`, `Quote`, `PurchaseUnit`, the request's number, registering and changing requests and quotes, the list and its filters, the name suggestions, their routes, errors, and tables | registering, changing, listing, or showing requests or quotes |
-| `docs/choosing-and-buying.md` | the lifecycle (statuses), `Settings` (approval required), choosing the store (with or without quotes), approval and its notices, buying, undoing, canceling, the request's expense, their routes, errors, and tables | any status change, the approval or its notices, the settings, or the expense shown on a request |
+| `docs/requests-and-quotes.md` | `PurchaseRequest`, its task and what the task's responsible may do, `Quote`, `PurchaseUnit`, the request's number, registering and changing requests and quotes, the list and its filters, the name suggestions, their routes, errors, and tables | registering, changing, listing, or showing requests or quotes |
+| `docs/choosing-and-buying.md` | the lifecycle (statuses), `Settings` (approval required), the mark ("Escolhida"), choosing the store (with or without quotes), approval and its notices, buying, undoing, canceling, the request's expense, their routes, errors, and tables | any status change, the mark, the approval or its notices, the settings, or the expense shown on a request |
 | `docs/integration.md` | concurrency, ports, public queries (`find_purchase_requests`, `export_company`), events published and consumed, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
 
 ## Glossary
@@ -24,6 +24,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 | Business term (pt-BR) | Code name |
 |---|---|
+| Tarefa do pedido | `PurchaseRequest.task_id` |
 | Pedido de compra (uma linha da lista de compras) | `PurchaseRequest` |
 | Número do pedido (`012/2026`) | `PurchaseRequest.number` (`year`, `sequence`) |
 | Item ou serviço | `item` |
@@ -35,6 +36,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Preço unitário do produto / do serviço (mão de obra) | `product_unit_price` / `service_unit_price` |
 | Total da loja | `Quote::total()` |
 | Menor preço | `lowest` |
+| Frete / produto ou modelo / quantidade nesta loja / anotação / link | `Quote.freight` / `model` / `quantity` / `notes` / `link` |
+| Escolhida (antes da compra) | `Mark`: a quote marked, which commits nothing |
 | Loja escolhida / motivo da escolha | `Choice` / `Choice.reason` |
 | Compra sem cotação (loja e valor digitados) | a `Choice` without `quote_id` |
 | Exigir aprovação | `Settings.approval_required` |
@@ -48,8 +51,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 - Money is an integer number of cents (`i64`, `BIGINT`). The API receives and returns cents. A choice's or a purchase's `amount` is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`); a quote's unit prices keep their own smaller bound.
 - A request's quantity is a decimal greater than 0 with up to 3 places and below 1 trillion (`rust_decimal`, `NUMERIC(15,3)`), sent and answered as a decimal string (`"2.5"`), as a freight's `measure` in `finance`; a quote's prices have a technical upper bound (see `docs/requests-and-quotes.md`).
-- A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent; it is computed, never stored. A total that doesn't fit in `i64` cents or rounds to 0 is refused (422).
-- Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (the same technical guard as `finance`).
+- A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent, plus its `freight`, the quantity being the quote's own when it has one; it is computed, never stored. A total that doesn't fit in `i64` cents, or whose goods and labor round to 0 before the freight, is refused (422).
+- Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (the same technical guard as `finance`). The exceptions: a quote's `notes` take line breaks and up to 2,000 characters, and its `link` up to 2,000 (see `docs/requests-and-quotes.md`).
 - A date the business sees (today, the request's year) is in Brasília time.
 
 ## Statuses
@@ -81,10 +84,11 @@ purchase_approval:create
 ```
 
 - `purchase_request:delete` is the cancel.
-- `quote:update` covers fixing a quote, choosing the store, undoing the choice, buying (with or without a quote), and undoing the purchase.
+- `quote:update` covers fixing a quote, marking and unmarking one, choosing the store, undoing the choice, buying (with or without a quote), and undoing the purchase.
 - `purchase_approval:create` covers approving and rejecting; only a logged user decides (an integration key answers 403 `forbidden`).
 - `Settings`: `get` for any member of the company (no permission checked; a 403 comes only from `app`'s middleware), `update` for the owner only.
-- A caller without `quote:read` (the owner has it) gets requests without their prices: `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`.
+- **The responsible of a request's task** reads and quotes it without these permissions, prices included, and does nothing else: see The task's responsible in `docs/requests-and-quotes.md`.
+- Prices are decided per request: a caller without `quote:read` (the owner has it) and without that right gets `quotes`, `quotes_count`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` as `null`.
 
 ## Company kinds
 
@@ -92,11 +96,11 @@ purchase_approval:create
 
 ## Routes
 
-The standard routes of `/purchase-requests` without `DELETE`, the quotes nested under a request (`/purchase-requests/{id}/quotes`), the actions `POST /purchase-requests/{id}/choose`, `/undo-choice`, `/approve`, `/reject`, `/buy`, `/undo-buy`, and `/cancel`, the suggestions `GET /purchase-requests/store-names` and `/person-names`, and `GET` and `PATCH /procurement/settings`.
+The standard routes of `/purchase-requests` without `DELETE`, the quotes nested under a request (`/purchase-requests/{id}/quotes`), the actions `POST /purchase-requests/{id}/mark`, `/unmark`, `/choose`, `/undo-choice`, `/approve`, `/reject`, `/buy`, `/undo-buy`, and `/cancel`, the suggestions `GET /purchase-requests/store-names` and `/person-names`, and `GET` and `PATCH /procurement/settings`.
 
-- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears `product_id` and `notes`. An update that changes nothing writes nothing.
-- Every write on a request takes an optional `version`, the request's version the client read; a different one answers 409 `conflict`. Every write on a request or quote answers the whole request.
-- Responses embed `product_name` (`ProductCatalog`), `chosen_by_name`, and the approver's `decided_by_name` (`MemberDirectory`), `null` when the other module no longer finds them.
+- `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears `product_id` and `notes`, and a quote's `link`, `model`, `quantity`, and `notes`. An update that changes nothing writes nothing.
+- Every write on a request takes an optional `version`, the request's version the client read (required to choose or buy on a request with a task); a different one answers 409 `conflict`. Every write on a request or quote answers the whole request.
+- Responses embed `product_name` (`ProductCatalog`), `task` (`TaskDirectory`), `marked_by_name`, `chosen_by_name`, the approver's `decided_by_name` (`MemberDirectory`), and the expense's `payment` (`ExpensePaymentDirectory`), `null` when the other module no longer finds them.
 
 ## Errors
 

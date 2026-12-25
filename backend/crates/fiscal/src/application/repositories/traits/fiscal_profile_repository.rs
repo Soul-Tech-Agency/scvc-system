@@ -15,6 +15,7 @@ pub struct CertificateExpiry {
 }
 
 pub const COUNTER_LOCKED_CONFLICT: &str = "next_number_locked";
+pub const NUMBER_BELOW_HIGHEST_CONFLICT: &str = "number_below_highest";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CounterChanges {
@@ -44,7 +45,9 @@ pub trait FiscalProfileRepository: Send + Sync {
 
     /// Saves an owner's update; a counter it changes is refused with
     /// `Conflict(COUNTER_LOCKED_CONFLICT)` when a note of that environment exists
-    /// at save time, checked in the save's own transaction.
+    /// at save time, and with `Conflict(NUMBER_BELOW_HIGHEST_CONFLICT)` when it is not
+    /// above every note of that environment and series, both checked in the save's own
+    /// transaction.
     async fn save_update(
         &self,
         profile: &FiscalProfile,

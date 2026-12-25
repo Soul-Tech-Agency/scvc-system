@@ -22,6 +22,9 @@ pub use application::ports::partner_directory::{
 };
 pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::purchase_request_directory::{
+    PurchaseRequestDirectory, PurchaseRequestInfo,
+};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{
     MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketCursor, ServiceTicketInfo,
@@ -37,6 +40,7 @@ pub use application::queries::fiscal_note::{
     FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
 };
 pub use application::queries::operation::OperationKind;
+pub use application::queries::payable_payment::{PayableExpense, PayablePayment};
 pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
@@ -66,11 +70,11 @@ pub use infra::database::payroll_queries::{
 pub use infra::database::queries::{
     DocumentNoteRef, find_board_prices_in_effect, find_categories, find_category_expenses,
     find_document_by_access_key, find_employee_payment_partner_ids,
-    find_harvests_with_closing_in_force, find_operation_ids, find_payroll_category_ids,
-    find_payroll_record_ids, find_payroll_title_ids, find_planting_expenses,
-    find_salary_payment_months, find_salary_payments_since, find_sale_titles_by_movement,
-    find_sales, find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
-    find_shareholder_ids, find_title_partner_id,
+    find_harvests_with_closing_in_force, find_operation_ids, find_payable_payments,
+    find_payroll_category_ids, find_payroll_record_ids, find_payroll_title_ids,
+    find_planting_expenses, find_salary_payment_months, find_salary_payments_since,
+    find_sale_titles_by_movement, find_sales, find_scheduled_salary_payment_states, find_settings,
+    find_settlement_title_id, find_shareholder_ids, find_title_partner_id,
 };
 pub use infra::database::ticket_links::ticket_commercial_links;
 pub use infra::events::{fiscal_note_subscriber, subscribers, withholding_competence_subscriber};
@@ -97,6 +101,11 @@ pub async fn purge_expired_documents(
     application::usecases::document::purge::PurgeExpiredDocumentsUseCase::new(
         std::sync::Arc::new(
             infra::database::document_repository::PgDocumentRepository::new(pool.clone()),
+        ),
+        std::sync::Arc::new(
+            infra::database::write_idempotency_repository::PgWriteIdempotencyRepository::new(
+                pool.clone(),
+            ),
         ),
         file_storage,
     )

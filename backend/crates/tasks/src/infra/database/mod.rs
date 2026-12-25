@@ -3,6 +3,7 @@ pub mod attachment_repository;
 pub mod company_data_repository;
 pub mod export;
 pub mod observation_repository;
+pub mod queries;
 pub mod sector_repository;
 pub mod task_repository;
 #[cfg(test)]

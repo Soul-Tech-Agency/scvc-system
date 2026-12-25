@@ -95,6 +95,7 @@ The first three are always as of now, whatever the month. A task with several re
 
 - A responsible sees his tasks (`get`, and `list_mine`) and changes their status as in Status changes, without `task:read` or `task:update`; he also adds observations to them (see `docs/observations.md`).
 - Everything else needs the permissions: `task:read` sees every task; `task:update` changes the title, description, notes, area, sector, requester, responsibles, priority, and deadline, cancels, and reopens.
+- On his task's purchase requests a responsible also sees the prices, adds and corrects quotes, and marks one, without the purchase permissions: `procurement` grants it (see The task's responsible in `crates/procurement/docs/requests-and-quotes.md`). So naming someone a responsible opens the prices of that task to him.
 - A member without `task:read` who asks for a task he isn't responsible for gets 403 `forbidden`, also for an id that doesn't exist, so the answer reveals nothing.
 
 ## Usecases

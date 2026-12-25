@@ -3,9 +3,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::quote_action;
-use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
+use crate::application::usecases::{Access, Labels, Ports, Repositories, find_for_quoting, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
-use crate::enterprise::entities::quote::Quote;
+use crate::enterprise::entities::quote::{Quote, QuoteDetails};
 
 pub struct RegisterQuoteRequest {
     pub request_id: Uuid,
@@ -13,6 +13,7 @@ pub struct RegisterQuoteRequest {
     pub store_name: Option<String>,
     pub product_unit_price: i64,
     pub service_unit_price: i64,
+    pub details: QuoteDetails,
 }
 
 pub struct RegisterQuoteResponse {
@@ -38,22 +39,26 @@ impl RegisterQuoteUseCase {
         actor: &Actor,
         request: RegisterQuoteRequest,
     ) -> Result<RegisterQuoteResponse, UseCaseError> {
-        actor.require("quote:create")?;
-
-        let mut purchase_request = find_for_change(
+        let (mut purchase_request, access) = find_for_quoting(
             &self.repositories,
+            &self.ports,
             actor,
+            "quote:create",
             request.request_id,
             request.version,
         )
         .await?;
         purchase_request.check_open()?;
+        if access == Access::TaskResponsible {
+            purchase_request.check_room_for_quote()?;
+        }
         let quote = Quote::new(
             request.store_name.as_deref(),
             request.product_unit_price,
             request.service_unit_price,
             Utc::now(),
-        )?;
+        )?
+        .with_details(request.details)?;
         let quote_id = quote.id();
         let before = purchase_request.clone();
         purchase_request.add_quote(quote)?;
@@ -91,6 +96,7 @@ mod tests {
             store_name: Some(store.to_string()),
             product_unit_price: product,
             service_unit_price: service,
+            details: QuoteDetails::default(),
         }
     }
 

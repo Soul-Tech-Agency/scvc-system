@@ -546,6 +546,7 @@ struct TitleRow {
     origin: String,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -560,13 +561,14 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Origem",
         "Id da origem",
         "Id do plantio",
+        "Id do pedido de compra",
         "Criado em",
         "Removido em",
     ]);
     each_row(
         conn,
         "SELECT id, kind, partner_id, description, category_id, origin, origin_id, planting_id,
-                created_at, deleted_at
+                purchase_request_id, created_at, deleted_at
          FROM finance.titles
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -586,6 +588,9 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 CsvField::text(labels::title_origin(origin)),
                 row.origin_id.map(CsvField::uuid).unwrap_or_default(),
                 row.planting_id.map(CsvField::uuid).unwrap_or_default(),
+                row.purchase_request_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
             ]);
@@ -1380,6 +1385,7 @@ struct InputPurchaseRow {
     purchased_on: NaiveDate,
     category_id: Uuid,
     status: String,
+    purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -1394,11 +1400,13 @@ async fn input_purchases(
         "Data da compra",
         "Id da categoria",
         "Situação",
+        "Id do pedido de compra",
         "Criada em",
     ]);
     each_row(
         conn,
-        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status, created_at
+        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
+                purchase_request_id, created_at
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1415,6 +1423,9 @@ async fn input_purchases(
                 CsvField::date(row.purchased_on),
                 CsvField::uuid(row.category_id),
                 CsvField::text(labels::input_purchase_status(status)),
+                row.purchase_request_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
             ]);
             Ok(())

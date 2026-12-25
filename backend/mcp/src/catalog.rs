@@ -257,6 +257,12 @@ impl Catalog {
                     continue;
                 };
                 let ok = &operation["responses"]["200"];
+                let created = &operation["responses"]["201"];
+                let result = if ok.is_null() || created.is_null() || !takes_retries(operation) {
+                    ok
+                } else {
+                    created
+                };
                 let returns_json = ok["content"]
                     .as_object()
                     .is_some_and(|content| content.contains_key("application/json"));
@@ -301,7 +307,10 @@ impl Catalog {
                         id: id.to_owned(),
                         path: path.clone(),
                         module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
-                        summary: ok["description"].as_str().unwrap_or_default().to_owned(),
+                        summary: result["description"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
                         description: operation["description"]
                             .as_str()
                             .filter(|text| !text.is_empty())
@@ -440,6 +449,15 @@ fn expand<'a>(doc: &'a Value, schema: &'a Value, depth: usize, path: &mut Vec<&'
     }
 }
 
+/// Whether the operation answers a retry with its 200 (`Idempotency-Key`).
+fn takes_retries(operation: &Value) -> bool {
+    operation["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|param| param["in"] == "header" && param["name"] == "Idempotency-Key")
+}
+
 fn resolve(doc: &Value, schema: &Value) -> Value {
     let resolved = match schema["$ref"]
         .as_str()
@@ -459,8 +477,11 @@ fn resolve(doc: &Value, schema: &Value) -> Value {
 }
 
 fn permission(description: &Value) -> Option<String> {
+    let description = description.as_str()?;
+    if description.starts_with("Without `") {
+        return None;
+    }
     description
-        .as_str()?
         .split('`')
         .skip(1)
         .step_by(2)
@@ -470,6 +491,8 @@ fn permission(description: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn catalog() -> Catalog {
@@ -505,6 +528,33 @@ mod tests {
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
         }
+    }
+
+    #[test]
+    fn an_operation_without_retries_is_summed_up_by_its_200() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+
+        assert_eq!(
+            json!(catalog().get("weighing_ticket_register").unwrap().summary),
+            doc["paths"]["/tickets"]["post"]["responses"]["200"]["description"]
+        );
+    }
+
+    #[test]
+    fn a_register_is_summed_up_by_what_it_creates_not_by_its_replay() {
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let created = &doc["paths"]["/settlements"]["post"]["responses"]["201"]["description"];
+
+        let catalog = catalog();
+
+        assert_eq!(
+            &json!(catalog.get("finance_settlement_register").unwrap().summary),
+            created
+        );
+        assert_eq!(
+            catalog.get("finance_category_register").unwrap().summary,
+            ""
+        );
     }
 
     fn methods_by_id() -> BTreeMap<String, String> {
@@ -730,6 +780,73 @@ mod tests {
         assert_eq!(partners.path, "/partners");
         assert!(catalog.get("finance_title_list").is_some());
         assert!(catalog.get("inventory_stock_balance_list").is_some());
+    }
+
+    #[test]
+    fn an_operation_open_to_a_responsible_is_offered_without_a_permission() {
+        let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+        let conditional: BTreeSet<&str> = spec["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|path| path.as_object().unwrap().values())
+            .filter(|operation| {
+                operation["responses"]["403"]["description"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("Without `"))
+            })
+            .filter_map(|operation| operation["operationId"].as_str())
+            .collect();
+
+        assert_eq!(
+            conditional,
+            BTreeSet::from([
+                "procurement_purchase_request_get",
+                "procurement_purchase_request_list",
+                "procurement_purchase_request_mark",
+                "procurement_purchase_request_register",
+                "procurement_purchase_request_unmark",
+                "procurement_quote_register",
+                "procurement_quote_update",
+                "tasks_attachment_file",
+                "tasks_attachment_preview",
+                "tasks_observation_get",
+                "tasks_task_change_status",
+                "tasks_task_get",
+            ])
+        );
+        let catalog = catalog();
+        for id in [
+            "procurement_purchase_request_get",
+            "procurement_purchase_request_list",
+            "procurement_purchase_request_mark",
+            "procurement_purchase_request_register",
+            "procurement_purchase_request_unmark",
+            "procurement_quote_register",
+            "procurement_quote_update",
+            "tasks_observation_get",
+            "tasks_task_change_status",
+            "tasks_task_get",
+        ] {
+            assert_eq!(catalog.get(id).unwrap().permission, None, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_only_names_a_permission_still_requires_it() {
+        for (text, code) in [
+            ("Missing `quote:create` (`forbidden`)", "quote:create"),
+            (
+                "Missing `payroll:create` or `payroll:read` (`forbidden`)",
+                "payroll:create",
+            ),
+        ] {
+            assert_eq!(permission(&json!(text)).as_deref(), Some(code), "{text}");
+        }
+        assert_eq!(
+            permission(&json!("Without `quote:create`: a request (`forbidden`)")),
+            None
+        );
     }
 
     #[test]

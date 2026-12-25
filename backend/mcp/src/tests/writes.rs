@@ -28,6 +28,8 @@ pub(super) struct Ledger {
     answers: HashMap<usize, (StatusCode, Value)>,
     pub(super) runs: usize,
     refused: usize,
+    pub(super) task_reads: usize,
+    pub(super) request_reads: usize,
 }
 
 pub(super) type Shared = Arc<Mutex<Ledger>>;
@@ -276,7 +278,7 @@ fn partner(name: &str, document: &str) -> Value {
     } })
 }
 
-async fn preview(server: &super::Server, tool: &str, items: Value) -> (bool, Value) {
+pub(super) async fn preview(server: &super::Server, tool: &str, items: Value) -> (bool, Value) {
     let (is_error, text) = server
         .call_as(WRITER, tool, json!({ "items": items }))
         .await;

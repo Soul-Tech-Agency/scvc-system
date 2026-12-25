@@ -49,6 +49,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import {
   draftKey,
   draftSnapshot,
@@ -65,11 +67,15 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { isSessionGateClosed } from "@/lib/session-gate";
 import { showAboveBar } from "@/lib/show-above-bar";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_STEP_LINE = "Estes dados são opcionais. Continue se não tiver agora.";
+export const COMPANY_CHANGED_MESSAGE = "Você mudou de companhia. O cadastro não foi salvo. Volte à companhia anterior e cadastre de novo.";
 export const DRAFT_RESTORED_TITLE = "Recuperamos o que você digitou.";
 export const RESTART_LABEL = "Começar de novo";
 export const RESTART_DIALOG = {
@@ -378,6 +384,7 @@ function StepFormSteps<
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
+  const { hasLeft } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
@@ -431,7 +438,8 @@ function StepFormSteps<
   });
 
   const flush = useEffectEvent(() => {
-    if (!key || closed.current || !ready || isSubmitting || !isDirty) return;
+    if (!key || closed.current || !ready || !isDirty) return;
+    if (isSubmitting && !isSessionGateClosed()) return;
     writeNow();
   });
 
@@ -627,6 +635,7 @@ function StepFormSteps<
     list: Page<TFieldValues>[] = pages,
     options: { status?: string; focus?: AfterRender["focus"]; field?: string; editing?: string | null } = {},
   ) => {
+    if (hasLeft()) return;
     const next = clamp(target, 0, list.length - 1);
     setCurrent(next);
     void setEtapa(next + 1);
@@ -710,6 +719,13 @@ function StepFormSteps<
     await form
       .handleSubmit(
         async (submitted) => {
+          const companyAtClick = getActiveCompanyId();
+          await new Promise<void>(whenAddressSettles);
+          const company = getActiveCompanyId();
+          if (company !== companyAtClick) {
+            if (company) notify.error(COMPANY_CHANGED_MESSAGE);
+            return;
+          }
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";

@@ -42,7 +42,7 @@ Every `list` is paginated.
 - Resources are plural kebab-case (`/participant-aliases`). The company never goes in the path: it is the active company, resolved by `app`.
 - A free-text search filter is always named `search`, and a filter by CPF or CNPJ `document`: the audit records their values as `[anonymized]` (see `app/docs/middleware.md`, RequestHandled).
 - Bodies are `{ "data": ... }`, plus `"meta"` for lists; errors are `{ "error": { "code", "message", "field" } }`, with `field` only for `invalid`. JSON fields are snake_case, dates ISO 8601 with offset, quantities integers.
-- Handlers get the caller with the kernel's `Actor` or `Caller` extractor, read input only with the kernel's `ApiJson`, `ApiQuery`, and `ApiPath` (so malformed input gets the same error body), and return `Result<_, UseCaseError>`. File uploads are the one exception: axum's `Multipart`, with its errors turned into 400 `bad_request`.
+- Handlers get the caller with the kernel's `Actor` or `Caller` extractor, read input only with the kernel's `ApiJson` (or `IdempotentJson`, for a register that can be sent again: `crates/shared_kernel/docs/register-retries.md`), `ApiQuery`, and `ApiPath` (so malformed input gets the same error body), and return `Result<_, UseCaseError>`. File uploads are the one exception: axum's `Multipart`, with its errors turned into 400 `bad_request`.
 - Every route is documented in the OpenAPI spec (see OpenAPI).
 
 ## Money

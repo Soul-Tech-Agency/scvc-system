@@ -33,6 +33,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { safeReturnPath } from "@/lib/return-path";
+import { useFormRouter } from "@/lib/use-form-router";
 
 import { invoiceQueryOptions, useAttachInvoice, useUpdateInvoice, type UpdateInvoiceBody } from "../api/invoices";
 import { operationKeys } from "../api/operations";
@@ -328,7 +329,7 @@ function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => 
 }
 
 function AttachForm({ operation, operationId, returnPath }: { operation: string | null; operationId: string | null; returnPath: string | null }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const attach = useAttachInvoice();
   const filesHelpId = useId();
@@ -565,7 +566,7 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
 }
 
 function EditForm({ invoice }: { invoice: Invoice }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateInvoice(invoice.id);
   const typedAllowed = !hasReceivedXml(invoice);

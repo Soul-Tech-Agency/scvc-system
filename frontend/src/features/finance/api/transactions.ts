@@ -6,7 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
@@ -30,8 +31,18 @@ export async function fetchTransactions(
   return dataOf(await api.GET("/transactions", { params: { query: params }, signal }));
 }
 
-export async function registerTransaction(body: RegisterTransactionBody): Promise<Transaction> {
-  return dataOf(await api.POST("/transactions", { body })).data;
+export const REGISTER_TRANSACTION_PATH = "/transactions";
+
+export async function registerTransaction(
+  body: RegisterTransactionBody,
+  key: string,
+  companyId?: string,
+): Promise<{ transaction: Transaction; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_TRANSACTION_PATH, {
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  return { transaction: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function removeTransaction(id: string): Promise<Transaction> {
@@ -90,7 +101,7 @@ export function useTransactions(
   });
 }
 
-function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
+export function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
@@ -99,10 +110,15 @@ function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
 
 export function useRegisterTransaction() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_TRANSACTION_PATH);
   return useMutation({
-    mutationFn: registerTransaction,
+    mutationFn: ({ answerLost, ...body }: RegisterTransactionBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerTransaction(body, key, companyId), answerLost)),
     onSuccess: () => refreshAfterMoney(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterMoney(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

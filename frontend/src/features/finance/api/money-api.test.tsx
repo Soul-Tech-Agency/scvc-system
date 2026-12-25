@@ -97,7 +97,7 @@ describe("titles", () => {
     const spy = vi.spyOn(client, "invalidateQueries");
     const wrapper = wrapperWith(client);
 
-    const register = renderHook(() => useRegisterTitle(), { wrapper });
+    const register = renderHook(() => useRegisterTitle("payable"), { wrapper });
     await register.result.current.mutateAsync({
       kind: "payable",
       partner_id: "p",
@@ -133,7 +133,7 @@ describe("titles", () => {
     );
     const client = createTestQueryClient();
     const spy = vi.spyOn(client, "invalidateQueries");
-    const register = renderHook(() => useRegisterTitle(), { wrapper: wrapperWith(client) });
+    const register = renderHook(() => useRegisterTitle("payable"), { wrapper: wrapperWith(client) });
     await expect(
       register.result.current.mutateAsync({ kind: "payable", partner_id: "p", description: "x", category_id: "c", installments: [] }),
     ).rejects.toMatchObject({ status: 403 });

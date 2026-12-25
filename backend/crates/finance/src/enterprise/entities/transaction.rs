@@ -93,6 +93,15 @@ impl Transaction {
         })
     }
 
+    /// This transaction as `registered` first saved it, without its later corrections.
+    pub fn as_registered(&self, registered: Self) -> Self {
+        Self {
+            id: self.id,
+            created_at: self.created_at,
+            ..registered
+        }
+    }
+
     pub fn restore(record: TransactionRecord) -> Result<Self, DomainError> {
         check_amount(record.amount)?;
         Ok(Self {
