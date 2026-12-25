@@ -425,3 +425,26 @@ async fn the_migration_goes_down_and_up_and_keeps_the_records(pool: PgPool) {
     http.saved(&case, &clerk, Some(key)).await;
     http.repeated(&case, &clerk, key).await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_retry_after_the_partner_was_purged_saves_nobody_and_finds_no_hash(pool: PgPool) {
+    let (http, case) = (Http::new(&pool).await, case());
+    let (clerk, key, kept) = (http.clerk(), Uuid::now_v7(), Uuid::now_v7());
+    let saved = http.saved(&case, &clerk, Some(key)).await;
+    http.saved(&case, &clerk, Some(kept)).await;
+    let uri = format!("{}/purge", uri_of(&saved));
+    http.owner_calls(Method::POST, &uri, &json!({})).await;
+
+    let refused = http.refused(&clerk, key, &case.body).await;
+
+    assert_eq!(refused, "idempotency_key_reused");
+    http.repeated(&case, &clerk, kept).await;
+    assert_eq!(http.count("SELECT count(*) FROM party.partners").await, 1);
+    let blanked: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT key FROM party.write_idempotency WHERE request_hash = repeat('0', 64)",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(blanked, [key]);
+}

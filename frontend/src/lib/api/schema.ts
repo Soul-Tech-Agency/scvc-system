@@ -32852,6 +32852,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per punch, sent again with every retry of the same request. For 7 days, the same key and body answer the punch the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
             };
             path: {
                 /** @description The employee's id */
@@ -32865,6 +32867,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` and body again: the punch the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePunchBody"];
+                };
+            };
             /** @description The punch added by the manager, to the minute, with its `add` adjustment */
             201: {
                 headers: {
@@ -32874,7 +32885,7 @@ export interface operations {
                     "application/json": components["schemas"]["TimePunchBody"];
                 };
             };
-            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -32919,7 +32930,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`) */
+            /** @description It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`); the `Idempotency-Key` already saved a punch with another body, or one adjusted since for a caller without `time_punch:read` (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -66739,6 +66750,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per punch, sent again with every retry of the same punch; another punch takes another key. For 7 days, the same key answers the punch the first request saved, at its time, and saves nothing */
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -66749,6 +66762,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same `Idempotency-Key` again: the punch the first request saved, with its own time; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredPunchBody"];
+                };
+            };
             /** @description The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed */
             201: {
                 headers: {
@@ -66758,7 +66780,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPunchBody"];
                 };
             };
-            /** @description No active company (`company_required`) or a malformed body (`bad_request`) */
+            /** @description Malformed `Idempotency-Key` or body (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -66785,7 +66807,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The caller isn't a current employee of the company (`not_an_employee`) */
+            /** @description The caller isn't a current employee of the company (`not_an_employee`); the `Idempotency-Key` was already used in another request, or its punch is of another employee the account was linked to (`idempotency_key_reused`), or the punch was disregarded since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
