@@ -2104,7 +2104,29 @@ async fn the_catalog_offers_the_charts_and_categories_the_member_may_read(pool: 
     };
 
     let (_, all) = read(api.world.owner()).await;
-    assert_eq!(names(&all, "charts", "id").len(), 15);
+    let offered = names(&all, "charts", "id");
+    assert_eq!(
+        offered[15..],
+        [
+            "own_stock_by_month",
+            "stock_by_product",
+            "stock_by_harvest",
+            "farm_sales_by_month",
+            "sales_by_buyer",
+            "grain_losses_by_month",
+            "input_purchases_by_month"
+        ]
+    );
+    assert_eq!(
+        all["data"]["charts"][15]["options"],
+        json!([
+            { "name": "product_id", "required": true },
+            { "name": "harvest", "required": false },
+            { "name": "months", "required": true },
+        ])
+    );
+    let (_, chosen) = read(api.world.member(&["stock_balance:read"])).await;
+    assert_eq!(names(&chosen, "charts", "id"), ["stock_by_product"]);
     assert_eq!(
         all["data"]["charts"][10],
         json!({
@@ -3279,5 +3301,40 @@ async fn only_a_card_of_balances_has_past_months(pool: PgPool) {
             .await,
         "uses",
         "Esta fórmula usa cards demais. Use no máximo 23.",
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_chart_the_kind_does_not_have_opens_no_source(pool: PgPool) {
+    let api = api(&pool).await;
+    let options = json!({ "product_id": api.world.soy, "months": 6 });
+    let body = json!({ "card": ready("board_price_by_month", options) });
+    let uri = "/dashboard/charts/preview";
+    let send = |kind| {
+        api.send(
+            api.world.owner(),
+            kind,
+            Method::POST,
+            uri,
+            Some(body.clone()),
+        )
+    };
+
+    let (status, farm) = send(CompanyKind::Farm).await;
+    assert_eq!(status, StatusCode::OK, "{farm}");
+    assert_eq!(farm["data"]["state"], "unavailable");
+    assert_eq!(farm["data"]["reason"], json!({ "code": "not_served" }));
+    assert_eq!(farm["data"]["chart"], Value::Null);
+    assert_eq!(api.world.sources.read(|figures| figures.opened), 0);
+
+    let (_, merchant) = send(CompanyKind::GrainMerchant).await;
+    assert_eq!(merchant["data"]["unit"], "brl_per_sc");
+    assert_eq!(
+        merchant["data"]["chart"]["chosen"],
+        json!({ "product": { "text": "Soja" }, "harvest": null })
+    );
+    assert_eq!(
+        merchant["data"]["chart"]["series"][0]["points"][0],
+        json!({ "value": null, "reason": "no_board_price" })
     );
 }

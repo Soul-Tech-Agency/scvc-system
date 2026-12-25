@@ -1,5 +1,6 @@
-use chrono::{Datelike, Months as CalendarMonths, NaiveDate};
+use chrono::{DateTime, Datelike, Months as CalendarMonths, NaiveDate, Utc};
 
+use super::brasilia::brasilia_start;
 use super::ready_chart::{ChartPeriod, Months};
 
 /// Whole months, from the first day of one up to the first day of another, not included.
@@ -71,6 +72,13 @@ impl MonthWindow {
             .take_while(move |month| *month < self.until)
     }
 
+    /// The instant where each month ends in Brasília: the first one that is already of the next.
+    pub fn ends(self) -> Vec<DateTime<Utc>> {
+        self.months()
+            .map(|month| brasilia_start(later(month, 1)))
+            .collect()
+    }
+
     pub fn last_day(self) -> NaiveDate {
         self.until.pred_opt().unwrap_or(self.until)
     }
@@ -121,5 +129,15 @@ mod tests {
         }
         let leap = MonthWindow::of(day(2028, 3, 1), ChartPeriod::LastMonth);
         assert_eq!(leap.last_day(), day(2028, 2, 29));
+    }
+
+    #[test]
+    fn each_month_ends_at_midnight_in_brasilia_also_at_the_turn_of_the_year() {
+        let ends = MonthWindow::ending(day(2027, 2, 10), Months::Six).ends();
+
+        let ends: Vec<String> = ends.iter().map(DateTime::to_rfc3339).collect();
+        assert_eq!(ends.len(), 6);
+        assert_eq!(ends[3], "2027-01-01T03:00:00+00:00");
+        assert_eq!(ends[5], "2027-03-01T03:00:00+00:00");
     }
 }

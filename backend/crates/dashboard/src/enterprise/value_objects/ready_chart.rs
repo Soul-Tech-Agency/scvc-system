@@ -1,4 +1,5 @@
 use shared_kernel::DomainError;
+use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
 use super::card_field::OptionField;
@@ -21,6 +22,21 @@ pub enum ChartId {
     ReceivableByClient,
     PayableBySupplier,
     PayableByCategory,
+    GrainTradesByMonth,
+    OwnStockByMonth,
+    StockByProduct,
+    GrainTradeValuesByMonth,
+    GrainAveragePricesByMonth,
+    BoardPriceByMonth,
+    ThirdPartyStockByMonth,
+    StockByHarvest,
+    StockAtBoardPrice,
+    FarmSalesByMonth,
+    PurchasesByProducer,
+    SalesByBuyer,
+    ScaleMovementByMonth,
+    GrainLossesByMonth,
+    InputPurchasesByMonth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +87,10 @@ impl ChartOption {
     }
 
     pub fn is_required(self) -> bool {
-        matches!(self, Self::Months | Self::Period | Self::CategoryId)
+        matches!(
+            self,
+            Self::Months | Self::Period | Self::CategoryId | Self::ProductId
+        )
     }
 }
 
@@ -92,6 +111,21 @@ impl ChartId {
         Self::ReceivableByClient,
         Self::PayableBySupplier,
         Self::PayableByCategory,
+        Self::GrainTradesByMonth,
+        Self::OwnStockByMonth,
+        Self::StockByProduct,
+        Self::GrainTradeValuesByMonth,
+        Self::GrainAveragePricesByMonth,
+        Self::BoardPriceByMonth,
+        Self::ThirdPartyStockByMonth,
+        Self::StockByHarvest,
+        Self::StockAtBoardPrice,
+        Self::FarmSalesByMonth,
+        Self::PurchasesByProducer,
+        Self::SalesByBuyer,
+        Self::ScaleMovementByMonth,
+        Self::GrainLossesByMonth,
+        Self::InputPurchasesByMonth,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -111,6 +145,21 @@ impl ChartId {
             Self::ReceivableByClient => "receivable_by_client",
             Self::PayableBySupplier => "payable_by_supplier",
             Self::PayableByCategory => "payable_by_category",
+            Self::GrainTradesByMonth => "grain_trades_by_month",
+            Self::OwnStockByMonth => "own_stock_by_month",
+            Self::StockByProduct => "stock_by_product",
+            Self::GrainTradeValuesByMonth => "grain_trade_values_by_month",
+            Self::GrainAveragePricesByMonth => "grain_average_prices_by_month",
+            Self::BoardPriceByMonth => "board_price_by_month",
+            Self::ThirdPartyStockByMonth => "third_party_stock_by_month",
+            Self::StockByHarvest => "stock_by_harvest",
+            Self::StockAtBoardPrice => "stock_at_board_price",
+            Self::FarmSalesByMonth => "farm_sales_by_month",
+            Self::PurchasesByProducer => "purchases_by_producer",
+            Self::SalesByBuyer => "sales_by_buyer",
+            Self::ScaleMovementByMonth => "scale_movement_by_month",
+            Self::GrainLossesByMonth => "grain_losses_by_month",
+            Self::InputPurchasesByMonth => "input_purchases_by_month",
         }
     }
 
@@ -129,19 +178,24 @@ impl ChartId {
             | Self::PaidBySupplier
             | Self::ReceivableByClient
             | Self::PayableBySupplier
-            | Self::PayableByCategory => Shape::Bars,
+            | Self::PayableByCategory
+            | Self::StockByProduct
+            | Self::StockByHarvest
+            | Self::StockAtBoardPrice
+            | Self::PurchasesByProducer
+            | Self::SalesByBuyer => Shape::Bars,
             _ => Shape::Columns,
         }
     }
 
     pub fn options(self) -> &'static [ChartOption] {
-        use ChartOption::{AccountId, CategoryId, Months, Period};
+        use ChartOption::{AccountId, CategoryId, Harvest, Months, Period, ProductId};
         match self {
             Self::MoneyInAndOut | Self::AccountBalanceByMonth | Self::MoneyLeftByMonth => {
                 &[Months, AccountId]
             }
             Self::ExpensesByCategory | Self::IncomeByCategory | Self::PaidBySupplier => &[Period],
-            Self::ExpensesByMonth => &[Months],
+            Self::ExpensesByMonth | Self::InputPurchasesByMonth => &[Months],
             Self::CategoryByMonth => &[CategoryId, Months],
             Self::OpenByDueMonth
             | Self::ExpectedCash
@@ -149,7 +203,36 @@ impl ChartId {
             | Self::OverdueByDelay
             | Self::ReceivableByClient
             | Self::PayableBySupplier
-            | Self::PayableByCategory => &[],
+            | Self::PayableByCategory
+            | Self::StockByProduct
+            | Self::StockAtBoardPrice => &[],
+            Self::GrainTradesByMonth
+            | Self::OwnStockByMonth
+            | Self::GrainTradeValuesByMonth
+            | Self::GrainAveragePricesByMonth
+            | Self::ThirdPartyStockByMonth
+            | Self::FarmSalesByMonth
+            | Self::GrainLossesByMonth => &[ProductId, Harvest, Months],
+            Self::PurchasesByProducer | Self::SalesByBuyer => &[ProductId, Period],
+            Self::BoardPriceByMonth | Self::ScaleMovementByMonth => &[ProductId, Months],
+            Self::StockByHarvest => &[ProductId],
+        }
+    }
+}
+
+impl ChartId {
+    pub fn served_to(self, kind: CompanyKind) -> bool {
+        match self {
+            Self::GrainTradesByMonth
+            | Self::GrainTradeValuesByMonth
+            | Self::GrainAveragePricesByMonth
+            | Self::BoardPriceByMonth
+            | Self::ThirdPartyStockByMonth
+            | Self::StockAtBoardPrice
+            | Self::PurchasesByProducer
+            | Self::ScaleMovementByMonth => kind == CompanyKind::GrainMerchant,
+            Self::FarmSalesByMonth => kind == CompanyKind::Farm,
+            _ => true,
         }
     }
 }
@@ -204,6 +287,16 @@ pub struct ChartOptions {
     pub period: Option<ChartPeriod>,
     pub account_id: Option<Uuid>,
     pub category_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub harvest: Option<Uuid>,
+}
+
+/// One product, in every harvest and sem safra unless one is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrainMonths {
+    pub product_id: Uuid,
+    pub harvest: Option<Uuid>,
+    pub months: Months,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,6 +336,37 @@ pub enum ReadyChart {
     ReceivableByClient,
     PayableBySupplier,
     PayableByCategory,
+    GrainTradesByMonth(GrainMonths),
+    OwnStockByMonth(GrainMonths),
+    StockByProduct,
+    GrainTradeValuesByMonth(GrainMonths),
+    GrainAveragePricesByMonth(GrainMonths),
+    BoardPriceByMonth {
+        months: Months,
+        product_id: Uuid,
+    },
+    ThirdPartyStockByMonth(GrainMonths),
+    StockByHarvest {
+        product_id: Uuid,
+    },
+    StockAtBoardPrice,
+    FarmSalesByMonth(GrainMonths),
+    PurchasesByProducer {
+        product_id: Uuid,
+        period: ChartPeriod,
+    },
+    SalesByBuyer {
+        product_id: Uuid,
+        period: ChartPeriod,
+    },
+    ScaleMovementByMonth {
+        months: Months,
+        product_id: Uuid,
+    },
+    GrainLossesByMonth(GrainMonths),
+    InputPurchasesByMonth {
+        months: Months,
+    },
 }
 
 impl ReadyChart {
@@ -262,6 +386,18 @@ impl ReadyChart {
                 .ok_or_else(|| invalid(field.period, "Escolha o período."))
         };
         let account_id = options.account_id;
+        let product = || {
+            options
+                .product_id
+                .ok_or_else(|| invalid(field.product_id, "Escolha o produto."))
+        };
+        let grain = || -> Result<GrainMonths, DomainError> {
+            Ok(GrainMonths {
+                product_id: product()?,
+                harvest: options.harvest,
+                months: months()?,
+            })
+        };
         Ok(match chart {
             ChartId::MoneyInAndOut => Self::MoneyInAndOut {
                 months: months()?,
@@ -292,6 +428,35 @@ impl ReadyChart {
             ChartId::ReceivableByClient => Self::ReceivableByClient,
             ChartId::PayableBySupplier => Self::PayableBySupplier,
             ChartId::PayableByCategory => Self::PayableByCategory,
+            ChartId::GrainTradesByMonth => Self::GrainTradesByMonth(grain()?),
+            ChartId::OwnStockByMonth => Self::OwnStockByMonth(grain()?),
+            ChartId::GrainTradeValuesByMonth => Self::GrainTradeValuesByMonth(grain()?),
+            ChartId::GrainAveragePricesByMonth => Self::GrainAveragePricesByMonth(grain()?),
+            ChartId::ThirdPartyStockByMonth => Self::ThirdPartyStockByMonth(grain()?),
+            ChartId::FarmSalesByMonth => Self::FarmSalesByMonth(grain()?),
+            ChartId::StockByProduct => Self::StockByProduct,
+            ChartId::BoardPriceByMonth => Self::BoardPriceByMonth {
+                product_id: product()?,
+                months: months()?,
+            },
+            ChartId::StockByHarvest => Self::StockByHarvest {
+                product_id: product()?,
+            },
+            ChartId::StockAtBoardPrice => Self::StockAtBoardPrice,
+            ChartId::PurchasesByProducer => Self::PurchasesByProducer {
+                product_id: product()?,
+                period: period()?,
+            },
+            ChartId::SalesByBuyer => Self::SalesByBuyer {
+                product_id: product()?,
+                period: period()?,
+            },
+            ChartId::ScaleMovementByMonth => Self::ScaleMovementByMonth {
+                product_id: product()?,
+                months: months()?,
+            },
+            ChartId::GrainLossesByMonth => Self::GrainLossesByMonth(grain()?),
+            ChartId::InputPurchasesByMonth => Self::InputPurchasesByMonth { months: months()? },
         })
     }
 
@@ -312,6 +477,21 @@ impl ReadyChart {
             Self::ReceivableByClient => ChartId::ReceivableByClient,
             Self::PayableBySupplier => ChartId::PayableBySupplier,
             Self::PayableByCategory => ChartId::PayableByCategory,
+            Self::GrainTradesByMonth(_) => ChartId::GrainTradesByMonth,
+            Self::OwnStockByMonth(_) => ChartId::OwnStockByMonth,
+            Self::StockByProduct => ChartId::StockByProduct,
+            Self::GrainTradeValuesByMonth(_) => ChartId::GrainTradeValuesByMonth,
+            Self::GrainAveragePricesByMonth(_) => ChartId::GrainAveragePricesByMonth,
+            Self::BoardPriceByMonth { .. } => ChartId::BoardPriceByMonth,
+            Self::ThirdPartyStockByMonth(_) => ChartId::ThirdPartyStockByMonth,
+            Self::StockByHarvest { .. } => ChartId::StockByHarvest,
+            Self::StockAtBoardPrice => ChartId::StockAtBoardPrice,
+            Self::FarmSalesByMonth(_) => ChartId::FarmSalesByMonth,
+            Self::PurchasesByProducer { .. } => ChartId::PurchasesByProducer,
+            Self::SalesByBuyer { .. } => ChartId::SalesByBuyer,
+            Self::ScaleMovementByMonth { .. } => ChartId::ScaleMovementByMonth,
+            Self::GrainLossesByMonth(_) => ChartId::GrainLossesByMonth,
+            Self::InputPurchasesByMonth { .. } => ChartId::InputPurchasesByMonth,
         }
     }
 
@@ -329,7 +509,9 @@ impl ReadyChart {
             | Self::PaidBySupplier { period } => {
                 options.period = Some(period);
             }
-            Self::ExpensesByMonth { months } => options.months = Some(months),
+            Self::ExpensesByMonth { months } | Self::InputPurchasesByMonth { months } => {
+                options.months = Some(months)
+            }
             Self::CategoryByMonth {
                 months,
                 category_id,
@@ -343,7 +525,31 @@ impl ReadyChart {
             | Self::OverdueByDelay
             | Self::ReceivableByClient
             | Self::PayableBySupplier
-            | Self::PayableByCategory => {}
+            | Self::PayableByCategory
+            | Self::StockByProduct
+            | Self::StockAtBoardPrice => {}
+            Self::GrainTradesByMonth(grain)
+            | Self::OwnStockByMonth(grain)
+            | Self::GrainTradeValuesByMonth(grain)
+            | Self::GrainAveragePricesByMonth(grain)
+            | Self::ThirdPartyStockByMonth(grain)
+            | Self::FarmSalesByMonth(grain)
+            | Self::GrainLossesByMonth(grain) => {
+                options.product_id = Some(grain.product_id);
+                options.harvest = grain.harvest;
+                options.months = Some(grain.months);
+            }
+            Self::BoardPriceByMonth { months, product_id }
+            | Self::ScaleMovementByMonth { months, product_id } => {
+                options.product_id = Some(product_id);
+                options.months = Some(months);
+            }
+            Self::StockByHarvest { product_id } => options.product_id = Some(product_id),
+            Self::PurchasesByProducer { product_id, period }
+            | Self::SalesByBuyer { product_id, period } => {
+                options.product_id = Some(product_id);
+                options.period = Some(period);
+            }
         }
         options
     }
@@ -356,14 +562,14 @@ mod tests {
 
     #[test]
     fn the_ids_and_the_options_are_read_back_by_their_names() {
-        assert_eq!(ChartId::ALL.len(), 15);
+        assert_eq!(ChartId::ALL.len(), 30);
         for chart in ChartId::ALL {
             assert_eq!(ChartId::parse(chart.as_str()), Some(*chart));
         }
         for option in ChartOption::ALL {
             assert_eq!(ChartOption::parse(option.as_str()), Some(*option));
         }
-        assert_eq!(ChartId::parse("grain_trades_by_month"), None);
+        assert_eq!(ChartId::parse("withdrawals_by_month"), None);
         assert_eq!(ChartOption::parse("series"), None);
     }
 
@@ -375,6 +581,8 @@ mod tests {
             period: Some(ChartPeriod::ThisYear),
             account_id: Some(Uuid::now_v7()),
             category_id: Some(Uuid::now_v7()),
+            product_id: Some(Uuid::now_v7()),
+            harvest: Some(Uuid::now_v7()),
         };
         for chart in ChartId::ALL {
             let takes = |option| chart.options().contains(&option);
@@ -387,6 +595,8 @@ mod tests {
                     period: given.period.filter(|_| takes(ChartOption::Period)),
                     account_id: given.account_id.filter(|_| takes(ChartOption::AccountId)),
                     category_id: given.category_id.filter(|_| takes(ChartOption::CategoryId)),
+                    product_id: given.product_id.filter(|_| takes(ChartOption::ProductId)),
+                    harvest: given.harvest.filter(|_| takes(ChartOption::Harvest)),
                 }
             );
             let first_required = chart
@@ -402,5 +612,34 @@ mod tests {
                 });
             assert_eq!(refused, first_required, "{chart:?}");
         }
+    }
+
+    #[test]
+    fn each_kind_has_the_grain_charts_of_its_own_business() {
+        let only = |kind, other| -> Vec<&str> {
+            ChartId::ALL
+                .iter()
+                .filter(|chart| chart.served_to(kind) && !chart.served_to(other))
+                .map(|chart| chart.as_str())
+                .collect()
+        };
+
+        assert_eq!(
+            only(CompanyKind::GrainMerchant, CompanyKind::Farm),
+            [
+                "grain_trades_by_month",
+                "grain_trade_values_by_month",
+                "grain_average_prices_by_month",
+                "board_price_by_month",
+                "third_party_stock_by_month",
+                "stock_at_board_price",
+                "purchases_by_producer",
+                "scale_movement_by_month",
+            ]
+        );
+        assert_eq!(
+            only(CompanyKind::Farm, CompanyKind::GrainMerchant),
+            ["farm_sales_by_month"]
+        );
     }
 }

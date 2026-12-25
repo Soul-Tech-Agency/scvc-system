@@ -4,6 +4,7 @@ use uuid::Uuid;
 use super::card_value::CardState;
 use super::history::History;
 use crate::enterprise::value_objects::amount::ArithmeticError;
+use crate::enterprise::value_objects::unit::Unit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
@@ -16,6 +17,10 @@ pub enum Note {
     GrainAndWithheldLeftOut,
     MoneyDatedAhead,
     OffsetsIncluded,
+    OnlyPriced,
+    TodaysShareholders,
+    FarmOwnStock,
+    CompanyStock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +42,9 @@ pub enum Column {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     NoAccount,
+    NoPricedPurchase,
+    NoPricedSale,
+    NoBoardPrice,
     DivisionByZero,
     TooLarge,
 }
@@ -53,6 +61,14 @@ pub enum SeriesKey {
     Expenses,
     Category,
     Value,
+    Bought,
+    Sold,
+    Stock,
+    Price,
+    WeighedIn,
+    WeighedOut,
+    Lost,
+    Inputs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +83,15 @@ pub enum BarName {
     Personnel,
     NoPartner,
     RemovedPartner,
+    NoHarvest,
+    Hidden,
+}
+
+/// The product and the harvest the chart was saved with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chosen {
+    pub product: Option<BarName>,
+    pub harvest: Option<BarName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,12 +129,16 @@ pub enum Drawing {
         period: Option<Dates>,
         bars: Vec<Bar>,
         rest: Option<Rest>,
-        total: Total,
+        total: Option<Total>,
+        left_out: usize,
+        without_price: Vec<BarName>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chart {
+    pub unit: Unit,
+    pub chosen: Chosen,
     pub empty: bool,
     pub notes: Vec<Note>,
     pub drawing: Drawing,
@@ -123,7 +152,7 @@ pub struct ChartValue {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Drawn {
-    Chart(Chart),
+    Chart(Box<Chart>),
     History(Box<History>),
 }
 

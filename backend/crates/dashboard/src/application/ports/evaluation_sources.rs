@@ -10,6 +10,7 @@ use super::harvest_calendar::HarvestCalendar;
 use super::partner_names::PartnerNames;
 use super::product_catalog::ProductCatalog;
 use super::stock_figures::StockFigures;
+use super::weighing_figures::WeighingFigures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceCall {
@@ -18,12 +19,17 @@ pub struct SourceCall {
 }
 
 pub trait EvaluationSession:
-    FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog + PartnerNames
+    FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog + PartnerNames + WeighingFigures
 {
 }
 
 impl<T> EvaluationSession for T where
-    T: FinanceFigures + StockFigures + HarvestCalendar + ProductCatalog + PartnerNames
+    T: FinanceFigures
+        + StockFigures
+        + HarvestCalendar
+        + ProductCatalog
+        + PartnerNames
+        + WeighingFigures
 {
 }
 

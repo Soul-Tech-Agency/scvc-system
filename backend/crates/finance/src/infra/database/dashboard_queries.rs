@@ -6,7 +6,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use super::figure_rules::{account_balance, counted_accounts, is_own_category};
+use super::figure_rules::{
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_own_category,
+};
 use super::title_repository::filtered_sql;
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
@@ -128,21 +130,23 @@ const CONTRACT_OPEN_QUANTITIES: &str = "WITH open_contracts AS (
      FROM open_contracts c LEFT JOIN moved m ON m.contract_id = c.id
      GROUP BY c.harvest_id, c.product_id";
 
-const HARVEST_TRADE_TOTALS: &str = "WITH trades AS (
+const HARVEST_TRADE_TOTALS: &str = concat!(
+    "WITH trades AS (
        SELECT p.harvest_id, p.product_id, true AS bought, i.quantity, i.value
-       FROM finance.purchases p
-       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
-       WHERE p.company_id = $1 AND p.harvest_id = ANY($2) AND p.status NOT IN ('canceled', 'reverted')
+       ",
+    counted_purchases!(),
+    " AND p.harvest_id = ANY($2)
        UNION ALL
        SELECT s.harvest_id, s.product_id, false, i.quantity, i.value
-       FROM finance.sales s
-       JOIN finance.sale_items i ON i.sale_id = s.id
-       WHERE s.company_id = $1 AND s.harvest_id = ANY($2) AND s.status NOT IN ('canceled', 'reverted')
+       ",
+    counted_sales!(),
+    " AND s.harvest_id = ANY($2)
      )
      SELECT harvest_id, product_id, bought, SUM(quantity)::bigint,
             COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
             COALESCE(SUM(value), 0)::bigint
-     FROM trades GROUP BY harvest_id, product_id, bought";
+     FROM trades GROUP BY harvest_id, product_id, bought"
+);
 
 const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
        SELECT COALESCE(SUM(a.opening_balance + COALESCE((

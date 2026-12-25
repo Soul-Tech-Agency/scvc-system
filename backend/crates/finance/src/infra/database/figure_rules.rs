@@ -69,7 +69,7 @@ macro_rules! open_titles_by_category {
     () => {
         "FROM finance.titles t
      JOIN finance.installments i ON i.title_id = t.id
-     JOIN finance.categories c ON c.id = t.category_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
      WHERE t.company_id = $1 AND t.deleted_at IS NULL"
     };
 }
@@ -78,23 +78,39 @@ macro_rules! settlements_by_category {
     () => {
         "FROM finance.settlements s
      JOIN finance.titles t ON t.id = s.title_id
-     JOIN finance.categories c ON c.id = t.category_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
      LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
      WHERE s.company_id = $1 AND s.deleted_at IS NULL
        AND t.company_id = $1 AND t.deleted_at IS NULL"
     };
 }
 
+macro_rules! counted_purchases {
+    () => {
+        "FROM finance.purchases p
+       JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
+       WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')"
+    };
+}
+
+macro_rules! counted_sales {
+    () => {
+        "FROM finance.sales s
+       JOIN finance.sale_items i ON i.sale_id = s.id
+       WHERE s.company_id = $1 AND s.status NOT IN ('canceled', 'reverted')"
+    };
+}
+
 macro_rules! manual_entries_by_category {
     () => {
         "FROM finance.transactions x
-     JOIN finance.categories c ON c.id = x.category_id
+     JOIN finance.categories c ON c.id = x.category_id AND c.company_id = x.company_id
      WHERE x.company_id = $1 AND x.deleted_at IS NULL AND x.origin = 'manual'"
     };
 }
 
 pub(super) use {
-    account_balance, counted_accounts, is_charged, is_open, is_outside, is_own_category,
-    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
-    open_titles_by_category, settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
+    is_outside, is_own_category, is_past_due, is_payroll_title, manual_entries_by_category,
+    open_amount, open_titles_by_category, settled_amount, settlements_by_category,
 };

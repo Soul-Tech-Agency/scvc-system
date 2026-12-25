@@ -707,7 +707,59 @@ fn chart(id: &str, options: Value) -> Value {
     })
 }
 
-fn every_chart(category: &str) -> [(&'static str, Value, &'static [&'static str]); 15] {
+type ChartCase = (&'static str, Value, &'static [&'static str]);
+
+fn grain_charts(product: &str, harvest: &str) -> Vec<ChartCase> {
+    let grain = json!({ "product_id": product, "harvest": harvest, "months": 6 });
+    let report: &[&str] = &["finance_report:read"];
+    let stock: &[&str] = &["stock_balance:read"];
+    vec![
+        ("grain_trades_by_month", grain.clone(), report),
+        ("own_stock_by_month", grain.clone(), stock),
+        ("stock_by_product", json!({}), stock),
+        ("grain_trade_values_by_month", grain.clone(), report),
+        ("grain_average_prices_by_month", grain.clone(), report),
+        (
+            "board_price_by_month",
+            json!({ "product_id": product, "months": 6 }),
+            &["board_price:read"],
+        ),
+        ("third_party_stock_by_month", grain, stock),
+        ("stock_by_harvest", json!({ "product_id": product }), stock),
+        (
+            "stock_at_board_price",
+            json!({}),
+            &["stock_balance:read", "board_price:read"],
+        ),
+        (
+            "purchases_by_producer",
+            json!({ "product_id": product, "period": "this_year" }),
+            &["finance_report:read", "purchase:read"],
+        ),
+        (
+            "sales_by_buyer",
+            json!({ "product_id": product, "period": "this_year" }),
+            &["finance_report:read", "sale:read"],
+        ),
+        (
+            "scale_movement_by_month",
+            json!({ "product_id": product, "months": 6 }),
+            &["ticket:read"],
+        ),
+        (
+            "grain_losses_by_month",
+            json!({ "product_id": product, "harvest": harvest, "months": 6 }),
+            &["movement:read"],
+        ),
+        (
+            "input_purchases_by_month",
+            json!({ "months": 6 }),
+            &["input_purchase:read"],
+        ),
+    ]
+}
+
+fn every_chart(category: &str) -> [ChartCase; 15] {
     let months = json!({ "months": 6 });
     let period = json!({ "period": "this_year" });
     [
@@ -1007,15 +1059,38 @@ async fn each_chart_answers_with_its_permissions_and_tells_nothing_without_one(p
         company: owner.company.clone(),
     };
 
-    for (id, options, needed) in every_chart(&freight.to_string()) {
+    let soy = owner.grain("Segredo de grão", "soybean").await;
+    let harvest = owner.harvest_in_progress("soybean").await;
+    owner.balance(&soy, None, &harvest, 443_494_958_400).await;
+    let units = [
+        ("grain_trades_by_month", "sc"),
+        ("own_stock_by_month", "sc"),
+        ("stock_by_product", "sc"),
+        ("third_party_stock_by_month", "sc"),
+        ("stock_by_harvest", "sc"),
+        ("purchases_by_producer", "sc"),
+        ("sales_by_buyer", "sc"),
+        ("scale_movement_by_month", "sc"),
+        ("grain_losses_by_month", "sc"),
+        ("grain_average_prices_by_month", "brl_per_sc"),
+        ("board_price_by_month", "brl_per_sc"),
+    ];
+
+    let money = every_chart(&freight.to_string());
+    for (id, options, needed) in money.into_iter().chain(grain_charts(&soy, &harvest)) {
         let card = chart(id, options);
         let mine = owner.chart(&card).await;
         assert_eq!(mine["state"], "ok", "{id} {mine}");
-        assert_eq!(mine["unit"], "brl", "{id}");
+        let unit = units.iter().find(|(chart, _)| *chart == id);
+        assert_eq!(mine["unit"], unit.map_or("brl", |(_, unit)| *unit), "{id}");
 
         ana.allow_only(member, needed).await;
         let allowed = ana.chart(&card).await;
         assert_eq!(allowed["state"], "ok", "{id} {allowed}");
+        assert!(
+            !allowed.to_string().contains("Segredo de grão"),
+            "{allowed}"
+        );
         for missing in needed {
             let others: Vec<&str> = needed
                 .iter()
@@ -1283,6 +1358,18 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
             .collect()
     };
 
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &owner.token, &owner.company).await;
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: owner.company.clone(),
+    };
+    let without_titles = ["finance_report:read", "category:read", "partner:read"];
+    ana.allow_only(member.parse().unwrap(), &without_titles)
+        .await;
+    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+
     let suppliers = chart("payable_by_supplier", json!({}));
     let to_pay = owner.chart(&suppliers).await;
     assert_eq!(
@@ -1304,8 +1391,16 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
     let categories = owner.chart(&chart("payable_by_category", json!({}))).await;
     assert_eq!(bars(&categories), [json!([{ "text": "Frete" }, "700.00"])]);
 
+    for card in [
+        &suppliers,
+        &chart("receivable_by_client", json!({})),
+        &chart("payable_by_category", json!({})),
+    ] {
+        assert_hidden(&ana.chart(card).await);
+    }
+
     owner.pay_everything(&bank).await;
-    let paid = chart("paid_by_supplier", json!({ "period": "this_month" }));
+    assert_hidden(&ana.chart(&paid).await);
     assert_eq!(bars(&owner.chart(&paid).await), bars(&to_pay));
     let nothing = owner.chart(&suppliers).await;
     assert_eq!(nothing["chart"]["empty"], true, "{nothing}");
@@ -1313,5 +1408,205 @@ async fn the_charts_of_people_name_them_only_to_who_reads_the_bills(pool: PgPool
 
     for text in [to_pay, clients, categories].map(|answer| answer.to_string().to_lowercase()) {
         assert!(!text.contains("folha") && !text.contains("7777"), "{text}");
+    }
+}
+
+fn assert_hidden(answer: &Value) {
+    assert_eq!(answer["state"], "no_permission", "{answer}");
+    assert_eq!(answer["chart"], Value::Null, "{answer}");
+    let mut answer = answer.clone();
+    answer.as_object_mut().unwrap().remove("id");
+    let text = answer.to_string();
+    for secret in [
+        "Oficina",
+        "Loja",
+        "Cliente",
+        "Pessoa",
+        "Frete",
+        "400.00",
+        "300.00",
+        "200.00",
+        "700.00",
+        "removed_partner",
+    ] {
+        assert!(!text.contains(secret), "{text}");
+    }
+}
+
+#[sqlx::test]
+async fn the_stock_charts_end_at_the_balances_of_the_numbers(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    let harvest = desk.harvest_in_progress("soybean").await;
+    let shareholder = Uuid::now_v7();
+    desk.balance(&soy, None, &harvest, 60_000_000).await;
+    for (owner, quantity) in [
+        (Uuid::now_v7(), 48_000_000),
+        (Uuid::now_v7(), -12_000_000),
+        (shareholder, 6_000_000),
+    ] {
+        desk.balance(&soy, Some(owner), &harvest, quantity).await;
+    }
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO finance.settings (company_id, withdrawal_markup_per_sack)
+           VALUES ('{0}', 0) ON CONFLICT DO NOTHING;
+         INSERT INTO finance.settings_shareholders (company_id, partner_id)
+           VALUES ('{0}', '{shareholder}');
+         INSERT INTO finance.board_prices
+           (id, company_id, product_id, effective_at, price_per_sack, created_at)
+           VALUES (gen_random_uuid(), '{0}', '{soy}', now() - interval '1 minute', 11800, now());",
+        desk.company
+    )))
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let params = |owner: &str| json!({ "product_id": soy, "harvest": harvest, "owner": owner });
+    desk.save(
+        0,
+        &[
+            card("Próprio", "inventory.stock", params("company")),
+            card("De terceiros", "inventory.stock", params("third_parties")),
+        ],
+    )
+    .await;
+    let numbers = desk.values().await;
+
+    let grain = json!({ "product_id": soy, "harvest": harvest, "months": 6 });
+    for (id, number, value) in [
+        ("own_stock_by_month", &numbers[0], "1000.00"),
+        ("third_party_stock_by_month", &numbers[1], "800.00"),
+    ] {
+        let months = desk.chart(&chart(id, grain.clone())).await;
+        assert_eq!(number["value"], value, "{number}");
+        assert_eq!(points_of(&months, "stock").last(), Some(&value));
+        assert_eq!(months["chart"]["chosen"]["product"]["text"], "Soja");
+    }
+    let by_harvest = desk
+        .chart(&chart("stock_by_harvest", json!({ "product_id": soy })))
+        .await;
+    assert_eq!(by_harvest["chart"]["total"]["value"], "1000.00");
+    let by_product = desk.chart(&chart("stock_by_product", json!({}))).await;
+    assert_eq!(by_product["chart"]["bars"][0]["value"], "1000.00");
+    assert_eq!(by_product["chart"]["total"], Value::Null);
+    let at_price = desk.chart(&chart("stock_at_board_price", json!({}))).await;
+    assert_eq!(at_price["chart"]["total"]["value"], "118000.00");
+    let lousa = desk
+        .chart(&chart(
+            "board_price_by_month",
+            json!({ "product_id": soy, "months": 6 }),
+        ))
+        .await;
+    assert_eq!(last_value(&lousa), "118.00");
+}
+
+#[sqlx::test]
+async fn the_grain_scale_loss_and_input_charts_read_each_modules_own_records(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    let category = desk.category("Insumos", "expense", false, None).await;
+    let partner = desk
+        .created(
+            "/partners",
+            json!({
+                "types": ["producer"], "name": "Segredo do produtor",
+                "phone": "(14) 97777-6666", "document": "390.533.447-05"
+            }),
+        )
+        .await;
+    let (purchase, sale, loss, input, scale, alias) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let ticket = Uuid::now_v7();
+    let (company, today) = (&desk.company, brasilia_today());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO finance.purchases
+           (id, company_id, producer_id, product_id, quantity, purchased_on, status, created_at)
+           VALUES ('{purchase}', '{company}', '{partner}', '{soy}', 6000000, '{today}', 'pending', now());
+         INSERT INTO finance.purchase_items (purchase_id, line, quantity)
+           VALUES ('{purchase}', 1, 6000000);
+         INSERT INTO finance.sales
+           (id, company_id, movement_id, movement_kind, product_id, quantity, sold_on, occurred_at,
+            status, created_at)
+           VALUES ('{sale}', '{company}', '{sale}', 'exit', '{soy}', 1200000, '{today}', now(),
+                   'pending', now());
+         INSERT INTO finance.sale_items (sale_id, line, quantity) VALUES ('{sale}', 1, 1200000);
+         INSERT INTO finance.input_purchases
+           (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+           VALUES ('{input}', '{company}', '{partner}', '{today}', '{category}', 'registered', now());
+         INSERT INTO finance.input_purchase_items (input_purchase_id, line, product_id, quantity, cost)
+           VALUES ('{input}', 1, gen_random_uuid(), 1, 98765);
+         INSERT INTO inventory.movements
+           (id, company_id, kind, origin, reason, occurred_at, created_at)
+           VALUES ('{loss}', '{company}', 'loss', 'manual', 'Teste', now(), now());
+         INSERT INTO inventory.movement_lines
+           (movement_id, line, company_id, product_id, quantity, cost)
+           VALUES ('{loss}', 1, '{company}', '{soy}', -180000, 0);
+         INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+           VALUES ('{scale}', '{company}', 'Balança', gen_random_uuid(), now());
+         INSERT INTO weighing.product_aliases
+           (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+           VALUES ('{alias}', '{company}', '{scale}', '1', '', '{soy}', now());
+         INSERT INTO weighing.tickets
+           (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+            gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+            third_party, sent_fingerprint, created_at)
+           VALUES ('{ticket}', '{company}', '{scale}', '1', '1', 'outbound', 1000, 1600, 0, now(),
+                   now(), false, 'f', now());
+         INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ('{ticket}', '{alias}');"
+    )))
+    .execute(&api.pool)
+    .await
+    .unwrap();
+
+    let options = json!({ "product_id": soy, "period": "this_month" });
+    let bought = desk
+        .chart(&chart("purchases_by_producer", options.clone()))
+        .await;
+    let sold = desk.chart(&chart("sales_by_buyer", options)).await;
+    let months = json!({ "product_id": soy, "months": 6 });
+    let scale = desk
+        .chart(&chart("scale_movement_by_month", months.clone()))
+        .await;
+    let lost = desk.chart(&chart("grain_losses_by_month", months)).await;
+    let inputs = desk
+        .chart(&chart("input_purchases_by_month", json!({ "months": 6 })))
+        .await;
+
+    assert_eq!(
+        bought["chart"]["bars"][0]["name"],
+        json!({ "text": "Segredo do produtor" })
+    );
+    assert_eq!(bought["chart"]["total"]["value"], "100.00");
+    assert_eq!(
+        sold["chart"]["bars"][0]["name"],
+        json!({ "code": "no_partner" })
+    );
+    assert_eq!(sold["chart"]["total"]["value"], "20.00");
+    assert_eq!(points_of(&scale, "weighed_in").last(), Some(&"0.00"));
+    assert_eq!(points_of(&scale, "weighed_out").last(), Some(&"10.00"));
+    assert_eq!(points_of(&lost, "lost").last(), Some(&"3.00"));
+    assert_eq!(points_of(&inputs, "inputs").last(), Some(&"987.65"));
+
+    let user = confirmed_user_ana(&api).await;
+    let member = add_ana(&api, &desk.token, &desk.company).await;
+    let member: Uuid = member.parse().unwrap();
+    let ana = Desk {
+        api: &api,
+        token: session_of(&api.pool, user).await,
+        company: desk.company.clone(),
+    };
+    for permission in ["finance_report:read", "purchase:read"] {
+        ana.allow_only(member, &[permission]).await;
+        let options = json!({ "product_id": soy, "period": "this_month" });
+        let hidden = ana.chart(&chart("purchases_by_producer", options)).await;
+        assert_hidden(&hidden);
+        assert!(!hidden.to_string().contains("Segredo"), "{hidden}");
     }
 }

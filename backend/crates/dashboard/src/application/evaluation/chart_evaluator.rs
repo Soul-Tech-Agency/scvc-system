@@ -6,42 +6,60 @@
 )]
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
 use shared_kernel::Actor;
+use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
 use super::card_value::{CardState, Unavailable};
 use super::chart::{
-    Bar, BarName, Chart, Column, Dates, Delay, Drawing, Missing, Note, Rest, Series, SeriesKey,
-    Total,
+    Bar, BarName, Chart, Chosen, Column, Dates, Delay, Drawing, Missing, Note, Rest, Series,
+    SeriesKey, Total,
 };
+use super::evaluator::{GRAMS_PER_SACK, average, money, sacks};
 use super::reader::SourceReader;
 use crate::application::catalog::reads_payroll;
 use crate::application::ports::finance_figures::{
-    AccountMonth, CategoryKind, CategoryMonths, OpenSchedule, OpenSide, PartnerAmount,
+    AccountMonth, CategoryKind, CategoryMonths, OpenSchedule, OpenSide, PartnerAmount, Position,
+    Traded,
 };
+use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
 use crate::enterprise::value_objects::card_format::CardFormat;
+use crate::enterprise::value_objects::formula::StockOwner;
 use crate::enterprise::value_objects::month_window::{MonthWindow, month_of};
-use crate::enterprise::value_objects::ready_chart::{ChartPeriod, Months, ReadyChart};
+use crate::enterprise::value_objects::ready_chart::{
+    ChartId, ChartPeriod, GrainMonths, Months, ReadyChart,
+};
 use crate::enterprise::value_objects::unit::Unit;
 
 const CENTS: i128 = 100;
 const MAX_BARS: usize = 8;
 const PERSONNEL: &str = "personnel";
 const NO_PARTNER: &str = "no_partner";
+const NO_HARVEST: &str = "no_harvest";
 
 type Cents = Result<i128, Missing>;
+type Point = Result<Amount, Missing>;
+
+/// The state of a chart the member may not read or the company does not have, before any reading.
+pub fn refusal(chart: ChartId, actor: &Actor, kind: CompanyKind) -> Option<CardState> {
+    if !chart.readable_by(actor) {
+        return Some(CardState::NoPermission);
+    }
+    (!chart.served_to(kind)).then_some(CardState::Unavailable(Unavailable::NotServed))
+}
 
 pub async fn evaluate_chart(
     reader: &mut SourceReader,
     actor: &Actor,
+    kind: CompanyKind,
     chart: &ReadyChart,
 ) -> Result<Chart, CardState> {
-    if !chart.id().readable_by(actor) {
-        return Err(CardState::NoPermission);
+    if let Some(refusal) = refusal(chart.id(), actor, kind) {
+        return Err(refusal);
     }
     match *chart {
         ReadyChart::MoneyInAndOut { months, account_id } => {
@@ -137,7 +155,357 @@ pub async fn evaluate_chart(
             });
             bars_chart(amounts.collect(), None, vec![Note::PayrollLeftOut], true)
         }
+        ReadyChart::GrainTradesByMonth(grain) => {
+            let quantity = |traded: Traded| -> Point { Ok(sacks(traded.quantity)?) };
+            grain_trades(
+                reader,
+                actor,
+                grain,
+                Unit::Sack,
+                Vec::new(),
+                quantity,
+                quantity,
+            )
+            .await
+        }
+        ReadyChart::GrainTradeValuesByMonth(grain) => {
+            let value = |traded: Traded| -> Point { Ok(money(traded.priced_value)?) };
+            let notes = vec![Note::OnlyPriced];
+            grain_trades(reader, actor, grain, Unit::Brl, notes, value, value).await
+        }
+        ReadyChart::GrainAveragePricesByMonth(grain) => {
+            grain_trades(
+                reader,
+                actor,
+                grain,
+                Unit::BrlPerSack,
+                vec![Note::OnlyPriced],
+                |bought| average(bought)?.ok_or(Missing::NoPricedPurchase),
+                |sold| average(sold)?.ok_or(Missing::NoPricedSale),
+            )
+            .await
+        }
+        ReadyChart::FarmSalesByMonth(grain) => {
+            let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+            let (columns, months) = trades(reader, grain).await?;
+            let sold = months
+                .iter()
+                .map(|month| -> Point { Ok(sacks(month.sold.quantity)?) });
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(
+                    columns,
+                    vec![Note::FarmOwnStock],
+                    Unit::Sack,
+                    vec![(SeriesKey::Sold, sold.collect())],
+                )
+            })
+        }
+        ReadyChart::OwnStockByMonth(grain) => {
+            let notes = vec![Note::CompanyStock];
+            stock_by_month(reader, actor, grain, StockOwner::Company, notes).await
+        }
+        ReadyChart::ThirdPartyStockByMonth(grain) => {
+            let notes = vec![Note::TodaysShareholders];
+            stock_by_month(reader, actor, grain, StockOwner::ThirdParties, notes).await
+        }
+        ReadyChart::BoardPriceByMonth { months, product_id } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::ending(reader.today(), months);
+            let prices = reader.board_prices_by_month(product_id, window).await?;
+            let points = (0..window.months().count())
+                .map(|index| -> Point {
+                    let price = prices.get(index).copied().flatten();
+                    Ok(money(price.ok_or(Missing::NoBoardPrice)?.into())?)
+                })
+                .collect();
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(
+                    past_months(window, reader.today()),
+                    Vec::new(),
+                    Unit::BrlPerSack,
+                    vec![(SeriesKey::Price, points)],
+                )
+            })
+        }
+        ReadyChart::StockByProduct => {
+            let products = stock_of_products(reader, actor).await?;
+            let notes = vec![Note::CompanyStock];
+            ranked_chart(products, SACKS, None, notes, Totals::DoNotAddUp)
+        }
+        ReadyChart::StockByHarvest { product_id } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let stock = reader.grain_stock().await?;
+            let harvests = stock
+                .into_iter()
+                .filter(|stock| stock.product_id == product_id)
+                .map(|stock| match stock.harvest {
+                    Some((id, name)) => Ranked {
+                        key: id.to_string(),
+                        name: named(actor, "harvest:read", name),
+                        amount: stock.quantity,
+                    },
+                    None => Ranked {
+                        key: NO_HARVEST.to_string(),
+                        name: BarName::NoHarvest,
+                        amount: stock.quantity,
+                    },
+                })
+                .collect();
+            let notes = vec![Note::CompanyStock];
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(harvests, SACKS, None, notes, Totals::All)?
+            })
+        }
+        ReadyChart::StockAtBoardPrice => stock_at_board_price(reader, actor).await,
+        ReadyChart::PurchasesByProducer { product_id, period } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::of(reader.today(), period);
+            let bought = reader.bought_by_producer(product_id, window).await?;
+            let amounts = by_partner(reader, bought).await?;
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(amounts, SACKS, Some(window), Vec::new(), Totals::All)?
+            })
+        }
+        ReadyChart::SalesByBuyer { product_id, period } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::of(reader.today(), period);
+            let sold = reader.sold_by_buyer(product_id, window).await?;
+            let amounts = by_partner(reader, sold).await?;
+            let notes = match kind {
+                CompanyKind::Farm => vec![Note::FarmOwnStock],
+                CompanyKind::GrainMerchant => Vec::new(),
+            };
+            Ok(Chart {
+                chosen,
+                ..ranked_chart(amounts, SACKS, Some(window), notes, Totals::All)?
+            })
+        }
+        ReadyChart::ScaleMovementByMonth { months, product_id } => {
+            let chosen = chosen_grain(reader, actor, product_id, None).await?;
+            let window = MonthWindow::ending(reader.today(), months);
+            let weighed = reader.weighed_by_month(product_id, window).await?;
+            let side = |grams: fn(&WeighedMonth) -> i128| -> Vec<Point> {
+                let month = |weighed: &WeighedMonth| (weighed.month, grams(weighed));
+                by_month(window, weighed.iter().map(month), sacks)
+            };
+            let series = vec![
+                (SeriesKey::WeighedIn, side(|weighed| weighed.inbound)),
+                (SeriesKey::WeighedOut, side(|weighed| weighed.outbound)),
+            ];
+            let columns = past_months(window, reader.today());
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(columns, Vec::new(), Unit::Sack, series)
+            })
+        }
+        ReadyChart::GrainLossesByMonth(grain) => {
+            let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+            let window = MonthWindow::ending(reader.today(), grain.months);
+            let lost = reader
+                .losses_by_month(grain.product_id, grain.harvest, window)
+                .await?;
+            let lost = lost.iter().map(|month| (month.month, month.amount));
+            let series = vec![(SeriesKey::Lost, by_month(window, lost, sacks))];
+            let columns = past_months(window, reader.today());
+            Ok(Chart {
+                chosen,
+                ..drawn_columns(columns, vec![Note::CompanyStock], Unit::Sack, series)
+            })
+        }
+        ReadyChart::InputPurchasesByMonth { months } => {
+            let window = MonthWindow::ending(reader.today(), months);
+            let bought = reader.input_purchases_by_month(window).await?;
+            let bought = bought.iter().map(|month| (month.month, month.amount));
+            let series = vec![(SeriesKey::Inputs, by_month(window, bought, money))];
+            let columns = past_months(window, reader.today());
+            Ok(drawn_columns(columns, Vec::new(), Unit::Brl, series))
+        }
     }
+}
+
+/// One point per month of the window; a month that was not read is zero.
+fn by_month(
+    window: MonthWindow,
+    read: impl Iterator<Item = (NaiveDate, i128)>,
+    shown: fn(i128) -> Result<Amount, ArithmeticError>,
+) -> Vec<Point> {
+    let read: HashMap<NaiveDate, i128> = read.collect();
+    window
+        .months()
+        .map(|month| Ok(shown(read.get(&month).copied().unwrap_or_default())?))
+        .collect()
+}
+
+fn named(actor: &Actor, permission: &str, name: String) -> BarName {
+    if actor.has(permission) {
+        BarName::Text(name)
+    } else {
+        BarName::Hidden
+    }
+}
+
+/// Checks that the product is a grain and that the harvest is of its crop, and names them.
+async fn chosen_grain(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+) -> Result<Chosen, CardState> {
+    let not_found = CardState::Unavailable(Unavailable::NotFound);
+    reader.load_products(vec![product_id]).await;
+    let product = reader.products()?.get(&product_id).cloned();
+    let Some((name, crop)) = product.and_then(|product| Some((product.name, product.crop?))) else {
+        return Err(not_found);
+    };
+    let harvest = match harvest_id {
+        Some(id) => {
+            reader.load_harvests(vec![id]).await;
+            let harvest = reader.harvest(id)?.filter(|harvest| harvest.crop == crop);
+            let harvest = harvest.ok_or(not_found)?;
+            Some(named(actor, "harvest:read", harvest.name.clone()))
+        }
+        None => None,
+    };
+    Ok(Chosen {
+        product: Some(named(actor, "product:read", name)),
+        harvest,
+    })
+}
+
+async fn trades(
+    reader: &mut SourceReader,
+    grain: GrainMonths,
+) -> Result<(Vec<Column>, Vec<Position>), CardState> {
+    let window = MonthWindow::ending(reader.today(), grain.months);
+    let read = reader
+        .trades_by_month(grain.product_id, grain.harvest, window)
+        .await?;
+    let by_month = window
+        .months()
+        .map(|month| {
+            read.iter()
+                .find(|read| read.month == month)
+                .map(|read| read.trades)
+                .unwrap_or_default()
+        })
+        .collect();
+    Ok((past_months(window, reader.today()), by_month))
+}
+
+async fn grain_trades(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    grain: GrainMonths,
+    unit: Unit,
+    notes: Vec<Note>,
+    bought: impl Fn(Traded) -> Point,
+    sold: impl Fn(Traded) -> Point,
+) -> Result<Chart, CardState> {
+    let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+    let (columns, months) = trades(reader, grain).await?;
+    let bought = months.iter().map(|month| bought(month.bought)).collect();
+    let sold = months.iter().map(|month| sold(month.sold)).collect();
+    Ok(Chart {
+        chosen,
+        ..drawn_columns(
+            columns,
+            notes,
+            unit,
+            vec![(SeriesKey::Bought, bought), (SeriesKey::Sold, sold)],
+        )
+    })
+}
+
+async fn stock_by_month(
+    reader: &mut SourceReader,
+    actor: &Actor,
+    grain: GrainMonths,
+    owner: StockOwner,
+    notes: Vec<Note>,
+) -> Result<Chart, CardState> {
+    let chosen = chosen_grain(reader, actor, grain.product_id, grain.harvest).await?;
+    let window = MonthWindow::ending(reader.today(), grain.months);
+    let stock = reader
+        .stock_by_month(owner, grain.product_id, grain.harvest, window)
+        .await?;
+    let points = (0..window.months().count())
+        .map(|index| -> Point { Ok(sacks(stock.get(index).copied().unwrap_or_default())?) })
+        .collect();
+    Ok(Chart {
+        chosen,
+        ..drawn_columns(
+            past_months(window, reader.today()),
+            notes,
+            Unit::Sack,
+            vec![(SeriesKey::Stock, points)],
+        )
+    })
+}
+
+/// The grams of each grain product, every harvest and none together.
+async fn stock_of_products(
+    reader: &mut SourceReader,
+    actor: &Actor,
+) -> Result<Vec<Ranked>, CardState> {
+    let mut products: BTreeMap<Uuid, (String, Cents)> = BTreeMap::new();
+    for stock in reader.grain_stock().await? {
+        let (_, quantity) = products
+            .entry(stock.product_id)
+            .or_insert((stock.product, Ok(0)));
+        *quantity = sum([*quantity, Ok(stock.quantity)]);
+    }
+    products
+        .into_iter()
+        .filter(|(_, (_, quantity))| *quantity != Ok(0))
+        .map(|(id, (name, quantity))| {
+            Ok(Ranked {
+                key: id.to_string(),
+                name: named(actor, "product:read", name),
+                amount: quantity.map_err(|_| CardState::TooLarge)?,
+            })
+        })
+        .collect()
+}
+
+async fn stock_at_board_price(
+    reader: &mut SourceReader,
+    actor: &Actor,
+) -> Result<Chart, CardState> {
+    let stock = stock_of_products(reader, actor).await?;
+    let ids: Vec<Uuid> = stock
+        .iter()
+        .filter_map(|product| product.key.parse().ok())
+        .collect();
+    let prices = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        reader.board_prices_of(&ids).await?
+    };
+    let mut priced = Vec::new();
+    let mut unpriced = Vec::new();
+    for (id, product) in ids.iter().zip(stock) {
+        match prices.get(id) {
+            Some(price) => priced.push(Ranked {
+                amount: product
+                    .amount
+                    .checked_mul(i128::from(*price))
+                    .ok_or(CardState::TooLarge)?,
+                ..product
+            }),
+            None => unpriced.push(product.name),
+        }
+    }
+    unpriced.sort_by(|one, other| bar_text(one).cmp(bar_text(other)));
+    let notes = vec![Note::CompanyStock];
+    let mut chart = ranked_chart(priced, GRAM_CENTS, None, notes, Totals::All)?;
+    if let Drawing::Bars { without_price, .. } = &mut chart.drawing {
+        *without_price = unpriced;
+    }
+    Ok(chart)
 }
 
 fn accounts_note(account_id: Option<Uuid>) -> Note {
@@ -461,11 +829,60 @@ fn amounts_of(read: &[CategoryMonths], payroll: bool) -> impl Iterator<Item = i1
         .map(|amount| amount.amount)
 }
 
+/// How the whole amounts of the bars become the value shown.
+#[derive(Clone, Copy)]
+struct Scale {
+    unit: Unit,
+    divisor: i128,
+}
+
+const MONEY: Scale = Scale {
+    unit: Unit::Brl,
+    divisor: CENTS,
+};
+const SACKS: Scale = Scale {
+    unit: Unit::Sack,
+    divisor: GRAMS_PER_SACK,
+};
+/// Grams times the cents of a sack.
+const GRAM_CENTS: Scale = Scale {
+    unit: Unit::Brl,
+    divisor: 6_000_000,
+};
+
+impl Scale {
+    fn shown(self, amount: i128) -> Result<String, ArithmeticError> {
+        CardFormat::Auto.shown(Amount::fraction(amount, self.divisor)?, self.unit)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Totals {
+    All,
+    WithoutPersonnel,
+    DoNotAddUp,
+}
+
 fn bars_chart(
-    mut amounts: Vec<Ranked>,
+    amounts: Vec<Ranked>,
     period: Option<MonthWindow>,
     notes: Vec<Note>,
     without_personnel: bool,
+) -> Result<Chart, CardState> {
+    let totals = if without_personnel {
+        Totals::WithoutPersonnel
+    } else {
+        Totals::All
+    };
+    ranked_chart(amounts, MONEY, period, notes, totals)
+}
+
+fn ranked_chart(
+    mut amounts: Vec<Ranked>,
+    scale: Scale,
+    period: Option<MonthWindow>,
+    notes: Vec<Note>,
+    totals: Totals,
 ) -> Result<Chart, CardState> {
     amounts.sort_by(|one, other| {
         let size = |ranked: &Ranked| ranked.amount.unsigned_abs();
@@ -474,16 +891,29 @@ fn bars_chart(
             .then_with(|| bar_text(&one.name).cmp(bar_text(&other.name)))
             .then_with(|| one.key.cmp(&other.key))
     });
-    let shown = bars_drawn(amounts.len());
+    let adds_up = totals != Totals::DoNotAddUp;
+    let shown = if adds_up {
+        bars_drawn(amounts.len())
+    } else {
+        amounts.len().min(MAX_BARS)
+    };
     let sum_of = |ranked: &[Ranked]| total(ranked.iter().map(|ranked| ranked.amount));
-    let whole = shown_money(sum_of(&amounts)?)?;
-    let rest = amounts.split_off(shown);
-    let rest = match rest.len() {
-        0 => None,
-        count => Some(Rest {
-            count,
-            value: shown_money(sum_of(&rest)?)?,
-        }),
+    let whole = if adds_up {
+        Some(Total {
+            without_personnel: totals == Totals::WithoutPersonnel,
+            value: scale.shown(sum_of(&amounts)?)?,
+        })
+    } else {
+        None
+    };
+    let hidden = amounts.split_off(shown);
+    let rest = if adds_up && !hidden.is_empty() {
+        Some(Rest {
+            count: hidden.len(),
+            value: scale.shown(sum_of(&hidden)?)?,
+        })
+    } else {
+        None
     };
     let is_zero = amounts.iter().all(|ranked| ranked.amount == 0);
     let bars = amounts
@@ -492,11 +922,13 @@ fn bars_chart(
             Ok(Bar {
                 key: ranked.key,
                 name: ranked.name,
-                value: shown_money(ranked.amount)?,
+                value: scale.shown(ranked.amount)?,
             })
         })
         .collect::<Result<_, ArithmeticError>>()?;
     Ok(Chart {
+        unit: scale.unit,
+        chosen: Chosen::default(),
         empty: is_zero,
         notes,
         drawing: Drawing::Bars {
@@ -506,10 +938,9 @@ fn bars_chart(
             }),
             bars,
             rest,
-            total: Total {
-                without_personnel,
-                value: whole,
-            },
+            total: whole,
+            left_out: if adds_up { 0 } else { hidden.len() },
+            without_price: Vec::new(),
         },
     })
 }
@@ -518,7 +949,8 @@ fn bar_text(name: &BarName) -> &str {
     match name {
         BarName::Text(text) => text,
         BarName::Personnel => "Pessoal",
-        BarName::NoPartner | BarName::RemovedPartner => "",
+        BarName::NoHarvest => "Sem safra",
+        BarName::NoPartner | BarName::RemovedPartner | BarName::Hidden => "",
     }
 }
 
@@ -527,11 +959,35 @@ fn columns_chart<const N: usize>(
     notes: Vec<Note>,
     series: [(SeriesKey, Vec<Cents>); N],
 ) -> Chart {
+    let amounts = |points: Vec<Cents>| -> Vec<Point> {
+        let amount = |point: Cents| -> Point { Ok(money(point?)?) };
+        points.into_iter().map(amount).collect()
+    };
+    let series = series
+        .into_iter()
+        .map(|(key, points)| (key, amounts(points)));
+    drawn_columns(columns, notes, Unit::Brl, series.collect())
+}
+
+fn drawn_columns(
+    columns: Vec<Column>,
+    notes: Vec<Note>,
+    unit: Unit,
+    series: Vec<(SeriesKey, Vec<Point>)>,
+) -> Chart {
+    let zero = Amount::integer(0);
     let empty = series
         .iter()
         .flat_map(|(_, points)| points)
-        .all(|point| matches!(point, Ok(0) | Err(Missing::NoAccount)));
+        .all(|point| match point {
+            Ok(amount) => Ok(*amount) == zero,
+            Err(missing) => !matches!(missing, Missing::DivisionByZero | Missing::TooLarge),
+        });
+    let shown =
+        |point: Point| -> Result<String, Missing> { Ok(CardFormat::Auto.shown(point?, unit)?) };
     Chart {
+        unit,
+        chosen: Chosen::default(),
         empty,
         notes,
         drawing: Drawing::Columns {
@@ -540,10 +996,7 @@ fn columns_chart<const N: usize>(
                 .into_iter()
                 .map(|(key, points)| Series {
                     key,
-                    points: points
-                        .into_iter()
-                        .map(|point| Ok(shown_money(point?)?))
-                        .collect(),
+                    points: points.into_iter().map(shown).collect(),
                 })
                 .collect(),
         },
@@ -566,10 +1019,6 @@ fn sum(amounts: impl IntoIterator<Item = Cents>) -> Cents {
 
 fn total(amounts: impl Iterator<Item = i128>) -> Result<i128, CardState> {
     sum(amounts.map(Ok)).map_err(|_| CardState::TooLarge)
-}
-
-fn shown_money(cents: i128) -> Result<String, ArithmeticError> {
-    CardFormat::Auto.shown(Amount::fraction(cents, CENTS)?, Unit::Brl)
 }
 
 #[cfg(test)]

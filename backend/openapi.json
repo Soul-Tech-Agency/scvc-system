@@ -75114,7 +75114,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DashboardChartNameData"
-            }
+            },
+            "description": "The products with stock and no price on the lousa, in no bar and not in the total. They\ncome also with `empty`, and are still to be listed."
           }
         }
       },
@@ -75491,7 +75492,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "The id, `personnel`, or `no_partner`."
+            "description": "The id, `personnel`, `no_partner`, or `no_harvest`."
           },
           "name": {
             "$ref": "#/components/schemas/DashboardChartNameData"
@@ -75718,7 +75719,22 @@
           "paid_by_supplier",
           "receivable_by_client",
           "payable_by_supplier",
-          "payable_by_category"
+          "payable_by_category",
+          "grain_trades_by_month",
+          "own_stock_by_month",
+          "stock_by_product",
+          "grain_trade_values_by_month",
+          "grain_average_prices_by_month",
+          "board_price_by_month",
+          "third_party_stock_by_month",
+          "stock_by_harvest",
+          "stock_at_board_price",
+          "farm_sales_by_month",
+          "purchases_by_producer",
+          "sales_by_buyer",
+          "scale_movement_by_month",
+          "grain_losses_by_month",
+          "input_purchases_by_month"
         ]
       },
       "DashboardChartKindData": {
@@ -75750,6 +75766,9 @@
         "type": "string",
         "enum": [
           "no_account",
+          "no_priced_purchase",
+          "no_priced_sale",
+          "no_board_price",
           "division_by_zero",
           "too_large"
         ]
@@ -75770,7 +75789,9 @@
         "enum": [
           "personnel",
           "no_partner",
-          "removed_partner"
+          "removed_partner",
+          "no_harvest",
+          "hidden"
         ]
       },
       "DashboardChartNameData": {
@@ -75805,7 +75826,11 @@
           "payroll_left_out",
           "grain_and_withheld_left_out",
           "money_dated_ahead",
-          "offsets_included"
+          "offsets_included",
+          "only_priced",
+          "todays_shareholders",
+          "farm_own_stock",
+          "company_stock"
         ]
       },
       "DashboardChartOptionData": {
@@ -75829,12 +75854,14 @@
           "months",
           "period",
           "account_id",
-          "category_id"
+          "category_id",
+          "product_id",
+          "harvest"
         ]
       },
       "DashboardChartOptionsData": {
         "type": "object",
-        "description": "Only what the chart takes. `months` and `period` are required where they apply; without\n`account_id` the chart is of every account.",
+        "description": "Only what the chart takes. `months`, `period`, `category_id` and `product_id` are required where\nthey apply; without `account_id` the chart is of every account, and without `harvest` of every\nharvest and of none.",
         "properties": {
           "account_id": {
             "type": "string",
@@ -75843,6 +75870,11 @@
           "category_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "harvest": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A harvest id; `current` is refused."
           },
           "months": {
             "type": "integer",
@@ -75854,6 +75886,10 @@
           },
           "period": {
             "$ref": "#/components/schemas/DashboardChartPeriodData"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -75981,7 +76017,15 @@
           "expected",
           "expenses",
           "category",
-          "value"
+          "value",
+          "bought",
+          "sold",
+          "stock",
+          "price",
+          "weighed_in",
+          "weighed_out",
+          "lost",
+          "inputs"
         ]
       },
       "DashboardChartShapeData": {

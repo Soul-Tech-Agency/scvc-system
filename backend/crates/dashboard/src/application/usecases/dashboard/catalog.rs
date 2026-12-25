@@ -65,7 +65,7 @@ impl GetDashboardCatalogUseCase {
         let charts = ChartId::ALL
             .iter()
             .copied()
-            .filter(|chart| chart.readable_by(actor))
+            .filter(|chart| chart.offered_to(actor, request.company_kind))
             .collect();
         let categories = if actor.has("category:read") {
             let sees_payroll = reads_payroll(actor);

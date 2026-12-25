@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::dashboard_queries::{HarvestTradeTotals, TradedTotals};
 use super::figure_rules::{
-    account_balance, counted_accounts, is_charged, is_open, is_outside, is_own_category,
-    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
-    open_titles_by_category, settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, is_charged, is_open,
+    is_outside, is_own_category, is_past_due, is_payroll_title, manual_entries_by_category,
+    open_amount, open_titles_by_category, settled_amount, settlements_by_category,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -256,6 +257,63 @@ pub(super) const PAYABLE_BY_CATEGORY: &str = concat!(
      GROUP BY 1, 2"
 );
 
+pub(super) const BOUGHT_BY_PRODUCER: &str = concat!(
+    "SELECT p.producer_id, SUM(i.quantity)::bigint
+       ",
+    counted_purchases!(),
+    " AND p.product_id = $2 AND p.purchased_on >= $3 AND p.purchased_on < $4
+     GROUP BY 1"
+);
+
+pub(super) const SOLD_BY_BUYER: &str = concat!(
+    "SELECT s.buyer_id, SUM(i.quantity)::bigint
+       ",
+    counted_sales!(),
+    " AND s.product_id = $2 AND s.sold_on >= $3 AND s.sold_on < $4
+     GROUP BY 1"
+);
+
+pub(super) const INPUT_PURCHASES_BY_MONTH: &str =
+    "SELECT date_trunc('month', p.purchased_on)::date, SUM(i.cost)::bigint
+     FROM finance.input_purchases p
+     JOIN finance.input_purchase_items i ON i.input_purchase_id = p.id
+     WHERE p.company_id = $1 AND p.status = 'registered'
+       AND p.purchased_on >= $2 AND p.purchased_on < $3
+     GROUP BY 1
+     ORDER BY 1";
+
+pub(super) const TRADES_BY_MONTH: &str = concat!(
+    "SELECT date_trunc('month', traded_on)::date, bought, SUM(quantity)::bigint,
+            COALESCE(SUM(quantity) FILTER (WHERE value IS NOT NULL), 0)::bigint,
+            COALESCE(SUM(value), 0)::bigint
+     FROM (
+       SELECT p.purchased_on AS traded_on, true AS bought, i.quantity, i.value
+       ",
+    counted_purchases!(),
+    " AND p.product_id = $2 AND ($3::uuid IS NULL OR p.harvest_id = $3)
+         AND p.purchased_on >= $4 AND p.purchased_on < $5
+       UNION ALL
+       SELECT s.sold_on, false, i.quantity, i.value
+       ",
+    counted_sales!(),
+    " AND s.product_id = $2 AND ($3::uuid IS NULL OR s.harvest_id = $3)
+         AND s.sold_on >= $4 AND s.sold_on < $5
+     ) trades
+     GROUP BY 1, 2
+     ORDER BY 1, 2"
+);
+
+pub(super) const BOARD_PRICES_BY_MONTH: &str = "SELECT price.price_per_sack
+     FROM unnest($3::timestamptz[]) WITH ORDINALITY AS month (ends_at, number)
+     LEFT JOIN LATERAL (
+       SELECT b.price_per_sack FROM finance.board_prices b
+       WHERE b.company_id = $1 AND b.product_id = $2
+         AND b.effective_at < month.ends_at AND b.effective_at <= $4
+       ORDER BY b.effective_at DESC, b.id DESC
+       LIMIT 1
+     ) price ON true
+     ORDER BY month.number";
+
 type AccountMonthRow = (NaiveDate, i64, i64, Option<i64>, i64, bool);
 
 type CategoryRow = (
@@ -414,6 +472,113 @@ pub async fn find_payable_by_category(
         .into_iter()
         .map(|(id, name, amount)| CategoryOpen { id, name, amount })
         .collect())
+}
+
+/// What was bought and sold of one product in each month with a trade, in one harvest or, with
+/// `None`, in every harvest and in none; counted as in `find_harvest_trade_totals`.
+pub async fn find_trades_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Option<Uuid>,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<BTreeMap<NaiveDate, HarvestTradeTotals>, RepositoryError> {
+    let rows: Vec<(NaiveDate, bool, i64, i64, i64)> = sqlx::query_as(TRADES_BY_MONTH)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(harvest_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    let mut months: BTreeMap<NaiveDate, HarvestTradeTotals> = BTreeMap::new();
+    for (month, bought, quantity, priced_quantity, priced_value) in rows {
+        let trades = months.entry(month).or_default();
+        let side = if bought {
+            &mut trades.bought
+        } else {
+            &mut trades.sold
+        };
+        *side = TradedTotals {
+            quantity: quantity.into(),
+            priced_quantity: priced_quantity.into(),
+            priced_value: priced_value.into(),
+        };
+    }
+    Ok(months)
+}
+
+/// The lousa in effect just before each of `ends`, and never one that starts after `now`.
+pub async fn find_board_prices_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    ends: &[DateTime<Utc>],
+    now: DateTime<Utc>,
+) -> Result<Vec<Option<i64>>, RepositoryError> {
+    Ok(sqlx::query_scalar(BOARD_PRICES_BY_MONTH)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(ends)
+        .bind(now)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// The grams of a product bought from each producer, of the purchases `find_trades_by_month` counts.
+pub async fn find_bought_by_producer(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(BOUGHT_BY_PRODUCER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// The grams of a product sold to each buyer; `None` has the sales without one.
+pub async fn find_sold_by_buyer(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    product_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<PartnerAmount>, RepositoryError> {
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(SOLD_BY_BUYER)
+        .persistent(false)
+        .bind(company_id)
+        .bind(product_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?;
+    Ok(partner_amounts(rows))
+}
+
+/// The cents of the input purchases that stand, of each month with one.
+pub async fn find_input_purchases_by_month(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<Vec<(NaiveDate, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(INPUT_PURCHASES_BY_MONTH)
+        .persistent(false)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
+        .fetch_all(conn)
+        .await?)
 }
 
 fn partner_amounts(rows: Vec<(Option<Uuid>, i64)>) -> Vec<PartnerAmount> {
