@@ -122,7 +122,7 @@ export function CardFrame({
               <DialogHeader>
                 <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
               </DialogHeader>
-              <div className="flex flex-col text-sm">{children}</div>
+              <div className="flex min-w-0 flex-col text-sm">{children}</div>
               {action ? <div>{action}</div> : null}
             </DialogContent>
           </Dialog>
