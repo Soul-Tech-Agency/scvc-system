@@ -102,8 +102,21 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | Read-only (edit without `title:update`) | the fields as `LabeledValue`s, no buttons except "Voltar", and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |
 | No permission | `ForbiddenState` |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias"); a required one keeps the button disabled with an `Alert` info at the top |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (new: no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (new: 200) | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` (new) | `Alert` destructive at the top, focused, with the API's message ("A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro." or "Este registro já tinha sido salvo e depois foi removido."); under it, the link "Ver contas a pagar" ("Ver contas a receber"), in another tab, and the button "Registrar como novo"; what was typed stays |
+| Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
+
+## Sending again
+
+Registering sends the header `Idempotency-Key`, so the same conta sent again is saved once (`backend/crates/shared_kernel/docs/register-retries.md`). The shared piece is `useRegisterKey(path)` in `src/lib/api/register-key.ts`.
+
+- **Kept:** the key is stored in `sessionStorage` before the request goes, under `chave_envio:{company}:{user}:{path}`, with the path of the request (`/titles`, the same for a pagar and a receber). If the storage is refused or full, it stays in memory. Only the key is stored, never what was typed.
+- **After a lost answer** the same key goes again, also when the member edits the fields, reloads the page, or leaves and comes back. A refusal of that new attempt (session, permission, validation) keeps it too, since it doesn't say what happened to the first one.
+- **Renewed** by a 201 or a 200, by a refusal of a first attempt, and by "Registrar como novo", which sends the form at once with a new key and keeps the choice of "Registrar e cadastrar outra".
+- **Two tabs** have a key each. A request goes to the company on the screen; if another tab changed the company before the answer, the member goes to the list instead of the conta's page, and the form starts clean in the new company.
+- Without a connection the request fails at once, and is never sent later by itself.
 
 ## Responsive
 
@@ -113,6 +126,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 
 - Every field has a visible label; the example under "Descrição" is tied by `aria-describedby`.
 - The sum line of the parcelas is announced politely, at most once per second; the row buttons name their parcela.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are "Ver contas a pagar" and "Registrar como novo", when they are shown.
 - After "Registrar e cadastrar outra" focus lands on "Descrição" and a polite status says "Conta a pagar registrada. Formulário limpo."
 
 ## Acceptance criteria covered

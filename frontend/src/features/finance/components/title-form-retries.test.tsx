@@ -1,0 +1,284 @@
+import { onlineManager } from "@tanstack/react-query";
+import { act, configure, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
+import { setActiveCompanyId } from "@/lib/active-company";
+import { notify } from "@/lib/notify";
+import { createQueryClient } from "@/lib/query-client";
+import { aCompany, aPartner, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { renderInCompany } from "@/test/render";
+
+import { titleKeys } from "../api/keys";
+import { PARTNER_ID, TITLE_ID, aCategory, aTitle } from "../test/factories";
+import { serveCategories, servePartners } from "../test/helpers";
+import { TitleCreatePage } from "./title-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
+const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
+const REUSED = "A tentativa anterior foi salva com outros dados. Confira na lista antes de registrar outro.";
+const REMOVED = "Este registro já tinha sido salvo e depois foi removido.";
+const SUBMIT = "Registrar conta a pagar";
+
+type Sent = { key: string | null; company: string | null };
+
+function serveTitles() {
+  servePartners([aPartner({ id: PARTNER_ID, name: "CPFL", types: ["customer"] })]);
+  serveCategories([aCategory()]);
+  const sent: Sent[] = [];
+  const saved = new Map<string, string>();
+  const world = { sent, saved, answers: true };
+  server.use(
+    http.post("/titles", async ({ request, response }) => {
+      const key = request.headers.get("Idempotency-Key");
+      sent.push({ key, company: request.headers.get("X-Company-Id") });
+      const body = JSON.stringify(await request.json());
+      const earlier = saved.get(String(key));
+      if (earlier === undefined) saved.set(String(key), body);
+      if (!world.answers) return HttpResponse.error();
+      if (earlier === undefined) return response(201).json({ data: aTitle() });
+      if (earlier !== body) return response(422).json(errorBody("idempotency_key_reused", REUSED));
+      return response(200).json({ data: aTitle() });
+    }),
+  );
+  return world;
+}
+
+function open() {
+  return renderInCompany(
+    <NuqsTestingAdapter searchParams={`?parceiro=${PARTNER_ID}`} hasMemory>
+      <TitleCreatePage kind="payable" />
+    </NuqsTestingAdapter>,
+    {
+      company: aCompany({ id: "c1" }),
+      userId: "u1",
+      queryClient: createQueryClient({ onUnauthenticated: () => undefined }),
+    },
+  );
+}
+
+async function fill(description = "Energia de setembro") {
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+  await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), description);
+  await userEvent.click(screen.getByRole("combobox", { name: "Categoria" }));
+  await userEvent.click(await screen.findByRole("option", { name: /^Energia/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+}
+
+const press = (name: string) => userEvent.click(screen.getAllByRole("button", { name })[0]);
+
+async function loseAnswer(world: ReturnType<typeof serveTitles>) {
+  world.answers = false;
+  await press(SUBMIT);
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(LOST));
+  world.answers = true;
+}
+
+describe("TitleCreatePage: sending again", () => {
+  beforeEach(() => resetNavigation());
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    vi.restoreAllMocks();
+  });
+
+  it("says the answer was lost in a focused alert, keeps the form, and sends the same key again", async () => {
+    const world = serveTitles();
+    const info = vi.spyOn(notify, "info");
+    const { queryClient } = open();
+    await fill();
+    await loseAnswer(world);
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
+    expect(screen.queryByRole("button", { name: "Registrar como novo" })).not.toBeInTheDocument();
+
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.saved.size).toBe(1);
+    expect(world.sent[0].key).toBeTruthy();
+    expect(world.sent[1].key).toBe(world.sent[0].key);
+    expect(queryClient.getQueryData(titleKeys.detail(TITLE_ID))).toBeUndefined();
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it("keeps the key when the page is opened again", async () => {
+    const world = serveTitles();
+    const first = open();
+    await fill();
+    await loseAnswer(world);
+    first.unmount();
+
+    open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("keeps the key after an edit, offers the list, and registers as new only when asked", async () => {
+    const world = serveTitles();
+    const success = vi.spyOn(notify, "success");
+    open();
+    await fill();
+    await loseAnswer(world);
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), " e outubro");
+    await press(SUBMIT);
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REUSED));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(world.saved.size).toBe(1);
+    expect(screen.getByRole("link", { name: "Ver contas a pagar (abre em outra aba)" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar",
+    );
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro e outubro");
+
+    await press("Registrar como novo");
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Conta a pagar registrada."));
+    expect(world.sent[1].key).toBe(world.sent[0].key);
+    expect(world.sent[2].key).not.toBe(world.sent[0].key);
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("keeps 'cadastrar outra' when registering as new", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    await loseAnswer(world);
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), " e outubro");
+    await press("Registrar e cadastrar outra");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REUSED));
+    await press("Registrar como novo");
+
+    expect(await screen.findByText("Conta a pagar registrada. Formulário limpo.")).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("says the record was removed and offers to register it as new", async () => {
+    serveTitles();
+    server.use(
+      http.post("/titles", ({ response }) => response(422).json(errorBody("idempotency_record_removed", REMOVED))),
+    );
+    open();
+    await fill();
+    await press(SUBMIT);
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(REMOVED));
+    expect(screen.getByRole("button", { name: "Registrar como novo" })).toBeEnabled();
+  });
+
+  it("uses a new key for each conta of 'cadastrar outra'", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    await press("Registrar e cadastrar outra");
+    await screen.findByText("Conta a pagar registrada. Formulário limpo.");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await press(SUBMIT);
+
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("says in the cleared form that the conta was already saved", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    await loseAnswer(world);
+    await press("Registrar e cadastrar outra");
+
+    expect(await screen.findByText(`${ALREADY_SAVED} Formulário limpo.`)).toBeInTheDocument();
+  });
+
+  it("sends once on a double click", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    const button = screen.getByRole("button", { name: SUBMIT });
+    act(() => {
+      button.click();
+      button.click();
+    });
+
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(world.sent).toHaveLength(1);
+  });
+
+  it("fails at once without connection and sends nothing when it returns", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    act(() => onlineManager.setOnline(false));
+    await loseAnswer(world);
+    act(() => onlineManager.setOnline(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(world.sent).toHaveLength(1);
+  });
+
+  it("sends to the company on the screen and goes to the list when another tab changed it meanwhile", async () => {
+    const world = serveTitles();
+    setActiveCompanyId("c1");
+    let answer: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post("/titles", async ({ request, response }) => {
+        world.sent.push({ key: request.headers.get("Idempotency-Key"), company: request.headers.get("X-Company-Id") });
+        await waiting;
+        return response(201).json({ data: aTitle() });
+      }),
+    );
+    open();
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(world.sent).toHaveLength(1));
+    act(() => setActiveCompanyId("c2"));
+    answer();
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas-a-pagar"));
+    expect(router.push).not.toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`);
+    expect(world.sent[0].company).toBe("c1");
+  });
+
+  it("starts a clean form when the company of the screen changes", async () => {
+    serveTitles();
+    const membership = { member_id: "m1", role: "owner" as const, permissions: [] };
+    const page = (id: string) => (
+      <NuqsTestingAdapter searchParams="">
+        <ActiveCompanyProvider value={{ company: aCompany({ id }), membership, userId: "u1" }}>
+          <TitleCreatePage kind="payable" />
+        </ActiveCompanyProvider>
+      </NuqsTestingAdapter>
+    );
+    const { rerender } = renderInCompany(page("c1"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    rerender(page("c2"));
+
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("");
+  });
+
+  it("uses the company on the screen even when the stored one is already another", async () => {
+    const world = serveTitles();
+    open();
+    await fill();
+    setActiveCompanyId("c2");
+    await press(SUBMIT);
+
+    await waitFor(() => expect(world.sent).toHaveLength(1));
+    expect(world.sent[0].company).toBe("c1");
+  });
+});

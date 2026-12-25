@@ -22,6 +22,7 @@ import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./s
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
 const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST_ANSWER_TEXT = "Não recebemos a resposta do servidor. O registro pode ter sido salvo.";
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 
 const lost = () => ({
@@ -162,7 +163,7 @@ test.describe("Financeiro and the session", () => {
     await page.getByRole("textbox", { name: "Valor total" }).fill("1.840,00");
     await page.getByRole("button", { name: "Registrar conta a pagar" }).click();
 
-    await expect(page.getByText(NETWORK_TEXT)).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: LOST_ANSWER_TEXT })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
     await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("1.840,00");
     await expect(page.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
