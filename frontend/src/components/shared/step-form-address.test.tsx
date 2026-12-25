@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clearActiveCompanyId, endSharedSession, setActiveCompanyId } from "@/lib/active-company";
 import { ADDRESS_WAIT_LIMIT_MS, watchAddress } from "@/lib/address-settled";
+import { ApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import {
   HARNESS_COMPANY,
@@ -28,6 +29,29 @@ function holdAddress(): () => void {
 }
 
 const submit = () => screen.getByRole("button", { name: "Cadastrar parceiro" });
+
+describe("a save answered after the form was left", () => {
+  it.each([
+    ["is saved", undefined],
+    ["is refused", new ApiError({ status: 422, code: "invalid", message: "Informe o nome.", field: "name" })],
+  ])("does not touch the address of the next page when it %s", async (_name, refusal) => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve, reject) => (answer = () => (refusal ? reject(refusal) : resolve())));
+    const onSave = vi.fn(() => answered);
+    const onUrlUpdate = vi.fn();
+    const view = renderStepForm({ onSave, withAnother: true, defaults: HARNESS_FILLED }, { onUrlUpdate });
+    await dirtyAtReview();
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e cadastrar outro" })[0]);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    onUrlUpdate.mockClear();
+    await act(async () => answer());
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+  });
+});
 
 describe("a save while the step is still going to the address", () => {
   afterEach(() => {

@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   useForm,
@@ -43,6 +42,7 @@ import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { PARTNER_TYPE_LABELS, type Partner } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
 import { checkDocument } from "@/lib/validators";
 
 import {
@@ -206,7 +206,7 @@ function FoundNotice({ partner }: { partner: Partner }) {
 }
 
 function EmployeeCreate() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const canReadPartner = useCan("partner:read");
   const savePartner = useSavePartner();
@@ -658,7 +658,7 @@ function SalarySection({
 }
 
 function EmployeeEditForm({ employee }: { employee: Employee }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateEmployee(employee.id);
   const { canSee, canSet } = useSalaryAccess();

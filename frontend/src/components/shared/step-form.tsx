@@ -70,6 +70,7 @@ import { formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { isSessionGateClosed } from "@/lib/session-gate";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_STEP_LINE = "Estes dados são opcionais. Continue se não tiver agora.";
@@ -382,6 +383,7 @@ function StepFormSteps<
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
+  const { hasLeft } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
@@ -632,6 +634,7 @@ function StepFormSteps<
     list: Page<TFieldValues>[] = pages,
     options: { status?: string; focus?: AfterRender["focus"]; field?: string; editing?: string | null } = {},
   ) => {
+    if (hasLeft()) return;
     const next = clamp(target, 0, list.length - 1);
     setCurrent(next);
     void setEtapa(next + 1);

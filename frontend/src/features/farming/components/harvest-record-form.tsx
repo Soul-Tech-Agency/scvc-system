@@ -41,6 +41,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { harvestKeys, harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingKeys, plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
+import { useFormRouter } from "@/lib/use-form-router";
 import { useThrottledValue } from "@/lib/use-throttled-value";
 
 import {
@@ -271,7 +272,7 @@ function PartnerPicker({
 }
 
 function CreateBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [plantio] = useQueryState("plantio", parseAsString);
   const [safra] = useQueryState("safra", parseAsString);
@@ -539,7 +540,7 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
 }
 
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => harvestRecordFormSchema(today, { editing: true }), [today]);
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({

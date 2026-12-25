@@ -391,4 +391,38 @@ test.describe("The page always leaves the form after a save", () => {
     await expect(page).toHaveURL(new RegExp(`${RECORD}$`));
     expect(saves).toBe(1);
   });
+
+  for (const how of ["the session ended", "the member left by a link"] as const) {
+    test(`and stays where the member is when it is answered after ${how}`, async ({ page }) => {
+      test.slow();
+      let ended = false;
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      const { world, arrivals } = await openHeld(page, NEW_CONTRACT, RECORD, {
+        "GET /company": () => (ended ? lost() : { status: 200, body: { data: owner } }),
+        "POST /contracts": async () => {
+          await answered;
+          return { status: 201, body: { data: saved } };
+        },
+      });
+      await goToLastStep(page, world.harvest.name, async () => {});
+      const sent = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/contracts"));
+      await page.getByRole("button", { name: "Cadastrar contrato" }).click();
+      await sent;
+      if (how === "the session ended") {
+        ended = true;
+        await checkTheCompanyLater(page);
+        await expect(page).toHaveURL(/\/entrar\?retorno=.*motivo=sessao$/);
+      } else {
+        await page.locator('main a[href="/comercial/contratos"]:visible').first().click();
+        await expect(page).toHaveURL(/\/comercial\/contratos$/);
+      }
+      const there = page.url();
+      answer();
+      await expect(page.getByText(/^Contrato .*cadastrado\.$/)).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(arrivals).toEqual([]);
+      expect(page.url()).toBe(there);
+    });
+  }
 });
