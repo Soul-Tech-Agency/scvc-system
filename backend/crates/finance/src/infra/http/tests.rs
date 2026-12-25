@@ -2165,6 +2165,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
+                    "/cards",
+                    "/card-bills/{id}/payments",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
