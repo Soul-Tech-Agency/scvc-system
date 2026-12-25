@@ -34,7 +34,7 @@ import {
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
+import { cheaperText, cheapestQuotes, joinNames, perUnit, requestSummary, TEXT_MAX } from "../lib/labels";
 import { MESSAGES, pastDate } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
 
@@ -95,9 +95,12 @@ function storeOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): 
   return quote?.store_name ?? "";
 }
 
+const SEND_LABEL = "Enviar para aprovação";
+
 export function buyTitle(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "buy-free") return "Marcar compra sem cotação";
   if (face === "choose-free") return "Escolher loja sem cotação";
+  if (face === "choose" && request.task) return SEND_LABEL;
   if (face === "choose") return `Escolher a ${storeOf(request, quote, face)}?`;
   return `Marcar compra na ${storeOf(request, quote, face)}?`;
 }
@@ -119,6 +122,13 @@ function Summary({ request, quote, face }: { request: PurchaseRequest; quote: Qu
           {`Produto ${formatMoney(shown.product_unit_price)} + mão de obra ${formatMoney(shown.service_unit_price)}, ${perUnit(request.unit)}`}
         </p>
       ) : null}
+      {shown?.model ? <p className="text-muted-foreground wrap-anywhere">{shown.model}</p> : null}
+      {shown && shown.freight > 0 ? (
+        <p className="flex justify-between gap-3 text-muted-foreground tabular-nums">
+          <span>Total com frete</span>
+          <span>{formatMoney(shown.total)}</span>
+        </p>
+      ) : null}
       {face === "approved" && approval ? (
         <p className="text-muted-foreground">
           {`Aprovada por ${approval.decided_by_name ?? "Aprovador não encontrado"} em ${formatDateTimeText(approval.decided_at)}.`}
@@ -130,6 +140,7 @@ function Summary({ request, quote, face }: { request: PurchaseRequest; quote: Qu
 
 export function notCheapestText(quotes: readonly Quote[], quote: Quote): string {
   const cheapest = cheapestQuotes(quotes);
+  if (quote.model || cheapest[0]?.model) return cheaperText(quotes) ?? "";
   const total = cheapest[0]?.total ?? 0;
   if (cheapest.length > 1) {
     return `Esta não é a loja de menor preço. As de menor preço são a ${joinNames(cheapest.map((item) => item.store_name))}, com ${formatMoney(total)}.`;
@@ -166,7 +177,13 @@ function BuyForm({
   const form = useForm<Values>({
     resolver: zodResolver(schemaFor(face, reason, today)),
     mode: "onTouched",
-    defaultValues: { reason: "", store_name: "", amount: null, bought_on: today, bought_by: defaultBuyer },
+    defaultValues: {
+      reason: quote && request.mark?.quote_id === quote.id ? (request.mark.reason ?? "") : "",
+      store_name: "",
+      amount: null,
+      bought_on: today,
+      bought_by: defaultBuyer,
+    },
   });
 
   useEffect(() => {
@@ -197,7 +214,7 @@ function BuyForm({
         return;
       }
       const saved = await choose.mutateAsync({ ...target, ...why, version: request.version });
-      notify.success(`Loja escolhida. ${noticeSentence(canApprove)}`);
+      notify.success(request.task ? "Enviado para aprovação." : `Loja escolhida. ${noticeSentence(canApprove)}`);
       onDone(saved);
     });
   };
@@ -219,7 +236,7 @@ function BuyForm({
         <FormField
           control={form.control}
           name="reason"
-          label="Por que não escolheu o menor preço?"
+          label={request.task ? "Por que não é o menor preço?" : "Por que não escolheu o menor preço?"}
           description="Escreva em poucas palavras. Fica guardado no pedido."
           render={({ field, controlProps }) => (
             <Textarea
@@ -315,7 +332,7 @@ function BuyForm({
           {BACK_LABEL}
         </Button>
         <SubmitButton ref={submitRef} pendingLabel={isBuy(face) ? "Marcando…" : "Escolhendo…"} className="max-sm:h-11">
-          {isBuy(face) ? "Marcar compra" : "Escolher loja"}
+          {isBuy(face) ? "Marcar compra" : request.task ? SEND_LABEL : "Escolher loja"}
         </SubmitButton>
       </DialogFooter>
     </Form>

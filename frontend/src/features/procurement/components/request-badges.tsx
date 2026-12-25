@@ -30,6 +30,10 @@ const CHOICE_MARKS: Partial<Record<RequestStatus, { variant: StatusBadgeVariant;
   bought: { variant: "success", icon: CheckCircle2, label: "Comprada" },
 };
 
+export function ChosenBadge() {
+  return <StatusBadge variant="info" icon={CircleDot} label="Escolhida" />;
+}
+
 export function ChoiceMark({ status }: { status: string }) {
   const mark = isRequestStatus(status) ? CHOICE_MARKS[status] : undefined;
   return mark ? <StatusBadge variant={mark.variant} icon={mark.icon} label={mark.label} /> : null;

@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, Info, Store, TriangleAlert, XCircle } from "lucide
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { LinkedText } from "@/components/shared/external-link";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -20,28 +21,33 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import {
   useProcurementSettings,
+  useUnmark,
   usePurchaseRequest,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
-import { hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
-import { REQUESTS_PATH, editRequestHref, historyHref, productHref } from "../lib/paths";
+import { chosenText, hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
+import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, taskText } from "../lib/paths";
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ApprovalDialog } from "./approval-dialog";
 import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
+import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog } from "./quote-dialog";
-import { ChoiceMark, LowestBadge, RequestStatusBadge } from "./request-badges";
+import { QuoteFacts, hasOwnTerms } from "./quote-facts";
+import { ChoiceMark, ChosenBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { TextLink } from "@/components/shared/text-link";
 
 type Opened =
   | { kind: "quote"; quote: Quote | null }
   | { kind: "remove"; quote: Quote }
+  | { kind: "mark"; quote: Quote }
   | { kind: "buy"; face: BuyFace; quote: Quote | null }
   | { kind: "approval"; approve: boolean }
   | { kind: "cancel" }
@@ -75,6 +81,7 @@ function usePermissions() {
     cancel: useCan("purchase_request:delete"),
     history: useCan("change_record:read"),
     product: useCan("product:read"),
+    task: useCan("task:read"),
   };
 }
 
@@ -181,7 +188,7 @@ function StatusBlockView({
   );
 }
 
-function RequestDetails({ request, canSeeProduct }: { request: PurchaseRequest; canSeeProduct: boolean }) {
+function RequestDetails({ request, canSeeProduct, canSeeTask }: { request: PurchaseRequest; canSeeProduct: boolean; canSeeTask: boolean }) {
   return (
     <section aria-labelledby="request-details" className="flex flex-col gap-3">
       <h2 id="request-details" className="text-lg font-semibold">
@@ -189,6 +196,18 @@ function RequestDetails({ request, canSeeProduct }: { request: PurchaseRequest; 
       </h2>
       <LabeledValueList>
         <LabeledValue label="Item" value={request.item} />
+        {request.task ? (
+          <LabeledValue
+            label="Tarefa"
+            value={
+              canSeeTask ? (
+                <TextLink href={taskHref(request.task.id)}>{taskText(request.task)}</TextLink>
+              ) : (
+                taskText(request.task)
+              )
+            }
+          />
+        ) : null}
         {request.product_id ? (
           <LabeledValue
             label="Produto do estoque"
@@ -206,7 +225,7 @@ function RequestDetails({ request, canSeeProduct }: { request: PurchaseRequest; 
         <LabeledValue label="Quantidade" value={quantityText(request)} />
         <LabeledValue label="Solicitado por" value={request.requested_by} />
         <LabeledValue label="Data do pedido" value={formatCalendarDate(request.requested_on)} />
-        <LabeledValue label="Observações" value={request.notes ? request.notes : <EmptyValue hiddenText="não informado" />} />
+        <LabeledValue label="Observações" value={request.notes ? <LinkedText text={request.notes} /> : <EmptyValue hiddenText="não informado" />} />
       </LabeledValueList>
     </section>
   );
@@ -253,16 +272,25 @@ function rowButton(
   return null;
 }
 
-function quoteEntries(request: PurchaseRequest, quote: Quote, can: Permissions, open: (opened: Opened) => void): MenuEntry[] {
+function quoteEntries(request: PurchaseRequest, quote: Quote, can: Permissions, open: (opened: Opened) => void, unmark: () => void): MenuEntry[] {
   if (!EDITABLE_QUOTES.includes(request.status)) return [];
   return [
     ...(can.quoteUpdate
-      ? [{ kind: "action" as const, label: "Corrigir cotação", onSelect: () => open({ kind: "quote", quote }) }]
+      ? [
+          request.mark?.quote_id === quote.id
+            ? { kind: "action" as const, label: "Tirar a escolha", onSelect: unmark }
+            : { kind: "action" as const, label: "Escolher esta", onSelect: () => open({ kind: "mark", quote }) },
+          { kind: "action" as const, label: "Corrigir cotação", onSelect: () => open({ kind: "quote", quote }) },
+        ]
       : []),
     ...(can.quoteDelete
       ? [{ kind: "destructive" as const, label: "Remover cotação", onSelect: () => open({ kind: "remove", quote }) }]
       : []),
   ];
+}
+
+function isMarked(request: PurchaseRequest, quote: Quote): boolean {
+  return EDITABLE_QUOTES.includes(request.status) && request.mark?.quote_id === quote.id;
 }
 
 function QuoteMarks({ request, quote }: { request: PurchaseRequest; quote: Quote }) {
@@ -272,6 +300,7 @@ function QuoteMarks({ request, quote }: { request: PurchaseRequest; quote: Quote
     <>
       {several && quote.lowest ? <LowestBadge /> : null}
       {chosen ? <ChoiceMark status={request.status} /> : null}
+      {!chosen && isMarked(request, quote) ? <ChosenBadge /> : null}
     </>
   );
 }
@@ -286,16 +315,19 @@ function QuotesSection({
   can,
   approvalRequired,
   open,
+  unmark,
 }: {
   request: PurchaseRequest;
   can: Permissions;
   approvalRequired: boolean | undefined;
   open: (opened: Opened) => void;
+  unmark: () => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const quotes = request.quotes ?? [];
   const locked = lockedLine(request.status);
   const per = perUnit(request.unit);
+  const chosen = EDITABLE_QUOTES.includes(request.status) ? chosenText(request) : null;
   const heading = (
     <h2 id="quotes-heading" tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none">
       Cotações
@@ -376,6 +408,7 @@ function QuotesSection({
                       <span className="wrap-anywhere">{quote.store_name}</span>
                       <QuoteMarks request={request} quote={quote} />
                     </span>
+                    <QuoteFacts request={request} quote={quote} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     <Money value={quote.product_unit_price} />
@@ -392,7 +425,7 @@ function QuotesSection({
                   <TableCell className="text-right">
                     <span className="flex items-center justify-end gap-2">
                       {rowButton(request, quote, can, approvalRequired, open)}
-                      <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open)} />
+                      <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open, unmark)} />
                     </span>
                   </TableCell>
                 </TableRow>
@@ -411,7 +444,7 @@ function QuotesSection({
                     <span className="font-medium wrap-anywhere">{quote.store_name}</span>
                     <QuoteMarks request={request} quote={quote} />
                   </span>
-                  <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open)} />
+                  <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open, unmark)} />
                 </div>
                 <span className="text-lg font-semibold tabular-nums">
                   {formatMoney(quote.total)}
@@ -420,15 +453,19 @@ function QuotesSection({
                 <span className="text-sm text-muted-foreground tabular-nums">
                   {`Produto ${formatMoney(quote.product_unit_price)} + mão de obra ${formatMoney(quote.service_unit_price)}, ${per}`}
                 </span>
+                <QuoteFacts request={request} quote={quote} />
                 {rowButton(request, quote, can, approvalRequired, open, "mt-1 h-11 w-full")}
               </li>
             );
           })}
         </ul>
       )}
-      <p className="text-sm text-muted-foreground">
-        {`Total de cada loja: ${quantityText(request)} × (produto + mão de obra).`}
-      </p>
+      {chosen ? <p className="text-sm wrap-anywhere">{chosen}</p> : null}
+      {quotes.some(hasOwnTerms) ? null : (
+        <p className="text-sm text-muted-foreground">
+          {`Total de cada loja: ${quantityText(request)} × (produto + mão de obra).`}
+        </p>
+      )}
     </section>
   );
 }
@@ -466,6 +503,7 @@ function moreEntries(request: PurchaseRequest, can: Permissions, open: (opened: 
 function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefresh: () => void }) {
   const can = usePermissions();
   const settings = useProcurementSettings();
+  const unmark = useUnmark(request.id);
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const approvalRequired = settings.data?.approval_required;
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -487,8 +525,17 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
   const afterAction = (focus: string = "block") => {
     setFocusNext(focus);
   };
-  const afterQuote = (saved: PurchaseRequest, quoteId: string | null) => {
-    setAnnouncement(lowestAnnouncement(saved.quotes ?? []) ?? "");
+  const takeOff = async () => {
+    try {
+      await unmark.mutateAsync(request.version);
+      notify.success("Escolha retirada.");
+    } catch (error) {
+      notify.error(errorMessage(error));
+      refreshAll();
+    }
+  };
+  const afterQuote = (saved: PurchaseRequest | null, quoteId: string | null) => {
+    setAnnouncement(lowestAnnouncement(saved?.quotes ?? []) ?? "");
     afterAction(quoteId ? `quote-${quoteId}` : "quotes-heading");
   };
   const onCloseAutoFocus = (event: Event) => {
@@ -543,9 +590,9 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
           </AlertDescription>
         </Alert>
       ) : null}
-      <RequestDetails request={request} canSeeProduct={can.product} />
+      <RequestDetails request={request} canSeeProduct={can.product} canSeeTask={can.task} />
       {can.seePrices && request.quotes !== null ? (
-        <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} />
+        <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} unmark={() => void takeOff()} />
       ) : null}
       {can.history ? (
         <p>
@@ -558,9 +605,19 @@ function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefre
       <QuoteDialog
         request={request}
         quote={opened?.kind === "quote" ? opened.quote : null}
+        marked={opened?.kind === "quote" && opened.quote !== null && request.mark?.quote_id === opened.quote.id}
         open={dialogOpen && opened?.kind === "quote"}
         onOpenChange={changeOpen}
         onSaved={afterQuote}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <MarkDialog
+        request={request}
+        quote={opened?.kind === "mark" ? opened.quote : null}
+        open={dialogOpen && opened?.kind === "mark"}
+        onOpenChange={changeOpen}
+        onDone={() => afterAction("quotes-heading")}
         onRefresh={refreshAll}
         onCloseAutoFocus={onCloseAutoFocus}
       />

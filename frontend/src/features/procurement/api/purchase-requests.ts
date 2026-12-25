@@ -15,6 +15,7 @@ export type UpdatePurchaseRequestBody = components["schemas"]["UpdatePurchaseReq
 export type RegisterQuoteBody = components["schemas"]["RegisterQuoteBody"];
 export type UpdateQuoteBody = components["schemas"]["UpdateQuoteBody"];
 export type ChooseBody = components["schemas"]["ChooseBody"];
+export type MarkBody = components["schemas"]["MarkBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
 
@@ -140,6 +141,24 @@ export function useRemoveQuote(id: string) {
           params: { path: { id, quote_id: quoteId }, query: { version } },
         }),
       ).data,
+    onSuccess: save,
+  });
+}
+
+export function useMark(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: MarkBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/mark", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useUnmark(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (version: number) =>
+      dataOf(await api.POST("/purchase-requests/{id}/unmark", { params: { path: { id } }, body: { version } })).data,
     onSuccess: save,
   });
 }
