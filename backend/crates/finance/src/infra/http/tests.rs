@@ -8919,3 +8919,6 @@ async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPo
         "the PATCH answer must agree with the GET after a kind change"
     );
 }
+
+#[path = "card_bill_tests.rs"]
+mod card_bill_tests;

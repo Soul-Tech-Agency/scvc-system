@@ -24,6 +24,7 @@ macro_rules! select_accounts {
                    WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0))::bigint AS balance,
                 EXISTS (SELECT 1 FROM finance.transactions t WHERE t.account_id = a.id)
                   AS has_transactions,
+                EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id) AS has_bills,
                 s.statement_mode, s.first_close_month,
                 COALESCE(s.version, 0) AS close_settings_version,
                 (SELECT max(c.month) FROM finance.account_period_closes c
@@ -52,6 +53,7 @@ struct AccountRow {
     number: Option<String>,
     balance: i64,
     has_transactions: bool,
+    has_bills: bool,
     statement_mode: Option<String>,
     first_close_month: Option<NaiveDate>,
     close_settings_version: i64,
@@ -90,6 +92,7 @@ impl AccountRow {
             account,
             balance: self.balance,
             has_transactions: self.has_transactions,
+            has_bills: self.has_bills,
             close: AccountCloseView {
                 setting,
                 statement_mode: StatementMode::of(kind, setting),

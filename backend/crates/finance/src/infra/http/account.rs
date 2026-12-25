@@ -102,6 +102,8 @@ pub struct AccountData {
     #[schema(example = 150_000)]
     balance: i64,
     has_transactions: bool,
+    /// The account of a credit card with bills, which changes only through its card (ADR 0053)
+    has_bills: bool,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -123,6 +125,7 @@ impl AccountData {
         account: &Account,
         balance: i64,
         has_transactions: bool,
+        has_bills: bool,
         close: &AccountCloseView,
     ) -> Self {
         let month = |month: NaiveDate| month.format("%Y-%m").to_string();
@@ -139,6 +142,7 @@ impl AccountData {
             opening_on: account.opening_on(),
             balance,
             has_transactions,
+            has_bills,
             created_at: account.created_at(),
             deleted_at: account.deleted_at(),
             statement_mode: close.statement_mode.as_str(),
@@ -155,6 +159,7 @@ impl From<&AccountView> for AccountData {
             &view.account,
             view.balance,
             view.has_transactions,
+            view.has_bills,
             &view.close,
         )
     }
@@ -379,7 +384,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -410,7 +415,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A transaction was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`)", body = ErrorBody),
+        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -426,6 +431,7 @@ pub async fn purge(
         data: AccountData::new(
             &response.data,
             response.data.opening_balance(),
+            false,
             false,
             &AccountCloseView::default_for(response.data.kind()),
         ),

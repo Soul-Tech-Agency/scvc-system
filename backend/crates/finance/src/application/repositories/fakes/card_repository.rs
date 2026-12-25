@@ -20,6 +20,7 @@ fn view(state: &State, card: &Card) -> CardView {
             .find(|account| account.id() == card.bank_account_id())
             .map(|account| account.name().to_string())
             .unwrap_or_default(),
+        credit: None,
     }
 }
 

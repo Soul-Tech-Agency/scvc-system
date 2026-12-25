@@ -13,6 +13,7 @@ use super::card_repository::{
 };
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
+use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::{
     insert_payment, lock_offer_use, lock_reversals, mark_reversed,
@@ -509,11 +510,13 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     if !guarded.is_empty() {
         let closed: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT n.account_id, n.month
-             FROM UNNEST($1::uuid[], $2::uuid[], $3::date[]) AS n (company_id, account_id, month)
+             FROM UNNEST($1::uuid[], $2::uuid[], $3::date[], $4::bool[])
+               AS n (company_id, account_id, month, by_bill)
              WHERE EXISTS (
                SELECT 1 FROM finance.account_period_closes c
                WHERE c.company_id = n.company_id AND c.account_id = n.account_id
-                 AND c.month >= n.month AND c.reopened_at IS NULL)
+                 AND c.month >= n.month AND c.reopened_at IS NULL
+                 AND (NOT n.by_bill OR c.compared_source = 'bill'))
              ORDER BY n.month, n.account_id
              LIMIT 1",
         )
@@ -530,6 +533,12 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
                 .collect::<Vec<_>>(),
         )
         .bind(guarded.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .bind(
+            guarded
+                .iter()
+                .map(|touch| touch.billed_account().is_some())
+                .collect::<Vec<_>>(),
+        )
         .fetch_optional(&mut *conn)
         .await?;
         if let Some((account_id, month)) = closed {
@@ -602,9 +611,10 @@ pub(crate) async fn answered(
     let Some(closed) = closed_period_of(&error) else {
         return error;
     };
-    let name = match closed {
-        ClosedPeriod::Account { account_id, .. } => sqlx::query_scalar::<_, String>(
-            "SELECT name FROM finance.accounts WHERE id = $1 AND company_id = ANY($2)",
+    let account = match closed {
+        ClosedPeriod::Account { account_id, .. } => sqlx::query_as::<_, (String, bool)>(
+            "SELECT a.name, EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)
+             FROM finance.accounts a WHERE a.id = $1 AND a.company_id = ANY($2)",
         )
         .bind(account_id)
         .bind(companies)
@@ -614,7 +624,8 @@ pub(crate) async fn answered(
         .flatten(),
         ClosedPeriod::Month { .. } => None,
     };
-    refusal_of(closed, name.as_deref())
+    let (name, has_bills) = account.unzip();
+    refusal_of(closed, name.as_deref(), has_bills.unwrap_or_default())
 }
 
 async fn lock_changed_transactions(
@@ -2565,6 +2576,8 @@ const DEADLOCK_DETECTED: &str = "40P01";
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 const SERIALIZATION_FAILURE: &str = "40001";
 const PERIOD_CLOSED_STATE: &str = "SC001";
+const CARD_MISMATCH_STATE: &str = "SC003";
+const CARD_CREDIT_DETAIL: &str = "card_credit:";
 
 fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
     let RepositoryError::Unexpected(source) = &error else {
@@ -2578,7 +2591,7 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
         Some(DEADLOCK_DETECTED | LOCK_NOT_AVAILABLE | SERIALIZATION_FAILURE) => {
             conflict("contention")
         }
-        Some(PERIOD_CLOSED_STATE) => {
+        Some(state @ (PERIOD_CLOSED_STATE | CARD_MISMATCH_STATE)) => {
             let detail = source
                 .downcast_ref::<sqlx::Error>()
                 .and_then(|error| error.as_database_error())
@@ -2586,6 +2599,10 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
                 .and_then(PgDatabaseError::detail)
                 .unwrap_or_default()
                 .to_string();
+            if state == CARD_MISMATCH_STATE || detail.starts_with(CARD_CREDIT_DETAIL) {
+                tracing::error!(state, detail, "a card guard refused a commit");
+                return conflict("card_guard");
+            }
             RepositoryError::Conflict(format!("{PERIOD_CLOSED}:{detail}"))
         }
         _ => error,
@@ -2616,6 +2633,7 @@ impl PgUnitOfWork {
             return Ok(false);
         }
         lock_names(&mut tx, &changes).await?;
+        lock_credit_cards(&mut tx, &changes.credit.locks).await?;
         lock_payment_cards(&mut tx, &changes.card_marks).await?;
         for change in &changes.cards {
             write_card(&mut tx, change).await?;
@@ -2675,6 +2693,7 @@ impl PgUnitOfWork {
         for change in &changes.accounts {
             write_account(&mut tx, change).await?;
         }
+        write_credit_cards(&mut tx, &changes.credit).await?;
         for entry in &changes.board_prices {
             insert_board_price(&mut tx, entry).await?;
         }
@@ -2805,6 +2824,7 @@ impl PgUnitOfWork {
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }
+        write_card_entries(&mut tx, &changes.credit).await?;
         for change in &changes.intercompany_payments {
             if let Stored::Changed(payment) = change {
                 mark_reversed(&mut tx, payment).await?;

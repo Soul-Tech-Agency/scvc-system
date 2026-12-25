@@ -1206,6 +1206,7 @@ fn an_unknown_account_reads_a_neutral_sentence() {
             month: date("2026-10-01"),
         },
         None,
+        false,
     );
 
     let (message, scope, _, id) = refusal::<()>(Err(error.into()));

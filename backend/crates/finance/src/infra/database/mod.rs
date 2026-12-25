@@ -12,6 +12,7 @@ pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
 pub mod contract_repository;
+pub mod credit_card_repository;
 pub mod dashboard_queries;
 pub mod document_repository;
 pub mod employee_payment_repository;
@@ -66,6 +67,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
     Repositories {
         accounts: Arc::new(account_repository::PgAccountRepository::new(pool.clone())),
         cards: Arc::new(card_repository::PgCardRepository::new(pool.clone())),
+        credit_cards: Arc::new(credit_card_repository::PgCreditCardRepository::new(
+            pool.clone(),
+        )),
         transactions: Arc::new(transaction_repository::PgTransactionRepository::new(
             pool.clone(),
         )),

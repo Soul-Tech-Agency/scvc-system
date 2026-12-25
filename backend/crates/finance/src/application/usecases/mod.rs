@@ -77,6 +77,7 @@ use crate::application::repositories::traits::commission_repository::CommissionR
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::credit_card_repository::CreditCardRepository;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::expense_report_repository::ExpenseReportRepository;
@@ -122,6 +123,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub struct Repositories {
     pub accounts: Arc<dyn AccountRepository>,
     pub cards: Arc<dyn CardRepository>,
+    pub credit_cards: Arc<dyn CreditCardRepository>,
     pub transactions: Arc<dyn TransactionRepository>,
     pub categories: Arc<dyn CategoryRepository>,
     pub titles: Arc<dyn TitleRepository>,

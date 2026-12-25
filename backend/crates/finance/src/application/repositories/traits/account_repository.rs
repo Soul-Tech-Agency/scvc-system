@@ -35,6 +35,8 @@ pub struct AccountView {
     pub account: Account,
     pub balance: i64,
     pub has_transactions: bool,
+    /// The account of a credit card with bills (ADR 0053).
+    pub has_bills: bool,
     pub close: AccountCloseView,
 }
 

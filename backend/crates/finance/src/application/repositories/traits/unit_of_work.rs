@@ -3,6 +3,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::credit_card_repository::CreditChanges;
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
@@ -244,6 +245,8 @@ pub struct Changes {
     pub cards: Vec<Stored<Card>>,
     /// Written after the transactions; their cards are locked `FOR SHARE` at the same step.
     pub card_marks: Vec<CardMark>,
+    /// ADR 0053 D4: the credit cards' rows, locked at the same step.
+    pub credit: CreditChanges,
     pub transactions: Vec<Stored<Transaction>>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,

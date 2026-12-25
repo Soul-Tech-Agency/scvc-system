@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
 use shared_kernel::{PeriodScope, RepositoryError, UseCaseError};
@@ -6,6 +6,8 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::card::check_bills;
+use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::calendar::format_month;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
 
@@ -24,11 +26,20 @@ fn refused(
 }
 
 /// ADR 0045 R9.7: the one place a refused period becomes the answered refusal. A refusal on an
-/// account names it when its name is known; otherwise the sentence stays neutral.
-pub fn refusal_of(closed: ClosedPeriod, account_name: Option<&str>) -> RepositoryError {
+/// account names it when its name is known; otherwise the sentence stays neutral. The account of a
+/// credit card with bills is named as the card (ADR 0053).
+pub fn refusal_of(
+    closed: ClosedPeriod,
+    account_name: Option<&str>,
+    has_bills: bool,
+) -> RepositoryError {
     match closed {
         ClosedPeriod::Account { account_id, month } => {
             let message = match account_name {
+                Some(name) if has_bills => format!(
+                    "O cartão {name} está fechado em {}. Para lançar ou corrigir nesse mês, o dono precisa reabrir o cartão.",
+                    format_month(month)
+                ),
                 Some(name) => format!(
                     "A conta {name} está fechada em {}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.",
                     format_month(month)
@@ -148,52 +159,86 @@ pub async fn first_closed(
     repositories: &Repositories,
     changes: &Changes,
 ) -> Result<Option<(Uuid, ClosedPeriod)>, UseCaseError> {
+    let saved = saved_transactions(repositories, changes).await?;
+    first_closed_of(repositories, changes, &saved).await
+}
+
+/// The stored copy of each transaction these changes correct or remove.
+pub async fn saved_transactions(
+    repositories: &Repositories,
+    changes: &Changes,
+) -> Result<Vec<Transaction>, UseCaseError> {
+    let mut saved = Vec::new();
+    for change in &changes.transactions {
+        if let Stored::Changed(transaction) = change {
+            saved.extend(
+                repositories
+                    .transactions
+                    .find(transaction.company_id(), transaction.id())
+                    .await?,
+            );
+        }
+    }
+    Ok(saved)
+}
+
+async fn first_closed_of(
+    repositories: &Repositories,
+    changes: &Changes,
+    saved: &[Transaction],
+) -> Result<Option<(Uuid, ClosedPeriod)>, UseCaseError> {
     let mut touches: Vec<PeriodTouch> = changes
         .periods
         .iter()
         .filter(|touch| touch.account_id.is_some())
         .copied()
         .collect();
-    for change in &changes.transactions {
-        let transaction = change.entity();
-        touches.push(PeriodTouch::account(
-            transaction.company_id(),
-            transaction.account_id(),
-            transaction.occurred_on(),
-        ));
-        if let Stored::Changed(_) = change
-            && let Some(stored) = repositories
-                .transactions
-                .find(transaction.company_id(), transaction.id())
-                .await?
-        {
-            touches.push(PeriodTouch::account(
-                stored.company_id(),
-                stored.account_id(),
-                stored.occurred_on(),
-            ));
-        }
-    }
-    let mut by_company: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    touches.extend(
+        changes
+            .transactions
+            .iter()
+            .map(Stored::entity)
+            .chain(saved)
+            .map(|transaction| {
+                PeriodTouch::account(
+                    transaction.company_id(),
+                    transaction.account_id(),
+                    transaction.occurred_on(),
+                )
+            }),
+    );
+    let mut by_company: BTreeMap<Uuid, (Vec<Uuid>, Vec<Uuid>)> = BTreeMap::new();
     for touch in &touches {
-        if let Some(account_id) = touch.account_id {
-            by_company
-                .entry(touch.company_id)
-                .or_default()
-                .push(account_id);
-        }
+        let (accounts, cards) = by_company.entry(touch.company_id).or_default();
+        accounts.extend(touch.closable_account());
+        cards.extend(touch.billed_account());
     }
     let mut locked: Vec<(NaiveDate, Uuid, Uuid)> = Vec::new();
-    for (company_id, mut accounts) in by_company {
+    for (company_id, (mut accounts, mut cards)) in by_company {
         accounts.sort();
         accounts.dedup();
+        cards.sort();
+        cards.dedup();
         let closed = repositories
             .accounts
             .closed_through(company_id, &accounts)
             .await?;
+        let bills_closed = if cards.is_empty() {
+            HashMap::new()
+        } else {
+            repositories
+                .credit_cards
+                .bills_closed_through(company_id, &cards)
+                .await?
+        };
         locked.extend(touches.iter().filter_map(|touch| {
-            let account_id = touch.account_id?;
-            let last = closed.get(&account_id)?;
+            let (account_id, last) = match touch.closable_account() {
+                Some(account_id) => (account_id, closed.get(&account_id)?),
+                None => {
+                    let account_id = touch.billed_account()?;
+                    (account_id, bills_closed.get(&account_id)?)
+                }
+            };
             (touch.company_id == company_id && under_horizon(*last, touch.month)).then_some((
                 touch.month,
                 account_id,
@@ -241,26 +286,37 @@ pub async fn refusal(
     company_id: Uuid,
     closed: ClosedPeriod,
 ) -> Result<UseCaseError, UseCaseError> {
-    let name = match closed {
-        ClosedPeriod::Account { account_id, .. } => repositories
-            .accounts
-            .find_any(company_id, account_id)
-            .await?
-            .map(|account| account.name().to_string()),
-        ClosedPeriod::Month { .. } => None,
+    let (name, has_bills) = match closed {
+        ClosedPeriod::Account { account_id, .. } => (
+            repositories
+                .accounts
+                .find_any(company_id, account_id)
+                .await?
+                .map(|account| account.name().to_string()),
+            !repositories
+                .credit_cards
+                .of_accounts(company_id, &[account_id])
+                .await?
+                .is_empty(),
+        ),
+        ClosedPeriod::Month { .. } => (None, false),
     };
-    Ok(refusal_of(closed, name.as_deref()).into())
+    Ok(refusal_of(closed, name.as_deref(), has_bills).into())
 }
 
 /// Commits a write that may touch an account's transactions or a company's month: refused with
 /// 422 `period_closed` when a touched (account, date) is under the account's closed horizon or a
 /// touched month is closed, before the commit or by the unit of work under the period keys.
+///
+/// A transaction written on a card with bills without its entry is refused here too (ADR 0053 D4).
 pub async fn commit(repositories: &Repositories, changes: Changes) -> Result<bool, UseCaseError> {
-    if let Some((company_id, closed)) = first_closed(repositories, &changes).await? {
+    let saved = saved_transactions(repositories, &changes).await?;
+    check_bills(repositories, &changes, &saved).await?;
+    if let Some((company_id, closed)) = first_closed_of(repositories, &changes, &saved).await? {
         return Err(refusal(repositories, company_id, closed).await?);
     }
     if let Some(month) = first_closed_month(repositories, &changes).await? {
-        return Err(refusal_of(ClosedPeriod::Month { month }, None).into());
+        return Err(refusal_of(ClosedPeriod::Month { month }, None, false).into());
     }
     Ok(repositories.unit_of_work.commit(changes).await?)
 }

@@ -25,6 +25,7 @@ fn view(state: &State, account: &Account) -> AccountView {
                 .map(|transaction| transaction.signed_amount())
                 .sum::<i64>(),
         has_transactions: transactions.count() > 0,
+        has_bills: false,
         close: AccountCloseView {
             last_closed_month: state
                 .period_closes

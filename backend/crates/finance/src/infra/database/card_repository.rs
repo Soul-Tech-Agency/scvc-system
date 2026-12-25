@@ -6,9 +6,10 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::credit_card_repository::credit_views;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::{
-    CardLabel, CardRepository, CardView,
+    CardLabel, CardRepository, CardView, CreditView,
 };
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_HAS_CARD, ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE,
@@ -19,10 +20,13 @@ use crate::enterprise::value_objects::card_kind::CardKind;
 
 macro_rules! select_cards {
     () => {
-        "SELECT c.id, c.company_id, c.kind, c.name, c.brand, c.last_digits, c.bank_account_id,
-                c.version, c.created_at, c.deleted_at, a.name AS bank_account_name
+        "SELECT c.id, c.company_id, c.kind, COALESCE(c.name, own.name) AS name, c.brand,
+                c.last_digits, c.bank_account_id, c.version, c.created_at, c.deleted_at,
+                a.name AS bank_account_name
          FROM finance.cards c
-         JOIN finance.accounts a ON a.id = c.bank_account_id AND a.company_id = c.company_id"
+         JOIN finance.accounts a ON a.id = c.bank_account_id AND a.company_id = c.company_id
+         LEFT JOIN finance.credit_cards k ON k.card_id = c.id
+         LEFT JOIN finance.accounts own ON own.id = k.account_id"
     };
 }
 
@@ -42,8 +46,12 @@ struct CardRow {
 }
 
 impl CardRow {
-    fn into_view(self) -> Result<CardView, RepositoryError> {
+    fn into_view(
+        self,
+        credits: &mut HashMap<Uuid, CreditView>,
+    ) -> Result<CardView, RepositoryError> {
         Ok(CardView {
+            credit: credits.remove(&self.id),
             card: Card::restore(CardRecord {
                 id: self.id,
                 company_id: self.company_id,
@@ -81,21 +89,39 @@ impl PgCardRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    async fn views(
+        &self,
+        company_id: Uuid,
+        rows: Vec<CardRow>,
+    ) -> Result<Vec<CardView>, RepositoryError> {
+        let ids: Vec<Uuid> = rows
+            .iter()
+            .filter(|row| row.kind == CardKind::Credit.as_str())
+            .map(|row| row.id)
+            .collect();
+        let mut credits = credit_views(&self.pool, company_id, &ids).await?;
+        rows.into_iter()
+            .map(|row| row.into_view(&mut credits))
+            .collect()
+    }
 }
 
 #[async_trait]
 impl CardRepository for PgCardRepository {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<CardView>, RepositoryError> {
-        sqlx::query_as::<_, CardRow>(concat!(
+        let row = sqlx::query_as::<_, CardRow>(concat!(
             select_cards!(),
             " WHERE c.company_id = $1 AND c.id = $2 AND c.deleted_at IS NULL"
         ))
         .bind(company_id)
         .bind(id)
         .fetch_optional(&self.pool)
-        .await?
-        .map(CardRow::into_view)
-        .transpose()
+        .await?;
+        Ok(self
+            .views(company_id, row.into_iter().collect())
+            .await?
+            .pop())
     }
 
     async fn list(
@@ -103,19 +129,17 @@ impl CardRepository for PgCardRepository {
         company_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<CardView>, RepositoryError> {
-        let items = sqlx::query_as::<_, CardRow>(concat!(
+        let rows = sqlx::query_as::<_, CardRow>(concat!(
             select_cards!(),
             " WHERE c.company_id = $1 AND c.deleted_at IS NULL
-              ORDER BY c.name, c.id LIMIT $2 OFFSET $3"
+              ORDER BY COALESCE(c.name, own.name), c.id LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(CardRow::into_view)
-        .collect::<Result<_, _>>()?;
+        .await?;
+        let items = self.views(company_id, rows).await?;
         let total: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.cards WHERE company_id = $1 AND deleted_at IS NULL",
         )
@@ -132,9 +156,11 @@ impl CardRepository for PgCardRepository {
         any: bool,
     ) -> Result<Option<String>, RepositoryError> {
         Ok(sqlx::query_scalar(
-            "SELECT name FROM finance.cards
-             WHERE company_id = $1 AND bank_account_id = $2 AND ($3 OR deleted_at IS NULL)
-             ORDER BY deleted_at IS NOT NULL, name, id LIMIT 1",
+            "SELECT COALESCE(c.name, own.name) FROM finance.cards c
+             LEFT JOIN finance.credit_cards k ON k.card_id = c.id
+             LEFT JOIN finance.accounts own ON own.id = k.account_id
+             WHERE c.company_id = $1 AND c.bank_account_id = $2 AND ($3 OR c.deleted_at IS NULL)
+             ORDER BY c.deleted_at IS NOT NULL, COALESCE(c.name, own.name), c.id LIMIT 1",
         )
         .bind(company_id)
         .bind(account_id)
@@ -185,7 +211,7 @@ impl CardRepository for PgCardRepository {
 }
 
 /// ADR 0053 D2 and step 2 of D4's lock order: an account and a card of one company never share a
-/// name. The key serializes who registers or renames either, and both tables are read under it.
+/// name; a credit card's is its account's. The key serializes who registers or renames either, and both tables are read under it.
 pub(super) async fn lock_names(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -201,7 +227,7 @@ pub(super) async fn lock_names(
                 .cards
                 .iter()
                 .map(Stored::entity)
-                .filter(|card| !card.is_removed())
+                .filter(|card| card.kind() == CardKind::Debit && !card.is_removed())
                 .map(|card| (card.company_id(), card.id(), card.name())),
         )
         .collect();
@@ -269,6 +295,10 @@ pub(super) async fn lock_payment_cards(
     Ok(())
 }
 
+fn own_name(card: &Card) -> Option<&str> {
+    (card.kind() == CardKind::Debit).then(|| card.name())
+}
+
 async fn share_bank_account(conn: &mut PgConnection, card: &Card) -> Result<(), RepositoryError> {
     let kind: Option<String> = sqlx::query_scalar(
         "SELECT kind FROM finance.accounts
@@ -301,7 +331,7 @@ pub(super) async fn write_card(
             .bind(card.id())
             .bind(card.company_id())
             .bind(card.kind().as_str())
-            .bind(card.name())
+            .bind(own_name(card))
             .bind(card.brand())
             .bind(card.last_digits())
             .bind(card.bank_account_id())
@@ -336,7 +366,7 @@ pub(super) async fn write_card(
             )
             .bind(card.id())
             .bind(card.company_id())
-            .bind(card.name())
+            .bind(own_name(card))
             .bind(card.brand())
             .bind(card.last_digits())
             .bind(card.bank_account_id())
