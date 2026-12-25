@@ -139,6 +139,17 @@ Call: `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[
 | Not found (edit) | 6.7, "Voltar para contratos de sócios" |
 | No permission | `ForbiddenState` |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or produtos, safras) in place of the field, and the button is disabled with that reason |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the form, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the form, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver contratos de sócios", in another tab (only with `partner_contract:read`), and the button "Registrar outro"; what was typed stays |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/partner-contracts`.
+- After a lost answer or an earlier record the contracts of sócios are read again.
+- Who can't read them gets no link, and goes to the home (`/`) instead of the list or the contract.
 
 ## Responsive
 
@@ -150,6 +161,7 @@ Two columns from 768 px, one column below. The balance block is full width. At 3
 - **The seller on edit** is text, not a disabled input.
 - **The balance block:** a `section` named "Saldo de {sócio} em {safra}". Its rows are a `dl`, and negative figures carry the minus sign (U+2212), never color alone. The warning is the `Alert` with its icon and words.
 - **Focus:** it goes to the first field on new and to the title on edit. After an error it goes to the first invalid field.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver contratos de sócios" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

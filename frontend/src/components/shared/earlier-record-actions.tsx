@@ -12,7 +12,7 @@ export function EarlierRecordActions({
   onRegisterAsNew,
 }: {
   href?: string;
-  label: string;
+  label?: string;
   onRegisterAsNew: () => void;
 }) {
   const { errors } = useFormState();

@@ -10,6 +10,7 @@ import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -29,8 +30,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -40,6 +43,7 @@ import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
@@ -47,6 +51,7 @@ import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { usePoliteText } from "../../lib/use-polite-text";
 import {
+  REGISTER_SERVICE_CONTRACT_PATH,
   serviceContractQueryOptions,
   useNextServiceContractNumber,
   useRegisterServiceContract,
@@ -194,6 +199,7 @@ function apiErrorsOf(values: Pick<ServiceContractFormInput, "cleaning" | "drying
       service_contract_billed: "none",
       service_contract_in_use: "none",
       not_found: "alert",
+      ...REGISTER_KEY_ERRORS,
     },
   };
 }
@@ -855,6 +861,11 @@ function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
   const router = useFormRouter();
   const { form, today } = useServiceForm(null, prefill);
   const register = useRegisterServiceContract();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_SERVICE_CONTRACT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canReadContracts = useCan("service_contract:read");
+  const leavePath = canReadContracts ? SERVICE_CONTRACTS_PATH : "/";
   const refreshPickers = useRefreshPickers();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
@@ -888,19 +899,33 @@ function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
         apiErrors={apiErrorsOf({ cleaning, drying })}
         submitDisabled={blockers.length > 0}
         review={{
+          before: () => (
+            <EarlierRecordActions
+              href={canReadContracts ? SERVICE_CONTRACTS_PATH : undefined}
+              label="Ver contratos de serviço"
+              onRegisterAsNew={() => {
+                renewKey();
+                answerLost.current = false;
+              }}
+            />
+          ),
           consequence: () => SERVICE_FORM_TEXTS.consequence,
         }}
-        onCancel={() => router.push(SERVICE_CONTRACTS_PATH)}
+        onCancel={() => router.push(leavePath)}
         onSubmit={async (values) => {
-          let created: ServiceContract;
+          let saved: { contract: ServiceContract; alreadySaved: boolean };
           try {
-            created = await register.mutateAsync(registerBody(values));
+            saved = await register.mutateAsync({ ...registerBody(values), answerLost: answerLost.current });
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
+            if (isFirstAnswerLost(error)) answerLost.current = true;
+            if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
             throw error;
           }
-          notify.success(registeredText(created.number));
-          router.push(serviceContractPath(created.id));
+          outcome.saved(saved.alreadySaved, registeredText(saved.contract.number));
+          const activeCompanyId = getActiveCompanyId();
+          const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+          router.push(canReadContracts && !companyChanged ? serviceContractPath(saved.contract.id) : leavePath);
         }}
       />
     </div>
@@ -1101,7 +1126,8 @@ function ServiceContractCreate() {
 
 function CreateGate() {
   const canCreate = useCan("service_contract:create");
-  return canCreate ? <ServiceContractCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <ServiceContractCreate key={companyId} /> : <ForbiddenState />;
 }
 
 function EditGate({ id }: { id: string }) {

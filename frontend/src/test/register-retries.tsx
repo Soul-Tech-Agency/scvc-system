@@ -35,7 +35,12 @@ type RegisterPath =
   | "/movements"
   | "/manual-tickets"
   | "/field-applications"
-  | "/harvest-records";
+  | "/harvest-records"
+  | "/contracts"
+  | "/partner-contracts"
+  | "/service-contracts"
+  | "/shareholder-reference-prices"
+  | "/partners";
 type Confirmation = { flag: string; code: string; button: string };
 
 export function serveRegister(path: RegisterPath, data: Body, confirmation?: Confirmation) {
@@ -102,7 +107,7 @@ export type RegisterCase = {
   page: ReactElement;
   submit: string;
   done: string;
-  link: { name: string; href: string };
+  link: { name: string; href: string } | null;
   withoutList?: readonly string[];
   detail: string | null;
   repeated?: string;
@@ -119,6 +124,10 @@ export type RegisterCase = {
 };
 
 const cleared = (form: RegisterCase) => form.cleared ?? "Formulário limpo.";
+
+function expectLink({ link }: RegisterCase) {
+  if (link) expect(screen.getByRole("link", { name: link.name })).toHaveAttribute("href", link.href);
+}
 
 export function open(ui: ReactElement, membership?: ActiveCompany["membership"]) {
   return renderInCompany(<NuqsTestingAdapter hasMemory>{ui}</NuqsTestingAdapter>, {
@@ -195,7 +204,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await waitFor(() => expect(formAlert()).toHaveFocus());
       for (const queryKey of form.refreshed) expect(invalidate).toHaveBeenCalledWith({ queryKey });
       expect(router.push).not.toHaveBeenCalled();
-      expect(screen.getByRole("link", { name: form.link.name })).toHaveAttribute("href", form.link.href);
+      expectLink(form);
       await press(form.submit);
       await waitFor(() => expect(world.sent).toHaveLength(3));
       await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
@@ -235,7 +244,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await waitFor(() => expect(formAlert()).toHaveTextContent(OLD_ATTEMPT_MESSAGE));
       await waitFor(() => expect(formAlert()).toHaveFocus());
       expect(world.sent).toHaveLength(1);
-      expect(screen.getByRole("link", { name: form.link.name })).toHaveAttribute("href", form.link.href);
+      expectLink(form);
 
       await press("Registrar outro");
       await waitFor(() => expect(world.sent).toHaveLength(2));
@@ -261,7 +270,7 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await press(form.submit);
       await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED));
       expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: form.link.name })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: form.link?.name })).not.toBeInTheDocument();
     });
 
     it("tells the outcome in a toast when the form was left", async () => {
