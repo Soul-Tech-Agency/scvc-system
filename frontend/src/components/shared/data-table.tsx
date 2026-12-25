@@ -185,10 +185,13 @@ export function DataTable<TData extends RowData>({
       <ul
         aria-label={caption}
         aria-busy={busy}
-        className={cn("flex flex-col gap-3", busy && "opacity-60")}
+        className={cn("@container/list flex flex-col gap-3", busy && "opacity-60")}
       >
         {tableRows.map((row) => (
-          <li key={row.id} className="surface relative min-h-14 p-4">
+          <li
+            key={row.id}
+            className="surface relative min-h-14 p-4 @max-[17rem]/list:[&_.justify-between]:flex-wrap @max-[17rem]/list:[&_.justify-between>*]:max-w-full @max-[17rem]/list:[&_.justify-between>*]:flex-wrap"
+          >
             {mobileRow(row.original)}
           </li>
         ))}

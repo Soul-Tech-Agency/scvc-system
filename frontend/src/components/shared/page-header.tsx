@@ -80,7 +80,7 @@ export function PageHeader({
             {primaryAction ? (
               <div
                 data-slot="page-header-primary"
-                className={cn("max-sm:*:w-full", linksInMenu ? "max-sm:min-w-0 max-sm:flex-1" : "max-sm:w-full")}
+                className={cn("max-sm:*:w-full", linksInMenu ? "max-sm:flex-1" : "max-sm:w-full")}
               >
                 {primaryAction}
               </div>

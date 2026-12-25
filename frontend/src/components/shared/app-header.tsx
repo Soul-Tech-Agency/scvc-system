@@ -23,19 +23,21 @@ export function AppHeader({
   useFocusBackWhenMenuCloses(() => opener.current?.focus());
 
   return (
-    <header className="@container/header sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 md:px-6 print:hidden">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <SidebarTrigger
-            ref={opener}
-            aria-label={MENU_TOGGLE_LABEL}
-            className="-ml-2 size-11 md:size-9"
-          />
-        </TooltipTrigger>
-        <TooltipContent>{MENU_TOGGLE_LABEL}</TooltipContent>
-      </Tooltip>
-      <div className="flex min-w-0 items-center">{companySwitcher}</div>
-      <div className="ml-auto flex items-center">{userMenu}</div>
+    <header className="@container/header sticky top-0 z-10 shrink-0 border-b bg-background print:hidden">
+      <div className="flex min-h-[calc(3.5rem-1px)] items-center gap-2 px-4 md:px-6 @max-[18rem]/header:flex-wrap @max-[18rem]/header:gap-y-0">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <SidebarTrigger
+              ref={opener}
+              aria-label={MENU_TOGGLE_LABEL}
+              className="-ml-2 size-11 md:size-9"
+            />
+          </TooltipTrigger>
+          <TooltipContent>{MENU_TOGGLE_LABEL}</TooltipContent>
+        </Tooltip>
+        <div className="flex min-w-0 items-center @max-[18rem]/header:flex-1">{companySwitcher}</div>
+        <div className="ml-auto flex items-center @max-[18rem]/header:w-full @max-[18rem]/header:justify-end">{userMenu}</div>
+      </div>
     </header>
   );
 }
