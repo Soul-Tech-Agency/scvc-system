@@ -198,7 +198,7 @@ export function DashboardCard({
     return stateAction(shown.state, { card, canEdit, onRetry, retrying });
   };
   const { readout, lines } = filterWords(card, value, catalog, cards);
-  const words = [readout, ...lines].filter((line) => line !== null && line !== "");
+  const words = [readout, ...lines].filter((line): line is string => Boolean(line));
   const isBare = place !== undefined && card.model === "number" && !mayHaveLines(card);
   const today = (
     <>
