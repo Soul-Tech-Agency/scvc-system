@@ -45,6 +45,8 @@ Compra no Cartão Exemplo da Fazenda Modelo: R$ 1.200,00, em 3 parcelas
 - Changing to an account that is not a credit card removes the field and drops its value.
 - The notice amount is `valor + juros e multa − desconto`. It is static, tied to the picker by `aria-describedby`.
 - Submit: `POST /intercompany-payments` with an `Idempotency-Key`, pending "Dando baixa…". A lost answer follows `settlement-dialog.md`, "Sending again".
+- After a lost answer the offered card stays chosen, also when the offer ended, so the same body and key go again.
+- "Registrar outro" with an account or card that left the list sends nothing: the choice is empty and the picker asks for another one.
 - Toast: "Baixa registrada. A conta a pagar à Fazenda Modelo foi criada."
 
 **B afterwards.** Baixas table, Conta: "Paga com a conta Cartão Exemplo da Fazenda Modelo" (plain text). The debt is a conta a pagar to A, one parcela, as today.
@@ -152,7 +154,7 @@ Show the API's message. B never gets a reason, month or bill of A. "Dialog" belo
 | Code | Where it shows | What else |
 |---|---|---|
 | `card_unavailable_in_other_company` (B) | dialog. "Este cartão não pode ser usado agora." / "Este pagamento não pode ser estornado agora." / "Este reembolso não pode ser lançado agora." / "Este reembolso não pode ser estornado agora.", each ending "Fale com um dono da {A}." | nothing added by the screen |
-| `period_closed` | dialog; in paying and refunding, under the date | A also gets it for its own card |
+| `period_closed` | dialog; in refunding, under the date | A also gets it for its own card |
 | `card_bill_has_payment`, `card_removed` (A) | dialog | A: link "Ver a fatura" when on the bill's page it is already there |
 | `account_not_offered` (B) | paying: under "Pagar com", list read again. Reversing or refunding: dialog, plus "Um dono da {A} ainda pode fazer isto pela {A}." | |
 | `card_purchase_has_refund` | the reversal's dialog; only "Fechar" | the refunds are listed where the person is |
