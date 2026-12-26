@@ -3,11 +3,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, name_in_use};
+use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, check_new_kind, name_in_use};
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
-use crate::application::usecases::{Repositories, conflict, invalid, period_lock};
+use crate::application::usecases::{Repositories, conflict, period_lock};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 
@@ -41,12 +40,7 @@ impl RegisterAccountUseCase {
         capped_money("opening_balance", request.opening_balance)?;
 
         let kind = request.kind.parse::<AccountKind>()?;
-        if kind == AccountKind::Card && CREDIT_CARDS_OFFERED {
-            return Err(invalid(
-                "kind",
-                "Cadastre o cartão em Contas e caixa, no botão Novo cartão.",
-            ));
-        }
+        check_new_kind(kind)?;
         let account = Account::new(
             actor.company_id(),
             &request.name,
@@ -136,53 +130,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac_15_registers_a_card_without_bank_details_and_refuses_them() {
+    async fn a_card_is_registered_as_a_card_and_not_as_an_account() {
         let kit = Kit::new();
-        let usecase = RegisterAccountUseCase::new(kit.repositories.clone());
 
-        let view = usecase
-            .handle(
-                &kit.member(&["account:create"]),
-                RegisterAccountRequest {
-                    opening_balance: -80_000,
-                    ..request("Cartão Visa", "card", None)
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(view.account.kind(), AccountKind::Card);
-        assert!(view.account.bank().is_none());
-        assert_eq!(view.balance, -80_000);
-
-        match usecase
-            .handle(&kit.owner(), request("Cartão Elo", "card", Some(bank())))
+        match RegisterAccountUseCase::new(kit.repositories.clone())
+            .handle(&kit.owner(), request("Cartão Visa", "card", None))
             .await
         {
             Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
-                assert_eq!(field, "bank");
-                assert_eq!(message, "Cartão não tem banco, agência e número.");
+                assert_eq!(field, "kind");
+                assert_eq!(
+                    message,
+                    "Cadastre o cartão em Contas e caixa, no botão Novo cartão."
+                );
             }
-            Err(other) => panic!("expected invalid bank, got {other:?}"),
-            Ok(_) => panic!("expected invalid bank"),
+            Err(other) => panic!("expected invalid kind, got {other:?}"),
+            Ok(_) => panic!("expected invalid kind"),
         }
-        assert_eq!(kit.store.state().accounts.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_card_name_is_unique_among_the_live_accounts_of_the_company() {
-        let kit = Kit::new();
-        kit.account("Cartão Visa", 0);
-
-        assert!(matches!(
-            RegisterAccountUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), request("Cartão Visa", "card", None))
-                .await,
-            Err(UseCaseError::Conflict {
-                code: "account_name_in_use",
-                ..
-            })
-        ));
+        assert!(kit.store.state().accounts.is_empty());
     }
 
     #[tokio::test]

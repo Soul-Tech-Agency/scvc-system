@@ -145,7 +145,6 @@ async fn a_credit_card_sent_again_opens_its_debt_once(pool: PgPool) {
     let key = Uuid::now_v7();
     let register = async |actor: &Actor| {
         RegisterCardUseCase::new(repositories(&pool))
-            .offering_credit()
             .handle(
                 actor,
                 RegisterCardRequest {

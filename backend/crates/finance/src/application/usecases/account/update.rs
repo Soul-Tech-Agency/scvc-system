@@ -5,8 +5,8 @@ use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, check_without_card, has_card,
-    name_in_use,
+    BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, check_new_kind, check_without_card,
+    has_card, name_in_use,
 };
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -77,6 +77,9 @@ impl UpdateAccountUseCase {
             Some(kind) => kind.parse::<AccountKind>()?,
             None => account.kind(),
         };
+        if kind != account.kind() {
+            check_new_kind(kind)?;
+        }
         let bank = match &request.bank {
             Some(bank) => bank.as_ref().map(BankInput::details).transpose()?,
             None => account.bank().cloned(),
@@ -273,6 +276,36 @@ mod tests {
             94_500_000
         );
         assert_eq!(action.after.as_ref().unwrap()["opening_balance"], 39_500);
+    }
+
+    #[tokio::test]
+    async fn no_account_becomes_a_card_and_one_that_is_keeps_being_edited() {
+        let kit = Kit::new();
+        let usecase = UpdateAccountUseCase::new(kit.repositories.clone());
+        let as_card = |id| UpdateAccountRequest {
+            name: Some("Cartão da loja".to_string()),
+            kind: Some("card".to_string()),
+            ..request(id)
+        };
+        let cash = kit.account("Caixa", 0);
+        let card = kit.card_account("Cartão Visa", 0);
+
+        let refused = usecase.handle(&kit.owner(), as_card(cash.id())).await;
+        assert!(matches!(
+            refused.err(),
+            Some(UseCaseError::Domain(DomainError::Invalid {
+                field: "kind",
+                ..
+            }))
+        ));
+        assert!(kit.store.actions().is_empty());
+
+        let edited = usecase
+            .handle(&kit.owner(), as_card(card.id()))
+            .await
+            .unwrap();
+        assert_eq!(edited.data.account.name(), "Cartão da loja");
+        assert_eq!(edited.data.account.kind(), AccountKind::Card);
     }
 
     #[tokio::test]

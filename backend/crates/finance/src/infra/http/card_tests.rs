@@ -168,8 +168,13 @@ async fn a_card_body_with_another_kind_field_or_account_is_refused(pool: PgPool)
         body
     };
 
+    let (status, body) = api
+        .owner(Method::POST, "/cards", Some(with("kind", json!("credit"))))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "credit");
     for (field, value) in [
-        ("kind", json!("credit")),
+        ("kind", json!("other")),
         ("last_digits", json!("42")),
         ("name", json!(" ")),
         ("brand", json!("Bandeira 2")),
@@ -248,7 +253,7 @@ async fn a_full_card_number_is_refused_in_every_name_and_reaches_no_record(pool:
             Method::POST,
             "/accounts".to_string(),
             "name",
-            json!({ "name": NUMBER, "kind": "card", "opening_balance": 0, "opening_on": "2026-01-01" }),
+            json!({ "name": NUMBER, "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
         ),
     ] {
         let (status, answer) = api.owner(method.clone(), &uri, Some(body)).await;
@@ -476,12 +481,7 @@ async fn a_payment_is_refused_with_a_card_of_another_account_or_a_removed_one(po
     let removed = api.debit_card("Cartão antigo", &bank).await;
     api.owner(Method::DELETE, &at("cards", &removed), None)
         .await;
-    let credit_account = api
-        .created(
-            "/accounts",
-            json!({ "name": "Crédito", "kind": "card", "opening_balance": 0, "opening_on": "2026-01-01" }),
-        )
-        .await;
+    let credit_account = api.old_card("Crédito", 0).await;
     let title = api.payable().await;
 
     let of_another_account = api

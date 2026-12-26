@@ -33,7 +33,6 @@ impl Api {
         assert_eq!(status, StatusCode::CREATED, "{bank}");
         let bank = bank["data"].clone();
         let card = RegisterCardUseCase::new(repositories(&self.pool))
-            .offering_credit()
             .handle(
                 &self.actor(self.farm, Who::Owner),
                 RegisterCardRequest {
@@ -1155,7 +1154,7 @@ async fn a_credit_card_not_offered_yet_only_lets_the_undoing_through(pool: PgPoo
     assert_eq!(status, StatusCode::CREATED, "{refund}");
     let title = api.payable(9_000).await;
     let before = api.rows().await;
-    api.sharing = sharing_router(pool.clone(), api.owners.clone());
+    api.sharing = sharing_router_without_credit(pool.clone(), api.owners.clone());
 
     let (status, body) = api
         .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))

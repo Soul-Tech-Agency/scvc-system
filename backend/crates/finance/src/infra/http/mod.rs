@@ -81,7 +81,7 @@ pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
 pub use sharing::sharing_router;
 #[cfg(test)]
-use sharing::sharing_router_offering_credit;
+use sharing::sharing_router_without_credit;
 pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
 
@@ -118,7 +118,7 @@ pub fn router(
         )),
     };
 
-    let routes = Router::new()
+    Router::new()
         .route("/accounts", post(account::register).get(account::list))
         .route(
             "/accounts/{id}",
@@ -386,13 +386,8 @@ pub fn router(
         .route(
             "/quality-standards/{product_id}",
             get(quality_standard::get).patch(quality_standard::update),
-        );
-    #[cfg(test)]
-    let routes = routes.route(
-        "/offered/titles/{id}/paid-by-other",
-        post(paid_by_other::register_offered),
-    );
-    routes.with_state(Arc::new(finance))
+        )
+        .with_state(Arc::new(finance))
 }
 
 /// The service contracts' routes (ADR 0034 D2, D8). `app` mounts this router behind its

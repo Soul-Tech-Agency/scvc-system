@@ -47,13 +47,13 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
     })
 }
 
-/// The same routes as they answer once credit cards are offered.
+/// The same routes as they answer while credit cards are not offered.
 #[cfg(test)]
-pub fn sharing_router_offering_credit(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
+pub fn sharing_router_without_credit(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
     routes(Sharing {
         repositories: repositories(&pool),
         owners,
-        credit_offered: true,
+        credit_offered: false,
     })
 }
 

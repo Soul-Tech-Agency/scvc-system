@@ -77,7 +77,7 @@ impl RegisterCreditBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterCardBody {
-    /// `debit`
+    /// `debit` or `credit`
     #[schema(example = "debit")]
     kind: String,
     #[schema(example = "Cartão Exemplo")]
@@ -266,7 +266,7 @@ pub struct CardListQuery {
     path = "/cards",
     operation_id = "finance_card_register",
     tag = "finance",
-    description = "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
+    description = "Registers a card of the company (ADR 0053). A debit card has no balance: what it pays leaves its bank account. A credit card opens an account of its own, which owes `credit.opening`, and its bills. Never send the full number, the CVV or the expiry date.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing")),
     request_body = RegisterCardBody,
@@ -278,7 +278,7 @@ pub struct CardListQuery {
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The bank account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card; the `Idempotency-Key` already saved a record with another body, or the card changed since and the caller lacks `account:read` (`idempotency_key_reused`); the card was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): a kind other than `debit` or `credit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, `credit` with a debit card or missing with a credit card, or invalid days, limit or starting debt; the `Idempotency-Key` already saved a record with another body, or the card changed since and the caller lacks `account:read` (`idempotency_key_reused`); the card was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

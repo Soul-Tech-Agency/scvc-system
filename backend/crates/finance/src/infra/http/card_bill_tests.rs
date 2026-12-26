@@ -61,7 +61,6 @@ impl Api {
         card: NewCard<'_>,
     ) -> Result<String, shared_kernel::UseCaseError> {
         RegisterCardUseCase::new(repositories(&self.pool))
-            .offering_credit()
             .handle(
                 &self.as_owner(),
                 RegisterCardRequest {
@@ -182,7 +181,7 @@ fn due(bills: &[(&str, i64)]) -> Vec<(String, i64, i64)> {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_credit_card_is_not_offered_by_the_route(pool: PgPool) {
+async fn a_credit_card_is_registered_by_the_route(pool: PgPool) {
     let api = api(&pool).await;
     let bank = api.paying_bank().await;
 
@@ -201,11 +200,10 @@ async fn a_credit_card_is_not_offered_by_the_route(pool: PgPool) {
         )
         .await;
 
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["code"], "invalid");
-    assert_eq!(body["error"]["field"], "kind");
-    assert_eq!(api.count("cards").await, 0);
-    assert_eq!(api.count("credit_cards").await, 0);
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["kind"], "credit");
+    assert_eq!(body["data"]["credit"]["owed"], 100);
+    assert_eq!(api.count("credit_cards").await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1108,14 +1106,7 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
         },
     )
     .await;
-    api.created(
-        "/accounts",
-        json!({
-            "name": "Cartão antigo", "kind": "card", "opening_balance": -20_000,
-            "opening_on": "2026-01-01"
-        }),
-    )
-    .await;
+    api.old_card("Cartão antigo", -20_000).await;
     api.bought(&owing, 120_000, "2026-01-20", 1).await;
 
     let accounts = api.ok(Method::GET, "/accounts?per_page=1", None).await;
