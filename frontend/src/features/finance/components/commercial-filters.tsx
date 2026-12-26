@@ -29,6 +29,7 @@ import {
   useMissingPartner,
   useMissingProduct,
 } from "../lib/missing-records";
+import { openPeriodControl } from "../lib/open-period";
 
 export const DEFAULT_COMMERCIAL_PERIOD = "30d";
 
@@ -160,11 +161,7 @@ function openPeriodIn(
   container: RefObject<HTMLDivElement | null>,
   area: RefObject<HTMLDivElement | null>,
 ): void {
-  const button =
-    container.current?.querySelector("button") ??
-    area.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
-  button?.focus();
-  button?.click();
+  openPeriodControl(container.current, area.current);
 }
 
 function partnerPatch(key: PartnerKey, value: string | null) {

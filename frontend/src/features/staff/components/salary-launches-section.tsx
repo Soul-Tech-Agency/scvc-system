@@ -69,7 +69,7 @@ function MonthPaymentsLink({ partnerId, launch, phone }: { partnerId: string; la
   const href = paymentsOfMonthHref(partnerId, launch.reference_month);
   if (phone) {
     return (
-      <Button asChild variant="outline" className="h-11 w-full">
+      <Button asChild variant="outline" className="w-full">
         <Link href={href} aria-label={`Ver pagamentos de ${label}`}>
           Ver pagamentos do mês
         </Link>
@@ -222,7 +222,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                     <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} phone />
                   ) : null
                 ) : canSeeTitles && launch.title_id ? (
-                  <Button asChild variant="outline" className="h-11 w-full">
+                  <Button asChild variant="outline" className="w-full">
                     <Link
                       href={`/financeiro/contas-a-pagar/${launch.title_id}`}
                       aria-label={`Ver a conta do salário ${monthText(launch.reference_month)}`}

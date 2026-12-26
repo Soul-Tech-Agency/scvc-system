@@ -192,7 +192,7 @@ function PunchForm({
             <Button
               type="button"
               variant="outline"
-              className="text-foreground max-md:h-11"
+              className="text-foreground"
               onClick={() => {
                 renewKey();
                 answerLost.current = false;

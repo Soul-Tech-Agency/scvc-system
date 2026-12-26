@@ -74,7 +74,7 @@ export function QuoteSheet({
         {actions.length > 0 ? (
           <SheetFooter>
             {actions.map((action) => (
-              <Button key={action.label} type="button" variant={action.variant ?? "outline"} className="h-11" onClick={() => leave(action.onSelect)}>
+              <Button key={action.label} type="button" variant={action.variant ?? "outline"} onClick={() => leave(action.onSelect)}>
                 {action.label}
               </Button>
             ))}

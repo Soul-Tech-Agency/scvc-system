@@ -409,7 +409,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         <Button
           type="button"
           variant="outline"
-          className="h-11 w-full md:hidden"
+          className="w-full md:hidden"
           disabled={blockers.length > 0}
           onClick={submitAnother}
         >
