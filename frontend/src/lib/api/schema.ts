@@ -4475,6 +4475,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/printable-forms/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["printable_forms_image_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/printable-forms/issued": {
         parameters: {
             query?: never;
@@ -11667,6 +11683,11 @@ export interface components {
             /** @example out_of_range */
             reason: string;
         };
+        /**
+         * @description `logo` is offered only in the header, `image` only in the text
+         * @enum {string}
+         */
+        ImagePurposeData: "logo" | "image";
         ImportBody: {
             data: Record<string, never>;
         };
@@ -18733,6 +18754,36 @@ export interface components {
             required_permissions: string[];
             status: components["schemas"]["StatusData"];
         };
+        TemplateImageBody: {
+            data: components["schemas"]["TemplateImageData"];
+        };
+        TemplateImageData: {
+            /**
+             * Format: int32
+             * @example 900
+             */
+            height_px: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `image/png` when the image has transparency, else `image/jpeg`
+             * @example image/jpeg
+             */
+            media_type: string;
+            /** @example Fachada */
+            name: string;
+            purpose: components["schemas"]["ImagePurposeData"];
+            /** @example 312000 */
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            /**
+             * Format: int32
+             * @description The size of the file kept, already reduced
+             * @example 1600
+             */
+            width_px: number;
+        };
         TemplateListBody: {
             data: components["schemas"]["TemplateSummaryData"][];
             meta: components["schemas"]["PageMeta"];
@@ -20537,6 +20588,19 @@ export interface components {
             /** @example 1.50 */
             rate?: string | null;
             withheld_by_default?: boolean | null;
+        };
+        UploadImageForm: {
+            /**
+             * Format: binary
+             * @description A PNG or a JPEG up to 4096 × 4096 pixels, and up to 5 MB, or 1 MB for a logo
+             */
+            file: string;
+            /**
+             * @description The image's name in the library, up to 60 characters
+             * @example Fachada
+             */
+            name: string;
+            purpose: components["schemas"]["ImagePurposeData"];
         };
         UploadOpenInput: {
             purpose: components["schemas"]["UploadPurpose"];
@@ -53879,6 +53943,107 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    printable_forms_image_upload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description An image or a logo for the templates' library. Send `name` and `purpose` before `file`. The file is decoded and written again: reduced to 1600 px on its longest side (600 px for a logo) and without its hidden data. The original is not kept. */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadImageForm"];
+            };
+        };
+        responses: {
+            /** @description The company already has this same image with this name and purpose; nothing was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateImageBody"];
+                };
+            };
+            /** @description Stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateImageBody"];
+                };
+            };
+            /** @description A malformed form, or one without `file` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `name`, on `purpose`, or on `file`: not a PNG or a JPEG, unreadable, above the size or the pixels, still above 1 MB after it is reduced, or the company already has 200 images */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 20 images sent in an hour (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
         };
     };
     printable_forms_issued_form_list: {
