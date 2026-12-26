@@ -1635,3 +1635,12 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Phone:** eleven lists gained the removable chips of the filters that were only in the sheet (Saldos, Movimentos, Tickets, Observações, Aplicações, Colheitas, Dívidas de grão, Solicitações de compra, the codes of participants and of products, Rubricas).
 - **"Solicitado por" is not remembered,** because its value is the person's name and only ids and options may be stored.
 - Rules in `frontend/docs/design/system/patterns-filters.md`, "Remembered filters".
+
+## 2026-12-26: next version, scale app releases, and three rules (user)
+
+- **Version 6d55fcb8e approved for the production branch,** `build/first-round`, where its three checks run: Backend, Frontend and Tests nightly. The Deploy is the user's.
+- **Scale app releases** need the owner's approval and run only from `scale-app-v*` tags.
+- **Installers of the scale app:** the public repository `Soul-Tech-Agency/scvc-balanca-releases` was created only for them. The move to it is not done.
+- **Files of a quote:** who registered a quote may attach files to that quote.
+- **Removed account:** a payment or a transaction of a removed account is undone only after the account is restored.
+- **"Não cobrar" and its undo** respect a closed month: the month is reopened first.
