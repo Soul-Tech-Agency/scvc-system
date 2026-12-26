@@ -58,6 +58,7 @@ test.describe("a computer and a phone", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Tickets que precisam de você" })).toBeVisible();
     await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "48213" })).toHaveCSS("break-inside", "avoid");
   });
 
   test("prints the value chosen in a form", async ({ page }) => {

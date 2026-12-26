@@ -332,6 +332,10 @@ body:has(main [data-bottom-actions]:not(.fixed)) {
   :root {
     color-scheme: light;
   }
+
+  tr {
+    break-inside: avoid;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
