@@ -4,10 +4,12 @@ use utoipa::OpenApi;
 
 use super::*;
 use crate::application::usecases::template::{WrittenDraft, testing};
+use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 use crate::infra::http::ApiDoc;
 use crate::infra::http::dto::WrittenTemplateBody;
 
-const OPEN: [&str; 11] = [
+const OPEN: [&str; 12] = [
+    "printable_forms_assistant_template_texts",
     "printable_forms_document_catalog",
     "printable_forms_image_list",
     "printable_forms_limits",
@@ -60,9 +62,14 @@ async fn an_assistant_reaches_only_the_operations_of_the_draft(pool: PgPool) {
                 continue;
             };
             operations += 1;
+            let query = match operation {
+                "printable_forms_assistant_template_texts" => format!("?ids={id}"),
+                _ => String::new(),
+            };
             let uri = path
                 .replace("{id}", &id.to_string())
-                .replace("{number}", "1");
+                .replace("{number}", "1")
+                + &query;
             let method = Method::from_bytes(method.to_uppercase().as_bytes()).unwrap();
             let reply = api
                 .call(As::Assistant, method, &uri, body_of(operation))
@@ -261,4 +268,119 @@ async fn the_link_and_the_images_give_the_assistant_no_more_than_it_needs(pool: 
     );
     let foreign = api.call(As::OtherOwner, Method::GET, &uri, None).await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+}
+
+const TEXTS: &str = "/printable-forms/assistant/template-texts";
+
+#[sqlx::test(migrations = false)]
+async fn the_texts_of_a_template_hold_everything_it_says(pool: PgPool) {
+    let api = api(pool).await;
+    let photo = images::sent_image(&api, As::Owner, "Foto da portaria", "image").await;
+    let logo = images::sent_image(&api, As::Owner, "Marca da safra", "logo").await;
+    let text = |text: &str| json!({ "type": "text", "text": text });
+    let bold = |text: &str| json!({ "type": "text", "text": text, "marks": ["bold"] });
+    let id = api.create("Contrato de safra").await;
+    let uri = format!("/printable-forms/templates/{id}");
+    let published = text_document(vec![paragraph("Só na versão publicada")]);
+    let saved = api.save(id, published, 1).await;
+    let body = json!({ "row_version": saved.data()["draft"]["row_version"] });
+    let done = api
+        .call(
+            As::Owner,
+            Method::POST,
+            &format!("{uri}/publish"),
+            Some(body),
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::OK, "{:?}", done.body);
+    let started = api
+        .call(As::Owner, Method::POST, &format!("{uri}/draft"), None)
+        .await;
+    let row_version = started.data()["draft"]["row_version"].as_i64().unwrap();
+    let designed = document_definition_json(&DocumentDefinition::empty().into_designed());
+    let draft = json!({
+        "format": 2, "kind": "document", "data_source": "none", "partner_role": null,
+        "free_fields": [
+            { "id": "f_abcdefgh", "label": "Prazo combinado", "type": "short_text",
+              "max_chars": 60, "required": true }
+        ],
+        "header": { "logo": { "source": "template", "logo_id": logo },
+                    "title": "Título do alto", "subtitle": "Linha de baixo" },
+        "footer": { "company": [], "text": "Texto do pé" },
+        "style": designed["style"],
+        "body": [
+            { "type": "paragraph", "align": "left",
+              "content": [text("Entregue a Mari"), bold("ana"), text(" Prado")] },
+            { "type": "list", "style": "bullet", "align": "left",
+              "items": [{ "content": [text("Item "), bold("um")] }] },
+            { "type": "image", "image_id": photo, "width_mm": 40, "align": "center" },
+        ],
+        "signatures": null
+    });
+    let saved = api.save(id, draft, row_version).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    let answer = api
+        .call(
+            As::Assistant,
+            Method::GET,
+            &format!("{TEXTS}?ids={id}"),
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.body);
+    assert_eq!(
+        answer.body,
+        json!({ "data": [{ "id": id, "texts": [
+            "Contrato de safra", "Entregue a Mariana Prado", "Foto da portaria", "Item um",
+            "Linha de baixo", "Marca da safra", "Prazo combinado", "Só na versão publicada",
+            "Texto do pé", "Título do alto",
+        ] }] })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_template_that_cannot_be_read_whole_has_no_texts(pool: PgPool) {
+    let api = api(pool).await;
+    let readable = api.create("Legível").await;
+    let newer = api.create("De outra versão").await;
+    sqlx::query(
+        "UPDATE printable_forms.template_versions
+         SET definition = jsonb_set(definition, '{format}', '99') WHERE template_id = $1",
+    )
+    .bind(newer)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let foreign = api
+        .call(
+            As::OtherOwner,
+            Method::POST,
+            "/printable-forms/templates",
+            Some(json!({ "name": "Alheio", "kind": "document" })),
+        )
+        .await;
+    let foreign = foreign.data()["id"].as_str().unwrap().to_string();
+    let uri = format!("{TEXTS}?ids={newer},{foreign},{readable}");
+    let answer = api.call(As::Assistant, Method::GET, &uri, None).await;
+    assert_eq!(
+        answer.body,
+        json!({ "data": [{ "id": readable, "texts": ["Legível"] }] })
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_texts_exist_only_for_an_assistant_and_a_list_of_ids(pool: PgPool) {
+    let api = api(pool).await;
+    let id = api.create("Contrato").await;
+    let uri = format!("{TEXTS}?ids={id}");
+    for who in [As::Owner, As::Manager, As::Nobody, As::Key] {
+        let refused = api.call(who, Method::GET, &uri, None).await;
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+    }
+    for bad in ["?ids=", "?ids=abc", &format!("?ids={id},abc")] {
+        let uri = format!("{TEXTS}{bad}");
+        let refused = api.call(As::Assistant, Method::GET, &uri, None).await;
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.code(), "invalid");
+    }
 }

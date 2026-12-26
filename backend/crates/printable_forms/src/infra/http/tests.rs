@@ -17,7 +17,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::dto::TemplateData;
-use super::router;
+use super::{assistant_router, router};
 use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::usecases::template::TemplateDetails;
@@ -110,7 +110,8 @@ async fn api(pool: PgPool) -> Api {
             typesetter.clone(),
             true,
             Some(APP_URL.to_string()),
-        ),
+        )
+        .merge(assistant_router(pool.clone(), true)),
         pool,
         typesetter,
         company: Uuid::from_u128(0xC0),

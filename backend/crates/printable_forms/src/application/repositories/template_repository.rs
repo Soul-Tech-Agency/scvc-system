@@ -44,6 +44,15 @@ pub struct TemplateSummary {
     pub issued_count: i64,
 }
 
+/// What a document template says, in its draft and in its newest published version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateTexts {
+    pub id: Uuid,
+    pub name: String,
+    pub definitions: Vec<DocumentDefinition>,
+    pub image_names: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
     pub number: i32,
@@ -123,6 +132,13 @@ pub trait TemplateRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Vec<DocumentDefinition>, RepositoryError>;
+
+    /// The document templates of `ids`, without the ones that can't be read whole.
+    async fn texts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateTexts>, RepositoryError>;
 
     async fn active_name_holder(
         &self,

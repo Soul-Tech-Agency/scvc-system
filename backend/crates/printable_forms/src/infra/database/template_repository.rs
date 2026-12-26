@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, HashMap};
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -14,7 +16,7 @@ use crate::application::definition::json::{
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, NEWER_FORMAT, Publication, PublishedTemplate,
     Reactivation, ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
-    Written,
+    TemplateTexts, Written,
 };
 use crate::enterprise::entities::template::{
     DraftIdentity, Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion,
@@ -468,6 +470,76 @@ impl TemplateRepository for PgTemplateRepository {
             .iter()
             .map(|value| definition(value, self.designed_format))
             .collect()
+    }
+
+    async fn texts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateTexts>, RepositoryError> {
+        let rows: Vec<(Uuid, String, Value)> = sqlx::query_as(
+            "SELECT t.id, t.name, v.definition
+             FROM printable_forms.templates t
+             JOIN printable_forms.template_versions v
+               ON v.company_id = t.company_id AND v.template_id = t.id
+             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.kind = 'document'
+               AND (v.status = 'draft' OR v.number = (
+                 SELECT max(p.number) FROM printable_forms.template_versions p
+                 WHERE p.company_id = t.company_id AND p.template_id = t.id
+                   AND p.status = 'published'))",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut found: BTreeMap<Uuid, Option<TemplateTexts>> = BTreeMap::new();
+        for (id, name, value) in rows {
+            let read = definition(&value, self.designed_format).ok();
+            let template = found.entry(id).or_insert_with(|| {
+                Some(TemplateTexts {
+                    id,
+                    name,
+                    definitions: Vec::new(),
+                    image_names: Vec::new(),
+                })
+            });
+            match (template.as_mut(), read) {
+                (Some(template), Some(read)) => template.definitions.push(read),
+                _ => *template = None,
+            }
+        }
+        let used: Vec<Uuid> = found
+            .values()
+            .flatten()
+            .flat_map(|template| &template.definitions)
+            .flat_map(|definition| definition.image_ids())
+            .map(|(_, id, _)| id)
+            .collect();
+        let names: HashMap<Uuid, Option<String>> = sqlx::query_as(
+            "SELECT id, name FROM printable_forms.logos WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(&used)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect();
+        Ok(found
+            .into_values()
+            .flatten()
+            .filter_map(|template| {
+                let image_names = template
+                    .definitions
+                    .iter()
+                    .flat_map(|definition| definition.image_ids())
+                    .map(|(_, id, _)| names.get(&id).cloned().flatten())
+                    .collect::<Option<Vec<_>>>()?;
+                Some(TemplateTexts {
+                    image_names,
+                    ..template
+                })
+            })
+            .collect())
     }
 
     async fn active_name_holder(

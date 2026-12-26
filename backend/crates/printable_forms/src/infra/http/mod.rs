@@ -60,6 +60,7 @@ use crate::application::usecases::template::reactivate::ReactivateTemplateUseCas
 use crate::application::usecases::template::rename::RenameTemplateUseCase;
 use crate::application::usecases::template::save_draft::SaveTemplateDraftUseCase;
 use crate::application::usecases::template::start_draft::StartTemplateDraftUseCase;
+use crate::application::usecases::template::texts::GetTemplateTextsUseCase;
 use crate::application::usecases::template::version::GetTemplateVersionUseCase;
 use crate::infra::clock::SystemClock;
 use crate::infra::database::image_repository::PgImageRepository;
@@ -307,6 +308,17 @@ pub fn router(
         .with_state(Arc::new(usecases))
 }
 
+/// What only the MCP server reads, mounted when the assistant is on.
+pub fn assistant_router(pool: PgPool, designed_format: bool) -> Router {
+    let templates = Arc::new(PgTemplateRepository::new(pool, designed_format));
+    Router::new()
+        .route(
+            "/printable-forms/assistant/template-texts",
+            get(templates::texts),
+        )
+        .with_state(Arc::new(GetTemplateTextsUseCase::new(templates)))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -322,6 +334,7 @@ pub fn router(
         templates::edit_draft,
         templates::preview_draft_edit,
         templates::image_link,
+        templates::texts,
         templates::discard_draft,
         templates::publish,
         templates::archive,
@@ -372,6 +385,8 @@ pub fn router(
         dto::DraftReceiptBody,
         dto::ImageLinkData,
         dto::ImageLinkBody,
+        dto::TemplateTextsData,
+        dto::TemplateTextsBody,
         dto::VersionResponseBody,
         dto::DocumentBuilderPreviewData,
         dto::DocumentBuilderPreviewBody,

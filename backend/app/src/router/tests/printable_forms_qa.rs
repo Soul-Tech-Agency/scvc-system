@@ -510,6 +510,8 @@ async fn a_member_with_manage_builds_and_publishes_but_cannot_issue_or_read_issu
     assert_eq!(issue, StatusCode::FORBIDDEN);
 }
 
+const TEXTS: &str = "/printable-forms/assistant/template-texts";
+
 fn spec_operations() -> Vec<(String, String)> {
     let spec = serde_json::to_value(openapi::spec()).unwrap();
     let mut operations = Vec::new();
@@ -518,9 +520,12 @@ fn spec_operations() -> Vec<(String, String)> {
             continue;
         }
         for method in item.as_object().unwrap().keys() {
-            let concrete = path
+            let mut concrete = path
                 .replace("{number}", "1")
                 .replace("{id}", &Uuid::now_v7().to_string());
+            if path == TEXTS {
+                concrete = format!("{TEXTS}?ids={}", Uuid::now_v7());
+            }
             operations.push((method.to_uppercase(), concrete));
         }
     }
@@ -559,52 +564,82 @@ fn writable_body(method: &str, path: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn the_assistant_is_refused_on_every_printable_forms_route_in_every_scope(pool: PgPool) {
+async fn the_full_assistant_reaches_only_the_texts_of_the_printable_forms(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
-    let operations = spec_operations();
-    assert_eq!(operations.len(), 30);
 
-    let mut mismatches = Vec::new();
-    for (method, path) in &operations {
-        let (status, answer) = if method == "GET" {
-            mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await
-        } else {
-            mcp_send(
-                &api.router,
-                method,
-                path,
-                &access,
-                None,
-                &writable_body(method, path),
-            )
-            .await
-        };
-        if status != StatusCode::FORBIDDEN || answer["error"]["code"] != "forbidden" {
-            mismatches.push(format!("{method} {path}: {status} {answer}"));
+    let mut reached = Vec::new();
+    for (method, path) in spec_operations() {
+        if assistant_status(&api, &access, &method, &path).await != StatusCode::FORBIDDEN {
+            reached.push(path);
         }
     }
 
-    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    assert_eq!(reached.len(), 1, "{reached:?}");
+    assert!(reached[0].starts_with(TEXTS), "{reached:?}");
     assert_eq!(count(&api.pool, "printable_forms.templates").await, 0);
     assert_eq!(count(&api.pool, "auth.assistant_confirmations").await, 0);
 }
 
-#[sqlx::test]
-async fn the_read_scope_assistant_is_refused_on_every_printable_forms_read(pool: PgPool) {
-    let Connected { api, access, .. } = connect_assistant_with(pool, "read").await;
-
-    let mut mismatches = Vec::new();
-    for (method, path) in spec_operations()
-        .iter()
-        .filter(|(method, _)| method == "GET")
-    {
-        let (status, answer) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
-        if status != StatusCode::FORBIDDEN {
-            mismatches.push(format!("{method} {path}: {status} {answer}"));
-        }
+async fn assistant_status(api: &Running, access: &str, method: &str, path: &str) -> StatusCode {
+    if method == "GET" {
+        mcp_get(&api.router, path, access, Some(MCP_SECRET)).await.0
+    } else {
+        let body = writable_body(method, path);
+        mcp_send(&api.router, method, path, access, None, &body)
+            .await
+            .0
     }
+}
 
-    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+async fn refused_everywhere(pool: PgPool, scope: &str) {
+    let Connected { api, access, .. } = connect_assistant_with(pool, scope).await;
+    let operations = spec_operations();
+    assert_eq!(operations.len(), 31);
+    for (method, path) in operations {
+        assert_eq!(
+            assistant_status(&api, &access, &method, &path).await,
+            StatusCode::FORBIDDEN,
+            "{scope} {method} {path}"
+        );
+    }
+    assert_eq!(count(&api.pool, "printable_forms.templates").await, 0);
+}
+
+#[sqlx::test]
+async fn the_reading_connection_is_refused_on_every_printable_forms_route(pool: PgPool) {
+    refused_everywhere(pool, "read").await;
+}
+
+#[sqlx::test]
+async fn the_partners_and_titles_connection_is_refused_on_every_printable_forms_route(
+    pool: PgPool,
+) {
+    refused_everywhere(pool, "partners_titles").await;
+}
+
+#[sqlx::test]
+async fn the_texts_of_the_templates_do_not_exist_for_a_person_or_with_the_assistant_off(
+    pool: PgPool,
+) {
+    let path = format!("{TEXTS}?ids={}", Uuid::now_v7());
+    let Connected {
+        api,
+        access,
+        session,
+        company,
+    } = connect_assistant_with(pool.clone(), "full").await;
+    let (status, _, _) = api
+        .call("GET", &path, Some(&session), Some(&company), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = mcp_get(&api.router, &path, &access, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let off = Running::start(pool).await;
+    let (status, _, _) = off
+        .call("GET", &path, Some(&session), Some(&company), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[test]

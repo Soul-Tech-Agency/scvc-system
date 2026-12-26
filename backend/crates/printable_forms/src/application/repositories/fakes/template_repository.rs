@@ -13,7 +13,8 @@ use uuid::Uuid;
 use crate::application::definition::json::document_definition_json;
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
-    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary, Written,
+    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
+    TemplateTexts, Written,
 };
 use crate::enterprise::entities::template::{
     DraftIdentity, Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
@@ -21,6 +22,7 @@ use crate::enterprise::entities::template::{
 use crate::enterprise::services::document_validation::{LibraryImage, refused_images};
 use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
+use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 #[derive(Debug, Clone)]
 struct Stored {
@@ -280,6 +282,29 @@ impl TemplateRepository for FakeTemplateRepository {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    async fn texts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateTexts>, RepositoryError> {
+        Ok(ids
+            .iter()
+            .filter_map(|id| self.state(*id))
+            .filter(|state| state.template.company_id() == company_id)
+            .filter(|state| state.template.kind() == TemplateKind::Document)
+            .map(|state| TemplateTexts {
+                id: state.template.id(),
+                name: state.template.name().as_str().to_string(),
+                definitions: [state.draft, state.published]
+                    .into_iter()
+                    .flatten()
+                    .map(|version| version.definition)
+                    .collect(),
+                image_names: Vec::new(),
+            })
+            .collect())
     }
 
     async fn active_name_holder(

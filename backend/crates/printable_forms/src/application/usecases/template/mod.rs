@@ -18,6 +18,7 @@ pub mod save_draft;
 pub mod start_draft;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod texts;
 pub mod version;
 
 use serde_json::{Value, json};

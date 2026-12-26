@@ -616,6 +616,13 @@ fn api_routes(
                     .route(ASSISTANT_COMPANIES_PATH, get(assistant_companies))
                     .with_state(pool.clone()),
             )
+            .merge(company_kind::serving(
+                printable_forms::assistant_router(
+                    pool.clone(),
+                    config.environment == Environment::Development,
+                ),
+                printable_forms::COMPANY_KINDS,
+            ))
             .merge(auth::assistant_router(
                 pool.clone(),
                 settings.clone(),

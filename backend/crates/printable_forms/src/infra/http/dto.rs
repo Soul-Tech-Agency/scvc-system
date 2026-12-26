@@ -11,6 +11,7 @@ use crate::application::repositories::template_repository::StatusFilter;
 use crate::application::usecases::template::edit_draft::PreviewDraftEditResponse;
 use crate::application::usecases::template::list::ListedTemplate;
 use crate::application::usecases::template::preview::DocumentBuilderPreview;
+use crate::application::usecases::template::texts::GetTemplateTextsResponse;
 use crate::application::usecases::template::{TemplateDetails, WrittenDraft, by_assistant};
 use crate::enterprise::entities::template::{DraftIdentity, TemplateVersion};
 use crate::enterprise::value_objects::document_catalog::DocumentCatalog;
@@ -473,6 +474,41 @@ impl ImageLinkBody {
     pub fn new(url: Option<String>) -> Self {
         Self {
             data: ImageLinkData { url },
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TemplateTextsQuery {
+    /// From 1 to 100 templates, separated by commas
+    pub ids: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TemplateTextsData {
+    id: Uuid,
+    /// `null` when they didn't fit in this answer
+    #[schema(required = true)]
+    texts: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TemplateTextsBody {
+    pub data: Vec<TemplateTextsData>,
+}
+
+impl From<GetTemplateTextsResponse> for TemplateTextsBody {
+    fn from(response: GetTemplateTextsResponse) -> Self {
+        Self {
+            data: response
+                .data
+                .into_iter()
+                .map(|template| TemplateTextsData {
+                    id: template.id,
+                    texts: template.texts,
+                })
+                .collect(),
         }
     }
 }

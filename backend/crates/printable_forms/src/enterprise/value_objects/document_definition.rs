@@ -389,6 +389,43 @@ impl DocumentDefinition {
         nodes
     }
 
+    /// Every text of the document, each paragraph, item, cell and label joined across its runs.
+    pub fn joined_texts(&self) -> Vec<String> {
+        let mut texts = Vec::new();
+        for block in &self.body {
+            match block {
+                BodyBlock::Heading { content, .. } | BodyBlock::Paragraph { content, .. } => {
+                    texts.push(joined(content));
+                }
+                BodyBlock::List { items, .. } => {
+                    texts.extend(items.iter().map(|item| joined(item)));
+                }
+                BodyBlock::Table(table) => {
+                    texts.extend(table.rows.iter().flatten().map(|cell| joined(cell)));
+                }
+                BodyBlock::PageBreak | BodyBlock::Image(_) => {}
+            }
+        }
+        for line in self.signatures.iter().flatten() {
+            texts.extend([&line.label, &line.caption].map(|content| plain_joined(content)));
+        }
+        texts.extend(self.free_fields.iter().map(|field| field.label.clone()));
+        if let Some(design) = &self.design {
+            if let Some(header) = &design.header {
+                texts.push(header.title.clone());
+                texts.extend(header.subtitle.clone());
+            }
+            texts.extend(
+                design
+                    .footer
+                    .iter()
+                    .filter_map(|footer| footer.text.clone()),
+            );
+        }
+        texts.retain(|text| !text.trim().is_empty());
+        texts
+    }
+
     pub fn chips(&self) -> Vec<(String, Chip<'_>)> {
         let body = self
             .body_nodes()
@@ -513,6 +550,26 @@ impl DocumentDefinition {
     pub fn free_field(&self, id: &FreeFieldId) -> Option<&FreeField> {
         self.free_fields.iter().find(|field| &field.id == id)
     }
+}
+
+fn joined(content: &[Inline]) -> String {
+    content
+        .iter()
+        .map(|node| match node {
+            Inline::Text { text, .. } => text.as_str(),
+            Inline::Variable { .. } | Inline::FreeField { .. } | Inline::LineBreak => " ",
+        })
+        .collect()
+}
+
+fn plain_joined(content: &[PlainInline]) -> String {
+    content
+        .iter()
+        .map(|node| match node {
+            PlainInline::Text(text) => text.as_str(),
+            PlainInline::Variable(_) | PlainInline::FreeField(_) => " ",
+        })
+        .collect()
 }
 
 pub fn plain_text_chars(content: &[PlainInline]) -> usize {

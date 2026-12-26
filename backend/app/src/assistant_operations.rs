@@ -974,7 +974,7 @@ mod tests {
             }
             checked += 1;
         }
-        assert_eq!(checked, 30);
+        assert_eq!(checked, 31);
     }
 
     #[test]

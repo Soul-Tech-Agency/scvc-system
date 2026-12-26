@@ -740,8 +740,9 @@ async fn an_integration_key_gets_403_on_the_printable_forms_reads(pool: PgPool) 
 }
 
 #[test]
-fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistant() {
+fn every_printable_forms_route_is_in_the_openapi_spec_with_its_class_for_the_assistant() {
     let spec = serde_json::to_value(openapi::spec()).unwrap();
+    use crate::assistant_operations::Class;
     let operations = crate::assistant_operations::parse(crate::assistant_operations::FILE).unwrap();
 
     let mut count = 0;
@@ -752,16 +753,18 @@ fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistan
         for operation in item.as_object().unwrap().values() {
             let id = operation["operationId"].as_str().unwrap();
             count += 1;
-            assert!(
-                matches!(
-                    operations.get(id).map(|line| &line.class),
-                    Some(crate::assistant_operations::Class::Closed)
-                ),
+            let class = match id {
+                "printable_forms_assistant_template_texts" => Class::Internal,
+                _ => Class::Closed,
+            };
+            assert_eq!(
+                operations.get(id).map(|line| line.class),
+                Some(class),
                 "{id}"
             );
         }
     }
-    assert_eq!(count, 30);
+    assert_eq!(count, 31);
 }
 
 #[sqlx::test]

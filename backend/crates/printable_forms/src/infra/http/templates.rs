@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,8 +14,8 @@ use super::dto::{
     DocumentBuilderPreviewData, DocumentPreviewBody, DraftEditPreviewBody,
     DraftEditPreviewResponseBody, DraftReceiptBody, EditDraftBody, ImageLinkBody, LimitsBody,
     LimitsData, ListTemplatesQuery, PublishBody, RenameTemplateBody, SaveDraftBody, TemplateBody,
-    TemplateData, TemplateListBody, TemplateSummaryData, VersionData, VersionResponseBody,
-    WrittenTemplateBody,
+    TemplateData, TemplateListBody, TemplateSummaryData, TemplateTextsBody, TemplateTextsQuery,
+    VersionData, VersionResponseBody, WrittenTemplateBody,
 };
 use crate::application::usecases::template::archive::ArchiveTemplateRequest;
 use crate::application::usecases::template::catalog::GetDocumentCatalogRequest;
@@ -35,6 +37,9 @@ use crate::application::usecases::template::reactivate::ReactivateTemplateReques
 use crate::application::usecases::template::rename::RenameTemplateRequest;
 use crate::application::usecases::template::save_draft::SaveTemplateDraftRequest;
 use crate::application::usecases::template::start_draft::StartTemplateDraftRequest;
+use crate::application::usecases::template::texts::{
+    GetTemplateTextsRequest, GetTemplateTextsUseCase,
+};
 use crate::application::usecases::template::version::GetTemplateVersionRequest;
 
 #[utoipa::path(
@@ -432,6 +437,36 @@ pub async fn preview_draft_edit(
     Ok(Json(DraftEditPreviewResponseBody {
         data: response.into(),
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/printable-forms/assistant/template-texts",
+    operation_id = "printable_forms_assistant_template_texts",
+    tag = "printable_forms",
+    security(("integration_key" = [])),
+    params(TemplateTextsQuery),
+    responses(
+        (status = 200, description = "The MCP server's internal reading of what the document templates of `ids` say, in the draft and in the newest published version, each paragraph joined; a template that isn't here can't be read whole. Only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = TemplateTextsBody),
+        (status = 400, description = "A malformed path, query, header or body (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `printable_form_template:manage` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Not an assistant caller, or the assistant is off (`not_found`)", body = ErrorBody),
+        (status = 422, description = "No id, more than 100, or one that isn't an id (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn texts(
+    State(usecase): State<Arc<GetTemplateTextsUseCase>>,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<TemplateTextsQuery>,
+) -> Result<Json<TemplateTextsBody>, UseCaseError> {
+    let ids: Result<Vec<Uuid>, _> = query.ids.split(',').map(str::parse).collect();
+    let ids = ids.unwrap_or_default();
+    let response = usecase
+        .handle(&actor, GetTemplateTextsRequest { ids })
+        .await?;
+    Ok(Json(response.into()))
 }
 
 #[utoipa::path(
