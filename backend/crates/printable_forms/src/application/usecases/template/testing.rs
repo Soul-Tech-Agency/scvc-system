@@ -74,6 +74,19 @@ pub fn assistant() -> Actor {
     )
 }
 
+/// The assistant of a member who reads and issues, and doesn't manage templates.
+pub fn reading_assistant() -> Actor {
+    Actor::assistant(
+        Some(Uuid::now_v7()),
+        user(),
+        company(),
+        false,
+        permissions(&[ISSUE, READ]),
+        AssistantReach::Member,
+        Uuid::now_v7(),
+    )
+}
+
 pub fn integration() -> Actor {
     Actor::integration(
         Some(Uuid::now_v7()),
@@ -117,6 +130,24 @@ pub fn seed(
     }
     let id = template.id();
     repository.seed(template, versions, 0);
+    id
+}
+
+pub fn seed_form(
+    repository: &FakeTemplateRepository,
+    name: &str,
+    versions: Vec<TemplateVersion>,
+) -> Uuid {
+    let form = Template::new(
+        company(),
+        TemplateKind::Form,
+        TemplateName::new(name).unwrap(),
+        None,
+        user(),
+        Utc::now(),
+    );
+    let id = form.id();
+    repository.seed(form, versions, 0);
     id
 }
 

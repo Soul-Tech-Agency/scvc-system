@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use super::template_repository_tests::stored_hash;
 use crate::application::ports::fakes::clock::FakeClock;
 use crate::application::ports::fakes::document_issuer::FakeDocumentIssuer;
 use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
@@ -59,6 +60,7 @@ async fn a_counter_held_by_another_issue_answers_render_busy_and_takes_no_number
             &Publication {
                 number: 1,
                 expected_row_version: 1,
+                expected_hash: stored_hash(&templates, company(), template.id()).await,
                 layout_revision: 1,
                 published_by: Uuid::nil(),
                 published_at: Utc::now(),

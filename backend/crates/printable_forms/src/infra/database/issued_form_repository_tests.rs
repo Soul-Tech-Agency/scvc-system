@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use super::template_repository_tests::stored_hash;
 use crate::application::repositories::issued_form_repository::{
     IssuedFilter, IssuedForm, IssuedFormRepository, REQUEST_REPEATED,
 };
@@ -56,6 +57,7 @@ async fn setup(pool: &PgPool, company_id: Uuid) -> (PgIssuedFormRepository, Uuid
             &Publication {
                 number: 1,
                 expected_row_version: 1,
+                expected_hash: stored_hash(&templates, company_id, template.id()).await,
                 layout_revision: 1,
                 published_by: Uuid::nil(),
                 published_at: Utc::now(),

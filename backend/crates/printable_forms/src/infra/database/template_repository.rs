@@ -17,7 +17,8 @@ use crate::application::repositories::template_repository::{
     Written,
 };
 use crate::enterprise::entities::template::{
-    Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion, VersionStatus,
+    DraftIdentity, Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion,
+    VersionStatus,
 };
 use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -99,6 +100,8 @@ struct VersionRow {
     row_version: i64,
     updated_at: DateTime<Utc>,
     updated_by: Uuid,
+    edited_by_assistant: bool,
+    definition_hash: String,
 }
 
 impl VersionRow {
@@ -117,6 +120,8 @@ impl VersionRow {
             row_version: self.row_version,
             updated_at: self.updated_at,
             updated_by: self.updated_by,
+            edited_by_assistant: self.edited_by_assistant,
+            definition_hash: Some(self.definition_hash),
         })
     }
 }
@@ -136,7 +141,8 @@ struct SummaryRow {
 }
 
 const VERSION_COLUMNS: &str = "number, status, definition, layout_revision, published_at, \
-     published_by, row_version, updated_at, updated_by";
+     published_by, row_version, updated_at, updated_by, edited_by_assistant, \
+     encode(sha256(convert_to(definition::text, 'UTF8')), 'hex') AS definition_hash";
 
 const SUMMARY_FROM: &str = "
   FROM printable_forms.templates t
@@ -236,8 +242,8 @@ impl PgTemplateRepository {
         sqlx::query(
             "INSERT INTO printable_forms.template_versions
                (company_id, template_id, number, kind, status, definition, row_version,
-                updated_at, updated_by)
-             VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8)",
+                updated_at, updated_by, edited_by_assistant)
+             VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8, $9)",
         )
         .bind(company_id)
         .bind(template_id)
@@ -247,6 +253,7 @@ impl PgTemplateRepository {
         .bind(version.row_version)
         .bind(version.updated_at)
         .bind(version.updated_by)
+        .bind(version.edited_by_assistant)
         .execute(&mut **tx)
         .await
         .map_err(mapped)?;
@@ -661,6 +668,46 @@ impl TemplateRepository for PgTemplateRepository {
         Ok(Written::Saved)
     }
 
+    async fn edit_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        expected: &DraftIdentity,
+        action: &ActionPerformed,
+    ) -> Result<Written, RepositoryError> {
+        let mut tx = image_lock::begin(&self.pool, self.lock_timeout_ms).await?;
+        let refused = image_lock::refused(&mut tx, company_id, &draft.definition).await?;
+        if !refused.is_empty() {
+            return Ok(Written::ImagesRefused(refused));
+        }
+        let updated = sqlx::query(
+            "UPDATE printable_forms.template_versions
+             SET definition = $4, row_version = row_version + 1, updated_at = $5, updated_by = $6,
+                 edited_by_assistant = true
+             WHERE company_id = $1 AND template_id = $2 AND number = $3 AND status = 'draft'
+               AND row_version = $7
+               AND encode(sha256(convert_to(definition::text, 'UTF8')), 'hex') = $8",
+        )
+        .bind(company_id)
+        .bind(template_id)
+        .bind(expected.number)
+        .bind(document_definition_json(&draft.definition))
+        .bind(draft.updated_at)
+        .bind(draft.updated_by)
+        .bind(expected.row_version)
+        .bind(&expected.definition_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| contention(error.into()))?;
+        if updated.rows_affected() == 0 {
+            return Err(conflict(DRAFT_CHANGED));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(Written::Saved)
+    }
+
     async fn start_draft(
         &self,
         company_id: Uuid,
@@ -722,7 +769,8 @@ impl TemplateRepository for PgTemplateRepository {
             "UPDATE printable_forms.template_versions
              SET status = 'published', layout_revision = $5, published_at = $6, published_by = $7
              WHERE company_id = $1 AND template_id = $2 AND number = $3 AND status = 'draft'
-               AND row_version = $4",
+               AND row_version = $4
+               AND encode(sha256(convert_to(definition::text, 'UTF8')), 'hex') = $8",
         )
         .bind(company_id)
         .bind(template_id)
@@ -731,6 +779,7 @@ impl TemplateRepository for PgTemplateRepository {
         .bind(publication.layout_revision)
         .bind(publication.published_at)
         .bind(publication.published_by)
+        .bind(publication.expected_hash.as_deref())
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() == 0 {

@@ -11,6 +11,7 @@ use super::export::export_company_page;
 use super::image_repository::PgImageRepository;
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use super::template_repository_tests::stored_hash;
 use crate::application::ports::fakes::member_names::FakeMemberNames;
 use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::repositories::issued_form_repository::{IssuedForm, IssuedFormRepository};
@@ -58,6 +59,7 @@ async fn seed(pool: &PgPool, company_id: Uuid, name: &str) -> Template {
             &Publication {
                 number: 1,
                 expected_row_version: 1,
+                expected_hash: stored_hash(&templates, company_id, template.id()).await,
                 layout_revision: 1,
                 published_by: Uuid::nil(),
                 published_at: Utc::now(),

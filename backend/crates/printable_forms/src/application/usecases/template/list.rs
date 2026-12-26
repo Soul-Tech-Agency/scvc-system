@@ -7,7 +7,7 @@ use shared_kernel::{
 pub const SEARCH_MAX_CHARS: usize = 200;
 pub const SEARCH_TOO_LONG: &str = "A busca pode ter no máximo 200 caracteres.";
 
-use super::{ISSUE, MANAGE, READ, require_any};
+use super::{ISSUE, MANAGE, READ, by_assistant, hide_forms, require_any};
 use crate::application::repositories::template_repository::{
     StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
 };
@@ -69,13 +69,20 @@ impl ListTemplatesUseCase {
         request: ListTemplatesRequest,
     ) -> Result<ListTemplatesResponse, UseCaseError> {
         require_any(actor, &[MANAGE, ISSUE, READ])?;
+        if let Some(kind) = request.kind {
+            hide_forms(actor, kind)?;
+        }
         check_search(request.search.as_deref())?;
         let page = PageRequest::new(request.page, request.per_page)?;
         let manages = actor.has(MANAGE);
-        let sees_count = manages || actor.has(READ);
+        let sees_count = !by_assistant(actor) && (manages || actor.has(READ));
         let filter = TemplateFilter {
             status: if manages { request.status } else { None },
-            kind: request.kind,
+            kind: if by_assistant(actor) {
+                Some(TemplateKind::Document)
+            } else {
+                request.kind
+            },
             data_source: request.data_source,
             usable_only: request.usable || !manages,
             search: request
@@ -228,6 +235,7 @@ mod tests {
             (reader(), Some(0)),
             (issuer(), None),
             (actor(&[ISSUE, READ]), Some(0)),
+            (assistant(), None),
         ] {
             let listed = usecase.handle(&actor, request()).await.unwrap();
             assert!(!listed.data.is_empty());
@@ -307,7 +315,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_caller_without_any_of_the_three_and_assistants() {
+    async fn an_assistant_lists_documents_and_never_a_form() {
+        let repository = world();
+        seed_form(
+            &repository,
+            "Formulário",
+            vec![draft(1, DocumentDefinition::empty())],
+        );
+        let usecase = ListTemplatesUseCase::new(repository);
+        let listed = usecase.handle(&assistant(), request()).await.unwrap();
+        assert_eq!(names(&listed), ["Arquivado", "Contrato", "Rascunho"]);
+        let forms = ListTemplatesRequest {
+            kind: Some(TemplateKind::Form),
+            ..request()
+        };
+        let hidden = usecase.handle(&assistant(), forms).await.unwrap_err();
+        assert_eq!(code(&hidden), "not_found");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_caller_without_any_of_the_three_and_an_assistant_that_only_reads() {
         let repository = world();
         let usecase = ListTemplatesUseCase::new(repository);
         assert_eq!(
@@ -320,7 +347,10 @@ mod tests {
             "forbidden"
         );
         assert_forbidden_to_assistants_and_keys([
-            usecase.handle(&assistant(), request()).await.map(|_| ()),
+            usecase
+                .handle(&reading_assistant(), request())
+                .await
+                .map(|_| ()),
             usecase.handle(&integration(), request()).await.map(|_| ()),
         ]);
     }

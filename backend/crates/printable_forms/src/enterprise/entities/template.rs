@@ -76,9 +76,29 @@ pub struct TemplateVersion {
     pub row_version: i64,
     pub updated_at: DateTime<Utc>,
     pub updated_by: Uuid,
+    pub edited_by_assistant: bool,
+    /// The SHA-256 of the definition as the database stores it; absent until it is stored.
+    pub definition_hash: Option<String>,
+}
+
+/// Which content of a draft was read (ADR 0035 A3.9): the number and the row version alone start
+/// again when a draft is discarded and another one opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftIdentity {
+    pub number: i32,
+    pub row_version: i64,
+    pub definition_hash: String,
 }
 
 impl TemplateVersion {
+    pub fn identity(&self) -> Option<DraftIdentity> {
+        Some(DraftIdentity {
+            number: self.number,
+            row_version: self.row_version,
+            definition_hash: self.definition_hash.clone()?,
+        })
+    }
+
     pub fn draft(number: i32, definition: DocumentDefinition, by: Uuid, at: DateTime<Utc>) -> Self {
         TemplateVersion {
             number,
@@ -90,6 +110,8 @@ impl TemplateVersion {
             row_version: 1,
             updated_at: at,
             updated_by: by,
+            edited_by_assistant: false,
+            definition_hash: None,
         }
     }
 }

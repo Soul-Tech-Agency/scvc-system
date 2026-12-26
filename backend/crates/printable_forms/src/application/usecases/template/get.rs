@@ -4,7 +4,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    ISSUE, MANAGE, READ, TemplateDetails, newer_format, not_found, on_read_error, require_any,
+    ISSUE, MANAGE, READ, TemplateDetails, by_assistant, hide_forms, newer_format, not_found,
+    on_read_error, require_any,
 };
 use crate::application::repositories::template_repository::{ShownTemplate, TemplateRepository};
 
@@ -44,6 +45,7 @@ impl GetTemplateUseCase {
             .await
             .map_err(on_read_error)?
             .ok_or_else(not_found)?;
+        hide_forms(actor, state.template.kind())?;
         let manages = actor.has(MANAGE);
         if !manages && state.published.is_none() {
             return Err(not_found());
@@ -56,7 +58,7 @@ impl GetTemplateUseCase {
                 state,
                 draft_unreadable,
                 show_draft: manages,
-                show_issued_count: manages || actor.has(READ),
+                show_issued_count: !by_assistant(actor) && (manages || actor.has(READ)),
             },
         })
     }
@@ -151,7 +153,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_without_permission_and_to_assistants() {
+    async fn an_assistant_that_manages_gets_the_draft_without_the_issued_count_and_never_a_form() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let versions = || vec![published(1, ac_72()), draft(2, DocumentDefinition::empty())];
+        let id = seed(&repository, company(), "Ficha", versions(), false);
+        let form = seed_form(&repository, "Formulário", versions());
+        let usecase = GetTemplateUseCase::new(repository);
+        let got = usecase
+            .handle(&assistant(), GetTemplateRequest { id })
+            .await
+            .unwrap()
+            .data;
+        assert!(got.show_draft && !got.show_issued_count);
+        let hidden = usecase
+            .handle(&assistant(), GetTemplateRequest { id: form })
+            .await
+            .unwrap_err();
+        assert_eq!(code(&hidden), "not_found");
+    }
+
+    #[tokio::test]
+    async fn refuses_without_permission_and_to_an_assistant_that_only_reads() {
         let repository = Arc::new(FakeTemplateRepository::default());
         let id = seed(
             &repository,
@@ -172,7 +194,7 @@ mod tests {
         );
         assert_forbidden_to_assistants_and_keys([
             usecase
-                .handle(&assistant(), GetTemplateRequest { id })
+                .handle(&reading_assistant(), GetTemplateRequest { id })
                 .await
                 .map(|_| ()),
             usecase

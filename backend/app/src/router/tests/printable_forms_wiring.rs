@@ -616,6 +616,7 @@ async fn bare_preview(
         ),
         typesetter,
         true,
+        None,
     ));
     let request = Request::post("/printable-forms/templates/document-preview")
         .header("content-type", "application/json")
@@ -760,7 +761,7 @@ fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistan
             );
         }
     }
-    assert_eq!(count, 27);
+    assert_eq!(count, 30);
 }
 
 #[sqlx::test]

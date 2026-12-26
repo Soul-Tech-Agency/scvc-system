@@ -44,11 +44,11 @@ impl CopyTemplateUseCase {
             .unwrap_or_else(|| TemplateName::copy_of(source.template.name()));
         let name = template_name(&raw)?;
         ensure_name_free(repository, actor.company_id(), &name, None).await?;
-        let definition = source
-            .published
-            .or(source.draft)
-            .map(|version| version.definition)
-            .ok_or_else(not_found)?;
+        let (definition, edited_by_assistant) = match (source.published, source.draft) {
+            (Some(published), _) => (published.definition, false),
+            (None, Some(draft)) => (draft.definition, draft.edited_by_assistant),
+            (None, None) => return Err(not_found()),
+        };
         let user = actor.caller().require_user()?;
         let now = shared_kernel::now();
         let template = Template::new(
@@ -59,7 +59,10 @@ impl CopyTemplateUseCase {
             user,
             now,
         );
-        let draft = TemplateVersion::draft(1, definition, user, now);
+        let draft = TemplateVersion {
+            edited_by_assistant,
+            ..TemplateVersion::draft(1, definition, user, now)
+        };
         let action = template_action(actor, "copy", &template).after(template_snapshot(&template));
         match repository.create(&template, &draft, &action).await {
             Ok(written) => saved(written)?,
@@ -139,6 +142,28 @@ mod tests {
             .data;
         assert_eq!(copy.state.template.name().as_str(), "Outra");
         assert_eq!(copy.state.draft.unwrap().definition, ac_72());
+    }
+
+    #[tokio::test]
+    async fn copies_the_assistants_mark_with_a_draft_and_never_with_a_published_version() {
+        let marked = |version: TemplateVersion| TemplateVersion {
+            edited_by_assistant: true,
+            ..version
+        };
+        for (version, expected) in [
+            (marked(draft(1, ac_72())), true),
+            (draft(1, ac_72()), false),
+            (marked(published(1, ac_72())), false),
+        ] {
+            let repository = Arc::new(FakeTemplateRepository::default());
+            let id = seed(&repository, company(), "Ficha", vec![version], false);
+            let copy = CopyTemplateUseCase::new(repository)
+                .handle(&manager(), CopyTemplateRequest { id, name: None })
+                .await
+                .unwrap()
+                .data;
+            assert_eq!(copy.state.draft.unwrap().edited_by_assistant, expected);
+        }
     }
 
     #[tokio::test]

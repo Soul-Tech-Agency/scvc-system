@@ -44956,7 +44956,7 @@
             }
           },
           "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "description": "None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45032,7 +45032,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's images and logos, newest first",
+            "description": "The company's images and logos, newest first. An assistant doesn't get `media_type` and `size_bytes`",
             "content": {
               "application/json": {
                 "schema": {
@@ -45062,7 +45062,7 @@
             }
           },
           "403": {
-            "description": "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)",
+            "description": "Missing `printable_form_template:manage`, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45976,7 +45976,7 @@
             }
           },
           "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "description": "None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46110,7 +46110,7 @@
             }
           },
           "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "description": "None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46171,7 +46171,7 @@
         },
         "responses": {
           "201": {
-            "description": "The template with its empty draft 1",
+            "description": "The template with its empty draft 1. An assistant gets only its id and the draft's number and `row_version` (`DraftReceiptBody`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46201,7 +46201,7 @@
             }
           },
           "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "description": "Missing manage, or an integration key, or an assistant while the designed format is off (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46547,7 +46547,7 @@
             }
           },
           "403": {
-            "description": "None of manage, issue or read, an assistant or an integration key (`forbidden`)",
+            "description": "None of manage, issue or read, an assistant without manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47325,7 +47325,7 @@
         ],
         "responses": {
           "201": {
-            "description": "A new draft copied from the newest published version",
+            "description": "A new draft copied from the newest published version. An assistant gets only the template's id and the draft's number and `row_version` (`DraftReceiptBody`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47355,7 +47355,7 @@
             }
           },
           "403": {
-            "description": "Missing manage, an assistant or an integration key (`forbidden`)",
+            "description": "Missing manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47480,6 +47480,370 @@
           },
           "422": {
             "description": "The only draft of a never-published template (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_draft_edit",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditDraftBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every change saved, and the draft marked as changed by the assistant. It never publishes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftReceiptBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body or an unknown change (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an integration key, or an assistant while the designed format is off (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, one that isn't a document, no draft, or purchase_contract on a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not the one that was read (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 512 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A change that doesn't fit the draft (`invalid`, on `changes.<index>`), or a result a draft save refuses (`invalid`, with `details` on the paths of the result); nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Another change of the company's images or of this draft is under way (`render_busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/draft/edit-preview": {
+      "post": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_draft_edit_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEditPreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What each change takes out and puts in, and the draft it was computed on; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftEditPreviewResponseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body or an unknown change (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, an integration key, or an assistant while the designed format is off (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, one that isn't a document, no draft, or purchase_contract on a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 512 KB (`payload_too_large`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "What the saving would refuse (`invalid`, with `details`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/printable-forms/templates/{id}/image-link": {
+      "get": {
+        "tags": [
+          "printable_forms"
+        ],
+        "operationId": "printable_forms_template_image_link",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The template",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address of the page that receives an image. It holds ids only and gives no access by itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageLinkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed path, query, header or body (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing manage, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Another company's template, or one that isn't a document (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An archived template (`template_archived`), or one of a newer layout (`template_newer_format`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47975,7 +48339,7 @@
             }
           },
           "403": {
-            "description": "Neither read nor issue, an assistant or an integration key (`forbidden`)",
+            "description": "Neither read nor issue, an assistant without manage, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -83222,11 +83586,16 @@
           "number",
           "definition",
           "row_version",
-          "updated_at"
+          "updated_at",
+          "edited_by_assistant"
         ],
         "properties": {
           "definition": {
             "type": "object"
+          },
+          "edited_by_assistant": {
+            "type": "boolean",
+            "description": "Whether the assistant changed this draft, whoever saved it afterwards"
           },
           "number": {
             "type": "integer",
@@ -83253,6 +83622,79 @@
             "items": {
               "$ref": "#/components/schemas/DraftEmployeeData"
             }
+          }
+        }
+      },
+      "DraftEditPreviewBody": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "1 to 30 changes, all or none, each with its `op`: `insert_block` (`position`, `block`; before the position, or at the end), `replace_block` (`position`, `block`), `remove_block` (`position`), `set_data_source` (`data_source`, `partner_role`), `set_style` (`style`), `set_header` (`header` or `null`), `set_footer` (`footer` or `null`), `set_signatures` (`signatures` or `null`), `set_free_field` (`field`; replaces the one with its `id` or adds it), `remove_free_field` (`id`) and `convert_to_designed` (alone or first). Each part has the shape it has in the definition. A position is always the one in the draft as it was read.",
+            "example": [
+              {
+                "op": "remove_block",
+                "position": 3
+              }
+            ],
+            "maxItems": 30,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "DraftEditPreviewData": {
+        "type": "object",
+        "required": [
+          "draft",
+          "updated_at",
+          "updated_by_another",
+          "updated_by_name",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShownChangeData"
+            },
+            "description": "One per change, in the order they were sent"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/DraftIdentityData"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by_another": {
+            "type": "boolean",
+            "description": "Whether the last change of the draft was another person's"
+          },
+          "updated_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when who made it is no longer a member",
+            "example": "Ana Souza"
+          }
+        }
+      },
+      "DraftEditPreviewResponseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftEditPreviewData"
           }
         }
       },
@@ -83304,6 +83746,32 @@
           }
         }
       },
+      "DraftIdentityData": {
+        "type": "object",
+        "description": "The content of a draft: a difference in any part answers 409 `conflict`",
+        "required": [
+          "number",
+          "row_version",
+          "definition_sha256"
+        ],
+        "properties": {
+          "definition_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the stored definition, in lower-case hexadecimal, as the preview answers it"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 2
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64",
+            "example": 7
+          }
+        },
+        "additionalProperties": false
+      },
       "DraftPartnerData": {
         "type": "object",
         "required": [
@@ -83321,6 +83789,51 @@
           },
           "removed": {
             "type": "boolean"
+          }
+        }
+      },
+      "DraftReceiptBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftReceiptData"
+          }
+        }
+      },
+      "DraftReceiptData": {
+        "type": "object",
+        "required": [
+          "id",
+          "draft"
+        ],
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/DraftReceiptVersionData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The template"
+          }
+        }
+      },
+      "DraftReceiptVersionData": {
+        "type": "object",
+        "required": [
+          "number",
+          "row_version"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "row_version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -83625,6 +84138,34 @@
             "minimum": 0
           }
         }
+      },
+      "EditDraftBody": {
+        "type": "object",
+        "required": [
+          "draft",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The changes of `edit-preview`, in the same form",
+            "example": [
+              {
+                "op": "remove_block",
+                "position": 3
+              }
+            ],
+            "maxItems": 30,
+            "minItems": 1
+          },
+          "draft": {
+            "$ref": "#/components/schemas/DraftIdentityData"
+          }
+        },
+        "additionalProperties": false
       },
       "EligibleSellerData": {
         "type": "object",
@@ -87070,6 +87611,33 @@
           "reason": {
             "type": "string",
             "example": "out_of_range"
+          }
+        }
+      },
+      "ImageLinkBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ImageLinkData"
+          }
+        }
+      },
+      "ImageLinkData": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that receives an image for this template; `null` when the server has no address of the screens",
+            "example": "https://app.example.com/formularios/modelos/01980000-0000-7000-8000-000000000001/imagens/enviar?empresa=01980000-0000-7000-8000-000000000002"
           }
         }
       },
@@ -106411,6 +106979,28 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ShownChangeData": {
+        "type": "object",
+        "description": "What a change takes out and what it puts in, whole; `null` when there is nothing on that side",
+        "required": [
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ]
           }
         }
       },

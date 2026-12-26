@@ -40,7 +40,7 @@ mod tests {
 
     #[tokio::test]
     async fn any_of_the_three_reads_the_current_limits() {
-        for actor in [manager(), issuer(), reader()] {
+        for actor in [manager(), issuer(), reader(), assistant()] {
             for designed_format in [true, false] {
                 let limits = GetLimitsUseCase::new(designed_format)
                     .handle(&actor, GetLimitsRequest)
@@ -50,10 +50,12 @@ mod tests {
                 assert_eq!(limits.designed_format, designed_format);
             }
         }
-        let error = GetLimitsUseCase::new(true)
-            .handle(&actor(&[]), GetLimitsRequest)
-            .await
-            .unwrap_err();
-        assert_eq!(code(&error), "forbidden");
+        for refused in [actor(&[]), reading_assistant(), integration()] {
+            let error = GetLimitsUseCase::new(true)
+                .handle(&refused, GetLimitsRequest)
+                .await
+                .unwrap_err();
+            assert_eq!(code(&error), "forbidden");
+        }
     }
 }

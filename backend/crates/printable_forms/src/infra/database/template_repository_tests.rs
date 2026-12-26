@@ -9,9 +9,11 @@ use super::template_repository::PgTemplateRepository;
 use crate::application::definition::json::{document_definition_json, parse_document_definition};
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, NAME_TAKEN, Publication, Reactivation, StatusFilter, TemplateFilter,
-    TemplateRepository,
+    TemplateRepository, Written,
 };
-use crate::enterprise::entities::template::{Template, TemplateName, TemplateVersion};
+use crate::enterprise::entities::template::{
+    DraftIdentity, Template, TemplateName, TemplateVersion,
+};
 use crate::enterprise::services::fixtures::{ac_71, ac_72};
 use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -78,6 +80,15 @@ async fn created(
     template
 }
 
+pub(super) async fn stored_hash(
+    repository: &PgTemplateRepository,
+    company_id: Uuid,
+    template_id: Uuid,
+) -> Option<String> {
+    let state = repository.find(company_id, template_id).await.unwrap()?;
+    state.draft?.definition_hash
+}
+
 async fn publish(
     repository: &PgTemplateRepository,
     template: &Template,
@@ -91,6 +102,7 @@ async fn publish(
             &Publication {
                 number,
                 expected_row_version: row_version,
+                expected_hash: stored_hash(repository, template.company_id(), template.id()).await,
                 layout_revision: 1,
                 published_by: user(),
                 published_at: Utc::now(),
@@ -215,6 +227,152 @@ async fn a_stale_draft_save_is_a_draft_conflict(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert_eq!(state.draft.unwrap().row_version, 2);
+}
+
+async fn draft_of(repository: &PgTemplateRepository, template: &Template) -> TemplateVersion {
+    let found = repository.find(template.company_id(), template.id()).await;
+    found.unwrap().unwrap().draft.unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_edit_saves_the_definition_the_mark_the_author_and_the_audit_together(pool: PgPool) {
+    let repository = repository(pool.clone()).await;
+    let template = created(&repository, company(), "Ficha", ac_72()).await;
+    let read = draft_of(&repository, &template).await;
+    assert!(!read.edited_by_assistant);
+    let events = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM outbox.events")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = events().await;
+    let author = Uuid::from_u128(0xA1);
+    let edited = TemplateVersion {
+        definition: DocumentDefinition::empty(),
+        updated_by: author,
+        ..read.clone()
+    };
+    let written = repository
+        .edit_draft(
+            company(),
+            template.id(),
+            &edited,
+            &read.identity().unwrap(),
+            &action(&template),
+        )
+        .await
+        .unwrap();
+    assert_eq!(written, Written::Saved);
+    let stored = draft_of(&repository, &template).await;
+    assert_eq!(stored.definition, DocumentDefinition::empty());
+    assert_eq!((stored.row_version, stored.updated_by), (2, author));
+    assert!(stored.edited_by_assistant);
+    assert_eq!(events().await, before + 1);
+
+    repository
+        .save_draft(company(), template.id(), &stored, 2)
+        .await
+        .unwrap();
+    assert!(draft_of(&repository, &template).await.edited_by_assistant);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_edit_over_another_content_changes_nothing(pool: PgPool) {
+    let repository = repository(pool).await;
+    let template = created(&repository, company(), "Ficha", ac_72()).await;
+    let stored = draft_of(&repository, &template).await;
+    let read = stored.identity().unwrap();
+    let stale = [
+        (
+            company(),
+            DraftIdentity {
+                number: 2,
+                ..read.clone()
+            },
+        ),
+        (
+            company(),
+            DraftIdentity {
+                row_version: 2,
+                ..read.clone()
+            },
+        ),
+        (
+            company(),
+            DraftIdentity {
+                definition_hash: "0".repeat(64),
+                ..read.clone()
+            },
+        ),
+        (Uuid::from_u128(0xC1), read),
+    ];
+    for (company_id, expected) in stale {
+        let error = repository
+            .edit_draft(
+                company_id,
+                template.id(),
+                &stored,
+                &expected,
+                &action(&template),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, RepositoryError::Conflict(what) if what == DRAFT_CHANGED));
+    }
+    assert_eq!(draft_of(&repository, &template).await, stored);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_draft_opened_again_with_the_same_numbers_is_not_the_one_that_was_read(pool: PgPool) {
+    let repository = repository(pool).await;
+    let template = created(&repository, company(), "Ficha", ac_72()).await;
+    publish(&repository, &template, 1, 1).await.unwrap();
+    let open = |definition: DocumentDefinition| {
+        let draft = TemplateVersion::draft(2, definition, user(), Utc::now());
+        let (repository, template) = (&repository, &template);
+        async move {
+            repository
+                .start_draft(company(), template.id(), &draft, &action(template))
+                .await
+                .unwrap();
+        }
+    };
+    open(ac_72()).await;
+    let read = draft_of(&repository, &template).await;
+    repository
+        .discard_draft(company(), template.id(), 2, &action(&template))
+        .await
+        .unwrap();
+    open(DocumentDefinition::empty()).await;
+    let now = draft_of(&repository, &template).await;
+    assert_eq!(
+        (now.number, now.row_version),
+        (read.number, read.row_version)
+    );
+
+    let edit = repository
+        .edit_draft(
+            company(),
+            template.id(),
+            &read,
+            &read.identity().unwrap(),
+            &action(&template),
+        )
+        .await;
+    assert!(matches!(edit, Err(RepositoryError::Conflict(what)) if what == DRAFT_CHANGED));
+    let publication = Publication {
+        number: 2,
+        expected_row_version: read.row_version,
+        expected_hash: read.definition_hash,
+        layout_revision: 1,
+        published_by: user(),
+        published_at: Utc::now(),
+    };
+    let published = repository
+        .publish(company(), template.id(), &publication, &action(&template))
+        .await;
+    assert!(matches!(published, Err(RepositoryError::Conflict(what)) if what == DRAFT_CHANGED));
 }
 
 #[sqlx::test(migrations = false)]

@@ -5,7 +5,7 @@ use shared_kernel::{Page, PageRequest, PathMessage, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::template::{
-    Template, TemplateName, TemplateState, TemplateVersion,
+    DraftIdentity, Template, TemplateName, TemplateState, TemplateVersion,
 };
 use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -48,6 +48,8 @@ pub struct TemplateSummary {
 pub struct Publication {
     pub number: i32,
     pub expected_row_version: i64,
+    /// The one read with the draft; `None` publishes nothing.
+    pub expected_hash: Option<String>,
     pub layout_revision: i32,
     pub published_by: Uuid,
     pub published_at: DateTime<Utc>,
@@ -165,6 +167,17 @@ pub trait TemplateRepository: Send + Sync {
         template_id: Uuid,
         draft: &TemplateVersion,
         expected_row_version: i64,
+    ) -> Result<Written, RepositoryError>;
+
+    /// Saves the assistant's changes: the definition, the mark, the author and the audit together,
+    /// only over the content of `expected`.
+    async fn edit_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        expected: &DraftIdentity,
+        action: &ActionPerformed,
     ) -> Result<Written, RepositoryError>;
 
     async fn start_draft(

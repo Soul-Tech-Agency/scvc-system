@@ -3,18 +3,20 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::{Page, PageRequest, PathMessage, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::definition::json::document_definition_json;
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
     ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary, Written,
 };
 use crate::enterprise::entities::template::{
-    Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
+    DraftIdentity, Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
 };
 use crate::enterprise::services::document_validation::{LibraryImage, refused_images};
 use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
@@ -27,6 +29,14 @@ struct Stored {
     issued: i64,
 }
 
+fn as_stored(version: &TemplateVersion) -> TemplateVersion {
+    let definition = document_definition_json(&version.definition).to_string();
+    TemplateVersion {
+        definition_hash: Some(hex::encode(Sha256::digest(definition))),
+        ..version.clone()
+    }
+}
+
 impl Stored {
     fn state(&self) -> TemplateState {
         TemplateState {
@@ -36,12 +46,12 @@ impl Stored {
                 .iter()
                 .filter(|version| version.status == VersionStatus::Published)
                 .max_by_key(|version| version.number)
-                .cloned(),
+                .map(as_stored),
             draft: self
                 .versions
                 .iter()
                 .find(|version| version.status == VersionStatus::Draft)
-                .cloned(),
+                .map(as_stored),
             issued_count: self.issued,
         }
     }
@@ -416,6 +426,34 @@ impl TemplateRepository for FakeTemplateRepository {
         Ok(Written::Saved)
     }
 
+    async fn edit_draft(
+        &self,
+        company_id: Uuid,
+        template_id: Uuid,
+        draft: &TemplateVersion,
+        expected: &DraftIdentity,
+        action: &ActionPerformed,
+    ) -> Result<Written, RepositoryError> {
+        let current = self
+            .find(company_id, template_id)
+            .await?
+            .and_then(|state| state.draft?.identity());
+        if current.as_ref() != Some(expected) {
+            return Err(conflict(DRAFT_CHANGED));
+        }
+        let draft = TemplateVersion {
+            edited_by_assistant: true,
+            ..draft.clone()
+        };
+        let written = self
+            .save_draft(company_id, template_id, &draft, expected.row_version)
+            .await?;
+        if written == Written::Saved {
+            self.record(action);
+        }
+        Ok(written)
+    }
+
     async fn start_draft(
         &self,
         company_id: Uuid,
@@ -481,7 +519,10 @@ impl TemplateRepository for FakeTemplateRepository {
                     version.status == VersionStatus::Draft && version.number == publication.number
                 })
             })
-            .filter(|version| version.row_version == publication.expected_row_version)
+            .filter(|version| {
+                version.row_version == publication.expected_row_version
+                    && as_stored(version).definition_hash == publication.expected_hash
+            })
             .ok_or_else(|| conflict(DRAFT_CHANGED))?;
         version.status = VersionStatus::Published;
         version.layout_revision = Some(publication.layout_revision);

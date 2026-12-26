@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::image_repository::PgImageRepository;
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use super::template_repository_tests::stored_hash;
 use crate::application::repositories::image_repository::{Added, Deletion, ImageRepository};
 use crate::application::repositories::issued_form_repository::IssuedFormRepository;
 use crate::application::repositories::template_repository::{
@@ -400,6 +401,7 @@ async fn an_image_of_a_draft_a_published_or_an_archived_template_stays(pool: PgP
             &Publication {
                 number: 1,
                 expected_row_version: 1,
+                expected_hash: stored_hash(&templates, company(), template.id()).await,
                 layout_revision: 2,
                 published_by: Uuid::nil(),
                 published_at: Utc::now(),

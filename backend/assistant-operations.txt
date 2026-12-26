@@ -504,9 +504,12 @@ printable_forms_template_create            closed     -        -
 printable_forms_template_delete            closed     physical -
 printable_forms_template_document_preview  closed     -        -
 printable_forms_template_draft_discard     closed     physical -
+printable_forms_template_draft_edit        closed     -        -
+printable_forms_template_draft_edit_preview closed    -        -
 printable_forms_template_draft_save        closed     -        -
 printable_forms_template_draft_start       closed     -        -
 printable_forms_template_get               closed     -        -
+printable_forms_template_image_link        closed     -        -
 printable_forms_template_issue_preview     closed     -        -
 printable_forms_template_list              closed     -        -
 printable_forms_template_publish           closed     -        -

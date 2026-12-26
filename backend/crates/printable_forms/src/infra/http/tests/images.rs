@@ -236,7 +236,7 @@ async fn a_bad_form_is_refused_and_stores_nothing(pool: PgPool) {
     assert!(api.storage.keys().is_empty());
 }
 
-async fn sent_image(api: &Api, who: As, title: &str, use_as: &str) -> Uuid {
+pub(super) async fn sent_image(api: &Api, who: As, title: &str, use_as: &str) -> Uuid {
     let form = closed(&[name(title), purpose(use_as), file(PHOTO)]);
     let created = send(api, who, form).await;
     assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
@@ -316,7 +316,13 @@ async fn only_who_manages_templates_uses_the_library(pool: PgPool) {
             (Method::DELETE, format!("{IMAGES}/{id}")),
         ] {
             let reply = api.call(who, method.clone(), &uri, None).await;
-            assert_eq!(reply.status, StatusCode::FORBIDDEN, "{method} {who:?}");
+            let listing = who == As::Assistant && method == Method::GET && uri == IMAGES;
+            let expected = if listing {
+                StatusCode::OK
+            } else {
+                StatusCode::FORBIDDEN
+            };
+            assert_eq!(reply.status, expected, "{method} {who:?}");
         }
     }
     assert_eq!(images(&api).await, 1);

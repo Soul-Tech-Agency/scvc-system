@@ -540,6 +540,13 @@ fn writable_body(method: &str, path: &str) -> Value {
         json!({ "definition": ac_71() })
     } else if path.ends_with("/draft") && method == "PUT" {
         json!({ "definition": ac_71(), "row_version": 1 })
+    } else if path.ends_with("/draft") && method == "PATCH" {
+        json!({
+            "draft": { "number": 1, "row_version": 1, "definition_sha256": "0".repeat(64) },
+            "changes": [{ "op": "convert_to_designed" }]
+        })
+    } else if path.ends_with("/edit-preview") {
+        json!({ "changes": [{ "op": "convert_to_designed" }] })
     } else if path.ends_with("/publish") {
         json!({ "row_version": 1 })
     } else if path.ends_with("/issue-preview") {
@@ -555,7 +562,7 @@ fn writable_body(method: &str, path: &str) -> Value {
 async fn the_assistant_is_refused_on_every_printable_forms_route_in_every_scope(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let operations = spec_operations();
-    assert_eq!(operations.len(), 27);
+    assert_eq!(operations.len(), 30);
 
     let mut mismatches = Vec::new();
     for (method, path) in &operations {

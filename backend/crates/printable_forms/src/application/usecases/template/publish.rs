@@ -126,6 +126,7 @@ impl PublishTemplateUseCase {
         let publication = Publication {
             number: draft.number,
             expected_row_version: request.row_version,
+            expected_hash: draft.definition_hash,
             layout_revision: revision.number(),
             published_by: user,
             published_at: shared_kernel::now(),
@@ -158,19 +159,21 @@ mod tests {
 
     use super::*;
     use crate::application::definition::check::PUBLISH_INCOMPLETE;
-    use crate::application::ports::document_pages::PagesFailure;
+    use crate::application::ports::document_pages::{ImagesTurn, PagesFailure, PreviewPages};
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::document_pages::FakeDocumentPages;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
     use crate::application::usecases::image::testing::Library;
     use crate::application::usecases::template::testing::*;
+    use crate::enterprise::entities::template::Template;
     use crate::enterprise::services::document_validation::{
         EMPTY_BODY, FREE_FIELD_REMOVED, FREE_FIELD_TYPE_CHANGED, IMAGE_NOT_FOUND,
     };
     use crate::enterprise::services::fixtures::{
         ac_71, ac_72, designed, paragraph, t, with_company_logo,
     };
+    use crate::enterprise::value_objects::designed_tree::DocumentTree;
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition, FreeFieldType,
     };
@@ -246,6 +249,49 @@ mod tests {
         assert_eq!((version.number, version.layout_revision), (1, Some(1)));
         assert!(published.state.draft.is_none());
         assert_eq!(repository.actions().len(), 1);
+    }
+
+    struct SwappingPages {
+        repository: Arc<FakeTemplateRepository>,
+        template: Template,
+    }
+
+    #[async_trait::async_trait]
+    impl DocumentPages for SwappingPages {
+        async fn preview(
+            &self,
+            company_id: Uuid,
+            tree: &DocumentTree,
+            turn: ImagesTurn,
+        ) -> Result<PreviewPages, PagesFailure> {
+            let versions = vec![draft(1, DocumentDefinition::empty())];
+            self.repository.seed(self.template.clone(), versions, 0);
+            FakeDocumentPages::with_pages(1)
+                .preview(company_id, tree, turn)
+                .await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_draft_replaced_during_the_render_is_a_conflict_even_with_the_same_row_version() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let versions = vec![draft(1, ac_72())];
+        let id = seed(&repository, company(), "Ficha", versions, false);
+        let usecase = PublishTemplateUseCase::new(
+            repository.clone(),
+            Arc::new(FakeCompanyDirectory::default().with(company(), CompanyKind::Farm)),
+            Arc::new(FakeFontCoverage::default()),
+            Arc::new(SwappingPages {
+                repository: repository.clone(),
+                template: repository.state(id).unwrap().template,
+            }),
+            Library::default().document_images(),
+        );
+        let result = usecase
+            .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+            .await;
+        assert_eq!(code(&result.err().unwrap()), "conflict");
+        assert!(repository.state(id).unwrap().published.is_none());
     }
 
     #[tokio::test]

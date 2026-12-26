@@ -47,7 +47,11 @@ use crate::application::usecases::template::copy::CopyTemplateUseCase;
 use crate::application::usecases::template::create::CreateTemplateUseCase;
 use crate::application::usecases::template::delete::DeleteTemplateUseCase;
 use crate::application::usecases::template::discard_draft::DiscardTemplateDraftUseCase;
+use crate::application::usecases::template::edit_draft::{
+    DraftEditor, EditTemplateDraftUseCase, PreviewDraftEditUseCase,
+};
 use crate::application::usecases::template::get::GetTemplateUseCase;
+use crate::application::usecases::template::image_link::GetImageLinkUseCase;
 use crate::application::usecases::template::limits::GetLimitsUseCase;
 use crate::application::usecases::template::list::ListTemplatesUseCase;
 use crate::application::usecases::template::preview::PreviewDocumentUseCase;
@@ -74,6 +78,9 @@ struct UseCases {
     delete: DeleteTemplateUseCase,
     save_draft: SaveTemplateDraftUseCase,
     start_draft: StartTemplateDraftUseCase,
+    edit_draft: EditTemplateDraftUseCase,
+    preview_draft_edit: PreviewDraftEditUseCase,
+    image_link: GetImageLinkUseCase,
     discard_draft: DiscardTemplateDraftUseCase,
     publish: PublishTemplateUseCase,
     archive: ArchiveTemplateUseCase,
@@ -113,6 +120,7 @@ pub fn router(
     ports: PrintableFormsPorts,
     typesetter: Typesetter,
     designed_format: bool,
+    app_url: Option<String>,
 ) -> Router {
     let company_directory = ports.company_directory;
     let templates: Arc<dyn TemplateRepository> =
@@ -137,7 +145,20 @@ pub fn router(
         fonts: fonts.clone(),
         images: document_images.clone(),
     };
+    let editor = DraftEditor::new(
+        templates.clone(),
+        company_directory.clone(),
+        fonts.clone(),
+        designed_format,
+    );
     let usecases = UseCases {
+        edit_draft: EditTemplateDraftUseCase::new(editor.clone()),
+        preview_draft_edit: PreviewDraftEditUseCase::new(
+            editor,
+            document_images.clone(),
+            ports.members.clone(),
+        ),
+        image_link: GetImageLinkUseCase::new(templates.clone(), app_url),
         upload_image: UploadImageUseCase::new(
             images.clone(),
             ports.file_storage.clone(),
@@ -150,7 +171,7 @@ pub fn router(
         limits: GetLimitsUseCase::new(designed_format),
         catalog: GetDocumentCatalogUseCase::new(),
         list: ListTemplatesUseCase::new(templates.clone()),
-        create: CreateTemplateUseCase::new(templates.clone()),
+        create: CreateTemplateUseCase::new(templates.clone(), designed_format),
         get: GetTemplateUseCase::new(templates.clone()),
         rename: RenameTemplateUseCase::new(templates.clone()),
         delete: DeleteTemplateUseCase::new(templates.clone()),
@@ -224,7 +245,16 @@ pub fn router(
             "/printable-forms/templates/{id}/draft",
             post(templates::start_draft)
                 .put(templates::save_draft)
+                .patch(templates::edit_draft)
                 .delete(templates::discard_draft),
+        )
+        .route(
+            "/printable-forms/templates/{id}/draft/edit-preview",
+            post(templates::preview_draft_edit),
+        )
+        .route(
+            "/printable-forms/templates/{id}/image-link",
+            get(templates::image_link),
         )
         .route(
             "/printable-forms/templates/{id}/publish",
@@ -289,6 +319,9 @@ pub fn router(
         templates::delete,
         templates::save_draft,
         templates::start_draft,
+        templates::edit_draft,
+        templates::preview_draft_edit,
+        templates::image_link,
         templates::discard_draft,
         templates::publish,
         templates::archive,
@@ -328,6 +361,17 @@ pub fn router(
         dto::TemplateData,
         dto::TemplateBody,
         dto::TemplateListBody,
+        dto::DraftIdentityData,
+        dto::EditDraftBody,
+        dto::DraftEditPreviewBody,
+        dto::ShownChangeData,
+        dto::DraftEditPreviewData,
+        dto::DraftEditPreviewResponseBody,
+        dto::DraftReceiptVersionData,
+        dto::DraftReceiptData,
+        dto::DraftReceiptBody,
+        dto::ImageLinkData,
+        dto::ImageLinkBody,
         dto::VersionResponseBody,
         dto::DocumentBuilderPreviewData,
         dto::DocumentBuilderPreviewBody,

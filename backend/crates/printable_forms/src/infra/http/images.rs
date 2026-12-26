@@ -18,6 +18,7 @@ use crate::application::usecases::image::delete::DeleteImageRequest;
 use crate::application::usecases::image::list::ListImagesRequest;
 use crate::application::usecases::image::thumbnail::GetImageThumbnailRequest;
 use crate::application::usecases::image::upload::UploadImageRequest;
+use crate::application::usecases::template::by_assistant;
 use crate::enterprise::entities::template_image::TemplateImage;
 
 /// The file and the multipart's own bytes.
@@ -114,6 +115,40 @@ pub struct TemplateImageBody {
 pub struct TemplateImageListBody {
     data: Vec<TemplateImageData>,
     meta: PageMeta,
+}
+
+/// What an assistant knows of an image: enough to choose it (ADR 0035 A3.9).
+#[derive(Debug, Serialize)]
+pub struct AssistantImageData {
+    id: Uuid,
+    name: String,
+    purpose: ImagePurposeData,
+    width_px: u32,
+    height_px: u32,
+    uploaded_at: DateTime<Utc>,
+}
+
+impl From<TemplateImage> for AssistantImageData {
+    fn from(image: TemplateImage) -> Self {
+        Self {
+            id: image.id,
+            name: image.name.as_str().to_string(),
+            purpose: image.purpose.into(),
+            width_px: image.width_px,
+            height_px: image.height_px,
+            uploaded_at: image.uploaded_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum ListedImagesBody {
+    Library(TemplateImageListBody),
+    Assistant {
+        data: Vec<AssistantImageData>,
+        meta: PageMeta,
+    },
 }
 
 enum Refused {
@@ -242,10 +277,10 @@ pub async fn upload(
     security(("session" = [])),
     params(ListImagesQuery),
     responses(
-        (status = 200, description = "The company's images and logos, newest first", body = TemplateImageListBody),
+        (status = 200, description = "The company's images and logos, newest first. An assistant doesn't get `media_type` and `size_bytes`", body = TemplateImageListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `printable_form_template:manage`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 422, description = "`invalid` on `page` or `per_page`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -254,7 +289,7 @@ pub async fn list(
     State(usecases): PrintableFormsState,
     actor: Actor,
     ApiQuery(query): ApiQuery<ListImagesQuery>,
-) -> Result<Json<TemplateImageListBody>, UseCaseError> {
+) -> Result<Json<ListedImagesBody>, UseCaseError> {
     let response = usecases
         .list_images
         .handle(
@@ -266,9 +301,16 @@ pub async fn list(
             },
         )
         .await?;
-    Ok(Json(TemplateImageListBody {
-        data: response.data.into_iter().map(Into::into).collect(),
-        meta: response.meta,
+    Ok(Json(if by_assistant(&actor) {
+        ListedImagesBody::Assistant {
+            data: response.data.into_iter().map(Into::into).collect(),
+            meta: response.meta,
+        }
+    } else {
+        ListedImagesBody::Library(TemplateImageListBody {
+            data: response.data.into_iter().map(Into::into).collect(),
+            meta: response.meta,
+        })
     }))
 }
 

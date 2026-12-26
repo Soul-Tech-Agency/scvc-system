@@ -11,7 +11,7 @@ This file is the module's index: the rules every task here needs are below, and 
 ## Rules every task needs
 
 - A definition is data, never HTML or Typst source; nothing a user typed is evaluated. The only Typst programs are `document.typ` (frozen) and `document_v2.typ`, in `src/infra/render/`; they read `sys.inputs` JSON only, and `assert_program_is_safe` guards each in a test.
-- Every usecase calls `guard`: users only; assistants and integration keys get 403.
+- Every usecase calls `guard`: users only; assistants and integration keys get 403. Only the operations of the assistant's list (`docs/assistant.md`) call `guard_draft` instead; a new one there needs an ADR.
 - Every query filters by the actor's company; another company's template, document, contract or partner is 404.
 - Only `document_definition_json(&parsed)` is stored; stored definitions and snapshots are read forever (`backend/docs/production-data.md`, stored JSON): variable keys and enum values are only ever added.
 - No render reaches the engine without a `RenderTree` from `RenderTree::bound` (the 60,000 weighted budget and the 9-page-break rule); publish and issue use `Bounded::into_whole`.
@@ -24,6 +24,7 @@ This file is the module's index: the rules every task here needs are below, and 
 |---|---|---|
 | `docs/templates.md` | templates, drafts, publish, the builder preview, validation levels, limits, catalog, routes and errors | changing templates, the definition, validation or the builder |
 | `docs/images.md` | the library of images and logos: sending, checks, limits, files, the lock, list, deletion, drawing, the company's logo, export | changing the images |
+| `docs/assistant.md` | what an assistant may reach, the changes of a draft and their preview, the mark, the link to send an image | changing the assistant's operations or the edit of a draft |
 | `docs/issue.md` | issue preview, contract picker, the issue transaction, numbering, the snapshot, issued reads and the PDF | changing the issue or the issued documents |
 | `docs/personal-data.md` | what is personal, where it lives, the legal basis, audit, export and purge | touching personal data, audit, export or purge |
 | `docs/export.md` | the files of the company export (AC-42, AC-70) | changing the export |
