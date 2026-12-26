@@ -38,7 +38,7 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
 
-/// ADR 0053 D2: credit cards are offered only when C2 to C5 are in the same release.
+/// ADR 0053 D2: credit cards, and the labels of other people's cards, are offered only when C2 to C5 are in the same release.
 pub const CREDIT_CARDS_OFFERED: bool = false;
 
 pub fn card_json(card: &Card) -> serde_json::Value {
@@ -128,11 +128,11 @@ pub fn transaction_on_card() -> UseCaseError {
     )
 }
 
-/// ADR 0053 AC-26: what comes into a credit card is a refund, a credit or a bill's payment.
+/// ADR 0053 AC-26: a manual entry of money names no card, credit or debit.
 pub fn no_money_in() -> UseCaseError {
-    rule(
-        "card_has_bills",
-        "Um cartão de crédito não recebe entrada de dinheiro. Lance um reembolso na fatura ou pague a fatura.",
+    invalid(
+        "card_id",
+        "Uma entrada de dinheiro não usa cartão. Escolha a conta que recebeu ou, no cartão de crédito, lance um reembolso ou pague a fatura.",
     )
 }
 

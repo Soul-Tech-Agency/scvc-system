@@ -26930,7 +26930,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An empty or too long name, or one with a card number (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body, or the label changed since and the caller lacks `account:read` (`idempotency_key_reused`); the label was removed since (`idempotency_record_removed`) */
+            /** @description Credit cards are not offered yet (`credit_cards_not_offered`); an empty or too long name, or one with a card number (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body, or the label changed since and the caller lacks `account:read` (`idempotency_key_reused`); the label was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73416,7 +73416,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); money into a credit card (`card_has_bills`); An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); `card_id` on an `in` (`invalid`, with `field`); An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -45,16 +45,33 @@ impl Api {
         id
     }
 
-    /// The bodies of a lançamento, an input purchase and an employee payment paid with a card.
+    async fn debit_on(&self, bank: &Value) -> Value {
+        self.created(
+            "/cards",
+            json!({
+                "kind": "debit", "name": "Débito", "brand": "Bandeira Exemplo",
+                "last_digits": "0000", "bank_account_id": bank["id"]
+            }),
+        )
+        .await
+    }
+
+    /// The bodies of a lançamento, an input purchase and an employee payment paid with a card, in
+    /// 3 installments on a credit one.
     async fn paid_with_a_card(&self, card: &Value, on: &str) -> [(&'static str, Value); 3] {
+        let (account_id, installments) = match card["kind"].as_str() {
+            Some("debit") => (&card["bank_account_id"], Value::Null),
+            _ => (&card["credit"]["account_id"], json!(3)),
+        };
         let paid = json!({
-            "account_id": card["credit"]["account_id"], "card_id": card["id"],
-            "installments": 3, "settled_on": on
+            "account_id": account_id, "card_id": card["id"],
+            "installments": installments, "settled_on": on
         });
         [
             (
                 "/transactions",
-                self.expense(card, 3_000, on, json!(3)).await,
+                self.expense(card, account_id, 3_000, on, &installments)
+                    .await,
             ),
             (
                 "/input-purchases",
@@ -76,9 +93,16 @@ impl Api {
         ]
     }
 
-    async fn expense(&self, card: &Value, amount: i64, on: &str, installments: Value) -> Value {
+    async fn expense(
+        &self,
+        card: &Value,
+        account_id: &Value,
+        amount: i64,
+        on: &str,
+        installments: &Value,
+    ) -> Value {
         json!({
-            "account_id": card["credit"]["account_id"], "card_id": card["id"],
+            "account_id": account_id, "card_id": card["id"],
             "installments": installments, "direction": "out", "amount": amount,
             "occurred_on": on, "description": "Peça", "category_id": self.category("Energia").await
         })
@@ -134,15 +158,7 @@ async fn ac_27_a_receivable_on_a_credit_card_lowers_its_bill_and_is_one_income(p
 #[sqlx::test(migrations = false)]
 async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool) {
     let (api, bank, _) = with_card(&pool).await;
-    let debit = api
-        .created(
-            "/cards",
-            json!({
-                "kind": "debit", "name": "Débito", "brand": "Bandeira Exemplo",
-                "last_digits": "0000", "bank_account_id": bank["id"]
-            }),
-        )
-        .await;
+    let debit = api.debit_on(&bank).await;
     let title = api.receivable(30_000).await;
     let banked = api.balance_of(&bank["id"]).await;
 
@@ -158,12 +174,77 @@ async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool
 
     assert_eq!(saved["card"]["name"], "Débito");
     assert_eq!(api.balance_of(&bank["id"]).await, banked + 30_000);
+
+    let less = json!({ "amount": 10_000, "settled_on": "2026-01-21" });
+    let edited = api
+        .ok(Method::PATCH, &at("settlements", &saved), Some(less))
+        .await;
+    assert_eq!(edited["data"]["card"]["id"], debit["id"]);
+    assert_eq!(api.balance_of(&bank["id"]).await, banked + 10_000);
+    assert_eq!(api.january_of("Venda de grão").await, 10_000);
+
+    api.ok(Method::DELETE, &at("settlements", &saved), None)
+        .await;
+    assert_eq!(api.balance_of(&bank["id"]).await, banked);
+    let read = api.ok(Method::GET, &at("titles", &title), None).await;
+    assert_eq!(read["data"]["installments"][0]["open"], 30_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_26_a_manual_entry_of_money_names_no_card(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let debit = api.debit_on(&bank).await;
+    let income = api.category("Venda de grão").await;
+
+    for (card, account_id) in [
+        (&card, &card["credit"]["account_id"]),
+        (&debit, &bank["id"]),
+    ] {
+        let body = json!({
+            "account_id": account_id, "card_id": card["id"], "direction": "in", "amount": 100,
+            "occurred_on": DAY, "description": "Entrada", "category_id": income
+        });
+        let (status, answer) = api.owner(Method::POST, "/transactions", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["field"], "card_id");
+    }
+    assert_eq!(api.count("transactions").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_debit_card_pays_only_from_the_account_it_debits_now(pool: PgPool) {
+    let (api, bank, _) = with_card(&pool).await;
+    let debit = api.debit_on(&bank).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+
+    for (uri, mut body) in api.paid_with_a_card(&debit, DAY).await {
+        let paid = match body.get("paid_from") {
+            Some(_) => &mut body["paid_from"],
+            None => &mut body,
+        };
+        paid["account_id"] = cash["id"].clone();
+        assert_eq!(
+            api.error(Method::POST, uri, Some(body)).await,
+            (StatusCode::CONFLICT, "card_account_changed".to_string()),
+            "{uri}"
+        );
+    }
+    assert_eq!(api.count("transactions").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
 async fn ac_26_a_lancamento_on_a_credit_card_is_a_purchase_of_its_own(pool: PgPool) {
     let (api, _, card) = with_card(&pool).await;
-    let body = api.expense(&card, 3_000, DAY, json!(3)).await;
+    let body = api
+        .expense(&card, &card["credit"]["account_id"], 3_000, DAY, &json!(3))
+        .await;
 
     let saved = api.created("/transactions", body).await;
 
@@ -224,6 +305,28 @@ async fn ac_26_what_was_already_paid_on_a_credit_card_enters_its_bills(pool: PgP
         .collect();
     assert_eq!(payroll.iter().filter(|payroll| **payroll).count(), 1);
     api.assert_the_bills_are_the_balance(&card).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_26_what_was_paid_on_a_debit_card_leaves_its_bank_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let debit = api.debit_on(&bank).await;
+    let mut balance = api.balance_of(&bank["id"]).await;
+
+    for ((uri, body), amount) in api
+        .paid_with_a_card(&debit, DAY)
+        .await
+        .into_iter()
+        .zip([3_000, 6_000, 9_000])
+    {
+        api.created(uri, body).await;
+        balance -= amount;
+        assert_eq!(api.balance_of(&bank["id"]).await, balance, "{uri}");
+    }
+
+    assert_eq!(api.count("transaction_cards").await, 3);
+    assert_eq!(api.count("card_entries").await, 0);
 }
 
 #[sqlx::test(migrations = false)]

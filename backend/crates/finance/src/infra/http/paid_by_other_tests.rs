@@ -1,4 +1,9 @@
+use shared_kernel::idempotency::RequestKey;
+
 use super::*;
+use crate::application::usecases::card_label::register::{
+    RegisterCardLabelRequest, RegisterCardLabelUseCase,
+};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::infra::database::dashboard_chart_queries::find_open_by_partner;
 
@@ -7,7 +12,27 @@ const JANUARY: &str = "from=2026-01-01&to=2026-01-31";
 
 impl Api {
     async fn label(&self, name: &str) -> Value {
-        self.created("/card-labels", json!({ "name": name })).await
+        let id = self.keyed_label(name, Uuid::now_v7()).await.0;
+        json!({ "id": id, "name": name })
+    }
+
+    /// The label's id, and whether the key had already saved it. The route refuses it for now.
+    async fn keyed_label(&self, name: &str, key: Uuid) -> (Uuid, bool) {
+        let response = RegisterCardLabelUseCase::new(repositories(&self.pool))
+            .offering_credit()
+            .handle(
+                &self.as_owner(),
+                RegisterCardLabelRequest {
+                    name: name.to_string(),
+                    retry: Some(RequestKey {
+                        key,
+                        request_hash: "a".repeat(64),
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+        (response.data.id(), response.replayed)
     }
 
     async fn store_bill(&self) -> Value {
@@ -215,17 +240,34 @@ async fn ac_28b_what_the_company_pays_back_counts_once_when_it_pays(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_label_is_not_registered_while_credit_cards_are_not_offered(pool: PgPool) {
+    let api = api(&pool).await;
+
+    assert_eq!(
+        api.error(
+            Method::POST,
+            "/card-labels",
+            Some(json!({ "name": "Cartão da Pessoa Exemplo" }))
+        )
+        .await,
+        refused("credit_cards_not_offered")
+    );
+    assert_eq!(api.count("card_labels").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_same_request_again_saves_nothing_more(pool: PgPool) {
     let (api, ..) = with_card(&pool).await;
     let key = Uuid::now_v7();
-    let named = json!({ "name": "Cartão da Pessoa Exemplo" });
-    let (first, label) = api.keyed(None, "/card-labels", key, &named).await;
-    let (second, again) = api.keyed(None, "/card-labels", key, &named).await;
-    assert_eq!((first, second), (StatusCode::CREATED, StatusCode::OK));
-    assert_eq!(id(&label["data"]), id(&again["data"]));
+    let (saved, replayed) = api.keyed_label("Cartão da Pessoa Exemplo", key).await;
+    assert!(!replayed);
+    assert_eq!(
+        api.keyed_label("Cartão da Pessoa Exemplo", key).await,
+        (saved, true)
+    );
     assert_eq!(api.count("card_labels").await, 1);
 
-    let label = &label["data"];
+    let label = &json!({ "id": saved });
     for body in [by_label(label), pay_back(api.buyer)] {
         let title = api.store_bill().await;
         let key = Uuid::now_v7();
