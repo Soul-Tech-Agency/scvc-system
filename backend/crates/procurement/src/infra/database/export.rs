@@ -17,58 +17,43 @@ const QUOTES: &str = "compras_internas/cotacoes.csv";
 const SETTINGS: &str = "compras_internas/configuracoes.csv";
 const FILES: &str = "compras_internas/arquivos.csv";
 const FILES_FOLDER: &str = "compras_internas/arquivos";
-const TABLES_PAGE: u32 = 1;
-const FILES_PER_PAGE: usize = 100;
+const ONLY_PAGE: u32 = 1;
 
-/// Page 1 has the tables; the files not removed follow, 100 per page, in the order of their paths.
+/// Everything goes in the first page, the files not removed included, from one reading: a removal
+/// during the build leaves no other file out and moves no path the CSV names.
 pub async fn export_company_page(
     pool: &PgPool,
     company_id: Uuid,
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    let Some(files_page) = page.checked_sub(TABLES_PAGE) else {
-        return Err(corrupt(DomainError::Invalid {
+    match page {
+        ONLY_PAGE => Ok((everything(pool, company_id).await?, false)),
+        0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
-        }));
-    };
-    let Some(files_page) = files_page.checked_sub(1) else {
-        return tables(pool, company_id).await;
-    };
-    let mut conn = pool.acquire().await?;
-    let rows = file_rows(&mut conn, company_id).await?;
-    let mut stored = stored(&rows);
-    stored.sort();
-    let start = usize::try_from(files_page)
-        .unwrap_or(usize::MAX)
-        .saturating_mul(FILES_PER_PAGE);
-    let entries = stored
-        .iter()
-        .skip(start)
-        .take(FILES_PER_PAGE)
-        .map(|(path, key)| ExportEntry::stored(path.as_str(), key.as_str()).map_err(corrupt))
-        .collect::<Result<_, _>>()?;
-    Ok((entries, stored.len() > start.saturating_add(FILES_PER_PAGE)))
+        })),
+        _ => Ok((Vec::new(), false)),
+    }
 }
 
-async fn tables(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
     let requests = load_company(&mut tx, company_id).await?;
     let rows = file_rows(&mut tx, company_id).await?;
-    let files = vec![
+    let mut files = vec![
         requests_file(&requests)?,
         quotes_file(&requests)?,
         settings_file(&mut tx, company_id).await?,
         files_file(&rows)?,
     ];
     tx.commit().await?;
-    Ok((files, !stored(&rows).is_empty()))
+    for (path, key) in stored(&rows) {
+        files.push(ExportEntry::stored(path, key).map_err(corrupt)?);
+    }
+    Ok(files)
 }
 
 struct FileRow {
@@ -121,22 +106,20 @@ async fn file_rows(
 }
 
 /// `compras_internas/arquivos/pedido-<number>-<year>/<n>.<ext>`: the name the file had is only in
-/// the CSV. The removed ones keep their numbers, so removing one between two pages moves no other.
+/// the CSV.
 fn paths(rows: &[FileRow]) -> HashMap<Uuid, String> {
     let mut counts: HashMap<Uuid, usize> = HashMap::new();
     rows.iter()
-        .filter_map(|row| {
+        .filter(|row| row.removed_at.is_none())
+        .map(|row| {
             let count = counts.entry(row.request_id).or_default();
             *count += 1;
-            if row.removed_at.is_some() {
-                return None;
-            }
             let folder = row.number.replace('/', "-");
             let path = format!(
                 "{FILES_FOLDER}/pedido-{folder}/{count}.{}",
                 row.file.extension()
             );
-            Some((row.file.id, path))
+            (row.file.id, path)
         })
         .collect()
 }

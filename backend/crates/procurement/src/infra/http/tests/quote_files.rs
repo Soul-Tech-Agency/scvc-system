@@ -3,7 +3,7 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, RgbImage};
 use sha2::{Digest, Sha256};
 use shared_kernel::AssistantReach;
-use shared_kernel::export::ExportEntry;
+use shared_kernel::export::{ExportContent, ExportEntry};
 use shared_kernel::storage::{MediaType, StagedContent, StagedUploadState, UploadPurpose};
 
 use super::*;
@@ -528,20 +528,23 @@ async fn the_files_are_exported_and_the_purge_of_the_company_deletes_them(pool: 
     let foreign = format!("procurement/{}/{}", Uuid::now_v7(), Uuid::now_v7());
     api.storage.insert(&foreign, b"other");
 
-    let (tables, more) = export_company_page(&pool, api.company_id, 1).await.unwrap();
-    let (files, still_more) = export_company_page(&pool, api.company_id, 2).await.unwrap();
+    let (entries, more) = export_company_page(&pool, api.company_id, 1).await.unwrap();
 
-    assert!(more && !still_more);
+    assert!(!more);
     let folder = format!(
         "compras_internas/arquivos/pedido-{}",
         number(1).replace('/', "-")
     );
-    let (path, late_path) = (format!("{folder}/2.png"), format!("{folder}/3.pdf"));
-    let paths = |files: &[ExportEntry]| -> Vec<String> {
-        files.iter().map(|file| file.path().to_string()).collect()
+    let (path, late_path) = (format!("{folder}/1.png"), format!("{folder}/2.pdf"));
+    let paths = |entries: &[ExportEntry]| -> Vec<String> {
+        entries
+            .iter()
+            .filter(|entry| matches!(entry.content(), ExportContent::Stored { .. }))
+            .map(|entry| entry.path().to_string())
+            .collect()
     };
-    assert_eq!(paths(&files), [path.clone(), late_path.clone()]);
-    let csv = tables
+    assert_eq!(paths(&entries), [path.clone(), late_path.clone()]);
+    let csv = entries
         .iter()
         .find(|entry| entry.path() == "compras_internas/arquivos.csv")
         .unwrap();
@@ -549,6 +552,12 @@ async fn the_files_are_exported_and_the_purge_of_the_company_deletes_them(pool: 
     assert_eq!(text.lines().count(), 4);
     assert!(text.contains(";PDF;;PDF;"), "{text}");
     assert!(text.contains(&path), "{text}");
+
+    let row = text
+        .lines()
+        .find(|line| line.contains(late["id"].as_str().unwrap()))
+        .unwrap();
+    assert!(row.contains(&late_path), "{row}");
 
     let photo_id: Uuid =
         sqlx::query_scalar("SELECT id FROM procurement.quote_files WHERE kind = 'photo'")
@@ -561,13 +570,8 @@ async fn the_files_are_exported_and_the_purge_of_the_company_deletes_them(pool: 
         &file_uri(&id, &a, &json!({ "id": photo_id })),
     )
     .await;
-    let (files, _) = export_company_page(&pool, api.company_id, 2).await.unwrap();
-    assert_eq!(paths(&files), std::slice::from_ref(&late_path));
-    let row = text
-        .lines()
-        .find(|line| line.contains(late["id"].as_str().unwrap()))
-        .unwrap();
-    assert!(row.contains(&late_path), "{row}");
+    let (after, more) = export_company_page(&pool, api.company_id, 2).await.unwrap();
+    assert!(after.is_empty() && !more);
 
     api.deliver(
         "CompanyPurged",
