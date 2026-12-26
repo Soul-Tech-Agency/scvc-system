@@ -295,6 +295,8 @@ async fn a_never_signed_note_whose_carrier_lost_his_document_is_left_for_the_nex
             &system(world.company_id),
             CheckProcessingInvoicesRequest {
                 now: Utc::now() + TimeDelta::minutes(4),
+                until: None,
+                after: None,
             },
         )
         .await

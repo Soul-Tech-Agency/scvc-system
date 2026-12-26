@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use chrono_tz::America::Sao_Paulo;
-use shared_kernel::Actor;
+use shared_kernel::{Actor, RunFailures};
 use uuid::Uuid;
 
 use super::{DAY, Job, certificate_expiry};
@@ -24,6 +24,7 @@ pub fn job(file_storage: Arc<dyn shared_kernel::storage::FileStorage>) -> Job {
                 let today = Utc::now().with_timezone(&Sao_Paulo).date_naive();
                 let report =
                     finance::purge_expired_documents(&pool, file_storage, &actor, today).await?;
+                RunFailures::check(report.failures)?;
                 Ok(report.purged + report.objects_retried)
             })
         },

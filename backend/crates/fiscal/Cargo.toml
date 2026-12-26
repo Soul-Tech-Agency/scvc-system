@@ -46,6 +46,7 @@ zip.workspace = true
 testing = []
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 
 [lints]

@@ -1,7 +1,10 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::{Actor, DomainError, UseCaseError};
+use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
@@ -20,18 +23,51 @@ use crate::enterprise::value_objects::invoice::{
 
 const ACTION: &str = "fiscal.invoice.check_processing";
 const WAIT: TimeDelta = TimeDelta::minutes(3);
+/// How long a question to SEFAZ may take here. Only questions are cut: a note being sent waits for
+/// its answer, however long SEFAZ takes, because it may have been authorized.
+const ASK_AT_MOST: Duration = Duration::from_secs(30);
 
 pub struct CheckProcessingInvoicesRequest {
     pub now: DateTime<Utc>,
+    /// No note is begun after this.
+    pub until: Option<Instant>,
+    /// The last note of an earlier round: this one begins with the next.
+    pub after: Option<Uuid>,
 }
 
 pub struct CheckProcessingInvoicesResponse {
     pub data: Vec<Invoice>,
     pub failed: usize,
+    /// The time ran out after this note (none, when before the first), and others are left.
+    pub stopped_after: Option<Option<Uuid>>,
 }
 
 pub struct CheckProcessingInvoicesUseCase {
     deps: Arc<IssuingDeps>,
+}
+
+enum Check {
+    Processing(Invoice),
+    Cancellation(Invoice),
+}
+
+impl Check {
+    fn id(&self) -> Uuid {
+        match self {
+            Self::Processing(invoice) | Self::Cancellation(invoice) => invoice.id(),
+        }
+    }
+}
+
+async fn asked<T>(
+    question: impl Future<Output = Result<T, UseCaseError>>,
+) -> Result<T, UseCaseError> {
+    tokio::time::timeout(ASK_AT_MOST, question)
+        .await
+        .map_err(|_| UseCaseError::Gateway {
+            service: "sefaz",
+            source: "SEFAZ took too long to answer".into(),
+        })?
 }
 
 fn unusable() -> UseCaseError {
@@ -58,22 +94,6 @@ impl CheckProcessingInvoicesUseCase {
             .invoices
             .processing(actor.company_id(), request.now - WAIT)
             .await?;
-        let mut data = Vec::new();
-        let mut failed = 0;
-        for invoice in waiting {
-            let id = invoice.id();
-            match self.resolve(actor, invoice, request.now).await {
-                Ok(invoice) => data.push(invoice),
-                Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
-                    failed += 1;
-                    tracing::warn!(invoice_id = %id, code, "a processing note was not resolved");
-                }
-                Err(error) => {
-                    failed += 1;
-                    tracing::warn!(invoice_id = %id, error = %error, "a processing note was not resolved");
-                }
-            }
-        }
         let marked = self
             .deps
             .invoices
@@ -84,17 +104,56 @@ impl CheckProcessingInvoicesUseCase {
                 .unanswered_cancellation()
                 .is_some_and(|mark| mark.is_due(request.now))
         });
-        for invoice in due {
-            let id = invoice.id();
-            match self.settle_cancellation(actor, invoice, request.now).await {
+        let mut checks: Vec<Check> = waiting
+            .into_iter()
+            .map(Check::Processing)
+            .chain(due.map(Check::Cancellation))
+            .collect();
+        if let Some(last) = checks
+            .iter()
+            .position(|check| Some(check.id()) == request.after)
+        {
+            checks.drain(..=last);
+        }
+
+        let mut data = Vec::new();
+        let mut failed = 0;
+        let mut last = request.after;
+        let mut stopped_after = None;
+        for check in checks {
+            if request.until.is_some_and(|until| Instant::now() >= until) {
+                stopped_after = Some(last);
+                break;
+            }
+            let id = check.id();
+            last = Some(id);
+            let (result, message) = match check {
+                Check::Processing(invoice) => (
+                    self.resolve(actor, invoice, request.now).await,
+                    "a processing note was not resolved",
+                ),
+                Check::Cancellation(invoice) => (
+                    self.settle_cancellation(actor, invoice, request.now).await,
+                    "an unanswered cancellation was not settled",
+                ),
+            };
+            match result {
                 Ok(invoice) => data.push(invoice),
+                Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
+                    failed += 1;
+                    tracing::warn!(invoice_id = %id, code, "{message}");
+                }
                 Err(error) => {
                     failed += 1;
-                    tracing::warn!(invoice_id = %id, error = %error, "an unanswered cancellation was not settled");
+                    tracing::warn!(invoice_id = %id, error = %error, "{message}");
                 }
             }
         }
-        Ok(CheckProcessingInvoicesResponse { data, failed })
+        Ok(CheckProcessingInvoicesResponse {
+            data,
+            failed,
+            stopped_after,
+        })
     }
 
     async fn settle_cancellation(
@@ -111,7 +170,7 @@ impl CheckProcessingInvoicesUseCase {
             .await?
             .ok_or_else(incomplete)?;
         let secret = certificate(deps, &profile).await?;
-        match cancellation_status(deps, &secret, &note).await {
+        match asked(cancellation_status(deps, &secret, &note)).await {
             Ok(CancellationStatus::Registered(registered)) => {
                 save_registered(deps, actor, ACTION, invoice, registered).await
             }
@@ -160,10 +219,11 @@ impl CheckProcessingInvoicesUseCase {
                     return Err(unusable());
                 };
                 let xml = String::from_utf8(bytes).map_err(|_| unusable())?;
-                match deps
-                    .gateway
-                    .query(&secret, issue.environment, &access_key, &xml)
-                    .await?
+                match asked(
+                    deps.gateway
+                        .query(&secret, issue.environment, &access_key, &xml),
+                )
+                .await?
                 {
                     QueryReply::Answered(reply) if reply.result == IssueStatus::Processing => {
                         Ok(invoice)
@@ -263,6 +323,8 @@ mod tests {
                 &system(world.company_id),
                 CheckProcessingInvoicesRequest {
                     now: Utc::now() + TimeDelta::minutes(minutes),
+                    until: None,
+                    after: None,
                 },
             )
             .await
@@ -301,6 +363,111 @@ mod tests {
                 .iter()
                 .any(|action| action.action == ACTION)
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_sefaz_never_answers_ends_and_leaves_the_note_as_it_was() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .silent_queries(),
+            ..Options::default()
+        });
+        let note = issue(&world).await;
+        let started = Instant::now();
+
+        let response = check(&world, 4).await;
+
+        assert_eq!(started.elapsed().as_secs(), ASK_AT_MOST.as_secs());
+        assert_eq!((response.data.len(), response.failed), (0, 1));
+        let stored = world.invoices.stored(note.id()).unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Processing));
+        assert!(stored.issue().unwrap().answers.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_note_being_sent_is_never_cut_however_long_sefaz_takes() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .failing_transmission()
+                .answering_query(QueryReply::Unknown {
+                    code: "217".to_string(),
+                    message: "NF-e não consta na base de dados da SEFAZ".to_string(),
+                })
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        issue(&world).await;
+        let sending = world.gateway.hold_next_transmission();
+        let answer = async {
+            sending.asked().await;
+            tokio::time::sleep(ASK_AT_MOST * 20).await;
+            sending.answer();
+        };
+        let request = CheckProcessingInvoicesRequest {
+            now: Utc::now() + TimeDelta::minutes(4),
+            until: Some(Instant::now() + Duration::from_secs(1)),
+            after: None,
+        };
+        let (usecase, actor) = (
+            CheckProcessingInvoicesUseCase::new(world.deps.clone()),
+            system(world.company_id),
+        );
+
+        let (response, ()) = tokio::join!(usecase.handle(&actor, request), answer);
+
+        let response = response.unwrap();
+        assert_eq!(response.data[0].status(), Some(IssueStatus::Authorized));
+        assert_eq!(response.stopped_after, None);
+    }
+
+    #[tokio::test]
+    async fn a_round_out_of_time_stops_between_notes_and_the_next_goes_on_from_there() {
+        let ids = ids();
+        let waiting = |number| {
+            Invoice::issued(IssuedDraft {
+                company_id: ids.0,
+                number,
+                series: 1,
+                issuer_document: document(COMPANY_CNPJ),
+                issuer_name: "Cerealista Boa Safra Ltda".to_string(),
+                recipient_document: document(FARMER_CPF),
+                issued_on: date("2026-10-15"),
+                total: 100,
+                sale_id: Uuid::now_v7(),
+                environment: NfeEnvironment::Homologation,
+                tax_rule_id: Uuid::now_v7(),
+                additional_info: None,
+            })
+            .unwrap()
+        };
+        let notes = [waiting(1), waiting(2), waiting(3)];
+        let world = world(ids, |_| Options {
+            invoices: FakeInvoiceRepository::with(notes.to_vec()),
+            ..Options::default()
+        });
+        let round = async |until, after| {
+            let response = CheckProcessingInvoicesUseCase::new(world.deps.clone())
+                .handle(
+                    &system(world.company_id),
+                    CheckProcessingInvoicesRequest {
+                        now: Utc::now() + TimeDelta::minutes(4),
+                        until,
+                        after,
+                    },
+                )
+                .await
+                .unwrap();
+            (response.failed, response.stopped_after)
+        };
+        let over = Some(Instant::now());
+        let second = Some(notes[1].id());
+
+        assert_eq!(round(None, None).await, (3, None));
+        assert_eq!(round(over, None).await, (0, Some(None)));
+        assert_eq!(round(over, second).await, (0, Some(second)));
+        assert_eq!(round(None, second).await, (1, None));
+        assert_eq!(round(None, Some(Uuid::now_v7())).await, (3, None));
     }
 
     #[tokio::test]
@@ -571,7 +738,11 @@ mod tests {
             CheckProcessingInvoicesUseCase::new(world.deps.clone())
                 .handle(
                     &owner(world.company_id),
-                    CheckProcessingInvoicesRequest { now: Utc::now() }
+                    CheckProcessingInvoicesRequest {
+                        now: Utc::now(),
+                        until: None,
+                        after: None,
+                    }
                 )
                 .await,
             Err(UseCaseError::Forbidden("system"))

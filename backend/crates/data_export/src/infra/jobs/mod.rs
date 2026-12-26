@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::{Caller, UseCaseError};
+use shared_kernel::{Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -51,6 +51,7 @@ pub async fn expire_company_exports(
     let response = usecase
         .handle(&Caller::system(request_id), ExpireCompanyExportsRequest)
         .await?;
+    RunFailures::check(response.failures)?;
     Ok(response.data.len())
 }
 
@@ -228,6 +229,16 @@ mod tests {
             .await
             .unwrap();
         let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), b"zip"));
+
+        storage.fail_deletes(true);
+
+        let failed = expire_company_exports(pool.clone(), None, storage.clone())
+            .await
+            .unwrap_err();
+
+        assert!(format!("{failed:?}").contains("RunFailures"), "{failed:?}");
+        assert_eq!(status_of(&pool, &export).await, "ready");
+        storage.fail_deletes(false);
 
         let expired = expire_company_exports(pool.clone(), None, storage.clone())
             .await

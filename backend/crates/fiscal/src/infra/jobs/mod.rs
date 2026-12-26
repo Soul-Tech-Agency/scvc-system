@@ -8,11 +8,13 @@ pub use move_files::{move_invoice_files, publish_fiscal_note_snapshots};
 pub use retention::{RETENTION_PURGE_DEFAULT, purge_expired_fiscal_notes};
 pub use zip::expand_invoice_import_zips;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 use shared_kernel::{Actor, Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::application::ports::company_directory::CompanyDirectory;
@@ -27,6 +29,9 @@ use crate::infra::http::{Engines, issuing_deps};
 use crate::infra::{FiscalGateways, FiscalPorts};
 
 const PROCESSING_WAIT: TimeDelta = TimeDelta::minutes(3);
+/// After this long the round begins no other note, so with SEFAZ down the .zip files and the
+/// uploads of the same lane wait little.
+const ROUND_AT_MOST: Duration = Duration::from_secs(60);
 
 pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>, UseCaseError> {
     Ok(sqlx::query_scalar(
@@ -44,13 +49,20 @@ pub async fn companies_with_processing_notes(pool: &PgPool) -> Result<Vec<Uuid>,
     .map_err(shared_kernel::RepositoryError::from)?)
 }
 
+/// Where the last round of checks stopped for lack of time: the company, and its last note tried.
+/// It lives as long as the job, so notes that always fail don't hold the others.
+#[derive(Debug, Default)]
+pub struct ChecksCursor(Mutex<Option<(Uuid, Option<Uuid>)>>);
+
 pub async fn check_processing_invoices(
     pool: PgPool,
     ports: FiscalPorts,
     gateways: FiscalGateways,
     request_id: Option<Uuid>,
+    cursor: Arc<ChecksCursor>,
 ) -> Result<usize, UseCaseError> {
-    check_with(pool, ports, gateways.engines(), request_id).await
+    let until = Instant::now() + ROUND_AT_MOST;
+    check_with(pool, ports, gateways.engines(), request_id, until, &cursor).await
 }
 
 async fn check_with(
@@ -58,15 +70,34 @@ async fn check_with(
     ports: FiscalPorts,
     engines: Engines,
     request_id: Option<Uuid>,
+    until: Instant,
+    cursor: &ChecksCursor,
 ) -> Result<usize, UseCaseError> {
     let usecase =
         CheckProcessingInvoicesUseCase::new(Arc::new(issuing_deps(&pool, &ports, &engines)));
+    let mut companies = companies_with_processing_notes(&pool).await?;
+    let resumed = cursor
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some((company, _)) = resumed {
+        let first = companies.partition_point(|id| *id < company);
+        companies.rotate_left(first);
+    }
     let mut resolved = 0;
-    for company_id in companies_with_processing_notes(&pool).await? {
+    for company_id in companies {
+        let after = resumed
+            .filter(|(company, _)| *company == company_id)
+            .and_then(|(_, note)| note);
         match usecase
             .handle(
                 &Actor::system(request_id, company_id),
-                CheckProcessingInvoicesRequest { now: Utc::now() },
+                CheckProcessingInvoicesRequest {
+                    now: Utc::now(),
+                    until: Some(until),
+                    after,
+                },
             )
             .await
         {
@@ -78,6 +109,14 @@ async fn check_with(
                         failed = response.failed,
                         "some processing notes were not resolved"
                     );
+                }
+                if let Some(note) = response.stopped_after {
+                    tracing::warn!(
+                        "the time to check the processing notes ran out; the next run goes on"
+                    );
+                    *cursor.0.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some((company_id, note));
+                    break;
                 }
             }
             Err(error) => {
@@ -178,9 +217,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = false)]
-    async fn the_processing_check_runs_only_for_companies_with_notes_waiting(pool: PgPool) {
-        migrate(&pool).await;
+    fn empty_ports_and_engines() -> (FiscalPorts, Engines) {
         let ports = FiscalPorts {
             finance: Arc::new(FakeFinanceDirectory::default()),
             partners: Arc::new(FakePartnerDirectory::default()),
@@ -205,6 +242,13 @@ mod tests {
             )),
             notes: Arc::new(FakeNoteReader::default()),
         };
+        (ports, engines)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_processing_check_runs_only_for_companies_with_notes_waiting(pool: PgPool) {
+        migrate(&pool).await;
+        let (ports, engines) = empty_ports_and_engines();
 
         assert!(
             companies_with_processing_notes(&pool)
@@ -212,6 +256,61 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(check_with(pool, ports, engines, None).await.unwrap(), 0);
+        let cursor = ChecksCursor::default();
+        let until = Instant::now() + ROUND_AT_MOST;
+        assert_eq!(
+            check_with(pool, ports, engines, None, until, &cursor)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+
+    /// The company of a note SEFAZ hasn't answered, without its profile nor its tax rule.
+    async fn waiting_note(pool: &PgPool) -> Uuid {
+        let (note, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL session_replication_role = replica;
+             INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ('{note}', '{company_id}', 'issued', 'nfe', '1', '1', '11222333000181', 'X',
+                     CURRENT_DATE, 0, now(), 'homologation');
+             INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ('{note}', '{note}', 'processing', 'homologation', '{note}',
+                     now() - interval '10 minutes', '{note}');"
+        )))
+        .execute(pool)
+        .await
+        .unwrap();
+        company_id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_round_out_of_time_leaves_the_next_to_begin_with_the_company_it_did_not_reach(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let mut companies = Vec::new();
+        for _ in 0..3 {
+            companies.push(waiting_note(&pool).await);
+        }
+        companies.sort();
+        let cursor = ChecksCursor::default();
+        let round = async |until| {
+            let (ports, engines) = empty_ports_and_engines();
+            check_with(pool.clone(), ports, engines, None, until, &cursor)
+                .await
+                .unwrap();
+            *cursor.0.lock().unwrap()
+        };
+
+        assert_eq!(round(Instant::now()).await, Some((companies[0], None)));
+        *cursor.0.lock().unwrap() = Some((companies[1], None));
+        assert_eq!(round(Instant::now()).await, Some((companies[1], None)));
+        let time_left = Instant::now() + ROUND_AT_MOST;
+        assert_eq!(round(time_left).await, None);
     }
 }

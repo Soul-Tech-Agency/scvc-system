@@ -367,6 +367,8 @@ async fn a_never_signed_note_is_signed_again_with_the_version_it_stored() {
             &system(scene.world.company_id),
             CheckProcessingInvoicesRequest {
                 now: Utc::now() + TimeDelta::minutes(4),
+                until: None,
+                after: None,
             },
         )
         .await
