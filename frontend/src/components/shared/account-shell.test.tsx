@@ -134,6 +134,21 @@ describe("AccountShell", () => {
     expect(screen.queryByRole("navigation", { name: "Menu principal" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["/formularios/modelos/t1/imagens/enviar", true],
+    ["/formularios/modelos/t1/imagens/enviar/outra", false],
+    ["/formularios/modelos/t1/imagens", false],
+    ["/formularios/modelos/t1/editar", false],
+  ])("on %s, no menu and no active company's name: %s", async (path, bare) => {
+    api();
+    setActiveCompanyId("c1");
+    visit(path);
+
+    await screen.findByRole("heading", { name: /^Página/ });
+    expect(screen.queryAllByRole("navigation", { name: "Menu principal" })).toHaveLength(bare ? 0 : 1);
+    expect(within(screen.getByRole("banner")).queryAllByText(/Cerealista Boa Safra/).length > 0).toBe(!bare);
+  });
+
   it("uses the Bare layout for the profile without a company and for the picker always", async () => {
     api();
     setActiveCompanyId("c1");

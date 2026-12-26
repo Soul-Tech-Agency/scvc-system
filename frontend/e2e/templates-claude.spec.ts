@@ -95,6 +95,8 @@ test.describe("Enviar imagem para o modelo", () => {
     await waitForHydration(page);
     await expect(page.getByText(linked.name, { exact: true })).toBeVisible();
     await expect(page.getByText(LONG_NAME, { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Menu principal" })).toHaveCount(0);
+    await expect(page.getByText(active.name)).toHaveCount(0);
     expect(calls.filter((call) => /^(POST|PUT|PATCH|DELETE) \/printable-forms/.test(call))).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);

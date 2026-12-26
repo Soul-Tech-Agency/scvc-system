@@ -45,19 +45,20 @@ export const OPEN_CLAUDE_TEXTS = {
 } as const;
 
 const TRIGGER_CLASSES = "gap-1.5 px-2 max-md:size-11 max-md:px-0";
+const LABELED_TRIGGER_CLASSES = "gap-1.5 max-md:h-11";
 
-function TriggerContent() {
+function TriggerContent({ keepLabel }: { keepLabel: boolean }) {
   return (
     <>
       <Bot aria-hidden="true" className="text-muted-foreground" />
-      <span className="max-lg:sr-only @max-2xl/header:sr-only">{OPEN_CLAUDE_TEXTS.label}</span>
+      <span className={keepLabel ? undefined : "max-lg:sr-only @max-2xl/header:sr-only"}>{OPEN_CLAUDE_TEXTS.label}</span>
     </>
   );
 }
 
-function ClaudeLink({ ref }: { ref: Ref<HTMLAnchorElement> }) {
+function ClaudeLink({ ref, keepLabel }: { ref: Ref<HTMLAnchorElement>; keepLabel: boolean }) {
   return (
-    <Button asChild variant="ghost" className={TRIGGER_CLASSES}>
+    <Button asChild variant="ghost" className={keepLabel ? LABELED_TRIGGER_CLASSES : TRIGGER_CLASSES}>
       <a
         ref={ref}
         href={CLAUDE_URL}
@@ -65,13 +66,21 @@ function ClaudeLink({ ref }: { ref: Ref<HTMLAnchorElement> }) {
         rel="noopener noreferrer"
         title={OPEN_CLAUDE_TEXTS.label}
       >
-        <TriggerContent /> <span className="sr-only">{NEW_TAB_TEXT}</span>
+        <TriggerContent keepLabel={keepLabel} /> <span className="sr-only">{NEW_TAB_TEXT}</span>
       </a>
     </Button>
   );
 }
 
-export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwner: boolean }) {
+export function OpenClaudeButton({
+  company,
+  isOwner,
+  keepLabel = false,
+}: {
+  company: Company;
+  isOwner: boolean;
+  keepLabel?: boolean;
+}) {
   const enabled = company.assistant_enabled;
   const connections = useQuery({ ...assistantConnectionsQueryOptions("own"), enabled });
   const [open, setOpen] = useState(false);
@@ -97,13 +106,13 @@ export function OpenClaudeButton({ company, isOwner }: { company: Company; isOwn
           variant="ghost"
           aria-haspopup="dialog"
           title={OPEN_CLAUDE_TEXTS.label}
-          className={TRIGGER_CLASSES}
+          className={keepLabel ? LABELED_TRIGGER_CLASSES : TRIGGER_CLASSES}
           onClick={() => setOpen(true)}
         >
-          <TriggerContent />
+          <TriggerContent keepLabel={keepLabel} />
         </Button>
       ) : (
-        <ClaudeLink ref={setTrigger} />
+        <ClaudeLink ref={setTrigger} keepLabel={keepLabel} />
       )}
       <Dialog open={open && opensDialog} onOpenChange={setOpen}>
         <DialogContent

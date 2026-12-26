@@ -79,3 +79,4 @@ Fields, validation and upload call as "Enviar imagem" in `designed-editor-blocks
 - The draft doesn't say who saved it last. "O Claude mudou este rascunho." shows whenever a draft with Claude's mark was changed elsewhere, even when a person made the last change; without the mark, "Rascunho atualizado."
 - While a window with something typed is open (rename, copy, free field, table, image), the draft isn't read on focus: it is read when the window closes.
 - The page of the image answers "Modelo não encontrado." for a company the person isn't in, and asks the server nothing.
+- The page has the Bare layout of `/anexar`: no menu, and no name of the active company. "Ir para o sistema" is above the title.

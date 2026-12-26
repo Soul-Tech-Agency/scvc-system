@@ -67,13 +67,18 @@ import {
   PICKER_PATH,
   PROFILE_PATH,
   SESSIONS_PATH,
+  isTemplateImagePath,
 } from "@/lib/routes";
 import { blocksRequestsFrom, subscribeSessionGate } from "@/lib/session-gate";
 
 export const BARE_WHEN_NO_COMPANY = [CREATE_COMPANY_PATH, PROFILE_PATH, SESSIONS_PATH] as const;
 
 export function isAlwaysBare(pathname: string): boolean {
-  return ALWAYS_BARE_PATHS.some((path) => isActiveHref(pathname, path));
+  return ALWAYS_BARE_PATHS.some((path) => isActiveHref(pathname, path)) || isTemplateImagePath(pathname);
+}
+
+function hasOwnCompany(pathname: string): boolean {
+  return isActiveHref(pathname, ASSISTANT_ATTACH_PATH) || isTemplateImagePath(pathname);
 }
 
 const NO_MEMBERSHIP: ActiveCompany["membership"] = {
@@ -314,7 +319,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
 
   if (alwaysBare) {
     return (
-      <BareShell userMenu={userMenu} activeCompanyName={isActiveHref(pathname, ASSISTANT_ATTACH_PATH) ? null : (active?.name ?? null)}>
+      <BareShell userMenu={userMenu} activeCompanyName={hasOwnCompany(pathname) ? null : (active?.name ?? null)}>
         {children}
         {pickerDialog}
       </BareShell>

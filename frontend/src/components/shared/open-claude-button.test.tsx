@@ -56,6 +56,16 @@ function connectionsAre(connections: AssistantConnection[], connector_url?: stri
 const link = () => screen.queryByRole("link", { name: "Abrir o Claude (abre em outra aba)" });
 
 describe("OpenClaudeButton", () => {
+  it.each([
+    [true, false],
+    [false, true],
+  ])("with keepLabel %s, hides the label on small screens: %s", async (keepLabel, hidden) => {
+    connectionsAre([aConnection()]);
+    renderInCompany(<OpenClaudeButton company={enabled} isOwner={false} keepLabel={keepLabel} />);
+
+    expect((await screen.findByText("Abrir o Claude")).classList.contains("max-lg:sr-only")).toBe(hidden);
+  });
+
   it("opens Claude in another tab in one click for a connected member, with nothing in the address", async () => {
     const views = connectionsAre([aConnection()]);
     const { queryClient } = renderInCompany(<OpenClaudeButton company={enabled} isOwner={false} />);
