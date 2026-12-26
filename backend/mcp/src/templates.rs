@@ -810,6 +810,9 @@ impl Shown<'_> {
                 tokens.push(token);
             }
         }
+        if said.chars().count() > crate::generic::SUMMARY_BYTES {
+            return Err(ToolFailure::new(TEXT_TOO_LONG));
+        }
         self.write(label, &tokens);
         for ((_, name), runs) in MARKS.iter().zip(marked) {
             let mut tokens = Vec::new();
@@ -1328,6 +1331,22 @@ mod tests {
                 "Entra · Nenhuma assinatura",
             ]
         );
+    }
+
+    #[test]
+    fn a_text_too_long_is_refused_before_its_marks_are_counted() {
+        let words = Words::new(&Value::Null, &stored(), &Value::Null, Labels::new());
+        let mut shown = Shown {
+            words: &words,
+            side: &words.after,
+            start: "Entra",
+            lines: Vec::new(),
+        };
+        let long = "a".repeat(crate::generic::SUMMARY_BYTES + 1);
+        let content = json!([{ "type": "text", "text": long, "marks": ["bold"] }]);
+        let refused = shown.contents("Texto", &[&content]).unwrap_err();
+        assert_eq!(refused.message, TEXT_TOO_LONG);
+        assert!(shown.lines.is_empty());
     }
 
     #[test]
