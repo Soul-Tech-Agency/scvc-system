@@ -150,15 +150,16 @@
   font-size: inherit;
 }
 
-.document-body .ProseMirror > [data-table]:not(:first-child) {
-  margin-top: calc(8 * var(--gap));
+.document-body .ProseMirror > [data-table]:not(:first-child),
+.document-body .ProseMirror > [data-heading="1"] + [data-table]:not(:first-child) {
+  margin-top: calc(8 * var(--gap) - var(--trim-bottom) * 1em);
 }
 
 .document-body .ProseMirror > [data-table] + * {
   margin-top: calc(8 * var(--gap) - var(--trim-top) * 1em);
 }
 
-.document-body .ProseMirror > [data-table] + [data-table] {
+.document-body .ProseMirror > [data-table] + [data-table]:not(:first-child) {
   margin-top: calc(8 * var(--gap));
 }
 
@@ -186,7 +187,7 @@
 
 .document-boxed .ProseMirror > [data-table][data-box]:not(:first-child) {
   margin-top: 0;
-  padding-top: calc(8 * var(--gap));
+  padding-top: max(0px, calc(8 * var(--gap) - var(--trim-bottom) * 1em));
 }
 
 .document-boxed .ProseMirror > [data-table][data-box="end"] {
