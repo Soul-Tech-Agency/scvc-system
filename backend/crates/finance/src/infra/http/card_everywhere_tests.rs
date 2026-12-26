@@ -45,16 +45,33 @@ impl Api {
         id
     }
 
-    /// The bodies of a lançamento, an input purchase and an employee payment paid with a card.
+    async fn debit_on(&self, bank: &Value) -> Value {
+        self.created(
+            "/cards",
+            json!({
+                "kind": "debit", "name": "Débito", "brand": "Bandeira Exemplo",
+                "last_digits": "0000", "bank_account_id": bank["id"]
+            }),
+        )
+        .await
+    }
+
+    /// The bodies of a lançamento, an input purchase and an employee payment paid with a card, in
+    /// 3 installments on a credit one.
     async fn paid_with_a_card(&self, card: &Value, on: &str) -> [(&'static str, Value); 3] {
+        let (account_id, installments) = match card["kind"].as_str() {
+            Some("debit") => (&card["bank_account_id"], Value::Null),
+            _ => (&card["credit"]["account_id"], json!(3)),
+        };
         let paid = json!({
-            "account_id": card["credit"]["account_id"], "card_id": card["id"],
-            "installments": 3, "settled_on": on
+            "account_id": account_id, "card_id": card["id"],
+            "installments": installments, "settled_on": on
         });
         [
             (
                 "/transactions",
-                self.expense(card, 3_000, on, json!(3)).await,
+                self.expense(card, account_id, 3_000, on, &installments)
+                    .await,
             ),
             (
                 "/input-purchases",
@@ -76,9 +93,16 @@ impl Api {
         ]
     }
 
-    async fn expense(&self, card: &Value, amount: i64, on: &str, installments: Value) -> Value {
+    async fn expense(
+        &self,
+        card: &Value,
+        account_id: &Value,
+        amount: i64,
+        on: &str,
+        installments: &Value,
+    ) -> Value {
         json!({
-            "account_id": card["credit"]["account_id"], "card_id": card["id"],
+            "account_id": account_id, "card_id": card["id"],
             "installments": installments, "direction": "out", "amount": amount,
             "occurred_on": on, "description": "Peça", "category_id": self.category("Energia").await
         })
@@ -134,15 +158,7 @@ async fn ac_27_a_receivable_on_a_credit_card_lowers_its_bill_and_is_one_income(p
 #[sqlx::test(migrations = false)]
 async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool) {
     let (api, bank, _) = with_card(&pool).await;
-    let debit = api
-        .created(
-            "/cards",
-            json!({
-                "kind": "debit", "name": "Débito", "brand": "Bandeira Exemplo",
-                "last_digits": "0000", "bank_account_id": bank["id"]
-            }),
-        )
-        .await;
+    let debit = api.debit_on(&bank).await;
     let title = api.receivable(30_000).await;
     let banked = api.balance_of(&bank["id"]).await;
 
@@ -163,7 +179,9 @@ async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool
 #[sqlx::test(migrations = false)]
 async fn ac_26_a_lancamento_on_a_credit_card_is_a_purchase_of_its_own(pool: PgPool) {
     let (api, _, card) = with_card(&pool).await;
-    let body = api.expense(&card, 3_000, DAY, json!(3)).await;
+    let body = api
+        .expense(&card, &card["credit"]["account_id"], 3_000, DAY, &json!(3))
+        .await;
 
     let saved = api.created("/transactions", body).await;
 
@@ -224,6 +242,28 @@ async fn ac_26_what_was_already_paid_on_a_credit_card_enters_its_bills(pool: PgP
         .collect();
     assert_eq!(payroll.iter().filter(|payroll| **payroll).count(), 1);
     api.assert_the_bills_are_the_balance(&card).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn ac_26_what_was_paid_on_a_debit_card_leaves_its_bank_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let debit = api.debit_on(&bank).await;
+    let mut balance = api.balance_of(&bank["id"]).await;
+
+    for ((uri, body), amount) in api
+        .paid_with_a_card(&debit, DAY)
+        .await
+        .into_iter()
+        .zip([3_000, 6_000, 9_000])
+    {
+        api.created(uri, body).await;
+        balance -= amount;
+        assert_eq!(api.balance_of(&bank["id"]).await, balance, "{uri}");
+    }
+
+    assert_eq!(api.count("transaction_cards").await, 3);
+    assert_eq!(api.count("card_entries").await, 0);
 }
 
 #[sqlx::test(migrations = false)]
