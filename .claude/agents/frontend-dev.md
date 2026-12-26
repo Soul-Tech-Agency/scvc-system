@@ -2,7 +2,7 @@
 name: frontend-dev
 description: Implements the Next.js frontend in frontend/ (App Router, TypeScript, shadcn/ui, TanStack Query, React Hook Form, Zod): project setup, pages, components, forms, data fetching, and their tests, following frontend/CLAUDE.md and the screen specs. Use for every frontend coding task.
 tools: Read, Edit, Write, Glob, Grep, Bash, Skill, WebFetch, mcp__context7
-model: opus
+model: sonnet
 color: cyan
 mcpServers:
   - context7:

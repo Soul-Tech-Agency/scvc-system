@@ -102,3 +102,18 @@ On this server, the `desktop/scale-app/` cargo steps of the license gate need `R
 Run only the parts the change touches during development (§6); the full list runs once, before the merge, and its results (command, revision, pass/fail counts) go in the PR body and in the delivery log entry.
 
 The scale app's Windows jobs (`windows-build`, `windows-install-smoke`, `release` in `scale-app.yml`) have no local equivalent: when a change touches `desktop/scale-app`, tell the user that its Windows build and install were not checked.
+
+## 11. Model per task
+
+User request of 2026-12-26: use each model only where it is needed. An agent's `model:` is the default; the task may name another.
+
+| Model | Tasks |
+|---|---|
+| Opus | writing code of money, permissions, company isolation, migrations, concurrency, or uploads; its security review; architecture decisions |
+| Sonnet | screens without those subjects, tests, integration of approved branches, documents, release logs, product and design specs, QA and database reviews |
+| Haiku | lookups, lists, and waiting for a run |
+| Fable | nothing by default; only a problem that Opus tried and did not solve, with the reason in the task |
+
+- A new subject gets a new agent with a self-contained task. The same agent goes on only for the defects of its own change, because every call pays again for all the context it carries.
+- One review per slice. A second reviewer only where money, permissions, or a migration is involved.
+- An agent doesn't poll a run: it ends its turn and is called when the run finishes.
