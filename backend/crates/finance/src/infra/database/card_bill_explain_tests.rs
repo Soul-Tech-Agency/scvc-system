@@ -515,5 +515,6 @@ async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
 
     for plan in plans {
         assert!(plan.contains("titles_partner_idx"), "{plan}");
+        assert!(!plan.contains("hashed SubPlan"), "{plan}");
     }
 }

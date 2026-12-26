@@ -509,8 +509,12 @@ async fn every_earlier_refusal_answers_before_the_closed_period() {
 async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_side() {
     let kit = Kit::new().await;
     let title = kit.title(kit.grain, TitleKind::Payable);
+    let in_part = RegisterIntercompanyPaymentRequest {
+        amount: 400,
+        ..kit.request(title.id(), kit.card)
+    };
     let view = kit
-        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .register(&kit.owner_in(kit.grain), in_part)
         .await
         .unwrap();
     kit.store.seed(|state| {
