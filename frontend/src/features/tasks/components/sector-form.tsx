@@ -434,7 +434,14 @@ function SectorEdit({ id }: { id: string }) {
         actions={<ActionsMenu label={`Ações do setor ${data.name}`} entries={entries} />}
       />
       {canUpdate && !removed ? (
-        <SectorEditForm sector={data} onRefresh={async () => (await sector.refetch()).data} />
+        <SectorEditForm
+          sector={data}
+          onRefresh={async () => {
+            const { data: fresh, error } = await sector.refetch();
+            if (!error) return fresh;
+            notify.error(errorMessage(error));
+          }}
+        />
       ) : (
         <SectorReadOnly sector={data} />
       )}

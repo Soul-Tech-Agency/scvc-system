@@ -379,11 +379,16 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
   const description = `${data.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(data.purchased_on)}`;
 
   const refresh = async () => {
-    await Promise.all([
-      queryClient.refetchQueries({ queryKey: purchaseKeys.detail(id) }),
-      queryClient.refetchQueries({ queryKey: producerWithholdingKeys.all }),
-      queryClient.refetchQueries({ queryKey: titleKeys.details() }),
-    ]);
+    try {
+      await Promise.all(
+        [purchaseKeys.detail(id), producerWithholdingKeys.all, titleKeys.details()].map((queryKey) =>
+          queryClient.refetchQueries({ queryKey }, { throwOnError: true }),
+        ),
+      );
+    } catch (error) {
+      notify.error(errorMessage(error));
+      return;
+    }
     setVersion((current) => current + 1);
   };
 

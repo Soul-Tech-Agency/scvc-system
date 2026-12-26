@@ -303,6 +303,10 @@ function ProfileForm({
     setRefreshing(true);
     const result = await profiles.refetch();
     setRefreshing(false);
+    if (result.error) {
+      notify.error(errorMessage(result.error));
+      return;
+    }
     const fresh = result.data?.find((each) => !each.superseded && each.valid_from === editing.valid_from);
     if (!fresh) return;
     setEditing(fresh);

@@ -852,7 +852,10 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     content = (
       <ClosingForm
         preview={data}
-        onRefreshPreview={async () => (await preview.refetch()).data}
+        onRefreshPreview={async () => {
+          const { data: fresh, error } = await preview.refetch();
+          return error ? undefined : fresh;
+        }}
         onClosedWithoutAccess={() => setClosedWithoutAccess(true)}
       />
     );

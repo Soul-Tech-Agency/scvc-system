@@ -305,7 +305,12 @@ function ProducerWithholdingsContent({ partnerId, nav }: { partnerId: string; na
   const title = texts.title(name);
 
   const refresh = async () => {
-    await queryClient.refetchQueries({ queryKey: producerWithholdingKeys.detail(partnerId) });
+    try {
+      await queryClient.refetchQueries({ queryKey: producerWithholdingKeys.detail(partnerId) }, { throwOnError: true });
+    } catch (error) {
+      notify.error(errorMessage(error));
+      return;
+    }
     setVersion((current) => current + 1);
   };
 

@@ -144,6 +144,10 @@ function RubricForm({
     setRefreshing(true);
     const result = await rubrics.refetch();
     setRefreshing(false);
+    if (result.error) {
+      notify.error(errorMessage(result.error));
+      return;
+    }
     const fresh = result.data?.find((each) => each.id === rubric.id);
     if (!fresh) return;
     setRubric(fresh);

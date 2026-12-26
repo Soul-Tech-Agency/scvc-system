@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { failTheReread } from "@/test/reread";
@@ -121,6 +122,21 @@ describe("DocumentEditorPage", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Este rascunho mudou" }, { timeout: 8000 });
     await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the editor and says the error when Recarregar fails", async () => {
+    const user = userEvent.setup();
+    serveDraftSave(() => HttpResponse.json(errorJson("conflict", "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual."), { status: 409 }));
+    const { editor } = await openEditor();
+    await user.click(screen.getByRole("button", { name: "Inserir variável" }));
+    await user.click(await screen.findByRole("option", { name: /Hoje por extenso/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Este rascunho mudou" }, { timeout: 8000 });
+    const said = vi.spyOn(notify, "error");
+    serveTemplateError(500, "internal", "Erro interno. Tente novamente.");
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Erro interno. Tente novamente."));
+    expect(editor).toBeInTheDocument();
+    expect(screen.getByText(/4 de 300 variáveis/)).toBeInTheDocument();
   });
 
   it("highlights the unprintable character a preview refuses and selects it", async () => {

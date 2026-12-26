@@ -194,7 +194,7 @@ function RunEntry() {
         rubrics={options}
         natureOf={(rubricId) => natures.get(rubricId) ?? null}
         onReload={async () => {
-          const result = await run.refetch();
+          const result = await run.refetch({ throwOnError: true });
           const number = result.data?.data.current_number;
           if (number !== undefined) setReloaded(number);
         }}

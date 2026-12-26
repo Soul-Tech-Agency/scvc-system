@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SectionNav } from "@/components/shared/section-nav";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { notify } from "@/lib/notify";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 
 import { useCameraAccess } from "../api/access";
@@ -102,7 +103,11 @@ function CameraContent({ id, tab, connectors }: { id: string; tab: CameraTab; co
   const now = useTickingNow();
   const announcement = useStatusAnnouncement(camera.data);
   const refresh = () => void camera.refetch();
-  const reload = async () => (await camera.refetch()).data;
+  const reload = async () => {
+    const { data: fresh, error } = await camera.refetch();
+    if (!error) return fresh;
+    if (!is404(error)) notify.error(errorMessage(error));
+  };
 
   if (camera.isLoadingError && isApiError(camera.error) && camera.error.status === 403) return <ForbiddenState />;
   if (is404(camera.error)) return camera.data ? <RemovedWhileOpen /> : <FirstReadNotFound />;

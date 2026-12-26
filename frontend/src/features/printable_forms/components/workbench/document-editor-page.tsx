@@ -59,8 +59,7 @@ function Editor({ id }: { id: string }) {
   const company = useActiveCompany()?.company;
   const [reloads, setReloads] = useState(0);
 
-  const error =
-    (template.data ? null : template.error) ?? (limits.data ? null : limits.error) ?? (catalog.data ? null : catalog.error);
+  const error = (template.data ? null : template.error) ?? (limits.data ? null : limits.error) ?? (catalog.data ? null : catalog.error);
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
   if (isApiError(error) && error.status === 403) return <ForbiddenState />;
   if (error) {
@@ -123,7 +122,10 @@ function Editor({ id }: { id: string }) {
       grainMerchant={company?.kind === "grain_merchant"}
       readOnly={data.archived || !draft}
       onReload={() => {
-        void template.refetch().then(() => setReloads((value) => value + 1));
+        void template.refetch().then(({ error: failure }) => {
+          if (failure) notify.error(errorMessage(failure));
+          else setReloads((value) => value + 1);
+        });
         router.refresh();
       }}
     />

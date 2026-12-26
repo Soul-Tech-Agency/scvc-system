@@ -9,6 +9,9 @@ import { server } from "@/test/msw/server";
 
 export async function failTheReread(queryClient: QueryClient, path: string, status = 500) {
   server.use(http.get(`${API_URL}${path}`, () => HttpResponse.json(errorBody("internal", "Erro interno."), { status })));
-  await act(() => queryClient.refetchQueries({ type: "active" }));
-  expect(queryClient.getQueryCache().findAll({ status: "error" }).filter(({ state }) => state.data !== undefined)).not.toHaveLength(0);
+  await act(async () => {
+    await queryClient.refetchQueries({ type: "active" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(queryClient.getQueryCache().getAll().some(({ state }) => state.status === "error" && state.data !== undefined)).toBe(true);
 }
