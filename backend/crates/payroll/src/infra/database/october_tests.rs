@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use shared_kernel::Actor;
 use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{Actor, PageRequest};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ use super::testing::{actions, migrate};
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::repositories::traits::charge_profile_repository::ChargeProfileRepository;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
-use crate::application::repositories::traits::run_repository::RunRepository;
+use crate::application::repositories::traits::run_repository::{RunFilter, RunRepository};
 use crate::application::usecases::charge_profile::ChargeRatesInput;
 use crate::application::usecases::charge_profile::create::{
     CreateChargeProfileRequest, CreateChargeProfileUseCase,
@@ -423,6 +423,51 @@ async fn the_monthly_history_leaves_out_the_months_of_void_runs(pool: PgPool) {
 
     assert_eq!(history.first_run, Competence::of(2026, 9).ok());
     assert_eq!(history.recorded_monthly, [october()].into());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_gives_each_run_its_own_totals_page_by_page(pool: PgPool) {
+    let farm = Farm::new(pool, CompanyKind::Farm).await;
+    let mut newest_first = Vec::new();
+    for (competence, employees) in [("2026-08-01", 1), ("2026-09-01", 3), ("2026-10-01", 5)] {
+        let inputs = farm.inputs[..employees].to_vec();
+        newest_first.insert(0, farm.record(competence, inputs, REPORTED_NET).await);
+    }
+    farm.reverse(newest_first[1]).await;
+    let repository = PgRunRepository::new(farm.pool.clone());
+    let filter = RunFilter {
+        from: None,
+        to: None,
+        run_type: None,
+    };
+
+    let mut listed = Vec::new();
+    for page in 1..=3 {
+        let page = PageRequest::new(Some(page), Some(2)).unwrap();
+        let found = repository.list(farm.company, &filter, &page).await.unwrap();
+        assert_eq!(found.total, 3);
+        listed.extend(found.items);
+    }
+
+    assert_eq!(
+        listed.iter().map(|run| run.run.id()).collect::<Vec<_>>(),
+        newest_first
+    );
+    assert_eq!(
+        listed
+            .iter()
+            .map(|run| (run.current_number, run.void, run.employees))
+            .collect::<Vec<_>>(),
+        [(1, false, 5), (2, true, 0), (1, false, 1)]
+    );
+    for run in &listed {
+        let totals = run_totals(&farm.pool, farm.company, run.run.id()).await;
+        assert_eq!(
+            (run.totals.earnings, run.totals.deductions, run.totals.net),
+            (totals.earnings, totals.deductions, totals.net)
+        );
+        assert_eq!(run.reported.is_none(), run.void);
+    }
 }
 
 #[sqlx::test(migrations = false)]
