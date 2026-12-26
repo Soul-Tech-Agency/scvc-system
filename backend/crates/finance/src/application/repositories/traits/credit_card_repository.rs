@@ -142,7 +142,7 @@ pub struct EntryView {
     pub occurred_on: Option<NaiveDate>,
     pub description: Option<String>,
     pub origin: Option<TransactionOrigin>,
-    /// A purchase of a payroll title, or a charge of a payroll category.
+    /// Of a payroll title or category, a refund of one included.
     pub payroll: bool,
     /// The live refunds of a purchase or a charge.
     pub refunded: i64,
@@ -178,6 +178,10 @@ pub struct BillLine {
     pub amount: i64,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    /// The payment of another company with this card, and that company's name.
+    pub intercompany: Option<(Uuid, String)>,
+    /// Its live refund, when the line is one.
+    pub intercompany_refund_id: Option<Uuid>,
     /// Of a payroll title or category, a refund of one included.
     pub payroll: bool,
     pub reversed: bool,

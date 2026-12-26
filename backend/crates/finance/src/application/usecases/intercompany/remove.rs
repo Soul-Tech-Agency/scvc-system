@@ -4,11 +4,13 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Counterparties, account_not_offered, side_purged, title_has_settlements};
+use super::{Counterparties, OnTheirCard, account_not_offered, side_purged, title_has_settlements};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveIntercompanyPaymentRequest {
     pub id: Uuid,
@@ -57,6 +59,7 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Account => actor.require_owner()?,
         }
         let snapshots = payment.snapshots().clone();
+        let settled_on = payment.settled_on();
         let (Some(expense), Some(account)) = (payment.expense(), payment.account()) else {
             return Err(side_purged());
         };
@@ -68,6 +71,15 @@ impl RemoveIntercompanyPaymentUseCase {
                 .await?
         {
             return Err(account_not_offered());
+        }
+
+        if !repositories
+            .sharing
+            .intercompany_refunds_of(company_id, &[payment.id()])
+            .await?
+            .is_empty()
+        {
+            return Err(purchase_has_refund());
         }
 
         let mut settlement = repositories
@@ -98,6 +110,19 @@ impl RemoveIntercompanyPaymentUseCase {
             .find(account.company_id, account.transaction_id)
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
+
+        let on_card = repositories
+            .credit_cards
+            .entry_of(account.company_id, transaction.id())
+            .await?
+            .is_some();
+        let counterparties = Counterparties {
+            account_company_id: account.company_id,
+            account_company_name: &snapshots.account_company_name,
+            expense_company_name: &snapshots.expense_company_name,
+            card: on_card.then_some(OnTheirCard::Reversal),
+            by_account_side: side == PaymentSide::Account,
+        };
 
         if expense_title
             .owed_after(settlement.installment_number(), settlement.created_at())
@@ -156,7 +181,7 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Account => (account_copy, expense_copy),
         };
 
-        let changes = Changes {
+        let mut changes = Changes {
             actions: both_companies(actor, other, own, theirs),
             intercompany_payments: vec![Stored::Changed(payment)],
             titles: vec![
@@ -168,11 +193,23 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
-        let counterparties = Counterparties {
-            account_company_id: account.company_id,
-            account_company_name: &snapshots.account_company_name,
-            expense_company_name: &snapshots.expense_company_name,
-        };
+        if on_card {
+            changes
+                .periods
+                .push(PeriodTouch::month(expense.company_id, settled_on));
+        }
+        counterparties
+            .check_expense_month(repositories, &changes)
+            .await?;
+        let purchase = purchase_to_undo(repositories, account.company_id, account.transaction_id)
+            .await
+            .map_err(|refused| counterparties.on_card(refused))?;
+        if let Some((lock, card, mut entry)) = purchase {
+            changes.periods.extend(bill_touches(&card, &entry));
+            changes.credit.locks.push(lock);
+            entry.reverse();
+            changes.credit.entries.push(Stored::Changed(entry));
+        }
         counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work

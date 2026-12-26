@@ -50,6 +50,8 @@ pub struct SharingLinkView {
 pub struct Sharing {
     pub repositories: Repositories,
     pub owners: Arc<dyn OwnerDirectory>,
+    /// Whether another company's credit card can be used; `CREDIT_CARDS_OFFERED` out of the tests.
+    pub credit_offered: bool,
 }
 
 fn owner_user(actor: &Actor) -> Result<Uuid, UseCaseError> {

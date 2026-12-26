@@ -78,6 +78,8 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+#[cfg(test)]
+use sharing::sharing_router_offering_credit;
 pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
 
@@ -894,6 +896,8 @@ pub struct StatementsApiDoc;
         intercompany::list,
         intercompany::get,
         intercompany::remove,
+        intercompany::refund,
+        intercompany::remove_refund,
         title::list,
         title::get,
         title::update,
@@ -1417,6 +1421,9 @@ pub struct StatementsApiDoc;
         intercompany::IntercompanyExpenseData,
         intercompany::IntercompanyAccountData,
         intercompany::IntercompanyPaymentData,
+        intercompany::RegisterIntercompanyRefundBody,
+        intercompany::IntercompanyRefundData,
+        intercompany::IntercompanyRefundBody,
         intercompany::IntercompanyPaymentBody,
         intercompany::IntercompanyPaymentListBody,
         attach_targets::AttachTargetsData,

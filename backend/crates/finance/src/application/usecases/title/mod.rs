@@ -104,6 +104,8 @@ pub fn label_ids<'a>(
         }
         ids.intercompany_payments
             .extend(title.origin().intercompany_payment_id());
+        ids.intercompany_refunds
+            .extend(title.origin().intercompany_refund_id());
         ids.not_charged_amounts.push(title.id());
     }
     ids.intercompany_payments.extend(

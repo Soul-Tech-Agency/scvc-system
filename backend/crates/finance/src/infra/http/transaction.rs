@@ -79,14 +79,18 @@ pub struct UpdateTransactionBody {
     to_account_id: Option<Uuid>,
 }
 
-/// ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
-/// screen labels it "Pagamento da {company_name}: {description}"
+/// ADR 0025 AC-11: the `Out` of a payment another company made with this company's account, which
+/// the screen labels "Pagamento da {company_name}: {description}", or the `In` of a refund of it on
+/// the credit card, whose `description` already says it (ADR 0053 D10)
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionIntercompanyData {
-    payment_id: Uuid,
+    pub(super) payment_id: Uuid,
     /// The paying company's name as it was at the payment
     #[schema(example = "Cerealista Pioneiro")]
-    company_name: String,
+    pub(super) company_name: String,
+    /// The live refund this is (`DELETE /intercompany-refunds/{id}`), `null` for the payment and for a refund already undone
+    #[schema(required = true)]
+    pub(super) refund_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -104,7 +108,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
-    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
+    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -186,6 +190,7 @@ impl TransactionData {
                         .map(|view| TransactionIntercompanyData {
                             payment_id: view.id,
                             company_name: view.other_company_name.clone(),
+                            refund_id: labels.intercompany_refund(entry.transaction.id()),
                         })
                 }
                 _ => None,

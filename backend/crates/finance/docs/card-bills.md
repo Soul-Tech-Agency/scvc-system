@@ -32,9 +32,9 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | undo a payment | owner or `settlement:delete` | `DELETE /card-bill-payments/{id}`: takes both sides and the interest back; neither changes by itself; refused once the card is removed (whether to allow it waits for the user) |
 | record a charge | owner or `transaction:create` | `POST /cards/{id}/charges`: an expense of its own on its date, in the bill of that date |
 | record a refund | owner or `transaction:create` | `POST /cards/{id}/refunds`: see Refunds |
-| move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment |
+| move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment; another company's purchase or refund too (`docs/intercompany-payments.md`). An entry of a payroll title or category, or a refund of one, answers 404 without `payroll:read`, another company's included |
 | take the rest of a bill to the next ones | owner or `settlement:update` | `POST /card-bills/{id}/carry`: all that a closed bill has open (`expected_open_amount`), in 1 to 99 equal parts; no transaction and no expense |
-| reverse an entry | owner or `transaction:delete` (lançamento, charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement |
+| reverse an entry | owner or `transaction:delete` (lançamento, charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement. An entry of a payroll title or category, or a refund of one, answers 404 without `payroll:read`, another company's included |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`); `finance.card_entry.charge`, `.refund`, `.move` and `.reverse`, and `finance.card_bill.carry` (entity `card_entry`).
@@ -88,7 +88,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 
 ## Concurrency
 
-The lock order, after the company's month keys and the names' key: the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its `credit_cards` first.
+The lock order, after the company's month keys and the names' key: the rows between companies (`intercompany-payments.md`), the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its inter-company payments and links, then its `credit_cards`, before the first `DELETE`.
 
 ## Export, purge, assistant
 

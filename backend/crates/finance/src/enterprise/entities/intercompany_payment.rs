@@ -60,6 +60,9 @@ pub struct IntercompanyPaymentData {
     pub snapshots: PaymentSnapshots,
     pub net_amount: i64,
     pub settled_on: NaiveDate,
+    /// Whether the title it paid was a payroll one at the payment; `None` when that isn't known, and
+    /// then it follows the payroll rule (ADR 0053 D10).
+    pub payroll: Option<bool>,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub reversal: Option<PaymentReversal>,
@@ -107,6 +110,10 @@ impl IntercompanyPayment {
 
     pub fn settled_on(&self) -> NaiveDate {
         self.data.settled_on
+    }
+
+    pub fn payroll(&self) -> Option<bool> {
+        self.data.payroll
     }
 
     pub fn created_by(&self) -> Uuid {
@@ -197,6 +204,7 @@ mod tests {
             },
             net_amount: 125_000,
             settled_on: "2026-11-11".parse().unwrap(),
+            payroll: Some(false),
             created_by: Uuid::now_v7(),
             created_at: Utc::now(),
             reversal: None,

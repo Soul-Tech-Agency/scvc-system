@@ -220,6 +220,8 @@ mod grain_debt_tests;
 #[cfg(test)]
 mod intercompany_migration_tests;
 #[cfg(test)]
+mod intercompany_refund_migration_tests;
+#[cfg(test)]
 mod not_charged_tests;
 #[cfg(test)]
 mod offset_purpose_migration_tests;
@@ -276,7 +278,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 18] = [
+    const LATEST: [(&str, &str, &str); 21] = [
         (
             "20261202100000",
             include_str!(
@@ -405,6 +407,29 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261226100500_validate_offsets_paid_by_other.down.sql"
+            ),
+        ),
+        (
+            "20261226100600",
+            include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql"),
+            include_str!("../../../migrations/20261226100600_add_intercompany_refunds.down.sql"),
+        ),
+        (
+            "20261226100700",
+            include_str!(
+                "../../../migrations/20261226100700_validate_intercompany_refund_checks.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261226100700_validate_intercompany_refund_checks.down.sql"
+            ),
+        ),
+        (
+            "20261226100800",
+            include_str!(
+                "../../../migrations/20261226100800_restrict_bills_with_intercompany_payroll.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261226100800_restrict_bills_with_intercompany_payroll.down.sql"
             ),
         ),
     ];

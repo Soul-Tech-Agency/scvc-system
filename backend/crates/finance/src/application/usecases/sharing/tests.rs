@@ -50,6 +50,7 @@ impl Kit {
         let sharing = Sharing {
             repositories: repositories(&store),
             owners: owners.clone(),
+            credit_offered: false,
         };
         Self {
             store,

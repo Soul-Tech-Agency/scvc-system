@@ -35,4 +35,4 @@ export function serveOffered(rows: components["schemas"]["OfferedAccountData"][]
   server.use(sharedHttp.get("/offered-accounts", ({ response }) => response(200).json({ data: rows })));
 }
 
-export const CARD_OFFER = { account_id: OFFERED_ID, account_name: "Cartão SCVC", company_name: "Fazenda São Carlos" };
+export const CARD_OFFER = { account_id: OFFERED_ID, account_name: "Cartão SCVC", company_name: "Fazenda São Carlos", credit_card: false };

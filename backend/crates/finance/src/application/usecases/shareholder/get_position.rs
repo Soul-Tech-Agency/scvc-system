@@ -3,6 +3,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{LINE_LIMIT, PositionDetail, detail, load_names, require_read};
+use crate::application::repositories::traits::shareholder_repository::PartnerLines;
+use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::value_objects::calendar::today;
 
@@ -27,6 +29,25 @@ pub struct GetShareholderPositionUseCase {
     ports: Ports,
 }
 
+fn without_payroll(lines: &mut PartnerLines) {
+    let titles = [&mut lines.open_payables, &mut lines.open_receivables];
+    for line in titles.into_iter().flat_map(|section| &mut section.items) {
+        if line.payroll {
+            line.description = PAYROLL_LINE.to_string();
+            line.category_name = None;
+        }
+    }
+    for bill in lines
+        .paid_bills
+        .items
+        .iter_mut()
+        .filter(|bill| bill.payroll)
+    {
+        bill.description = PAYROLL_LINE.to_string();
+        bill.payee_id = None;
+    }
+}
+
 impl GetShareholderPositionUseCase {
     pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
@@ -43,13 +64,16 @@ impl GetShareholderPositionUseCase {
         require_read(actor)?;
         let company_id = actor.company_id();
         let partner_id = request.partner_id;
-        let snapshot = self
+        let mut snapshot = self
             .repositories
             .shareholders
             .position(company_id, Some(partner_id), LINE_LIMIT)
             .await?;
         if !snapshot.shareholder_ids.contains(&partner_id) {
             return Err(UseCaseError::NotFound("partner"));
+        }
+        if !sees_payroll(actor) {
+            snapshot.lines.values_mut().for_each(without_payroll);
         }
         let partner_name = self
             .ports
@@ -232,6 +256,7 @@ mod tests {
             description: "Compra".to_string(),
             origin: TitleOriginKind::Purchase,
             category_name: None,
+            payroll: false,
             next_due_on: None,
             amount: 15_000_000,
             settled_amount: 0,

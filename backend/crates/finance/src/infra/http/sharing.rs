@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::application::ports::owner_directory::OwnerDirectory;
+use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
 use crate::application::usecases::sharing::list_links::ListSharingLinksUseCase;
 use crate::application::usecases::sharing::list_offered::{
     ListOfferedAccountsUseCase, OfferedToCompany,
@@ -39,10 +40,24 @@ pub type SharingState = State<Arc<Sharing>>;
 /// The sharing routes, the inter-company payments' (ADR 0025 S1-A, S1-B) and the account restore,
 /// which withdraws the account's offers. `app` merges this router beside `router`, with the party ownership port.
 pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
-    let state = Sharing {
+    routes(Sharing {
         repositories: repositories(&pool),
         owners,
-    };
+        credit_offered: CREDIT_CARDS_OFFERED,
+    })
+}
+
+/// The same routes as they answer once credit cards are offered.
+#[cfg(test)]
+pub fn sharing_router_offering_credit(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
+    routes(Sharing {
+        repositories: repositories(&pool),
+        owners,
+        credit_offered: true,
+    })
+}
+
+fn routes(state: Sharing) -> Router {
     Router::new()
         .route("/sharing-links", get(list_links).post(register_link))
         .route("/sharing-links/{id}", delete(remove_link))
@@ -60,6 +75,14 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
         .route(
             "/intercompany-payments/{id}",
             get(super::intercompany::get).delete(super::intercompany::remove),
+        )
+        .route(
+            "/intercompany-payments/{id}/refunds",
+            post(super::intercompany::refund),
+        )
+        .route(
+            "/intercompany-refunds/{id}",
+            delete(super::intercompany::remove_refund),
         )
         .with_state(Arc::new(state))
 }
@@ -109,6 +132,8 @@ pub struct OfferedAccountData {
     account_name: String,
     #[schema(example = "Fazenda São Carlos")]
     company_name: String,
+    /// A payment with it may have `installments`; nothing else of the card is shown
+    credit_card: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -158,6 +183,7 @@ impl From<OfferedToCompany> for OfferedAccountData {
             account_id: offer.account_id,
             account_name: offer.account_name,
             company_name: offer.company_name,
+            credit_card: offer.credit_card,
         }
     }
 }

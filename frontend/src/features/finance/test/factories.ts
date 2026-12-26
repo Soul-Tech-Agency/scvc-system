@@ -349,6 +349,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     partner_payment_account: null,
     shareholder_mark: null,
     counterpart_company_name: null,
+    intercompany_payment_id: null,
     not_charged_amount: 0,
     not_charged: [],
     purchase_request_id: null,

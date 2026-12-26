@@ -128,7 +128,9 @@ impl RegisterShareholderBillMarkUseCase {
             TitleOriginKind::EmployeePayment => {
                 return Err(rule("shareholder_bill_salary", SALARY));
             }
-            TitleOriginKind::MonthlyWithholding | TitleOriginKind::IntercompanyPayable => {
+            TitleOriginKind::MonthlyWithholding
+            | TitleOriginKind::IntercompanyPayable
+            | TitleOriginKind::IntercompanyRefundPayable => {
                 return Err(rule("shareholder_bill_not_payable", NOT_PAYABLE));
             }
             _ => {}

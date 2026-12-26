@@ -973,7 +973,7 @@ async fn qa_ac11_ac12_labels_views_and_the_picker_second_group(pool: PgPool) {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body["data"],
-            json!([{ "account_id": q.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos" }])
+            json!([{ "account_id": q.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos", "credit_card": false }])
         );
     }
     // a member without it gets 403; A itself sees no offered group (it offers, it does not receive)
