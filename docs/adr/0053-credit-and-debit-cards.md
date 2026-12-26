@@ -1445,11 +1445,14 @@ FROM balances
 - **The preview also shows** the date each card starts from, how many bills it makes and how many entries, and says that closing old months first moves the start forward. It shows how many saved dashboard cards name this account and will stop showing a number, without their titles or owners. It doesn't block the conversion.
 - The deferred checks run once per payment. C6 measures, before its merge, a card with 12,000 purchases and 120 transfers converted together, starting from empty card tables.
 - Preview and conversion need an owner's own session: never an integration key, never the assistant.
-- **No route of C6 is built or run before the user's "pode aplicar" on the preview.**
+- **What may be built before the user's word.** The user said on 2026-12-24 that converting today's card accounts waits for the preview and for their "pode aplicar". So the read-only preview may be built and run. Nothing that converts an account, in whole or in part, is built or run before that word: no route, no usecase, no migration, not even an unused one.
+- **The preview's route.** `POST /card-accounts/preview`, in the fragment, in a router of its own. Its usecase receives only the reader, which runs in one `REPEATABLE READ, READ ONLY` transaction, and the port that counts the saved dashboard cards of current members. An account with no answer comes with its figures alone.
+- **Someone else's card. Open for the user.** When the owner says that an account is someone else's card, the preview shows only the account's figures (balance, entries, period, saved dashboard cards) and says that nothing is converted for it. What to do with such an account is not decided.
+- **Money a receivable brought** to a card account is also "a decidir". AC-37 doesn't name it, and it is never guessed.
 
 ## Routes
 
-The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below are fixed here; their bodies join the fragment before each slice starts.
+The fragment has C1, C2, C3 and the reads of D11. The routes of C4 and C5 below are fixed here; their bodies join the fragment before each slice starts. Of C6, the fragment has the preview only.
 
 | Route | Slice | Permission |
 |---|---|---|
@@ -1472,7 +1475,8 @@ The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below a
 | `POST /titles/{id}/paid-by-other` with `reimburse` | C4 | `settlement:create` |
 | `DELETE /titles/{id}/paid-by-other/{number}` | C4 | `settlement:delete` |
 | `POST /intercompany-payments/{id}/refunds`, `DELETE /intercompany-refunds/{id}` | C5 | D10's table |
-| preview and conversion of a card account | C6 | an owner's session |
+| `POST /card-accounts/preview` | C6 | an owner's session |
+| conversion of a card account | C6, not built before the user's word | an owner's session |
 
 | Assistant's class | Operations |
 |---|---|

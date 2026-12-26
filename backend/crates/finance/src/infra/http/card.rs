@@ -31,6 +31,15 @@ pub struct OpeningDebtBody {
     amount: i64,
 }
 
+impl OpeningDebtBody {
+    pub(super) fn debt(self) -> Result<OpeningDebt, UseCaseError> {
+        Ok(OpeningDebt {
+            month: parse_month("opening", &self.month)?,
+            amount: self.amount,
+        })
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterCreditBody {
@@ -58,13 +67,8 @@ impl RegisterCreditBody {
             opening: self
                 .opening
                 .into_iter()
-                .map(|debt| {
-                    Ok(OpeningDebt {
-                        month: parse_month("opening", &debt.month)?,
-                        amount: debt.amount,
-                    })
-                })
-                .collect::<Result<_, UseCaseError>>()?,
+                .map(OpeningDebtBody::debt)
+                .collect::<Result<_, _>>()?,
         })
     }
 }

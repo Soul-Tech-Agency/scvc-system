@@ -3,6 +3,7 @@ pub mod allocations;
 pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
+pub mod card_account_reader;
 pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;

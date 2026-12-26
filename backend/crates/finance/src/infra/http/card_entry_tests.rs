@@ -1458,3 +1458,6 @@ mod paid_by_other_tests;
 
 #[path = "card_everywhere_tests.rs"]
 mod card_everywhere_tests;
+
+#[path = "card_preview_tests.rs"]
+mod card_preview_tests;

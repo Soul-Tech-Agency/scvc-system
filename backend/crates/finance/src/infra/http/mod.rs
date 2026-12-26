@@ -5,6 +5,7 @@ mod card;
 mod card_bill;
 mod card_entry;
 mod card_label;
+mod card_preview;
 mod category;
 mod commission;
 mod common;
@@ -77,6 +78,7 @@ use shared_kernel::nfe::TrustAnchors;
 use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
+pub use card_preview::card_preview_router;
 pub use sharing::sharing_router;
 pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
@@ -864,6 +866,7 @@ pub struct StatementsApiDoc;
         card_entry::remove,
         card_entry::carry,
         card_label::list,
+        card_preview::preview,
         card_label::register,
         card_label::update,
         card_label::remove,
@@ -1085,6 +1088,17 @@ pub struct StatementsApiDoc;
         card::CardData,
         card::CardBody,
         card::CardListBody,
+        card_preview::PreviewCardAccountsBody,
+        card_preview::CardAccountAnswerBody,
+        card_preview::CardAccountCreditBody,
+        card_preview::CardAccountGroupData,
+        card_preview::CardAccountUndecidedData,
+        card_preview::CardAccountBillData,
+        card_preview::CardAccountPaymentData,
+        card_preview::CardAccountConversionData,
+        card_preview::CardAccountPreviewData,
+        card_preview::CardAccountsPreviewData,
+        card_preview::CardAccountsPreviewBody,
         card_bill::CardBillLineData,
         card_bill::CardBillPaymentData,
         card_bill::CardBillPaymentBody,
