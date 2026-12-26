@@ -71,6 +71,20 @@ describe("card bills in Contas a pagar", () => {
     expect(screen.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [{ total: 100_000, open_amount: 60_000 }, "R$ 1.000,00", "R$ 600,00de R$ 1.000,00"],
+    [{ total: 100_000, credit_in: 20_000, open_amount: 30_000 }, "R$ 800,00", "R$ 300,00de R$ 800,00"],
+    [{ total: 100_000, open_amount: 100_000 }, "R$ 1.000,00", "R$ 1.000,00"],
+  ])("keeps the bill's own total and open amount in their columns: %o", async (values, total, open) => {
+    servePayables([{ type: "card_bill", bill: aCardBill(values), title: null }]);
+    renderPage(<TitlesPage kind="payable" />);
+    const row = (await screen.findByRole("link", { name: BILL })).closest("tr")!;
+    const headers = within(row.closest("table")!).getAllByRole("columnheader").map((header) => header.textContent);
+    const cell = (header: string) => (row.cells[headers.indexOf(header)]?.textContent ?? "").replaceAll("\u00a0", " ");
+    expect(cell("Total")).toBe(total);
+    expect(cell("Em aberto")).toBe(open);
+  });
+
   it("shows a bill on a phone", async () => {
     setViewportWidth(360);
     servePayables(rows());
