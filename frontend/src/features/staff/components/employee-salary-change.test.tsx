@@ -334,7 +334,7 @@ describe("salary change: the months already paid (AC-47)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(await seriousAxeViolations(dialog)).toEqual([]);
     const footer = dialog.querySelector('[data-slot="dialog-footer"]');
-    expect(footer?.className).toContain("max-sm:[&>*]:h-11");
+    for (const button of footer?.children ?? []) expect(button).toHaveClass("h-12");
     expect(footer?.className).toContain("max-sm:[&>*]:w-full");
     expect(dialog.className).not.toMatch(/max-sm:(max-)?w-\[/);
   });
@@ -368,7 +368,7 @@ describe("salary launched section: S3 and S1b additions", () => {
     expect(within(table).queryByRole("link", { name: /Ver a conta/ })).not.toBeInTheDocument();
   });
 
-  it("gives the phone a 44 px button in the same place", async () => {
+  it("gives the phone a 48 px button in the same place", async () => {
     setViewportWidth(360);
     serveEmployee(employee());
     serveSalaryLaunches([
@@ -376,8 +376,8 @@ describe("salary launched section: S3 and S1b additions", () => {
     ]);
     renderPage(<EmployeePage id={anEmployee().id} />);
     const links = await screen.findAllByRole("link", { name: "Ver pagamentos de 10/2026" });
-    const link = links.find((each) => each.className.includes("h-11")) ?? links[0];
-    expect(link.className).toContain("h-11");
+    const link = links.find((each) => each.className.includes("h-12")) ?? links[0];
+    expect(link.className).toContain("h-12");
     expect(link.className).toContain("w-full");
   });
 

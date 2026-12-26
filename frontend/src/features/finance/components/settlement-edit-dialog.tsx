@@ -187,9 +187,9 @@ function stopOuterSubmit(event: FormEvent) {
 function EditForm({
   update,
   removed,
-  title,
+  title: givenTitle,
   companyId,
-  settlement,
+  settlement: givenSettlement,
   onSaved,
   onGone,
   onCancel,
@@ -206,6 +206,7 @@ function EditForm({
   onOffset: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const [{ title, settlement }, setRead] = useState({ title: givenTitle, settlement: givenSettlement });
   const kind = kindOf(title);
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
@@ -281,6 +282,7 @@ function EditForm({
       onGone();
       return;
     }
+    setRead({ title: fresh, settlement: saved });
     form.reset(defaultsOf(saved), { keepFieldsRef: true });
     setPicked(false);
     setAccountName(saved.account_name);
