@@ -1,12 +1,12 @@
 # Dados da companhia
 
-**Route:** `/companhia` · **Layout:** App · **Users:** every member to see; the owner or `company:update` to rename; the owner to remove · **Permission to open:** any member of the company
+**Route:** `/companhia` · **Layout:** App · **Users:** every member to see; the owner or `company:update` to rename and to change the logo; the owner to remove · **Permission to open:** any member of the company
 
 Rules: `backend/crates/party/docs/companies-and-members.md` (Company: get, update, remove; Member: remove), `backend/crates/party/docs/integration.md` (Concurrency). Patterns: `design-system.md` 3.5 (Settings), 6.3, 6.5, 8, 9.
 
 ## Purpose
 
-Show the company's identity, let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button. A fourth section, "Assistente de IA" (owner turns the AI assistant on or off), sits between "Sua participação" and the removal: `screens/party/company-assistant.md`. Another, "Fazendas vinculadas" on a cerealista or "Cerealistas vinculadas" on a farm (links between companies), sits between "Dados" and "Sua participação": `screens/party/company-links.md`.
+Show the company's identity (its name, document, kind, and logo: the section "Logotipo da companhia", right after "Dados", is `company-logo.md`), let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button. A fourth section, "Assistente de IA" (owner turns the AI assistant on or off), sits between "Sua participação" and the removal: `screens/party/company-assistant.md`. Another, "Fazendas vinculadas" on a cerealista or "Cerealistas vinculadas" on a farm (links between companies), sits between "Dados" and "Sua participação": `screens/party/company-links.md`.
 
 ## Layout
 

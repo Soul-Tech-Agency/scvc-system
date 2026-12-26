@@ -35,6 +35,7 @@ import { COMPANY_PURGE_PATH, PICKER_PATH } from "@/lib/routes";
 import { useLeaveCompany, useRemoveCompany, useUpdateCompany } from "../api/companies";
 import { CompanyAssistantSection } from "./company-assistant-section";
 import { CompanyLinksSection } from "./company-links-section";
+import { CompanyLogoSection } from "./company-logo-section";
 import {
   companyRenameSchema,
   type CompanyRenameInput,
@@ -240,6 +241,12 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
         </h2>
         <CompanyDataSection company={company} canRename={canRename} />
       </section>
+      {company.logo === undefined ? null : (
+        <>
+          <Separator />
+          <CompanyLogoSection key={company.id} companyId={company.id} logo={company.logo} canChange={canRename} />
+        </>
+      )}
       <Separator />
       <CompanyLinksSection
         company={company}

@@ -135,7 +135,10 @@ export function useUpdateCompanyAssistant(companyId: string) {
   return useMutation({
     mutationFn: (enabled: boolean) => updateCompanyAssistant(companyId, enabled),
     onSuccess: (company) => {
-      queryClient.setQueryData(companyKeys.detail(companyId), company);
+      queryClient.setQueryData<Company>(companyKeys.detail(companyId), (current) => ({
+        ...company,
+        logo: current?.logo,
+      }));
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: accountKeys.companies() }),
         queryClient.invalidateQueries({ queryKey: assistantConnectionKeys.all }),

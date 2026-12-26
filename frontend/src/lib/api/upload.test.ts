@@ -100,6 +100,14 @@ describe("uploadWithProgress", () => {
     expect(onProgress.mock.calls).toEqual([[{ loaded: 1, total: 3 }], [{ loaded: 3, total: 3 }]]);
   });
 
+  it("sends with PUT when asked", async () => {
+    const sent = uploadWithProgress("/company/logo", new Blob(["x"]), { method: "PUT" });
+    current().respond(200, {});
+
+    await sent;
+    expect(current().method).toBe("PUT");
+  });
+
   it("turns the API's error body into an ApiError", async () => {
     const sent = uploadWithProgress("/observations/o1/attachments", new Blob(["x"]));
     current().respond(422, {
