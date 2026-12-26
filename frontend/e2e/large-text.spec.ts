@@ -78,6 +78,14 @@ test("a field that takes the focus stays below the header of two lines", async (
   });
   const header = page.getByRole("banner");
   await expect.poll(async () => (await header.boundingBox())?.height ?? 0).toBeGreaterThan(150);
+  await expect
+    .poll(() =>
+      header.evaluate(
+        (element: HTMLElement) =>
+          document.documentElement.style.getPropertyValue("--header-height") === `${element.offsetHeight}px`,
+      ),
+    )
+    .toBe(true);
   await name.evaluate((field) => {
     field.blur();
     window.scrollTo(0, window.scrollY + field.getBoundingClientRect().bottom);
