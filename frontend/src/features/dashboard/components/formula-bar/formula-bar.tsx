@@ -291,7 +291,7 @@ export function FormulaBar({
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-auto max-md:min-h-11 max-md:max-w-full max-md:shrink max-md:whitespace-normal"
+            className="max-md:h-auto max-md:min-h-12 max-md:max-w-full max-md:shrink max-md:whitespace-normal"
             aria-expanded={showsFilters}
             aria-controls={showsFilters ? filtersId : undefined}
             onClick={() => setShowsFilters(!showsFilters)}
