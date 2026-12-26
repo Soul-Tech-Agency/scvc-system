@@ -81,6 +81,7 @@ async fn account_months(
     find_account_months(&mut conn, company_id, account_id, from, until)
         .await
         .unwrap()
+        .ok()
 }
 
 async fn categories(
@@ -1248,6 +1249,7 @@ async fn the_charts_run_in_a_read_only_transaction_and_keep_its_timeout(pool: Pg
 
     find_account_months(conn, kit.company_id, None, from, until)
         .await
+        .unwrap()
         .unwrap();
     find_account_balances(conn, kit.company_id).await.unwrap();
     find_open_by_due(conn, kit.company_id, calendar::today(), until)

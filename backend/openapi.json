@@ -6410,6 +6410,156 @@
         ]
       }
     },
+    "/card-bills/{id}/carry": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Takes all that a closed bill has open to the next ones, in equal parts. No money moves and nothing is an expense.",
+        "operationId": "finance_card_bill_carry",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per operation, sent again with every retry of the same request. For 7 days, the same key and body answer the entry the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CarryCardBillBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the entry the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The entry with the parts in the bills that received them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bill in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The bill hasn't closed yet (`card_bill_open`), a bill that would receive a part was already checked (`period_closed`), the card was removed (`card_removed`), or `invalid`, with `field`: nothing open, or `parts` outside 1 to 99 or making one of less than R$ 0.01; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the entry was reversed since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/card-bills/{id}/payments": {
       "post": {
         "tags": [
@@ -6528,6 +6678,243 @@
           },
           "422": {
             "description": "More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was undone since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/card-entries/{id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Reverses a charge, a refund, or the rest of a bill with all its parts. A purchase is reversed by `DELETE /settlements/{id}`.",
+        "operationId": "finance_card_entry_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id, as in the bill's lines",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reversed: its lines stay in the bills, outside the totals"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `transaction:delete`, or `settlement:update` for the rest of a bill (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live charge, refund or rest in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry or the card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "One of its bills has a payment (`card_bill_has_payment`), the charge has a refund (`card_purchase_has_refund`), one of its bills or its month is closed (`period_closed`), or the card was removed (`card_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/card-entries/{id}/move": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Moves a purchase, a charge or a refund, with all its installments, to the bill before or after the one its date gives. Its date, amount and expense don't change.",
+        "operationId": "finance_card_entry_move",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The entry's id, as in the bill's lines",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveCardEntryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The entry in its bills; the same `shift` again writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live purchase, charge or refund in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The entry or the card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A bill it leaves has a payment (`card_bill_has_payment`), a bill it leaves or enters was already checked (`period_closed`), the card was removed (`card_removed`), or `shift` outside -1 to 1 (`invalid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7264,6 +7651,153 @@
         ]
       }
     },
+    "/cards/{id}/charges": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "A charge printed on the bill (juros, anuidade, IOF): an expense on its date, in the bill of that date.",
+        "operationId": "finance_card_charge_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The credit card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required: a UUID per charge, sent again with every retry of the same request. For 7 days, the same key and body answer the charge the first request saved, and save nothing",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCardChargeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the charge the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `transaction:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The credit card or the category doesn't exist in the company, or the category was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The card was removed (`card_removed`; `not_found` without `account:read` and `title:read`), a date before it started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the charge was reversed since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/cards/{id}/purchase-bills": {
       "get": {
         "tags": [
@@ -7373,6 +7907,153 @@
           },
           "422": {
             "description": "A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/cards/{id}/refunds": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "A refund printed on the bill: a credit in the bill of its date that lowers the expense refunded on that date. It is no income, and the title paid stays paid.",
+        "operationId": "finance_card_refund_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The credit card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required: a UUID per refund, sent again with every retry of the same request. For 7 days, the same key and body answer the refund the first request saved, and save nothing",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCardRefundBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the refund the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardEntryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `transaction:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The credit card, the category, or a live purchase or charge of this card doesn't exist in the company, or is a payroll one and `payroll:read` is missing (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The card was removed (`card_removed`; `not_found` without `account:read` and `title:read`), more than what is left of the purchase (`card_refund_over_purchase`), a date before the purchase (`invalid`), a date before the card started (`card_before_start`), a closed month or a bill already checked (`period_closed`), an income category (`category_kind_mismatch`), or `invalid`, with `field`: not exactly one of `entry_id` and `category_id`; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44881,7 +45562,7 @@
         },
         "responses": {
           "200": {
-            "description": "The same request_id was already issued: that document",
+            "description": "The same `request_id` with the same data was already issued: that document; with other data it answers 422 `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -51180,7 +51861,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted, and its audit record keeps it",
+            "description": "The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`, and removing the marked one takes the mark off. The quote is deleted with its files, and its audit record keeps it and what its files were",
             "content": {
               "application/json": {
                 "schema": {
@@ -51414,6 +52095,633 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-requests/{id}/quotes/{quote_id}/files": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_quote_file_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "quote_id",
+            "in": "path",
+            "description": "The quote's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The quote's files not removed, in the order they were sent; `meta.can_send` says whether the caller may send one. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteFileListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in the company, or no such quote in it (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_quote_file_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "quote_id",
+            "in": "path",
+            "description": "The quote's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The upload of a photo (JPG, PNG or WEBP, up to 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (up to 20 MB), told by their content. In any status but `canceled`; the request's `version` doesn't change",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachQuoteFileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The quote already has the same bytes: the file already there, nothing stored again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteFileBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The file, on the quote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteFileBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `purchase_request:read`, `quote:read` and `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request in the company, no such quote in it, or no such upload of the caller (`not_found`, field `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload has parts missing (`upload_incomplete`) or is being attached (`upload_in_use`), or the quote was removed or the request canceled at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload expired or ended (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another type, one with macros, or a photo that can't be read (`invalid` on `file`); an upload of another record (`invalid` on `upload_id`); bytes that don't match (`upload_corrupt`); 5 files already (`quote_file_limit`); the request is canceled (`purchase_request_canceled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_quote_file_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "quote_id",
+            "in": "path",
+            "description": "The quote's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with its `Content-Type`, `Content-Disposition` `inline` for a photo and `attachment` for the others (with `Content-Security-Policy: sandbox`), each with `filename=\"cotacao-<number>-<year>.<ext>\"`, and `Cache-Control: no-store`",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request, quote or file, or the file was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_quote_file_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "quote_id",
+            "in": "path",
+            "description": "The quote's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: the file and its preview are deleted"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `quote:update`: a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request, quote or file, or the file was already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request's status changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is canceled (`purchase_request_canceled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/purchase-requests/{id}/quotes/{quote_id}/files/{file_id}/preview": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "procurement_quote_file_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "quote_id",
+            "in": "path",
+            "description": "The quote's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `Cache-Control: no-store`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request, quote or file, a removed file, or not a photo (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -73261,6 +74569,28 @@
           }
         ]
       },
+      "AttachQuoteFileBody": {
+        "type": "object",
+        "required": [
+          "upload_id"
+        ],
+        "properties": {
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the file had; kept only as `name`.",
+            "example": "orcamento.pdf"
+          },
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The file sent in parts with the purpose `procurement_quote_file`."
+          }
+        },
+        "additionalProperties": false
+      },
       "AttachTargetData": {
         "type": "object",
         "required": [
@@ -74489,6 +75819,41 @@
           }
         }
       },
+      "CardBillCarryData": {
+        "type": "object",
+        "description": "The rest of the bill, taken to the next ones",
+        "required": [
+          "entry_id",
+          "amount",
+          "parts",
+          "first_due_on",
+          "reversed"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "first_due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The due date of the first bill that received a part"
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "reversed": {
+            "type": "boolean"
+          }
+        }
+      },
       "CardBillData": {
         "type": "object",
         "description": "A credit card's bill. The printed total is `total - credit_in`",
@@ -74572,11 +75937,19 @@
           "bill",
           "lines",
           "lines_restricted",
-          "payments"
+          "payments",
+          "carries"
         ],
         "properties": {
           "bill": {
             "$ref": "#/components/schemas/CardBillData"
+          },
+          "carries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardBillCarryData"
+            },
+            "description": "What was taken from this bill to the next ones, reversed ones included"
           },
           "lines": {
             "type": [
@@ -74607,12 +75980,14 @@
           "entry_id",
           "kind",
           "description",
+          "payroll",
           "occurred_on",
           "installment",
           "installments",
           "amount",
           "title_id",
           "settlement_id",
+          "shift",
           "reversed"
         ],
         "properties": {
@@ -74623,6 +75998,7 @@
           },
           "description": {
             "type": "string",
+            "description": "\"Pagamento de pessoal\" for a payroll title or category, or a refund of one, without `payroll:read`",
             "example": "Energia"
           },
           "entry_id": {
@@ -74650,7 +76026,11 @@
               "null"
             ],
             "format": "date",
-            "description": "`null` for what was already owed when the card started"
+            "description": "`null` for what was already owed when the card started and for the rest of another bill"
+          },
+          "payroll": {
+            "type": "boolean",
+            "description": "Of a payroll title or category, or a refund of one, whoever reads it"
           },
           "reversed": {
             "type": "boolean"
@@ -74661,6 +76041,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "shift": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many bills it was moved from the ones its date gives: -1, 0 or 1",
+            "example": 0
           },
           "title_id": {
             "type": [
@@ -74892,6 +76278,71 @@
           }
         }
       },
+      "CardEntryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardEntryData"
+          }
+        }
+      },
+      "CardEntryData": {
+        "type": "object",
+        "required": [
+          "id",
+          "card_id",
+          "kind",
+          "occurred_on",
+          "amount",
+          "shift",
+          "bills"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In cents; negative for a refund",
+            "example": 4500
+          },
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementBillData"
+            },
+            "description": "The bills it is in, in installment order"
+          },
+          "card_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`purchase`, `charge`, `credit` or `carry`",
+            "example": "charge"
+          },
+          "occurred_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`null` for the rest of another bill"
+          },
+          "shift": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many bills it was moved from the ones its date gives: -1, 0 or 1",
+            "example": 0
+          }
+        }
+      },
       "CardListBody": {
         "type": "object",
         "required": [
@@ -74980,7 +76431,8 @@
         "type": "object",
         "required": [
           "bills",
-          "refused"
+          "refused",
+          "reopened"
         ],
         "properties": {
           "bills": {
@@ -74993,8 +76445,57 @@
           "refused": {
             "type": "boolean",
             "description": "`POST /settlements` would answer `period_closed`: a bill here is closed, or the month of\n`settled_on` is"
+          },
+          "reopened": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardReopenedBillData"
+            },
+            "description": "Later bills, out of the purchase, that the credit passed on no longer pays: each owes more after it. Empty without `title:read`"
           }
         }
+      },
+      "CardReopenedBillData": {
+        "type": "object",
+        "required": [
+          "due_on",
+          "open_amount"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it has open after the purchase",
+            "example": 10000
+          }
+        }
+      },
+      "CarryCardBillBody": {
+        "type": "object",
+        "required": [
+          "expected_open_amount"
+        ],
+        "properties": {
+          "expected_open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the screen showed as open, all of it taken: another value now answers 409",
+            "example": 60000
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The next bills that receive an equal part each, the leftover cents on the first",
+            "example": 1,
+            "maximum": 99,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "CatalogBody": {
         "type": "object",
@@ -80044,6 +81545,7 @@
           "expected_cash",
           "payroll_hidden",
           "payroll_left_out",
+          "card_bills_left_out",
           "grain_and_withheld_left_out",
           "money_dated_ahead",
           "offsets_included",
@@ -80978,6 +82480,7 @@
           "not_served",
           "card_removed",
           "card_not_usable",
+          "card_has_bills",
           "source_failed",
           "deadline"
         ]
@@ -89229,6 +90732,21 @@
           }
         }
       },
+      "MoveCardEntryBody": {
+        "type": "object",
+        "required": [
+          "shift"
+        ],
+        "properties": {
+          "shift": {
+            "type": "integer",
+            "format": "int32",
+            "description": "-1, 0 or 1 bill from the ones its date gives, whatever it is now; 0 undoes a move",
+            "example": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "MovementBatchBody": {
         "type": "object",
         "required": [
@@ -95841,6 +97359,132 @@
           }
         }
       },
+      "QuoteFileBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/QuoteFileData"
+          }
+        }
+      },
+      "QuoteFileData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "size_bytes",
+          "details"
+        ],
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteFileDetailsData",
+                "description": "`null` for the assistant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "orcamento.pdf"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "QuoteFileDetailsData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "content_type",
+          "uploaded_by",
+          "uploaded_by_name",
+          "uploaded_at",
+          "removable"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuoteFileKindData"
+          },
+          "removable": {
+            "type": "boolean",
+            "description": "Whether the caller may remove it."
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana"
+          }
+        }
+      },
+      "QuoteFileKindData": {
+        "type": "string",
+        "enum": [
+          "excel",
+          "pdf",
+          "photo",
+          "word"
+        ]
+      },
+      "QuoteFileListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteFileData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/QuoteFileListMeta"
+          }
+        }
+      },
+      "QuoteFileListMeta": {
+        "type": "object",
+        "required": [
+          "can_send"
+        ],
+        "properties": {
+          "can_send": {
+            "type": "boolean",
+            "description": "Whether the caller may send a file to the quote, but for the limit of 5."
+          }
+        }
+      },
       "RangeData": {
         "type": "object",
         "required": [
@@ -97228,6 +98872,75 @@
           "name": {
             "type": "string",
             "example": "Cartão Exemplo"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCardChargeBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "occurred_on",
+          "description",
+          "category_id"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4500
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An expense category"
+          },
+          "description": {
+            "type": "string",
+            "example": "Anuidade"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Its bill is found by this date",
+            "example": "2026-02-10"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterCardRefundBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "refunded_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10000
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a credit with no purchase in the system: the expense category it lowers"
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The purchase or the charge refunded, of this card. Exactly one of `entry_id` and `category_id`"
+          },
+          "refunded_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Its bill is found by this date, and the expense is lowered on it",
+            "example": "2026-01-28"
           }
         },
         "additionalProperties": false
@@ -106423,7 +108136,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "`manual`, `settlement`, `transfer`, `intercompany` or `card_bill` (the payment of a credit card's bill)",
+            "description": "`manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)",
             "example": "settlement"
           },
           "partner_name": {
@@ -110248,7 +111961,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "`manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)",
+            "description": "`manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)",
             "example": "manual"
           },
           "origin_id": {
@@ -113266,7 +114979,7 @@
           },
           "target": {
             "type": "object",
-            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\" |\n\"card_bill_payment\", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for\n`tasks_task_file`"
+            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\" |\n\"card_bill_payment\", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,\nand `{ request_id, quote_id }` for `procurement_quote_file`"
           }
         },
         "additionalProperties": false
@@ -113318,7 +115031,8 @@
           "finance_partner_contract_attachment",
           "finance_service_contract_attachment",
           "payroll_run_document",
-          "tasks_task_file"
+          "tasks_task_file",
+          "procurement_quote_file"
         ]
       },
       "UploadSessionBody": {

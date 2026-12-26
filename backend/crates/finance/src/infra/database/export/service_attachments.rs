@@ -210,7 +210,3 @@ pub fn files(exported: &[ExportedServiceAttachment]) -> Vec<(String, String)> {
         })
         .collect()
 }
-
-pub fn has_files(exported: &[ExportedServiceAttachment]) -> bool {
-    exported.iter().any(|item| item.path.is_some())
-}

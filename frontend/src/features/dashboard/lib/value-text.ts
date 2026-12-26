@@ -19,6 +19,8 @@ function unavailableText(value: CardValue, catalog: Catalog | undefined): StateT
       return { main: CARD.cardRemoved, help: null };
     case "card_not_usable":
       return { main: CARD.cardNotUsable, help: null };
+    case "card_has_bills":
+      return { main: CARD.cardHasBills, help: null };
     case "not_found":
       return { main: CARD.notFound, help: null };
     default:

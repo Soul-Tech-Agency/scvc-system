@@ -160,6 +160,7 @@ function BuyersForm({
       ) : null}
       <ContractBuyersEditor
         value={value}
+        listClassName="rounded-lg border"
         principal={principal}
         known={known}
         onChange={(next) => {

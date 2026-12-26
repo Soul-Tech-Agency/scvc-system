@@ -6,10 +6,13 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
 pub type Audit<'a> = dyn Fn(&PurchaseRequest) -> ActionPerformed + Send + Sync + 'a;
+
+pub type FilesAudit<'a> = dyn Fn(&[QuoteFile]) -> ActionPerformed + Send + Sync + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestSearch {
@@ -84,6 +87,15 @@ pub trait PurchaseRequestRepository: Send + Sync {
         attempt: &Attempt,
         quote_id: Uuid,
     ) -> Result<(), RepositoryError>;
+
+    /// Saves the request already without the quote and deletes the rows of its files in the same
+    /// transaction. Answers the files whose objects are still stored, for the caller to delete.
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError>;
 
     async fn save_received(
         &self,

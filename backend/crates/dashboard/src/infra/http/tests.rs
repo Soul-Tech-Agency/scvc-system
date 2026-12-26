@@ -571,7 +571,7 @@ async fn the_catalog_follows_the_permissions_and_the_kind(pool: PgPool) {
     };
 
     let (_, all) = catalog(api.world.owner(), CompanyKind::GrainMerchant).await;
-    assert_eq!(ids(&all).len(), 17);
+    assert_eq!(ids(&all).len(), 18);
     assert_eq!(all["data"]["accounts"].as_array().unwrap().len(), 1);
     let products = all["data"]["products"].as_array().unwrap();
     assert_eq!(products[2]["crop"], Value::Null);
@@ -595,7 +595,10 @@ async fn the_catalog_follows_the_permissions_and_the_kind(pool: PgPool) {
 
     let member = api.world.member(&["account:read"]);
     let (_, some) = catalog(member, CompanyKind::GrainMerchant).await;
-    assert_eq!(ids(&some), ["finance.account_balance"]);
+    assert_eq!(
+        ids(&some),
+        ["finance.account_balance", "finance.cards_owed"]
+    );
     assert_eq!(some["data"]["products"], json!([]));
     assert_eq!(some["data"]["harvests"], json!([]));
 }
@@ -1648,7 +1651,7 @@ async fn the_audit_and_the_export_carry_the_presentation(pool: PgPool) {
     let action = serde_json::to_value(&written[0]).unwrap();
     assert_eq!(action["before"]["cards"], json!([stored]));
     assert_eq!(action["after"]["cards"], json!([added, stored]));
-    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+    let exported = find_company_dashboards(&pool, api.world.company_id)
         .await
         .unwrap();
     assert_eq!(exported[0].layout, json!({ "cards": [added, stored] }));
@@ -2242,7 +2245,7 @@ async fn a_function_is_saved_answered_audited_and_exported_with_its_name(pool: P
     );
     let action = serde_json::to_value(&written[0]).unwrap();
     assert_eq!(action["after"]["cards"], json!(cards));
-    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+    let exported = find_company_dashboards(&pool, api.world.company_id)
         .await
         .unwrap();
     assert_eq!(exported[0].layout, json!({ "cards": cards }));
@@ -2397,7 +2400,7 @@ async fn a_card_that_uses_another_is_saved_and_follows_it(pool: PgPool) {
     );
     let action = serde_json::to_value(&written[0]).unwrap();
     assert_eq!(action["after"]["cards"], json!(cards));
-    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+    let exported = find_company_dashboards(&pool, api.world.company_id)
         .await
         .unwrap();
     assert_eq!(exported[0].layout, json!({ "cards": cards }));
@@ -2753,7 +2756,7 @@ async fn a_chart_keeps_its_place_its_model_and_its_order_through_the_saves(pool:
         written[0].personal_fields,
         ["/cards/0/title", "/cards/1/title"]
     );
-    let (exported, _) = find_company_dashboards(&pool, api.world.company_id, 1)
+    let exported = find_company_dashboards(&pool, api.world.company_id)
         .await
         .unwrap();
     assert_eq!(exported[0].layout, json!({ "cards": [number, chart] }));
@@ -3234,14 +3237,14 @@ async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(p
             .collect();
         json!(reads)
     };
-    assert_eq!(reads(&["account:read"]).await, json!([["now"]]));
+    assert_eq!(reads(&["account:read"]).await, json!([["now"], ["now"]]));
     assert_eq!(
         reads(&["account:read", "transaction:read", "board_price:read"]).await,
-        json!([["now", "month_end"], ["now", "month_end"]])
+        json!([["now", "month_end"], ["now"], ["now", "month_end"]])
     );
     assert_eq!(
         reads(&["account:read", "stock_balance:read"]).await,
-        json!([["now"], ["now", "month_end"], ["now"]])
+        json!([["now"], ["now"], ["now", "month_end"], ["now"]])
     );
     let member = api.world.member(&["account:read"]);
     let uri = "/dashboard/values";

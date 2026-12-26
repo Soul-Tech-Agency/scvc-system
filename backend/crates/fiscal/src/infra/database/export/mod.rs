@@ -1,6 +1,7 @@
 mod labels;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
@@ -51,6 +52,14 @@ const NOTE_PAGES: NotePages = NotePages {
     bytes: 20_000_000,
 };
 
+type NotesOfPages = Arc<[Vec<Uuid>]>;
+
+static CHOSEN_NOTES: LazyLock<Mutex<HashMap<Uuid, NotesOfPages>>> = LazyLock::new(Mutex::default);
+
+fn chosen_notes() -> MutexGuard<'static, HashMap<Uuid, NotesOfPages>> {
+    CHOSEN_NOTES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub async fn export_company_page(
     pool: &PgPool,
     company_id: Uuid,
@@ -89,13 +98,12 @@ async fn tables(
         invoices(&mut tx, company_id).await?,
         answers(&mut tx, company_id).await?,
     ];
-    let has_notes: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM fiscal.invoices WHERE company_id = $1)")
-            .bind(company_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let pages = choose_notes(&mut tx, company_id, NOTE_PAGES).await?;
     tx.commit().await?;
-    Ok((files, has_notes))
+    if pages.is_empty() {
+        chosen_notes().remove(&company_id);
+    }
+    Ok((files, !pages.is_empty()))
 }
 
 #[derive(sqlx::FromRow)]
@@ -638,7 +646,6 @@ struct PlacedNote {
     direction: String,
     access_key: Option<String>,
     deleted_at: Option<DateTime<Utc>>,
-    page: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -651,18 +658,15 @@ struct FileRow {
     content: Option<Vec<u8>>,
 }
 
-async fn note_files(
-    pool: &PgPool,
+async fn choose_notes(
+    conn: &mut PgConnection,
     company_id: Uuid,
-    index: u32,
     limits: NotePages,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    let index = i64::from(index);
-    let mut tx = snapshot(pool).await?;
-    let placed: Vec<PlacedNote> = sqlx::query_as(
-        "SELECT id, direction, access_key, deleted_at, page
+) -> Result<NotesOfPages, RepositoryError> {
+    let pages: Vec<Vec<Uuid>> = sqlx::query_scalar(
+        "SELECT array_agg(id ORDER BY created_at, id)
          FROM (
-           SELECT i.id, i.direction, i.access_key, i.deleted_at, i.created_at,
+           SELECT i.id, i.created_at,
                   div(COALESCE(sum(w.weight) OVER (
                         ORDER BY i.created_at, i.id
                         ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0),
@@ -678,23 +682,46 @@ async fn note_files(
            ) w
            WHERE i.company_id = $1
          ) placed
-         WHERE page >= $4
-         ORDER BY created_at, id
-         LIMIT $5",
+         GROUP BY page
+         ORDER BY page",
     )
     .bind(company_id)
     .bind(limits.bytes)
     .bind(limits.least_weight())
-    .bind(index)
-    .bind(limits.notes + 1)
+    .fetch_all(&mut *conn)
+    .await?;
+    let pages: NotesOfPages = pages.into();
+    chosen_notes().insert(company_id, pages.clone());
+    Ok(pages)
+}
+
+async fn note_files(
+    pool: &PgPool,
+    company_id: Uuid,
+    index: u32,
+    limits: NotePages,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+    let index = usize::try_from(index).unwrap_or(usize::MAX);
+    let mut tx = snapshot(pool).await?;
+    let chosen = chosen_notes().get(&company_id).cloned();
+    let pages = match chosen {
+        Some(pages) => pages,
+        None => choose_notes(&mut tx, company_id, limits).await?,
+    };
+    let has_more = index.saturating_add(1) < pages.len();
+    if !has_more {
+        chosen_notes().remove(&company_id);
+    }
+    let ids = pages.get(index).cloned().unwrap_or_default();
+    let notes: Vec<PlacedNote> = sqlx::query_as(
+        "SELECT id, direction, access_key, deleted_at
+         FROM fiscal.invoices WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .bind(&ids)
     .fetch_all(&mut *tx)
     .await?;
-    let has_more = placed.iter().any(|note| note.page > index);
-    let notes: Vec<PlacedNote> = placed
-        .into_iter()
-        .filter(|note| note.page == index)
-        .collect();
-    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
     let files: Vec<FileRow> = if ids.is_empty() {
         Vec::new()
     } else {
@@ -1715,6 +1742,35 @@ mod tests {
             .map(|id| format!("fiscal/notas/recebidas/{id}.pdf"))
             .collect();
         assert_eq!([paths(&first), paths(&second)].concat(), expected);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_received_note_deleted_for_good_between_two_pages_leaves_no_other_out(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let mut ids = Vec::new();
+        for minute in 0..53 {
+            let created_at = format!("2026-10-15T13:{minute:02}:00Z");
+            ids.push(seed.plain_received(company_id, &created_at, b"%PDF").await);
+        }
+
+        let (_, notes_follow) = page(&pool, company_id, 1).await;
+        let (first, more) = page(&pool, company_id, 2).await;
+        let deleted = [ids[3], ids[4], ids[51]];
+        sqlx::query("DELETE FROM fiscal.invoices WHERE id = ANY($1)")
+            .bind(&deleted[..])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (second, more_after_second) = page(&pool, company_id, 3).await;
+
+        assert!(notes_follow && more && !more_after_second);
+        assert_eq!(first.len(), 50);
+        assert_eq!(
+            paths(&second),
+            [ids[50], ids[52]].map(|id| format!("fiscal/notas/recebidas/{id}.pdf"))
+        );
     }
 
     #[sqlx::test(migrations = false)]

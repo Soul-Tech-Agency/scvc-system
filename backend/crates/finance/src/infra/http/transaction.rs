@@ -99,7 +99,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
-    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)
+    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]

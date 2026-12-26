@@ -64,6 +64,14 @@ pub struct ReceivingCapacity {
     pub missing_board_prices: Vec<Uuid>,
 }
 
+/// Why one account has no balance to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountProblem {
+    NotFound,
+    /// A credit card: what it owes is in its bills.
+    CardHasBills,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AccountMonth {
     pub month: NaiveDate,
@@ -151,7 +159,13 @@ pub trait FinanceFigures: Send {
         &mut self,
         call: SourceCall,
         account_id: Option<Uuid>,
-    ) -> Result<Option<i128>, UseCaseError>;
+    ) -> Result<Result<i128, AccountProblem>, UseCaseError>;
+
+    /// What the credit cards owe, card by card, never below zero.
+    async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError>;
+
+    /// One not removed, whether or not it owes.
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError>;
 
     async fn titles_totals(
         &mut self,
@@ -195,7 +209,7 @@ pub trait FinanceFigures: Send {
         call: SourceCall,
         account_id: Option<Uuid>,
         window: MonthWindow,
-    ) -> Result<Option<AccountMonths>, UseCaseError>;
+    ) -> Result<Result<AccountMonths, AccountProblem>, UseCaseError>;
 
     async fn account_balances(
         &mut self,

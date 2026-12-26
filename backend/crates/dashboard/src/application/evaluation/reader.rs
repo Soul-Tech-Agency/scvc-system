@@ -12,9 +12,9 @@ use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
 use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
-    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
-    MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
-    TitlesTotals, TradesOfMonth, WithdrawnMonth,
+    AccountBalance, AccountMonths, AccountProblem, ByHarvest, CategoryKind, CategoryMonths,
+    CategoryOpen, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position,
+    ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
@@ -42,7 +42,8 @@ pub struct SourceReader {
     harvests: HashMap<Uuid, Harvest>,
     harvests_failure: Option<Failure>,
     in_progress: Memo<String, Vec<Harvest>>,
-    account_balances: Memo<Option<Uuid>, Option<i128>>,
+    account_balances: Memo<Option<Uuid>, Result<i128, AccountProblem>>,
+    cards_owed: Memo<(), i128>,
     titles: Memo<Option<NaiveDate>, TitlesTotals>,
     open_contracts: Memo<Uuid, ByProduct<OpenContracts>>,
     unsigned_contracts: Memo<(), i64>,
@@ -102,6 +103,7 @@ impl SourceReader {
             harvests_failure: None,
             in_progress: HashMap::new(),
             account_balances: HashMap::new(),
+            cards_owed: HashMap::new(),
             titles: HashMap::new(),
             open_contracts: HashMap::new(),
             unsigned_contracts: HashMap::new(),
@@ -210,11 +212,19 @@ impl SourceReader {
     pub async fn account_balance(
         &mut self,
         account_id: Option<Uuid>,
-    ) -> Result<Option<i128>, Failure> {
+    ) -> Result<Result<i128, AccountProblem>, Failure> {
         remembered!(
             self.account_balances[account_id],
             read!(self, "account balance", account_balance(account_id))
         )
+    }
+
+    pub async fn cards_owed(&mut self) -> Result<i128, Failure> {
+        remembered!(self.cards_owed[()], read!(self, "cards owed", cards_owed()))
+    }
+
+    pub async fn has_credit_card(&mut self) -> Result<bool, Failure> {
+        read!(self, "credit card", has_credit_card())
     }
 
     pub async fn titles(&mut self, due_until: Option<NaiveDate>) -> Result<TitlesTotals, Failure> {
@@ -338,7 +348,7 @@ impl SourceReader {
         &mut self,
         account_id: Option<Uuid>,
         window: MonthWindow,
-    ) -> Result<Option<AccountMonths>, Failure> {
+    ) -> Result<Result<AccountMonths, AccountProblem>, Failure> {
         read!(self, "account months", account_months(account_id, window))
     }
 

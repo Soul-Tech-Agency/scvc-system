@@ -122,7 +122,7 @@ function ShareholderAction({ full }: { full: boolean }) {
         variant="outline"
         disabled
         aria-describedby={id}
-        className={full ? "h-11 w-full" : undefined}
+        className={full ? "w-full" : undefined}
       >
         {GRAIN_DEBT_TEXTS.shareholderAccount}
       </Button>
@@ -152,7 +152,7 @@ function InlineAction({
       type="button"
       variant="outline"
       aria-label={`${GRAIN_DEBT_TEXTS.charge}: ${debtName(debt)}`}
-      className={full ? "h-11 flex-1" : undefined}
+      className={full ? "flex-1" : undefined}
       onClick={() => onCharge(debt)}
     >
       {GRAIN_DEBT_TEXTS.charge}

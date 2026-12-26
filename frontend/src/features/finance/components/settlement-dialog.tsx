@@ -244,7 +244,7 @@ function SettlementForm({
   const upload = useFileUpload("finance_document", companyId);
   const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   const outcome = useRegisterOutcome();
-  const [kept, setKept] = useState<SettlementTitle | null>(null);
+  const [kept, setKept] = useState<SettlementTitle | null>(given);
   const title = kept ?? given;
   const [showReceipt] = useState(canShowReceipt);
   const receipt = useReceiptDraft(upload.companyId);
@@ -915,7 +915,7 @@ export function ReverseSettlementDialog({
       }
       confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
           <Button

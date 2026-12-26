@@ -99,6 +99,8 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
   codes: {
     category_kind_mismatch: "category",
     transaction_from_settlement: "none",
+    transaction_on_card: "alert",
+    transaction_of_card_bill: "alert",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -223,7 +225,7 @@ function MoreDetails({
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {MORE_DETAILS}
         </Button>

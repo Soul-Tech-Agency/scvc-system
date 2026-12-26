@@ -32,6 +32,7 @@ pub enum Metric {
     PayableOpen,
     ReceivableOverdue,
     PayableOverdue,
+    CardsOwed,
     Stock,
     NegativeCount,
     ContractsToDeliver,
@@ -55,6 +56,7 @@ impl Metric {
         Self::PayableOpen,
         Self::ReceivableOverdue,
         Self::PayableOverdue,
+        Self::CardsOwed,
         Self::Stock,
         Self::NegativeCount,
         Self::ContractsToDeliver,
@@ -76,6 +78,7 @@ impl Metric {
             Self::PayableOpen => "finance.payable_open",
             Self::ReceivableOverdue => "finance.receivable_overdue",
             Self::PayableOverdue => "finance.payable_overdue",
+            Self::CardsOwed => "finance.cards_owed",
             Self::Stock => "inventory.stock",
             Self::NegativeCount => "inventory.negative_count",
             Self::ContractsToDeliver => "finance.contracts_to_deliver",
@@ -119,6 +122,7 @@ impl Metric {
             Self::ReceivingCapacity | Self::BoardPrice => &[Param::ProductId],
             Self::ReceivableOverdue
             | Self::PayableOverdue
+            | Self::CardsOwed
             | Self::NegativeCount
             | Self::UnsignedContracts => &[],
         }
@@ -188,6 +192,7 @@ mod tests {
                 "finance.payable_open",
                 "finance.receivable_overdue",
                 "finance.payable_overdue",
+                "finance.cards_owed",
                 "inventory.stock",
                 "inventory.negative_count",
                 "finance.contracts_to_deliver",

@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+use crate::application::ports::finance_figures::AccountProblem;
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::enterprise::entities::references::Unusable;
 use crate::enterprise::value_objects::amount::ArithmeticError;
@@ -14,6 +15,7 @@ pub enum Unavailable {
     NotServed,
     CardRemoved,
     CardNotUsable,
+    CardHasBills,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,15 @@ impl From<Unusable> for CardState {
         Self::Unavailable(match problem {
             Unusable::Removed => Unavailable::CardRemoved,
             _ => Unavailable::CardNotUsable,
+        })
+    }
+}
+
+impl From<AccountProblem> for CardState {
+    fn from(problem: AccountProblem) -> Self {
+        Self::Unavailable(match problem {
+            AccountProblem::NotFound => Unavailable::NotFound,
+            AccountProblem::CardHasBills => Unavailable::CardHasBills,
         })
     }
 }

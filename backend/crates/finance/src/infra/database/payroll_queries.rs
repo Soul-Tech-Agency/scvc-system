@@ -27,8 +27,12 @@ pub struct PayrollEmployeePayment {
     pub origin_id: Option<Uuid>,
 }
 
-const FIND_PAYROLL_TITLES: &str =
-    "SELECT t.id, SUM(i.amount)::bigint AS total, c.is_payroll AS category_is_payroll,
+const FIND_PAYROLL_TITLES: &str = "SELECT t.id,
+            (SUM(i.amount) - COALESCE((
+               SELECT SUM(r.amount) FROM finance.settlements s
+               JOIN finance.expense_refunds r ON r.origin = 'settlement' AND r.origin_id = s.id
+                    AND r.company_id = $1 AND r.reversed_at IS NULL
+               WHERE s.title_id = t.id), 0))::bigint AS total, c.is_payroll AS category_is_payroll,
             t.partner_id AS payee_partner_id, MIN(i.due_on) AS due_on,
             t.deleted_at IS NOT NULL AS removed
      FROM finance.titles t
@@ -53,8 +57,12 @@ const FIND_PAYROLL_EMPLOYEE_PAYMENTS: &str =
      GROUP BY p.id
      ORDER BY p.reference_month, p.id";
 
-const FIND_UNLINKED_PAYROLL_TITLES: &str =
-    "SELECT t.id, SUM(i.amount)::bigint AS total, c.is_payroll AS category_is_payroll,
+const FIND_UNLINKED_PAYROLL_TITLES: &str = "SELECT t.id,
+            (SUM(i.amount) - COALESCE((
+               SELECT SUM(r.amount) FROM finance.settlements s
+               JOIN finance.expense_refunds r ON r.origin = 'settlement' AND r.origin_id = s.id
+                    AND r.company_id = $1 AND r.reversed_at IS NULL
+               WHERE s.title_id = t.id), 0))::bigint AS total, c.is_payroll AS category_is_payroll,
             t.partner_id AS payee_partner_id, MIN(i.due_on) AS due_on,
             t.deleted_at IS NOT NULL AS removed
      FROM finance.titles t

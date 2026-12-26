@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::expense_refunds::{expense_refunds, refunded_by_category};
 use super::figure_rules::{is_charged, is_own_category, settled_amount};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
@@ -289,7 +290,11 @@ impl CategoryRepository for PgCategoryRepository {
                WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
              OR EXISTS (
                SELECT 1 FROM finance.transactions
-               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)",
+               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
+             OR EXISTS (
+               SELECT 1 FROM finance.expense_refunds
+               WHERE company_id = $1 AND origin = 'category' AND origin_id = $2
+                 AND reversed_at IS NULL)",
         )
         .bind(company_id)
         .bind(id)
@@ -304,7 +309,11 @@ impl CategoryRepository for PgCategoryRepository {
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
         let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(concat!(
-            "SELECT c.id,
+            "WITH ",
+            expense_refunds!(),
+            ", ",
+            refunded_by_category!("$2", "$3"),
+            " SELECT c.id,
                     COALESCE((
                       SELECT SUM(i.amount) FROM finance.titles t
                       JOIN finance.installments i ON i.title_id = t.id
@@ -326,7 +335,9 @@ impl CategoryRepository for PgCategoryRepository {
                      + COALESCE((
                       SELECT SUM(x.amount) FROM finance.transactions x
                       WHERE x.category_id = c.id AND x.deleted_at IS NULL
-                        AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done,
+                        AND x.occurred_on BETWEEN $2 AND $3), 0)
+                     - COALESCE((
+                      SELECT r.amount FROM refunded r WHERE r.category_id = c.id), 0))::bigint AS done,
                     COALESCE((
                       SELECT SUM(s.amount) FROM finance.titles t
                       JOIN finance.settlements s ON s.title_id = t.id

@@ -11,13 +11,15 @@ use sqlx::query::QueryAs;
 use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
+use super::quote_file_repository::delete_of_quote;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::purchase_request_repository::{
-    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, FilesAudit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, RestoredPurchaseRequest};
 use crate::enterprise::entities::quote::{Quote, RestoredQuote};
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::approval::{Approval, RestoredApproval};
 use crate::enterprise::value_objects::bought::Bought;
 use crate::enterprise::value_objects::cancellation::Cancellation;
@@ -842,6 +844,21 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        update_request(&mut tx, request).await?;
+        let files = delete_of_quote(&mut tx, request.company_id(), quote_id).await?;
+        write_parts(&mut tx, request).await?;
+        outbox::enqueue(&mut tx, &audit(&files), &[]).await?;
+        tx.commit().await?;
+        Ok(files)
     }
 
     async fn save_received(

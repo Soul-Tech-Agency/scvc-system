@@ -27,6 +27,7 @@ export type UploadTargets = {
   finance_service_contract_attachment: { service_contract_id: string };
   payroll_run_document: { run_id: string };
   tasks_task_file: { task_id: string };
+  procurement_quote_file: { request_id: string; quote_id: string };
 };
 
 export type UploadPurpose = keyof UploadTargets;

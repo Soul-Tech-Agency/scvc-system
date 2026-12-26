@@ -59,6 +59,7 @@ pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
         TransactionOrigin::Transfer(_) => "Transferência",
         TransactionOrigin::Intercompany(_) => "Pagamento com conta de outra companhia",
         TransactionOrigin::CardBill(_) => "Pagamento de fatura",
+        TransactionOrigin::CardRefund(_) => "Reembolso no cartão",
     }
 }
 

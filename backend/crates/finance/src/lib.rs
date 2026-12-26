@@ -242,11 +242,11 @@ pub use infra::database::dashboard_chart_queries::{
     find_trades_by_month, find_withdrawn_by_month,
 };
 pub use infra::database::dashboard_queries::{
-    AccountName, CategoryName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
-    ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
+    AccountName, AccountProblem, CategoryName, ContractOpenQuantities, DashboardTitleTotals,
+    HarvestTradeTotals, ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
     count_unsigned_contracts, find_account_balance_total, find_account_names,
     find_cards_owed_total, find_category_names, find_contract_open_quantities,
-    find_harvest_trade_totals, find_receiving_capacity_totals, find_title_totals,
+    find_harvest_trade_totals, find_receiving_capacity_totals, find_title_totals, has_credit_card,
 };
 
 #[cfg(test)]

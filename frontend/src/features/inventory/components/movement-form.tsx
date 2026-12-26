@@ -51,7 +51,6 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
-  isEarlierRecordError,
   isFirstAnswerLost,
   isLostAnswer,
   mayHaveBeenSaved,
@@ -463,7 +462,6 @@ function MovementForm() {
   const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const [repeatAnother, setRepeatAnother] = useState(false);
   const confirmed = useRef<string | null>(null);
   const cleared = useRef("");
   const canReadMovements = useCan("movement:read");
@@ -798,7 +796,6 @@ function MovementForm() {
       }
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       if (!isLostAnswer(error)) confirmed.current = null;
       if (mayHaveBeenSaved(error)) {
         setHarvestManual(true);
@@ -813,12 +810,11 @@ function MovementForm() {
     }
     answerLost.current = false;
     confirmed.current = null;
-    setRepeatAnother(false);
     const { done } = KIND_TEXT[valid.kind];
     outcome.saved(alreadySaved, done);
     const activeCompanyId = getActiveCompanyId();
     const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
-    if (companyChanged || (!context.another && !repeatAnother)) {
+    if (companyChanged || !context.another) {
       router.push(leavePath);
       return;
     }
@@ -1402,7 +1398,6 @@ function MovementForm() {
                 announcement: () => cleared.current,
               }
         }
-        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={hasPreset}
         filledByForm={["productCategory", "harvest", "destinationHarvest", "destinationProduct", "usedInHarvest"]}
         submitDisabled={blockers.length > 0}

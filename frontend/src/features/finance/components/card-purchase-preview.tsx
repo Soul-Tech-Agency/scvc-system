@@ -10,7 +10,14 @@ import { errorMessage } from "@/lib/api/api-error";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 
 import { useCardPurchaseBills } from "../api/card-bills";
-import { CARD_TEXTS, entersBillText, purchaseBillText, reopensBillText } from "../lib/card-texts";
+import {
+  CARD_TEXTS,
+  chargeReopensBillText,
+  entersBillText,
+  laterBillReopensText,
+  purchaseBillText,
+  reopensBillText,
+} from "../lib/card-texts";
 
 function Warning({ text }: { text: string }) {
   return (
@@ -28,6 +35,7 @@ export function CardPurchasePreview({
   settledOn,
   installments,
   companyId,
+  isCharge = false,
 }: {
   cardId: string;
   available: number | null;
@@ -35,7 +43,9 @@ export function CardPurchasePreview({
   settledOn: string;
   installments: number;
   companyId: string | undefined;
+  isCharge?: boolean;
 }) {
+  const paidText = isCharge ? chargeReopensBillText : reopensBillText;
   const [asked, setAsked] = useState({ amount, settled_on: settledOn, installments });
   const { run: ask } = useDebouncedCallback(setAsked, 300);
   useEffect(() => {
@@ -65,15 +75,19 @@ export function CardPurchasePreview({
               {bills.map((bill) => (
                 <li key={bill.installment} className="flex flex-col gap-1">
                   {purchaseBillText(bill.installment, bills.length, bill.due_on, bill.amount)}
-                  {warnsPaid(bill) ? <Warning text={reopensBillText(bill.open_amount)} /> : null}
+                  {warnsPaid(bill) ? <Warning text={paidText(bill.open_amount)} /> : null}
                 </li>
               ))}
             </ul>
           )}
           {bills.length === 1 && warnsPaid(bills[0]) ? (
-            <Warning text={reopensBillText(bills[0].open_amount)} />
+            <Warning text={paidText(bills[0].open_amount)} />
           ) : null}
-          {preview.data.refused ? <Warning text={CARD_TEXTS.purchaseRefused} /> : null}
+          {preview.data.refused ? (
+            <Warning text={isCharge ? CARD_TEXTS.chargeRefused : CARD_TEXTS.purchaseRefused} />
+          ) : (
+            preview.data.reopened.map((bill) => <Warning key={bill.due_on} text={laterBillReopensText(bill)} />)
+          )}
         </>
       )}
       {available !== null && amount > available ? <Warning text={CARD_TEXTS.overLimit} /> : null}

@@ -10,6 +10,7 @@ import { useForm, useWatch, type FieldValues } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -27,15 +28,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { fetchPartners } from "@/lib/records/partners";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { fetchContractPicks, fetchIssuePreview, useIssueDocument } from "../../api/issued";
+import { ISSUE_DOCUMENT_PATH, fetchContractPicks, fetchIssuePreview, useIssueDocument } from "../../api/issued";
 import { formsKeys } from "../../api/keys";
 import { reactivateTemplate, useTemplate, useTemplateAction, useCatalog, useLimits } from "../../api/templates";
 import type { DocumentDefinition, DocumentLimits, FreeField, PartnerRole, Template } from "../../api/types";
-import { CONTRACTS_PATH, PARTNERS_PATH, TEMPLATES_PATH, contractHref, editorHref, fillHref, issuedHref, partnerHref, uuidOrNull } from "../../lib/paths";
+import { CONTRACTS_PATH, ISSUED_PATH, PARTNERS_PATH, TEMPLATES_PATH, contractHref, editorHref, fillHref, issuedHref, partnerHref, uuidOrNull } from "../../lib/paths";
 import { TEXTS } from "../../lib/texts";
 import { fieldError, issueDefaults, issueSchema, toFreeValues, type IssueValues } from "../../schemas/issue-form";
 import { PagesPreview } from "@/components/shared/pages-preview";
@@ -66,6 +69,7 @@ export const ISSUE_PAGE_TEXTS = {
   alt: (page: number, total: number) => `Prévia da página ${page} de ${total} com os dados escolhidos`,
   issue: "Emitir",
   issuing: "Emitindo…",
+  issued: (number: string) => `Documento ${number} emitido.`,
   fix: (n: number) => (n === 1 ? "Corrija 1 campo para emitir." : `Corrija ${n} campos para emitir.`),
   blanks: (n: number) => (n === 1 ? "1 dado em branco no cadastro." : `${n} dados em branco no cadastro.`),
   see: "Ver",
@@ -96,11 +100,7 @@ const ROLE_LABELS: Record<PartnerRole, string> = { seller: "Vendedor", buyer: "C
 
 const NOT_SENT = new Error("not sent");
 
-const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const }, fallback: "none" as const };
-
-function newRequestId(): string {
-  return crypto.randomUUID();
-}
+const ISSUE_FORM_ERRORS = { codes: { invalid: "none" as const, ...REGISTER_KEY_ERRORS }, fallback: "none" as const };
 
 function isDocument(value: unknown): value is DocumentDefinition {
   return typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "document";
@@ -162,9 +162,10 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const [attempted, setAttempted] = useState(false);
   const [tab, setTab] = useState<"data" | "preview">("data");
   const [statusText, setStatusText] = useState("");
-  const requestId = useRef(newRequestId());
-  const failedValues = useRef<string | null>(null);
-  const issue = useIssueDocument();
+  const issue = useIssueDocument(template.id);
+  const { renew: renewKey } = useRegisterKey(ISSUE_DOCUMENT_PATH, template.id);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const queryClient = useQueryClient();
   const pickerRef = useRef<HTMLButtonElement>(null);
 
@@ -258,16 +259,19 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       document.getElementById(`${id}-too-long`)?.focus();
       throw NOT_SENT;
     }
-    const body = { template_id: template.id, template_version: currentVersion, record_id: needsRecord ? recordId : null, free_values: toFreeValues(fields, values as IssueValues, limits) };
-    const key = JSON.stringify(body);
-    if (failedValues.current !== null && failedValues.current !== key) requestId.current = newRequestId();
+    const body = { template_version: currentVersion, record_id: needsRecord ? recordId : null, free_values: toFreeValues(fields, values as IssueValues, limits) };
     try {
-      const issued = await issue.mutateAsync({ request_id: requestId.current, ...body });
-      const params = new URLSearchParams({ emitida: "1" });
+      const { form: issued, alreadySaved } = await issue.mutateAsync({ ...body, answerLost: answerLost.current });
+      answerLost.current = false;
+      if (alreadySaved || outcome.hasLeft()) outcome.saved(alreadySaved, ISSUE_PAGE_TEXTS.issued(issued.number_text));
+      if (outcome.hasLeft()) return;
+      const params = new URLSearchParams(alreadySaved ? undefined : { emitida: "1" });
       if (contractParam && isContract) params.set("contrato", contractParam);
-      router.push(`${issuedHref(issued.id)}?${params.toString()}`);
+      router.push([issuedHref(issued.id), params.toString()].filter(Boolean).join("?"));
     } catch (error) {
-      failedValues.current = key;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (outcome.refusedAfterLeaving(error)) throw NOT_SENT;
+      if (isApiError(error) && error.code in REGISTER_KEY_ERRORS) throw error;
       if (!isApiError(error)) {
         setBanner({ variant: "warning", title: errorMessage(error) });
         throw NOT_SENT;
@@ -491,7 +495,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
         pendingLabel={ISSUE_PAGE_TEXTS.issuing}
         aria-disabled={tooLong || undefined}
         aria-describedby={tooLong ? `${id}-too-long` : undefined}
-        className="max-lg:h-11 max-lg:w-full"
+        className="max-lg:w-full"
       >
         {ISSUE_PAGE_TEXTS.issue}
       </SubmitButton>
@@ -507,6 +511,14 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       <p className="sr-only" role="status">
         {statusText}
       </p>
+      <EarlierRecordActions
+        href={ISSUED_PATH}
+        label="Ver formulários emitidos"
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       {desktop ? (
         <div className="grid grid-cols-[minmax(0,36rem)_minmax(0,1fr)] gap-6">
           <div>{formContent}</div>

@@ -50,7 +50,7 @@ impl ListPurchaseRequestsUseCase {
         request: ListPurchaseRequestsRequest,
     ) -> Result<ListPurchaseRequestsResponse, UseCaseError> {
         authorize(
-            &self.ports,
+            &*self.ports.tasks,
             actor,
             &["purchase_request:read"],
             request.task_id,

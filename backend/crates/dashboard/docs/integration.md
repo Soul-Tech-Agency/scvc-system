@@ -6,7 +6,7 @@
 
 | Port | Methods | Source |
 |---|---|---|
-| `FinanceFigures` | `account_balance`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
+| `FinanceFigures` | `account_balance`, `cards_owed`, `titles_totals`, `open_contracts`, `unsigned_contracts`, `positions`, `shareholder_ids`, `receiving_capacity`, `board_prices`; for the charts, `account_months`, `account_balances`, `open_by_due`, `categories_by_month`, `category_by_month`, `paid_by_partner`, `open_by_partner`, `payable_by_category`, `trades_by_month`, `board_prices_by_month`, `bought_by_producer`, `sold_by_buyer`, `input_purchases_by_month`, `planting_expenses`, `withdrawn_by_month` | `finance` |
 | `PartnerNames` | `partner_names`: the names of the partners not removed; one missing from the answer was removed | `party` |
 | `WeighingFigures` | `weighed_by_month`, for the charts | `weighing` |
 | `FieldFigures` | `harvested_by_month`, `planting_costs`, `planting_yields`, for the charts | `farming` |
@@ -32,11 +32,9 @@ What an implementation must keep:
 
 | Query | Returns | Used by |
 |---|---|---|
-| `find_company_dashboards(pool, company_id, page)` | 200 `CompanyDashboard` per page (`user_id`, layout, `updated_at`) and whether there are more | the company export |
+| `find_company_dashboards(pool, company_id)` | every `CompanyDashboard` (`user_id`, layout, `updated_at`) in one reading, so one removed during the build leaves no other out | the company export |
 
 It also returns the dashboards of people who already left the company, until their row is deleted. `app`'s `DashboardCompanyData` keeps only the current members (`party::find_current_member_ids`, which also answers for a company already removed, as it is when the export is built) and writes `paineis/<user_id>.json` with `user_id`, `layout` and `updated_at`, never a value or a name.
-
-The pages go by position, because the export's contract receives a page number, so a dashboard deleted between two pages could hide another one. It needs more than 200 dashboards in one company. Review it when a company passes 150: read by key inside a single call, without changing the contract.
 
 ## Events
 

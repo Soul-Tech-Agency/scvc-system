@@ -1169,7 +1169,14 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
         .await
         .unwrap()
         .payable;
-    assert_eq!((total, named, owed), (Some(980_000), None, 127_000));
+    assert_eq!(
+        (total, named, owed),
+        (
+            Ok(980_000),
+            Err(crate::AccountProblem::CardHasBills),
+            127_000
+        )
+    );
     assert_eq!(
         (payable.open_amount, payable.overdue_amount),
         (127_000, 127_000)
@@ -1204,7 +1211,7 @@ async fn ac_41_the_debt_of_the_cards_counts_once_in_every_total(pool: PgPool) {
         crate::find_account_months(&mut conn, api.company_id, Some(own), from, next)
             .await
             .unwrap(),
-        None
+        Err(crate::AccountProblem::CardHasBills)
     );
     let due = crate::find_open_by_due(&mut conn, api.company_id, from, date("2027-01-01"))
         .await

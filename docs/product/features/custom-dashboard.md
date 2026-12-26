@@ -492,6 +492,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Third parties note | Sem o grão dos sócios, pela lista de sócios de hoje. |
 | Farm sales note | Só o grão que saiu do estoque da própria fazenda. |
 | Payroll left out | Contas de pessoal não entram neste gráfico. |
+| Card bills left out | Faturas de cartão ficam de fora. |
 | No lousa | Sem lousa, fora do gráfico: {produtos}. |
 | Scale note | Pelo peso final, sem as pesagens avulsas. |
 | Builder entry | Monte o seu gráfico · Faça uma conta com os números do sistema e veja o resultado mês a mês. |

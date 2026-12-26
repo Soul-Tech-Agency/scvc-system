@@ -140,6 +140,23 @@ describe("PartnerContractPage", () => {
     open.mockRestore();
   });
 
+  it("keeps the focus on the list when the open photo is removed meanwhile", async () => {
+    const photo = anAttachment({ kind: "photo", content_type: "image/jpeg", file_name: "nota-1.jpg" });
+    servePartnerContract(aPartnerContract({ attachments: [photo] }));
+    const { queryClient } = renderPage();
+    const list = (await screen.findByRole("listitem", { name: "nota-1.jpg" })).closest("ul");
+    await userEvent.click(screen.getByRole("button", { name: "Abrir nota-1.jpg" }));
+    expect(await screen.findByRole("dialog", { name: "Foto 1 de 1" })).toBeInTheDocument();
+
+    servePartnerContract(
+      aPartnerContract({ attachments: [{ ...photo, removed_at: "2026-11-13T10:00:00-03:00", removed_by: { user_id: "u", name: "Ana" } }] }),
+    );
+    void queryClient.invalidateQueries();
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(list).toHaveFocus());
+  });
+
   it("opens a PDF note in a tab opened at the click", async () => {
     const user = userEvent.setup();
     const tab = { opener: {}, closed: false, location: { href: "" }, close: vi.fn() };

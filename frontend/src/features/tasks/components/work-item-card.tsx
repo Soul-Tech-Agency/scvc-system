@@ -30,7 +30,7 @@ export function WorkItemCard({
       {badges ? <div className="flex flex-wrap gap-2">{badges}</div> : null}
       <p className="text-sm">{dateLine}</p>
       {action ? (
-        <Button type="button" variant="outline" aria-label={action.name} className="h-11 w-full" onClick={action.onClick}>
+        <Button type="button" variant="outline" aria-label={action.name} className="w-full" onClick={action.onClick}>
           {action.label}
         </Button>
       ) : null}

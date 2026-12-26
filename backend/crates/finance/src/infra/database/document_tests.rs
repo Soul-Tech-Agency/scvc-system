@@ -3669,7 +3669,7 @@ async fn documents_created_together_whose_names_collide_get_distinct_export_path
     assert_eq!(first.file_name, second.file_name, "the names collide");
 
     let (files, _) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
     let mut paths: Vec<String> = files
@@ -3723,15 +3723,11 @@ async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_c
     assert_eq!(a.file_name, c.file_name);
     assert_ne!(a.file_name, other.file_name);
 
-    let (tables, _) =
+    let (files, more) =
         crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
-    let (files, more) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
-            .await
-            .unwrap();
-    let csv: String = tables
+    let csv: String = files
         .iter()
         .filter(|entry| entry.path().starts_with("financeiro/documentos"))
         .map(|entry| String::from_utf8_lossy(entry.bytes()).to_string())

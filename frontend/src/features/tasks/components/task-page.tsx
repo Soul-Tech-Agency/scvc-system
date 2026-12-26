@@ -38,7 +38,6 @@ import {
   observationHref,
   personName,
 } from "../lib/labels";
-import { TASK_FILES_LIMIT } from "../lib/task-file";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import {
@@ -50,9 +49,10 @@ import {
   type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
-import { FILES_TEXTS, TaskFiles, type AddTaskFiles } from "./task-files";
+import { TASK_FILES_LIMIT, TaskFiles } from "./task-files";
 import { TaskSteps } from "./task-steps";
 import { TIMELINE_TEXTS, TaskTimeline } from "./task-timeline";
+import { FILES_TEXTS, type AddFiles } from "@/components/shared/record-files";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGE_TEXTS = {
@@ -181,7 +181,7 @@ function TaskView({
   const [status, setStatus] = useState("");
   const [purchases, setPurchases] = useState(NO_PURCHASES);
   const commentField = useRef<HTMLTextAreaElement>(null);
-  const addFiles = useRef<AddTaskFiles>(null);
+  const addFiles = useRef<AddFiles>(null);
   const camera = useRef<HTMLInputElement>(null);
   const filesFull = (useTaskFiles(task.id).data?.length ?? 0) >= TASK_FILES_LIMIT;
 
@@ -299,17 +299,17 @@ function TaskView({
                 size="icon"
                 aria-label={FILES_TEXTS.takePhoto}
                 disabled={filesFull}
-                className="size-11 shrink-0"
+                className="size-12 shrink-0"
                 onClick={() => camera.current?.click()}
               >
                 <Camera aria-hidden="true" />
               </Button>
-              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => commentField.current?.focus()}>
+              <Button type="button" variant="outline" className="flex-1" onClick={() => commentField.current?.focus()}>
                 {TIMELINE_TEXTS.comment}
               </Button>
             </>
           ) : null}
-          {primaryButton("h-11 flex-1")}
+          {primaryButton("flex-1")}
         </div>
       ) : null}
       <TaskStatusDialogs

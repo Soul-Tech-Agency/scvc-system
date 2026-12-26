@@ -191,10 +191,11 @@ describe("the marked quote", () => {
     await waitFor(() => expect(recorded.bodies).toEqual([{ quote_id: "cam-b", version: 9 }]));
   });
 
-  it("gives no action to who only reads the prices", async () => {
+  it("gives only the files to who only reads the prices", async () => {
     serveRequest(cameras({ mark: aMark() }));
     renderPage(<PurchaseRequestPage id="request-20" />, { membership: member(["purchase_request:read", "quote:read"]) });
     expect(await screen.findByText("Escolhida")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Ações da cotação/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: /Ações da cotação/ })[0]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Arquivos"]);
   });
 });

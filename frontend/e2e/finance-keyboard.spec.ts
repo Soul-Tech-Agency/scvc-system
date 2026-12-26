@@ -21,6 +21,7 @@ import { aPartner, aProduct, pageOf } from "@/test/factories";
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { skipToContent, startInForm, tabTo } from "./support/keyboard";
+import { waitForContent } from "./support/loading";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const energy = aTitle({
@@ -248,6 +249,7 @@ test.describe("Financeiro: the focus indicator", () => {
     test(`shows a visible focus indicator on every stop of ${path}`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await waitForContent(page);
       const phone = (page.viewportSize()?.width ?? 1280) < 768;
       expect(await focusIndicatorProblems(page, phone ? 30 : 45)).toEqual([]);
     });

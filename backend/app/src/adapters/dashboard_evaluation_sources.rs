@@ -4,11 +4,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
-    AccountBalance, AccountMonth, AccountMonths, CategoryAmount, CategoryKind, CategoryMonths,
-    CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow, OpenByDue,
-    OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, PlantingYield, Position,
-    Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals, Traded,
-    TradesOfMonth, WeighedMonth, WithdrawnMonth,
+    AccountBalance, AccountMonth, AccountMonths, AccountProblem, CategoryAmount, CategoryKind,
+    CategoryMonths, CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow,
+    OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, PlantingYield,
+    Position, Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals,
+    Traded, TradesOfMonth, WeighedMonth, WithdrawnMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -98,15 +98,30 @@ macro_rules! source_call {
     }};
 }
 
+fn account_problem(problem: finance::AccountProblem) -> AccountProblem {
+    match problem {
+        finance::AccountProblem::NotFound => AccountProblem::NotFound,
+        finance::AccountProblem::CardHasBills => AccountProblem::CardHasBills,
+    }
+}
+
 #[async_trait]
 impl dashboard::FinanceFigures for Snapshot {
     async fn account_balance(
         &mut self,
         call: SourceCall,
         account_id: Option<Uuid>,
-    ) -> Result<Option<i128>, UseCaseError> {
+    ) -> Result<Result<i128, AccountProblem>, UseCaseError> {
         let balance = source_call!(self, call, finance::find_account_balance_total, account_id)?;
-        Ok(balance.map(i128::from))
+        Ok(balance.map(i128::from).map_err(account_problem))
+    }
+
+    async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError> {
+        Ok(source_call!(self, call, finance::find_cards_owed_total)?.into())
+    }
+
+    async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {
+        source_call!(self, call, finance::has_credit_card)
     }
 
     async fn titles_totals(
@@ -213,7 +228,7 @@ impl dashboard::FinanceFigures for Snapshot {
         call: SourceCall,
         account_id: Option<Uuid>,
         window: MonthWindow,
-    ) -> Result<Option<AccountMonths>, UseCaseError> {
+    ) -> Result<Result<AccountMonths, AccountProblem>, UseCaseError> {
         let found = source_call!(
             self,
             call,
@@ -222,7 +237,7 @@ impl dashboard::FinanceFigures for Snapshot {
             window.from,
             window.until
         )?;
-        Ok(found.map(|found| AccountMonths {
+        Ok(found.map_err(account_problem).map(|found| AccountMonths {
             months: found
                 .months
                 .into_iter()

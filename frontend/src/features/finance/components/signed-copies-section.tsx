@@ -330,7 +330,7 @@ export function SignedCopiesSection({
         onClose={() => setViewing(null)}
         onCloseAutoFocus={(event) => {
           const target = opener.current;
-          if (!target) return;
+          if (!target?.isConnected) return;
           event.preventDefault();
           target.focus();
         }}

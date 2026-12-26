@@ -7,8 +7,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::dashboard_queries::{
-    AccountName, CategoryName, ContractOpenQuantities, DashboardTitleTotals, HarvestTradeTotals,
-    ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
+    AccountName, AccountProblem, CategoryName, ContractOpenQuantities, DashboardTitleTotals,
+    HarvestTradeTotals, ReceivingCapacityTotals, ThirdPartyBalance, TitleAmounts, TradedTotals,
     count_unsigned_contracts, find_account_balance_total, find_account_names, find_category_names,
     find_contract_open_quantities, find_harvest_trade_totals, find_receiving_capacity_totals,
     find_title_totals,
@@ -310,7 +310,7 @@ fn average(traded: &TradedTotals) -> Option<i64> {
 
 #[derive(Debug, PartialEq)]
 struct Figures {
-    balance: Option<i64>,
+    balance: Result<i64, AccountProblem>,
     titles: Vec<DashboardTitleTotals>,
     contracts: HashMap<Uuid, HashMap<Uuid, ContractOpenQuantities>>,
     unsigned: i64,
@@ -385,13 +385,13 @@ async fn the_account_balance_equals_the_accounts_list(pool: PgPool) {
     let total = find_account_balance_total(&mut conn, kit.company_id, None)
         .await
         .unwrap();
-    assert_eq!(total, Some(listed.iter().map(|view| view.balance).sum()));
+    assert_eq!(total, Ok(listed.iter().map(|view| view.balance).sum()));
     for view in &listed {
         let balance =
             find_account_balance_total(&mut conn, kit.company_id, Some(view.account.id()))
                 .await
                 .unwrap();
-        assert_eq!(balance, Some(view.balance));
+        assert_eq!(balance, Ok(view.balance));
     }
 }
 
@@ -508,7 +508,7 @@ async fn an_account_removed_or_of_another_company_has_no_balance(pool: PgPool) {
         let balance = find_account_balance_total(&mut conn, company_id, Some(account_id))
             .await
             .unwrap();
-        assert_eq!(balance, None);
+        assert_eq!(balance, Err(AccountProblem::NotFound));
     }
 }
 
@@ -828,7 +828,7 @@ async fn another_company_never_enters_the_figures(pool: PgPool) {
     assert_eq!(
         empty,
         Figures {
-            balance: Some(0),
+            balance: Ok(0),
             titles: vec![DashboardTitleTotals::default(); 3],
             contracts: HashMap::new(),
             unsigned: 0,
@@ -841,15 +841,15 @@ async fn another_company_never_enters_the_figures(pool: PgPool) {
         }
     );
     assert_eq!(
-        ListAccountsUseCase::new(repositories(&pool))
+        Ok(ListAccountsUseCase::new(repositories(&pool))
             .handle(&owner(other), accounts_page(1))
             .await
             .unwrap()
             .data
             .iter()
             .map(|view| view.balance)
-            .sum::<i64>(),
-        others.balance.unwrap()
+            .sum::<i64>()),
+        others.balance
     );
 }
 
@@ -888,6 +888,7 @@ async fn each_query_is_one_statement_of_a_read_only_transaction_and_keeps_its_ti
 
     find_account_balance_total(conn, company_id, None)
         .await
+        .unwrap()
         .unwrap();
     assert_one_statement(conn, &mut executed, "account balance").await;
     find_title_totals(conn, company_id, Some(today), today)
