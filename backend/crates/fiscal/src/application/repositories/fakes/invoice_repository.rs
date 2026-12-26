@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -49,6 +50,7 @@ pub struct FakeInvoiceRepository {
     edit_rule_on_register: Mutex<Option<Uuid>>,
     register_attempts: Mutex<usize>,
     series_change: Mutex<Option<i32>>,
+    key_lookups: Mutex<Vec<Option<Stored>>>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -108,6 +110,11 @@ impl FakeInvoiceRepository {
 
     pub fn rule_edited_during_the_issue(&self, rule_id: Uuid) {
         *self.edit_rule_on_register.lock().unwrap() = Some(rule_id);
+    }
+
+    /// The next lookup of a key finds nothing, and the one after it finds `stored`.
+    pub fn save_key_meanwhile(&self, stored: Stored) {
+        *self.key_lookups.lock().unwrap() = vec![Some(stored), None];
     }
 
     pub fn register_attempts(&self) -> usize {
@@ -364,6 +371,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
         _write: &crate::application::repositories::traits::import_repository::NoteWrite,
         _guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
         _actions: &[ActionPerformed],
+        _claim: Option<(&Attempt, Uuid)>,
     ) -> Result<
         crate::application::repositories::traits::import_repository::NoteOutcome,
         shared_kernel::UseCaseError,
@@ -554,11 +562,16 @@ impl InvoiceRepository for FakeInvoiceRepository {
             }))
     }
 
+    async fn saved_by(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self.key_lookups.lock().unwrap().pop().flatten())
+    }
+
     async fn register_received(
         &self,
         invoice: &Invoice,
         files: &[NewFile],
         action: &ActionPerformed,
+        _attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let mut invoices = self.invoices.lock().unwrap();
         if Self::key_conflict(&invoices, invoice) {

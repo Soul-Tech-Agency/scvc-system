@@ -6,7 +6,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentRequest};
 use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -637,6 +637,7 @@ fn refused(refusal: AttachRefusal) -> Response {
     operation_id = "fiscal_invoice_attach",
     tag = "fiscal",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per note, sent again with every retry of the same request. For 7 days, the same key, fields and files answer the note the first request saved, and save nothing")),
     request_body(
         content = AttachInvoiceForm,
         content_type = "multipart/form-data",
@@ -644,13 +645,13 @@ fn refused(refusal: AttachRefusal) -> Response {
     ),
     responses(
         (status = 201, description = "The received note, with `restored: false`", body = AttachInvoiceBody),
-        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`)", body = AttachInvoiceBody),
-        (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
+        (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
         (status = 404, description = "The linked operation does not exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`)", body = ErrorBody),
-        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`)", body = ErrorBody),
+        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -658,6 +659,7 @@ fn refused(refusal: AttachRefusal) -> Response {
 pub async fn attach(
     State(usecases): FiscalState,
     actor: Actor,
+    IdempotentRequest(retry): IdempotentRequest,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
     if let Err(error) = may_import(&actor) {
@@ -667,12 +669,12 @@ pub async fn attach(
         return bad_request();
     };
     let request = match attach_form(multipart).await {
-        Ok(request) => request,
+        Ok(request) => AttachInvoiceRequest { retry, ..request },
         Err(response) => return response,
     };
     match usecases.attach_invoice.attach(&actor, request).await {
         Ok(AttachOutcome::Saved(response)) => {
-            let status = if response.restored {
+            let status = if response.restored || response.replayed {
                 StatusCode::OK
             } else {
                 StatusCode::CREATED

@@ -744,7 +744,19 @@ impl TaskStepRepository for FakeStore {
             .collect())
     }
 
-    async fn add(&self, step: &TaskStep, action: ActionPerformed) -> Result<bool, RepositoryError> {
+    async fn saved_by(
+        &self,
+        _attempt: &shared_kernel::idempotency::Attempt,
+    ) -> Result<Option<shared_kernel::idempotency::Stored>, RepositoryError> {
+        Ok(None)
+    }
+
+    async fn add(
+        &self,
+        step: &TaskStep,
+        action: ActionPerformed,
+        _attempt: Option<&shared_kernel::idempotency::Attempt>,
+    ) -> Result<bool, RepositoryError> {
         let taken = self.of_task(step.company_id(), step.task_id()).await?.len();
         if taken >= MAX_STEPS {
             return Ok(false);

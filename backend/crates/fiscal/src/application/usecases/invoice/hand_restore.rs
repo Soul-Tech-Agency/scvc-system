@@ -1,6 +1,7 @@
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::Attempt;
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -38,7 +39,6 @@ pub enum AttachRefusal {
 }
 
 impl AttachRefusal {
-    #[cfg(test)]
     pub fn into_error(self) -> UseCaseError {
         match self {
             AttachRefusal::SignatureNotVerified { message, .. } => {
@@ -84,7 +84,7 @@ pub enum Restored {
     Refused(AttachRefusal),
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(super) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -129,6 +129,7 @@ pub async fn restore_removed(
     actor: &Actor,
     note: &KeyedNote,
     input: RestoreInput,
+    attempt: Option<&Attempt>,
 ) -> Result<Restored, UseCaseError> {
     if actor.user_id().is_none() {
         return Ok(Restored::Refused(AttachRefusal::RemovedNoteNeedsMember));
@@ -228,7 +229,13 @@ pub async fn restore_removed(
     };
     match sources
         .invoices
-        .restore_received(company_id, &write, &guard, &actions)
+        .restore_received(
+            company_id,
+            &write,
+            &guard,
+            &actions,
+            attempt.map(|attempt| (attempt, note.invoice_id)),
+        )
         .await?
     {
         NoteOutcome::Written { .. } => {}

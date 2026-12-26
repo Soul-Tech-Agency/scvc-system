@@ -1,4 +1,5 @@
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -9,6 +10,12 @@ use crate::enterprise::entities::task_step::{TaskStep, step_limit};
 pub struct RegisterTaskStepRequest {
     pub task_id: Uuid,
     pub text: String,
+    pub retry: Option<RequestKey>,
+}
+
+pub struct RegisterTaskStepResponse {
+    pub steps: TaskStepsResponse,
+    pub replayed: bool,
 }
 
 pub struct RegisterTaskStepUseCase {
@@ -24,21 +31,58 @@ impl RegisterTaskStepUseCase {
         &self,
         actor: &Actor,
         request: RegisterTaskStepRequest,
-    ) -> Result<TaskStepsResponse, UseCaseError> {
+    ) -> Result<RegisterTaskStepResponse, UseCaseError> {
         let access = access(&self.lookups, actor, request.task_id).await?;
         require(access.works)?;
+        let attempt = request
+            .retry
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.lookups.steps.saved_by(attempt),
+            self.save(
+                actor,
+                request.task_id,
+                &request.text,
+                access.user_id,
+                attempt.as_ref(),
+            ),
+        )
+        .await?;
+        let steps = steps_of(&self.lookups, actor, request.task_id).await?;
+        let replayed = match outcome {
+            Outcome::Saved(()) => false,
+            Outcome::Replayed(id) => {
+                if !steps.data.iter().any(|step| step.id() == id) {
+                    return Err(record_removed());
+                }
+                true
+            }
+        };
+        Ok(RegisterTaskStepResponse { steps, replayed })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        task_id: Uuid,
+        text: &str,
+        author_id: Uuid,
+        attempt: Option<&Attempt>,
+    ) -> Result<(), UseCaseError> {
         let company_id = actor.company_id();
-        let step = TaskStep::new(company_id, request.task_id, &request.text, access.user_id)?;
+        let step = TaskStep::new(company_id, task_id, text, author_id)?;
         let steps = &self.lookups.steps;
-        let taken = steps.of_task(company_id, request.task_id).await?.len();
+        let taken = steps.of_task(company_id, task_id).await?.len();
         let action =
             ActionPerformed::new(actor, "tasks.task_step.register", "task_step", step.id())
                 .after(step_state(&step, taken + 1))
                 .personal_fields(PERSONAL_FIELDS);
-        if !steps.add(&step, action).await? {
+        if !steps.add(&step, action, attempt).await? {
             return Err(step_limit().into());
         }
-        steps_of(&self.lookups, actor, request.task_id).await
+        Ok(())
     }
 }
 
@@ -54,6 +98,7 @@ mod tests {
         RegisterTaskStepRequest {
             task_id,
             text: " Pedir cotação ".to_string(),
+            retry: None,
         }
     }
 
@@ -70,7 +115,7 @@ mod tests {
             .await
             .unwrap();
 
-        let texts: Vec<&str> = response.data.iter().map(TaskStep::text).collect();
+        let texts: Vec<&str> = response.steps.data.iter().map(TaskStep::text).collect();
         assert_eq!(texts, ["Medir", "Pedir cotação"]);
         let actions = world.store.actions();
         assert_eq!(actions[0].action, "tasks.task_step.register");

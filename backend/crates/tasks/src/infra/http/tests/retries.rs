@@ -156,3 +156,74 @@ async fn a_task_changed_since_is_answered_only_to_who_can_open_it(pool: PgPool) 
     assert_eq!(shown, StatusCode::OK);
     assert_eq!(now["data"]["status"], "in_progress");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_step_sent_again_with_its_key_is_added_once(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+    let uri = format!("/tasks/{}/steps", task["id"].as_str().unwrap());
+    let joao = As::Member(api.joao, &[]);
+    let body = json!({ "text": "Medir" });
+    let key = key();
+
+    let (first, second) = tokio::join!(
+        api.send(joao, &uri, &key, &body),
+        api.send(joao, &uri, &key, &body)
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
+    assert_eq!(first.1, second.1);
+    assert_eq!(first.1["data"].as_array().unwrap().len(), 1);
+
+    let (other, reused) = api
+        .send(joao, &uri, &key, &json!({ "text": "Cotar" }))
+        .await;
+    let (stranger, _) = api
+        .send(As::Member(api.pedro, &[]), &uri, &key, &body)
+        .await;
+    assert_eq!(other, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+    assert_eq!(stranger, StatusCode::FORBIDDEN);
+
+    let step = format!("{uri}/{}", first.1["data"][0]["id"].as_str().unwrap());
+    let (removed, _) = api.call(As::Owner, Method::DELETE, &step, None).await;
+    let (status, gone) = api.send(joao, &uri, &key, &body).await;
+    assert_eq!(removed, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(gone["error"]["code"], "idempotency_record_removed");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_step_refused_at_the_limit_leaves_its_key_free(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Geral").await;
+    let task = api.task(&area, vec![api.joao], None).await;
+    let uri = format!("/tasks/{}/steps", task["id"].as_str().unwrap());
+    sqlx::query(
+        "INSERT INTO tasks.task_steps
+           (id, company_id, task_id, text, position, created_by, created_at)
+         SELECT gen_random_uuid(), company_id, id, 'Medir', place, requester_id, now()
+         FROM tasks.tasks, generate_series(1, 50) AS place WHERE id::text = $1",
+    )
+    .bind(task["id"].as_str().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let key = key();
+    let body = json!({ "text": "Cotar" });
+
+    let mut last = Value::Null;
+    for _ in 0..2 {
+        let (status, refused) = api.send(As::Owner, &uri, &key, &body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "task_step_limit");
+        (_, last) = api.call(As::Owner, Method::GET, &uri, None).await;
+    }
+    let step = format!("{uri}/{}", last["data"][0]["id"].as_str().unwrap());
+    api.call(As::Owner, Method::DELETE, &step, None).await;
+    let (status, _) = api.send(As::Owner, &uri, &key, &body).await;
+
+    assert_eq!(status, StatusCode::CREATED);
+}
