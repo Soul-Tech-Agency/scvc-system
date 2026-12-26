@@ -62,6 +62,8 @@ function renderPage({ logo = null, membership }: { logo?: CompanyLogo | null; me
 const picker = (name: string = LOGO_TEXTS.send) => screen.findByLabelText<HTMLInputElement>(name);
 const save = () => screen.findByRole("button", { name: LOGO_TEXTS.save });
 
+const announced = () => screen.getAllByRole("status").map((status) => status.textContent);
+
 async function chooseAndSave(name?: string) {
   await userEvent.upload(await picker(name), PNG);
   await userEvent.click(await save());
@@ -128,11 +130,13 @@ describe("CompanyLogoSection", () => {
     await userEvent.click(await save());
     expect(upload.mock.calls[0].slice(0, 2)).toEqual(["/company/logo", PNG]);
     expect(options).toMatchObject({ method: "PUT", companyId: state.company.id });
+    await waitFor(() => expect(announced()).toContain(LOGO_TEXTS.sendingNow));
     options.onProgress?.({ loaded: 2, total: 4 });
     expect(await screen.findByRole("button", { name: "Enviando… 50%" })).toBeDisabled();
     expect(screen.getByRole("progressbar", { name: LOGO_TEXTS.progress })).toBeInTheDocument();
     options.onProgress?.({ loaded: 4, total: 4 });
     expect(await screen.findByRole("button", { name: LOGO_TEXTS.saving })).toBeDisabled();
+    expect(announced()).toContain(LOGO_TEXTS.saving);
 
     state.company = { ...state.company, logo: NEW };
     answer({ data: NEW });
@@ -244,6 +248,24 @@ describe("CompanyLogoSection", () => {
     expect(await save()).toBeEnabled();
   });
 
+  it("shows the logo that was saved on cancel when the company could not be read after a lost answer", async () => {
+    const { state } = renderPage({ logo: OLD });
+    upload.mockImplementation(() => {
+      state.company = { ...state.company, logo: NEW };
+      server.use(
+        http.get("/company", ({ response }) => response(500).json(errorBody("internal", "Falha.")), { once: true }),
+      );
+      return Promise.reject(networkError());
+    });
+
+    await chooseAndSave(LOGO_TEXTS.replace);
+    expect(await screen.findByRole("alert")).toHaveTextContent(networkError().message);
+    expect(announced()).not.toContain(LOGO_TEXTS.sendingNow);
+    await userEvent.click(await screen.findByRole("button", { name: LOGO_TEXTS.cancel }));
+
+    expect(await screen.findByRole("img", { name: `${LOGO_TEXTS.title}, 600 por 200 pixels` })).toBeInTheDocument();
+  });
+
   it("removes the logo after the confirmation and goes back to the picker", async () => {
     const { state } = renderPage({ logo: OLD });
     server.use(
@@ -293,6 +315,19 @@ describe("CompanyLogoSection", () => {
     await userEvent.click(screen.getByRole("button", { name: LOGO_TEXTS.retry }));
 
     expect(await screen.findByRole("img", { name: /480 por 160/ })).toBeInTheDocument();
+  });
+
+  it("shows that there is no logo when it was removed meanwhile", async () => {
+    const { state } = renderPage({ logo: OLD });
+    server.use(
+      http.get("/company/logo", ({ response }) => {
+        state.company = { ...state.company, logo: null };
+        return response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+
+    expect(await screen.findByText(LOGO_TEXTS.none)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: LOGO_TEXTS.retry })).not.toBeInTheDocument();
   });
 
   it("keeps the logo when another change of the company is answered without it", async () => {

@@ -59,10 +59,9 @@ function useLogoMutation<T>(
         if (isApiError(error) && error.status === 403) void queryClient.invalidateQueries({ queryKey: detail });
         if (!mayHaveBeenDone(error)) throw error;
         const company = await fetchCompany(companyId).catch(() => null);
-        if (!company) throw error;
-        queryClient.setQueryData<Company>(detail, company);
-        if (!wasDone(company.logo ?? null)) throw error;
+        if (company) queryClient.setQueryData<Company>(detail, company);
         refresh();
+        if (!company || !wasDone(company.logo ?? null)) throw error;
         return "found";
       }
     },

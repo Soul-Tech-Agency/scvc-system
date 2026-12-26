@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, ImageOff, Info } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { companyKeys } from "@/lib/account/keys";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatFileSize } from "@/lib/files";
 import { formatDate } from "@/lib/formatters";
@@ -37,6 +38,7 @@ export const LOGO_TEXTS = {
   replace: "Trocar logotipo",
   save: "Salvar logotipo",
   sending: (percent: number) => `Enviando… ${percent}%`,
+  sendingNow: "Enviando…",
   saving: "Salvando…",
   progress: "Envio do logotipo",
   remove: "Remover logotipo",
@@ -93,8 +95,15 @@ function LogoImage({ url, size, name }: { url: string; size: ImageSize; name: st
 }
 
 function SavedLogo({ companyId, logo }: { companyId: string; logo: CompanyLogo }) {
+  const queryClient = useQueryClient();
   const query = useQuery(companyLogoQueryOptions(companyId, logo.updated_at));
   const url = useBlobUrl(query.data);
+  const { error } = query;
+
+  useEffect(() => {
+    if (!isApiError(error) || error.status !== 404) return;
+    void queryClient.invalidateQueries({ queryKey: companyKeys.detail(companyId) });
+  }, [error, companyId, queryClient]);
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -188,15 +197,20 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
     if (!chosen) return;
     clearMessages();
     setPercent(0);
+    setAnnouncement(LOGO_TEXTS.sendingNow);
     try {
       const outcome = await set.mutateAsync({
         file: chosen.file,
-        onProgress: ({ loaded, total }) => setPercent(total > 0 ? Math.floor((loaded / total) * 100) : 0),
+        onProgress: ({ loaded, total }) => {
+          setPercent(total > 0 ? Math.floor((loaded / total) * 100) : 0);
+          if (total > 0 && loaded >= total) setAnnouncement(LOGO_TEXTS.saving);
+        },
       });
       drop();
       if (outcome === "found") setFound(true);
       else notify.success(LOGO_TEXTS.saved);
     } catch (error) {
+      setAnnouncement("");
       if (isHandledByTheShell(error)) return;
       const status = isApiError(error) ? error.status : null;
       if (status === 403) {
