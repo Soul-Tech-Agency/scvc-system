@@ -168,6 +168,7 @@ async fn read(mut multipart: Multipart) -> Result<UploadImageRequest, Refused> {
         (status = 400, description = "A malformed form, or one without `file` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company was removed during the sending (`not_found`)", body = ErrorBody),
         (status = 422, description = "`invalid` on `name`, on `purpose`, or on `file`: not a PNG or a JPEG, unreadable, above the size or the pixels, still above 1 MB after it is reduced, or the company already has 200 images", body = ErrorBody),
         (status = 429, description = "More than 20 images sent in an hour (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

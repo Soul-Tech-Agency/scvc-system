@@ -44752,6 +44752,16 @@
               }
             }
           },
+          "404": {
+            "description": "The company was removed during the sending (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`invalid` on `name`, on `purpose`, or on `file`: not a PNG or a JPEG, unreadable, above the size or the pixels, still above 1 MB after it is reduced, or the company already has 200 images",
             "content": {

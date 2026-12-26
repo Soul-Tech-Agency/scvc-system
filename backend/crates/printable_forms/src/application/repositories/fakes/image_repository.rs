@@ -38,7 +38,10 @@ impl ImageRepository for FakeImageRepository {
     }
 
     async fn is_saved(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
-        if *self.failure.lock().unwrap() == Some(AddFailure::Unknown) {
+        if matches!(
+            *self.failure.lock().unwrap(),
+            Some(AddFailure::Unknown | AddFailure::Contention)
+        ) {
             return Err(lost());
         }
         let images = self.images.lock().unwrap();
