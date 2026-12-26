@@ -36,6 +36,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -1313,8 +1314,9 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
 
   const refresh = async () => {
+    const fresh = await onRefresh().catch(sayReadError);
+    if (!fresh) return;
     setBlocking(null);
-    const fresh = await onRefresh();
     setCurrent(fresh);
     form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
   };

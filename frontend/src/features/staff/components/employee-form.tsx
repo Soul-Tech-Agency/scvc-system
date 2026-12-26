@@ -40,6 +40,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, isLostAnswer, mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
@@ -795,7 +796,8 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...employeeQueryOptions(employee.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...employeeQueryOptions(employee.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset(editDefaults(fresh));
     setProblem(null);
   };

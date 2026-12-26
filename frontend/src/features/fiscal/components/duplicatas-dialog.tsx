@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
@@ -192,7 +193,7 @@ export function DuplicatasDialog({
 
   function reloadDraft() {
     setRefusal(null);
-    void queryClient.invalidateQueries({ queryKey: draftKey });
+    void queryClient.invalidateQueries({ queryKey: draftKey }, { throwOnError: true }).catch(sayReadError);
   }
 
   async function onSubmit(values: TitleFromNoteValues) {

@@ -29,6 +29,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -335,13 +336,15 @@ function EditForm({
   const reread = async (): Promise<VersionedTransaction | null> => {
     try {
       return await queryClient.fetchQuery({ ...transactionQueryOptions(transaction.id), staleTime: 0 });
-    } catch {
-      return null;
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
     }
   };
 
   const refresh = async () => {
-    const fresh = await reread();
+    const fresh = await reread().catch(sayReadError);
+    if (fresh === undefined) return;
     setConflict(false);
     setRemovedRefusal(null);
     if (!fresh) {
@@ -373,8 +376,8 @@ function EditForm({
         if (error.code === "category_kind_mismatch") void refreshPickers();
         if (removed && error.code === "invalid" && error.field === "account_id") setRemovedRefusal(error.message);
         if (isNotFound(error)) {
-          const fresh = await reread();
-          if (!fresh) {
+          const fresh = await reread().catch(() => undefined);
+          if (fresh === null) {
             notify.info(TRANSACTION_EDIT_TEXTS.gone);
             router.push(back ?? LIST_PATH);
           } else {

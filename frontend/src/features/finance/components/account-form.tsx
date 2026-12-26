@@ -30,6 +30,7 @@ import { applyApiError } from "@/lib/form-errors";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
@@ -291,7 +292,8 @@ function AccountForm({ account }: { account: Account | null }) {
 
   const refresh = async () => {
     if (!current) return;
-    const fresh = await queryClient.fetchQuery({ ...accountQueryOptions(current.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...accountQueryOptions(current.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     setCurrent(fresh);
     form.reset(defaultsOf(fresh));
     setLocked(null);

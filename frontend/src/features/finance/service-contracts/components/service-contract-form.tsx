@@ -34,6 +34,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -955,8 +956,7 @@ function ServiceContractEditForm({
   const [blocking, setBlocking] = useState<string | null>(null);
 
   const refresh = async () => {
-    setBlocking(null);
-    await onRefresh();
+    if (await onRefresh().catch(sayReadError)) setBlocking(null);
   };
 
   return (

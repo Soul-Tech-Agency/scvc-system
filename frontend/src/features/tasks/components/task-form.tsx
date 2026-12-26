@@ -35,6 +35,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -551,8 +552,9 @@ function TaskEditForm({ task }: { task: Task }) {
   };
 
   const refresh = async () => {
+    const fresh = await queryClient.fetchQuery({ ...taskQueryOptions(task.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     setTop(null);
-    const fresh = await queryClient.fetchQuery({ ...taskQueryOptions(task.id), staleTime: 0 });
     form.reset(taskInputOf(fresh));
     setNames(namesOf(fresh));
   };

@@ -37,6 +37,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -574,7 +575,7 @@ function EditPage({ id }: { id: string }) {
       ) : data.status === "canceled" || !canUpdate ? (
         <ReadOnlyRequest request={data} canceled={data.status === "canceled"} />
       ) : (
-        <EditRequestForm key={data.version} request={data} onRefresh={() => void request.refetch()} />
+        <EditRequestForm key={data.version} request={data} onRefresh={() => void request.refetch({ throwOnError: true }).catch(sayReadError)} />
       )}
     </div>
   );

@@ -43,6 +43,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -768,7 +769,7 @@ function EditLoader({ id }: { id: string }) {
       </div>
     );
   }
-  return <EditView record={record.data} onRefresh={() => void record.refetch()} />;
+  return <EditView record={record.data} onRefresh={() => void record.refetch({ throwOnError: true }).catch(sayReadError)} />;
 }
 
 export function HarvestRecordPage({ id }: { id: string }) {

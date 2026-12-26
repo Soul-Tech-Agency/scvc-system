@@ -36,6 +36,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { maskNcm } from "@/lib/fiscal-formats";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { onlyDigits } from "@/lib/masks";
@@ -483,9 +484,10 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
   };
 
   const refresh = async () => {
-    setTop(null);
     void queryClient.invalidateQueries({ queryKey: taxRuleKeys.lists() });
-    const fresh = await queryClient.fetchQuery({ ...taxRuleQueryOptions(rule.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...taxRuleQueryOptions(rule.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
+    setTop(null);
     form.reset(inputOf(fresh, NO_PRESET));
   };
 

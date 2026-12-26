@@ -39,6 +39,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -395,10 +396,14 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   };
 
   const refresh = async () => {
-    setBlocking(null);
     void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
-    if (!current) return;
-    const fresh = await queryClient.fetchQuery({ ...freightQueryOptions(current.id), staleTime: 0 });
+    if (!current) {
+      setBlocking(null);
+      return;
+    }
+    const fresh = await queryClient.fetchQuery({ ...freightQueryOptions(current.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
+    setBlocking(null);
     setCurrent(fresh);
     form.reset(defaultsOf({ kind: "edit", freight: fresh }));
   };

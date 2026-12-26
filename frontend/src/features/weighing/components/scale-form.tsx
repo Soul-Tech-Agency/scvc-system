@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -235,7 +236,8 @@ function ScaleEditForm({ scale }: { scale: Scale }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...scaleQueryOptions(scale.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...scaleQueryOptions(scale.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset({ name: fresh.name, responsible_user_id: fresh.responsible_user_id });
     setConflict(null);
   };

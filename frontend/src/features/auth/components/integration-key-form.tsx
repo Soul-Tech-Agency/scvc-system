@@ -294,7 +294,7 @@ function IdentityRows({ integrationKey }: { integrationKey: IntegrationKey }) {
   );
 }
 
-function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
+function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKey; onGone: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const update = useUpdateIntegrationKey(integrationKey.id);
@@ -320,7 +320,8 @@ function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
       await reload();
       setProblem(null);
     } catch (error) {
-      notify.error(errorMessage(error));
+      if (isApiError(error) && error.status === 404) onGone();
+      else notify.error(errorMessage(error));
     }
   };
 
@@ -440,10 +441,11 @@ function KeyEditor({ id }: { id: string }) {
   const canUpdate = useCan("integration_key:update");
   const canDelete = useCan("integration_key:delete");
   const [confirming, setConfirming] = useState(false);
+  const [gone, setGone] = useState(false);
   const status = query.isLoadingError && isApiError(query.error) ? query.error.status : null;
 
   if (status === 403) return <ForbiddenState />;
-  if (status === 404) return <NotFoundState listName={KEYS_LIST_NAME} listHref={INTEGRATION_KEYS_PATH} />;
+  if (gone || status === 404) return <NotFoundState listName={KEYS_LIST_NAME} listHref={INTEGRATION_KEYS_PATH} />;
   if (query.isPending) return <EditSkeleton />;
   if (!query.data) {
     return (
@@ -474,7 +476,7 @@ function KeyEditor({ id }: { id: string }) {
     >
       <DocumentTitle title={integrationKey.name} />
       {canUpdate ? (
-        <EditKeyForm key={integrationKey.id} integrationKey={integrationKey} />
+        <EditKeyForm key={integrationKey.id} integrationKey={integrationKey} onGone={() => setGone(true)} />
       ) : (
         <ReadOnlyKey integrationKey={integrationKey} />
       )}

@@ -27,6 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { applyApiError, type ApiErrorOptions, type ApiErrorTarget } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { formatPercent, percentInputText } from "@/lib/percent";
@@ -251,7 +252,8 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
 
   const refresh = async () => {
     if (!current) return;
-    const fresh = await queryClient.fetchQuery({ ...withholdingTaxQueryOptions(current.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...withholdingTaxQueryOptions(current.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     setCurrent(fresh);
     form.reset(defaultsOf(fresh));
     setConflict(null);

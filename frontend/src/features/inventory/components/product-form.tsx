@@ -22,6 +22,7 @@ import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import {
@@ -395,7 +396,8 @@ function ProductRenameForm({ product }: { product: Product }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...productQueryOptions(product.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...productQueryOptions(product.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset({ name: fresh.name });
     setConflict(null);
   };

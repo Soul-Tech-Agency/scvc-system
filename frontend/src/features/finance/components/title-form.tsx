@@ -43,6 +43,7 @@ import {
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
@@ -282,10 +283,14 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     ]);
 
   const refresh = async () => {
-    setBlocking(null);
     void refreshPickers();
-    if (!current) return;
-    const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(current.id), staleTime: 0 });
+    if (!current) {
+      setBlocking(null);
+      return;
+    }
+    const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(current.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
+    setBlocking(null);
     setCurrent(fresh);
     form.reset(defaultsOf({ kind: "edit", title: fresh }, null, today));
     setFieldsKey((key) => key + 1);
