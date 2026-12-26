@@ -256,6 +256,18 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 
 **Tempo fora do ar:** o que já havia (parar, iniciar a `api`, migrações, ficar saudável) **mais** a duração do backup (`took Ns` no log; medido em 2026-11-10: cerca de 8 s para um dump de 4 MB). Isso foi aceito. O backup tem um limite de tempo, para uma falha do R2 não prender o Deploy: `BACKUP_GATE_TIMEOUT` (padrão 300 s; o mínimo é 60 s, valores menores sobem para 60). Regra: mantenha o limite em **pelo menos 5 vezes** o último `took`. Com mais da metade do limite gasta, o log avisa (`WARNING: the backup took Ns, over half of BACKUP_GATE_TIMEOUT`) e o Deploy segue.
 
+**Se uma sessão aberta no banco segurar uma tabela** (um `psql` esquecido, um `pg_dump` manual), a migração não consegue a trava. A `api` fica de pé, sem atender, e tenta de novo por até 150 s; o log dela mostra `a session holds a table the migrations need: trying again`. Medido em 2026-12-26 nas máquinas do GitHub, com o compose de produção e uma tela de teste no lugar da `web`:
+
+| A sessão segurou a tabela, depois do backup, por | O que aconteceu |
+|---|---|
+| 3, 15, 40 ou 100 s | `api`, `mcp` e `web` subiram sozinhos, de 1 a 6 s depois de a sessão fechar. |
+| 400 s | O Deploy falhou depois de 5 min 30 s. Fechada a sessão, a `api` voltou sozinha, mas `mcp` e `web` ficaram desligados até o mesmo Deploy ser feito de novo. |
+
+- **Antes do Deploy:** feche toda sessão aberta no banco.
+- **Se o site não voltar:** feche a sessão e faça o **mesmo Deploy** de novo. Não volte a versão: parte das migrações pode já ter sido aplicada, e nada fica pela metade dentro de cada uma.
+- **Uma `api` com defeito continua sendo avisada:** a que sai logo ao iniciar fez o Deploy falhar em cerca de 20 s; a que trava sem responder, em 4 min 20 s.
+- **Quem está usando o sistema:** o site, a `api` e o `mcp` ficam fora do ar juntos, desde que os contêineres antigos param, no começo do Deploy, até a `api` nova ficar saudável. Nesse tempo as páginas não abrem e nada é gravado; a espera pela trava soma a esse tempo.
+
 **Onde ler o log:** nos logs do serviço Compose no EasyPanel, no contêiner `backup-gate`; ou, no servidor, `docker ps -a --format '{{.Names}}' | grep backup-gate` e `docker logs <nome>`. (Ainda não foi visto no EasyPanel: veja a lista no fim desta seção.)
 
 **O que a última linha do log diz e o que fazer**
