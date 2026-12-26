@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{documents_router, router, sharing_router};
+use super::{documents_router, router, sharing_router, sharing_router_offering_credit};
 use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
@@ -132,7 +132,7 @@ impl Api {
         );
         let mut api = Self {
             pool: pool.clone(),
-            sharing: sharing_router(pool.clone(), owners.clone()),
+            sharing: sharing_router_offering_credit(pool.clone(), owners.clone()),
             finance,
             docs,
             owners,

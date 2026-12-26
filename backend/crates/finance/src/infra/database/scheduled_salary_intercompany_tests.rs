@@ -96,6 +96,7 @@ impl Pg {
         let sharing = Sharing {
             repositories,
             owners,
+            credit_offered: false,
         };
 
         let card = Account::new(

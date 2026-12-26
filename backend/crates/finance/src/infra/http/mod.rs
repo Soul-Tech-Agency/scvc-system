@@ -78,6 +78,8 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+#[cfg(test)]
+use sharing::sharing_router_offering_credit;
 pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
 

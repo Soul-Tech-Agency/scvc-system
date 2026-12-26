@@ -1028,6 +1028,41 @@ async fn a_moves_b_s_purchase_between_its_bills_and_b_sees_the_same(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_credit_card_not_offered_yet_only_lets_the_undoing_through(pool: PgPool) {
+    let mut api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &payment, 3_000, "2026-02-10")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    let title = api.payable(9_000).await;
+    let before = api.rows().await;
+    api.sharing = sharing_router(pool.clone(), api.owners.clone());
+
+    let (status, body) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "credit_cards_not_offered");
+    for (company_id, who) in [(api.grain, PAYER), (api.farm, Who::Owner)] {
+        let (status, body) = api
+            .refund(company_id, who, &payment, 1_000, "2026-02-10")
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(code(&body), "credit_cards_not_offered");
+    }
+    assert_eq!(api.rows().await, before);
+    api.pay(1_000).await;
+
+    let (status, body) = api.undo_refund(api.farm, Who::Owner, &refund).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = api.reverse(api.farm, Who::Owner, &payment["id"]).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    api.owes(&card, 0).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_refund_is_a_line_of_the_planting_s_expenses(pool: PgPool) {
     use crate::infra::database::queries::find_planting_expenses;
     let api = Api::new(&pool).await;

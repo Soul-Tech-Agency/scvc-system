@@ -9,7 +9,9 @@ use uuid::Uuid;
 use super::{Counterparties, OnTheirCard, may_refund, may_refund_now, refund_side_purged};
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::card::{bill_touches, bills_of, card_of_entry, over_purchase};
+use crate::application::usecases::card::{
+    bill_touches, bills_of, card_of_entry, credit_not_offered, over_purchase,
+};
 use crate::application::usecases::sharing::{Sharing, both_companies};
 use crate::application::usecases::{attempt_of, invalid, record_removed, rule, system_category_of};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
@@ -73,6 +75,9 @@ impl RegisterIntercompanyRefundUseCase {
         let user_id = actor.caller().require_user()?;
         if may_refund(actor, "settlement:create").is_err() {
             actor.require_owner()?;
+        }
+        if !self.sharing.credit_offered {
+            return Err(credit_not_offered());
         }
         let attempt = attempt_of(actor, Some(&request.retry))?;
         let repositories = &self.sharing.repositories;
