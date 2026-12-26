@@ -382,6 +382,38 @@ async fn a_register_names_the_card_it_is_paid_with() {
 }
 
 #[tokio::test]
+async fn what_was_already_paid_with_a_card_names_it_and_its_installments() {
+    let (server, _, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([
+            {
+                "operation_id": "finance_transaction_register",
+                "body": {
+                    "account_id": SICREDI, "card_id": CARD, "installments": 3,
+                    "direction": "out", "amount": 300, "occurred_on": "2026-11-09",
+                    "description": "Peça", "category_id": CAIXA,
+                },
+            },
+            {
+                "operation_id": "finance_input_purchase_register",
+                "body": {
+                    "supplier_id": TITLE, "purchased_on": "2026-11-09", "category_id": CAIXA,
+                    "items": [{ "product_id": TITLE, "quantity": 1_000, "cost": 300 }],
+                    "paid_from": { "account_id": SICREDI, "card_id": CARD, "settled_on": "2026-11-09" },
+                },
+            },
+        ]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert!(
+        lines(&answer["items"][0]).contains(&"Cartão: Cartão da oficina · 3 parcelas".to_owned())
+    );
+    assert!(lines(&answer["items"][1]).contains(&"Cartão: Cartão da oficina".to_owned()));
+}
+
+#[tokio::test]
 async fn an_account_sent_as_the_card_is_refused() {
     let (server, ledger, _) = server().await;
     let (error, answer) = preview(

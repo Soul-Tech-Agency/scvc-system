@@ -35,6 +35,7 @@ pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
+const TRANSACTION_REGISTER: &str = "finance_transaction_register";
 const TITLE_REGISTER: &str = "finance_title_register";
 const INPUT_PURCHASE_REGISTER: &str = "finance_input_purchase_register";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
@@ -1064,9 +1065,23 @@ impl Assistant {
                     .await
             }
             TITLE_REGISTER | INPUT_PURCHASE_REGISTER => {
-                self.expense_request(identity, employees, &body["purchase_request_id"], batch)
-                    .await
+                let mut enriched = self
+                    .expense_request(identity, employees, &body["purchase_request_id"], batch)
+                    .await?;
+                enriched.lines.extend(
+                    self.paid_card_line(identity, employees, batch, &body["paid_from"])
+                        .await?,
+                );
+                Ok(enriched)
             }
+            TRANSACTION_REGISTER => Ok(Enriched {
+                lines: self
+                    .paid_card_line(identity, employees, batch, body)
+                    .await?
+                    .into_iter()
+                    .collect(),
+                ..Enriched::default()
+            }),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
