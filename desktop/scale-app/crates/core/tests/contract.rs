@@ -237,6 +237,7 @@ fn every_documented_answer_of_post_tickets_has_an_action() {
             "skipped",
             "posted",
             "reversal_requested",
+            "scale_change",
             "field",
         ]
         .contains(&code.as_str())
