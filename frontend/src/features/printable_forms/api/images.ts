@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { isApiError } from "@/lib/api/api-error";
 import { dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
@@ -70,6 +71,9 @@ export function useDeleteImage() {
     mutationFn: async (id: string) => {
       await formsApi.DELETE("/printable-forms/images/{id}", { params: { path: { id } } });
     },
-    onSettled: () => refreshImages(queryClient),
+    onSettled: (_data, error, id) => {
+      if (!error || (isApiError(error) && error.status === 404)) queryClient.removeQueries({ queryKey: formsKeys.imageThumbnail(id) });
+      return refreshImages(queryClient);
+    },
   });
 }

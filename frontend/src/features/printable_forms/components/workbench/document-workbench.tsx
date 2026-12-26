@@ -1208,7 +1208,7 @@ export function DocumentWorkbench({
   const imageProblemRange = imageProblem ? pathToRange(doc.current, imageProblem.path) : null;
   const imageProblems =
     imageProblem && imageProblemRange ? (
-      <Alert variant="warning" role="status">
+      <Alert variant="warning" role="presentation">
         <TriangleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-2">
           {imageProblem.message}
@@ -1282,10 +1282,12 @@ export function DocumentWorkbench({
           </Alert>
         ) : null}
       </div>
+      <div role="status" className={imageProblems ? undefined : "sr-only"}>
+        {imageProblems}
+      </div>
       {printing ? (
         <>
           <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.printLine}</p>
-          {imageProblems}
           {previewPane}
         </>
       ) : null}
@@ -1296,7 +1298,6 @@ export function DocumentWorkbench({
             {preview.notice.text}
           </p>
         ) : null}
-        {imageProblems}
         <PageSurface
           design={design}
           logo={logoBlob}

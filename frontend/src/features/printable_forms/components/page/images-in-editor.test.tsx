@@ -61,6 +61,14 @@ async function openInsert(user: ReturnType<typeof userEvent.setup>) {
   return within(await screen.findByRole("dialog", { name: "Inserir imagem" }));
 }
 
+async function insertFront(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = await openInsert(user);
+  await user.click(dialog.getByRole("tab", { name: "Imagens já enviadas" }));
+  await user.click(await dialog.findByRole("radio", { name: "Fachada" }));
+  await user.click(dialog.getByRole("button", { name: "Usar esta imagem" }));
+  await screen.findByRole("region", { name: "Imagem" });
+}
+
 function refuseImages(path: string) {
   serveBuilderPreview(() => HttpResponse.json(errorJson("invalid", "Confira o modelo.", { details: [{ path, message: NOT_FOUND }] }), { status: 422 }));
 }
@@ -195,6 +203,51 @@ describe("images in the designed editor", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Publicar" }));
     await user.click(await screen.findByRole("button", { name: `Imagem Fachada: ${NOT_FOUND}` }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Largura (mm)" })).toHaveFocus());
+  });
+
+  it("asks for the thumbnail again after the image was deleted", async () => {
+    const user = userEvent.setup();
+    const missing: string[] = [];
+    serveImages([FRONT], { missing });
+    const { editor } = await openEditor(designed());
+    await insertFront(user);
+    await user.click(within(await screen.findByRole("region", { name: "Imagem" })).getByRole("button", { name: "Remover imagem do documento" }));
+    const dialog = await openInsert(user);
+    await user.click(dialog.getByRole("tab", { name: "Imagens já enviadas" }));
+    await user.click(await dialog.findByRole("button", { name: "Mais ações de Fachada" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Excluir imagem" }));
+    missing.push(FRONT.id);
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Excluir" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(dialog.queryByRole("radio", { name: "Fachada" })).not.toBeInTheDocument());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(await within(editor).findByText(NOT_FOUND)).toBeInTheDocument();
+  });
+
+  it("keeps the region of the image's problem in the page before there is one", async () => {
+    const user = userEvent.setup();
+    serveImages([FRONT]);
+    await openEditor(designed());
+    await screen.findByText("1 página");
+    const regions = screen.getAllByRole("status");
+    refuseImages("body.2.image_id");
+    await insertFront(user);
+    const go = await screen.findByRole("button", { name: "Ir à imagem" }, { timeout: 8000 });
+    expect(regions).toContain(go.closest('[role="status"]'));
+  });
+
+  it("puts a variable after the selected image", async () => {
+    const user = userEvent.setup();
+    serveImages([FRONT]);
+    const { editor, saves } = await openEditor(designed());
+    await insertFront(user);
+    await user.click(screen.getByRole("button", { name: "Inserir variável" }));
+    await user.click((await screen.findAllByRole("option"))[0]);
+    const after = [expect.objectContaining({ type: "image" }), expect.objectContaining({ type: "paragraph", content: [expect.objectContaining({ type: "variable" })] })];
+    await waitFor(() => expect(lastDefinition(saves)?.body).toEqual([...aDefinition().body, ...after]), { timeout: 8000 });
+    expect(within(editor).getByRole("img", { name: "Fachada" })).toBeInTheDocument();
   });
 
   it("takes no more than 10 images", async () => {

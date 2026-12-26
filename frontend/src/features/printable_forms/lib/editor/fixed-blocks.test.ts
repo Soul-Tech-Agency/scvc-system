@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { BodyBlock } from "../../api/types";
 import { insertPageBreak } from "./commands";
 import { bodyPositions, bodyToDoc, countDoc, docToBody, pathToRange } from "./convert";
-import { dropsUnknownBlock, imageAt, insertImage, moveSelectedBlock, removeSelectedBlock, setImage } from "./fixed-blocks";
+import { dropsUnknownBlock, imageAt, insertImage, moveSelectedBlock, removeSelectedBlock, selectImageBeside, setImage, startAfterBlock } from "./fixed-blocks";
 
 const text = (value: string) => [{ type: "text" as const, text: value }];
 const paragraph = (value: string): BodyBlock => ({ type: "paragraph", align: "justify", content: text(value) });
@@ -141,6 +141,46 @@ describe("images", () => {
     expect(imageAt(editor.state)).toEqual({ image_id: "c", width_mm: 160, align: "right", pos: 0, index: 0 });
     expect(editor.run(insertPageBreak).done).toBe(true);
     expect(editor.body().map(({ type }) => type)).toEqual(["image", "page_break", "paragraph"]);
+  });
+
+  it.each([["an image", IMAGE], ["an unknown block", CHART], ["a page break", block({ type: "page_break" })]])("stay when the text goes on after them: %s", (_name, fixed) => {
+    const editor = editorOf([fixed, paragraph("um")]);
+    editor.select(0);
+    expect(editor.run(startAfterBlock).done).toBe(true);
+    editor.run((state, dispatch) => {
+      dispatch?.(state.tr.insertText("a"));
+      return true;
+    });
+    expect(editor.body().map(({ type }) => type)).toEqual([fixed.type, "paragraph", "paragraph"]);
+    expect(editor.state.doc.child(1).textContent).toBe("a");
+    expect(editor.run(startAfterBlock).done).toBe(false);
+  });
+
+  it("use the empty paragraph that is already after them", () => {
+    const editor = editorOf([]);
+    editor.run(insertImage("a"));
+    editor.run(startAfterBlock);
+    expect(editor.state.doc.childCount).toBe(2);
+    expect(editor.state.selection.$from.index(0)).toBe(1);
+  });
+
+  it("are selected from the edge of the text beside them", () => {
+    const editor = editorOf([paragraph("um"), IMAGE, paragraph("dois")]);
+    const cursor = (pos: number) =>
+      editor.run((state, dispatch) => {
+        dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+        return true;
+      });
+    cursor(7);
+    expect(editor.run(selectImageBeside(-1)).done).toBe(false);
+    cursor(6);
+    expect(editor.run(selectImageBeside(1)).done).toBe(false);
+    expect(editor.run(selectImageBeside(-1)).done).toBe(true);
+    expect(imageAt(editor.state)?.pos).toBe(4);
+    cursor(3);
+    expect(editor.run(selectImageBeside(1)).done).toBe(true);
+    expect(imageAt(editor.state)?.pos).toBe(4);
+    expect(editor.body()).toHaveLength(3);
   });
 
   it("may be deleted with the text", () => {

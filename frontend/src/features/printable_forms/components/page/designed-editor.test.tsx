@@ -402,6 +402,28 @@ describe("the designed editor", () => {
     ).toBeInTheDocument();
   });
 
+  it("says only once that a pasted table passed the limit", async () => {
+    const { editor } = await openEditor(designed({ body: [] }));
+    const html = `<table>${"<tr><td>Soja</td><td>10</td></tr>".repeat(61)}</table>`;
+    fireEvent.paste(editor, { clipboardData: { getData: (type: string) => (type === "text/html" ? html : ""), files: [], items: [] } });
+    const notice = /A tabela colada passou do limite/;
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    vi.stubGlobal("ClipboardEvent", Event);
+    document.elementFromPoint = () => editor;
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+      clientX: 0,
+      clientY: 0,
+      dataTransfer: { files: [], getData: (type: string) => (type === "text/plain" ? "Milho" : "") },
+    });
+    fireEvent(editor, drop);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    vi.unstubAllGlobals();
+    expect(editor).toHaveTextContent("Milho");
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
   it("shows a block it doesn't know as a fixed box, moves it and takes it out only by its button", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");

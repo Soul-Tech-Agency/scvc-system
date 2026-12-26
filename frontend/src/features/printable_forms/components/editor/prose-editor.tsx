@@ -16,7 +16,7 @@ import type { TableLimits, TableLook } from "../../api/types";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
-import { dropsUnknownBlock, imageAt, moveSelectedBlock, removeSelectedBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
+import { dropsUnknownBlock, imageAt, moveSelectedBlock, removeSelectedBlock, selectImageBeside, startAfterBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { UNKNOWN_BLOCK_LABEL, documentSchema, lineSchema } from "../../lib/editor/schema";
@@ -425,6 +425,16 @@ function leaveCommand(edge: "start" | "end", onLeave: () => ((edge: "start" | "e
   };
 }
 
+function onKeysOf(command: Command, own: Command): Record<string, Command> {
+  return Object.fromEntries(Object.entries(baseKeymap).flatMap(([key, base]) => (base === command ? [[key, own]] : [])));
+}
+
+function typeAfterBlock(view: EditorView, text: string): boolean {
+  if (!startAfterBlock(view.state, view.dispatch)) return false;
+  view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+  return true;
+}
+
 function isCoarsePointer(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 }
@@ -519,6 +529,8 @@ export function ProseEditor({
     const keys: Record<string, Command> =
       variant === "document"
         ? {
+            ...onKeysOf(baseKeymap.Backspace, selectImageBeside(-1)),
+            ...onKeysOf(baseKeymap.Delete, selectImageBeside(1)),
             Enter: enterCommand,
             "Shift-Enter": lineBreakCommand,
             "Mod-b": markCommand("bold"),
@@ -577,17 +589,28 @@ export function ProseEditor({
         if (current.readOnly) attributes["aria-readonly"] = "true";
         return attributes;
       },
-      handleTextInput: (_view, from, _to, text) => {
+      handleTextInput: (inputView, from, _to, text) => {
+        const typed = typeAfterBlock(inputView, text);
+        const at = typed ? inputView.state.selection.from - text.length : from;
         if (text === "[" && !isCoarsePointer() && props.current.onTrigger) {
           const trigger = props.current.onTrigger;
-          window.setTimeout(() => trigger(from), 0);
+          window.setTimeout(() => trigger(at), 0);
         }
-        return false;
+        return typed;
       },
       handleDOMEvents: {
         paste: () => {
           pasted.current = { dropped: false, over: false };
           return false;
+        },
+        compositionstart: (inputView) => {
+          startAfterBlock(inputView.state, inputView.dispatch);
+          return false;
+        },
+        beforeinput: (inputView, event) => {
+          if (event.inputType !== "insertText" || !event.data || !typeAfterBlock(inputView, event.data)) return false;
+          event.preventDefault();
+          return true;
         },
       },
       transformPastedHTML: (html) => {
@@ -610,13 +633,17 @@ export function ProseEditor({
         const inCell = isInTable(pasteView.state) ? pasteInTable(pasteView.state, slice) : null;
         pasted.current.over ||= inCell?.over === true;
         const found = pasted.current;
-        window.setTimeout(() => (found.dropped || found.over) && props.current.onPasteNotice?.(found), 0);
+        window.setTimeout(() => {
+          if (pasted.current === found) pasted.current = { dropped: false, over: false };
+          if (found.dropped || found.over) props.current.onPasteNotice?.(found);
+        }, 0);
+        if (slice.size > 0) startAfterBlock(pasteView.state, pasteView.dispatch);
         return inCell !== null && inCell.command(pasteView.state, pasteView.dispatch);
       },
       handleDrop: (dropView, event) => {
         const data = event.dataTransfer;
         event.preventDefault();
-        if (!data || data.files.length > 0) return true;
+        if (!data || data.files.length > 0 || dropView.dragging) return true;
         const html = data.getData("text/html");
         const text = data.getData("text/plain");
         if (variant === "document" && html) dropView.pasteHTML(html);
@@ -690,6 +717,7 @@ export function ProseEditor({
     insertChip: (type, value, triggerPos = null) => {
       const view = viewRef.current;
       if (!view) return;
+      if (triggerPos === null) startAfterBlock(view.state, view.dispatch);
       const schema = view.state.schema;
       const node = schema.nodes[type].create(type === "variable" ? { key: value } : { id: value });
       let tr = view.state.tr;

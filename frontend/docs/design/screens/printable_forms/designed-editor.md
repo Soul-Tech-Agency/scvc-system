@@ -64,7 +64,8 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 A block of the draft whose type, properties, inline content or marks this version of the editor doesn't know opens as a fixed box, in its place: "Este trecho ainda não pode ser editado aqui." It goes back to the API exactly as it came.
 
 - Its buttons are "Mover para cima", "Mover para baixo" (each absent when there is nowhere to go) and "Remover trecho" (`text-destructive`), 44 px high on a phone. Toast after removing: "Trecho removido." with "Desfazer".
-- Nothing else takes it out: Backspace, typing over it, cutting or pasting over a selection that holds it changes nothing and shows "Há um trecho que não pode ser editado aqui, e ele ficou no lugar. Para tirar, use Remover trecho."
+- With the box itself selected, typed text, variables and pasted content go into a paragraph after it (the same for an image and a page break).
+- Nothing else takes it out: Backspace, cutting, or typing or pasting over a selection of text that holds it changes nothing and shows "Há um trecho que não pode ser editado aqui, e ele ficou no lugar. Para tirar, use Remover trecho."
 - It isn't copied with the text around it.
 - Its moves go over a whole list, never into it.
 

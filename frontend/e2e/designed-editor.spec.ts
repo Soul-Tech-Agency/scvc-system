@@ -288,6 +288,68 @@ test.describe("The designed editor", () => {
     });
   }
 
+  async function openWithImage(page: Page) {
+    const [title, parties] = aDesigned().body;
+    await openDesigned(page, aDesigned({ body: [title, picture("left", 40), parties] }), serveImages);
+    const text = page.getByRole("textbox", { name: "Texto do documento" });
+    const image = text.getByRole("img", { name: "Fachada" });
+    await expect(image).toBeVisible();
+    const blocks = () => text.evaluate((node) => [...node.children].map((child) => (child.hasAttribute("data-document-image") ? "image" : (child.textContent ?? ""))));
+    const [first, , last] = await blocks();
+    return { text, image, blocks, first, last };
+  }
+
+  for (const selected of [false, true]) {
+    test(`leaves an image where it is when it is dragged inside the page, ${selected ? "selected" : "not selected"}`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "there is no mouse to drag with");
+      const { text, image, blocks, first, last } = await openWithImage(page);
+      if (selected) await image.click();
+      const [from, to] = [await image.boundingBox(), await text.locator("p").first().boundingBox()];
+      if (!from || !to) throw new Error("nothing to drag");
+      await page.evaluate(() => {
+        for (const name of ["dragstart", "drop"]) document.addEventListener(name, () => document.body.setAttribute(`data-${name}`, "seen"), true);
+      });
+      await page.mouse.move(from.x + 20, from.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(to.x + 10, to.y + 5, { steps: 8 });
+      await page.mouse.move(to.x + 30, to.y + 5, { steps: 4 });
+      await page.mouse.up();
+      await expect(page.locator("body[data-dragstart][data-drop]")).toBeAttached();
+      expect(await blocks()).toEqual([first, "image", last]);
+    });
+  }
+
+  test("puts what is typed after the selected image", async ({ page }) => {
+    const { image, blocks, first, last } = await openWithImage(page);
+    await image.click();
+    await page.keyboard.type("Vista");
+    await expect.poll(blocks).toEqual([first, "image", "Vista", last]);
+  });
+
+  test("puts composed and dictated text after the selected image", async ({ page }) => {
+    const { image, blocks, first, last } = await openWithImage(page);
+    const session = await page.context().newCDPSession(page);
+    await image.click();
+    await session.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+    await session.send("Input.insertText", { text: "é" });
+    await expect.poll(blocks).toEqual([first, "image", "é", last]);
+    await image.click();
+    await session.send("Input.insertText", { text: "ok" });
+    await expect.poll(blocks).toEqual([first, "image", "ok", "é", last]);
+  });
+
+  test("selects the image before Backspace removes it", async ({ page }) => {
+    const { text, image, blocks, first, last } = await openWithImage(page);
+    await image.click();
+    await page.keyboard.type("a");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Backspace");
+    await expect(text.locator("[data-document-image].ProseMirror-selectednode")).toBeVisible();
+    expect(await blocks()).toEqual([first, "image", "a", last]);
+    await page.keyboard.press("Backspace");
+    await expect.poll(blocks).toEqual([first, "a", last]);
+  });
+
   test("leaves only the editor's own bar at the bottom of a phone", async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) >= 768, "only on a phone");
     await openDesigned(page);

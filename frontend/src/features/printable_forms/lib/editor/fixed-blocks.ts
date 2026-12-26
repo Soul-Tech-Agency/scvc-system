@@ -1,6 +1,6 @@
 import { closeHistory, isHistoryTransaction } from "prosemirror-history";
 import type { Node as PmNode } from "prosemirror-model";
-import { NodeSelection, Selection, type Command, type EditorState, type Transaction } from "prosemirror-state";
+import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 
 import type { ImageBlock } from "../../api/types";
 import { IMAGE_WIDTH } from "../design";
@@ -22,6 +22,30 @@ export function dropsUnknownBlock(before: PmNode, tr: Transaction): boolean {
 
 function selectedBlock({ selection }: EditorState): NodeSelection | null {
   return selection instanceof NodeSelection && [schema.nodes.unknown_block, schema.nodes.image].includes(selection.node.type) ? selection : null;
+}
+
+export const startAfterBlock: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || !(selectedBlock(state) || selection.node.type === schema.nodes.page_break)) return false;
+  const { to } = selection;
+  const next = state.doc.nodeAt(to);
+  const tr = state.tr;
+  if (next?.type !== schema.nodes.paragraph || next.content.size > 0) tr.insert(to, schema.nodes.paragraph.create());
+  dispatch?.(tr.setSelection(TextSelection.create(tr.doc, to + 1)).scrollIntoView());
+  return true;
+};
+
+export function selectImageBeside(step: -1 | 1): Command {
+  return (state, dispatch) => {
+    const { $from, empty } = state.selection;
+    const { size } = $from.parent.content;
+    if (!empty || $from.depth !== 1 || size === 0 || $from.parentOffset !== (step < 0 ? 0 : size)) return false;
+    const pos = step < 0 ? $from.before() : $from.after();
+    const image = step < 0 ? state.doc.resolve(pos).nodeBefore : state.doc.nodeAt(pos);
+    if (image?.type !== schema.nodes.image) return false;
+    dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, step < 0 ? pos - image.nodeSize : pos)).scrollIntoView());
+    return true;
+  };
 }
 
 export function moveSelectedBlock(step: -1 | 1): Command {
