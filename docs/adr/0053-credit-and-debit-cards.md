@@ -215,7 +215,7 @@ The writers that could do it refuse first, with a clear message:
 4. **The cards,** by `card_id`: `credit_cards` `FOR UPDATE`; for a debit payment, `cards` `FOR SHARE`.
 5. **The salary month,** then the rest of ADR 0028 and ADR 0022 C4: competence, titles, settlements, transactions by id, accounts.
 
-- `lock_reversals` takes the payment's row and the titles together today. It is split, with the card between them.
+- A reversal between companies takes the payment's row (`lock_reversed_payments`), then the cards, then the titles (`lock_reversed_titles`).
 - **The company's purge** takes its `credit_cards` by `card_id` `FOR UPDATE` right after the links, before the first `DELETE`.
 - **Closing a card's month** takes its `credit_cards` row at step 4 too, after its keys and before the account. It computes the figure after that and keeps it in the snapshot it writes (D7).
 - A limit that depends on the card (open amount, refunds, credit) is always read under step 4.
@@ -1276,7 +1276,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `queries::find_salary_payments_since`, `payroll_queries`, `monthly_withholding_repository`, `competence` | by title and settlement; any account | no change |
 | `queries::find_payroll_record_ids` | also returns the card entries that pay or refund a payroll title (below, The assistant) | **change** |
 | `shareholder_repository` | "Pago em nome do sócio" counts a purchase on its date and subtracts its refunds. What is open is grouped by title **and creditor**: the installments marked to be paid back count for the person, the others for the partner. The payee filter shows amounts by the same rule | **change** in C3 (refunds) and C4 (person) |
-| `intercompany_repository`, `usecases/intercompany/register`, `lock_reversals` | the entry on A's card; the lock order of D4 | **change** in C5 |
+| `intercompany_repository`, `usecases/intercompany/register`, `usecases/intercompany/remove` | the entry on A's card | **change** in C5 |
 | `bank_statement_repository::system_side` | the bank side of a payment appears, named by its bill | **change:** origin and label |
 | `unit_of_work` | writes and locks of D3 and D4 | **change** |
 | `export/mod` | `baixas.csv` gains the card; new files for cards (C1), bills, entries, payments and carries (C2), refunds (C3), labels and accounts to pay back (C4), inter-company refunds (C5), each with only this company's ids and the other company's name. The export's own list of purposes gains each new one in the same slice: an unknown one stops the whole export | **change**, by slice |

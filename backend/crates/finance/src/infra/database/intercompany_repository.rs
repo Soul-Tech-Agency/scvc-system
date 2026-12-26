@@ -322,10 +322,9 @@ pub(super) async fn views(
     })
 }
 
-/// A reversal's prefix (DBA 3.1): the payment row `FOR UPDATE` first and its state read on the
-/// locked row, then every title of the commit in global id order, then the inter-company titles'
-/// live settlements, checked under those locks.
-pub(super) async fn lock_reversals(
+/// Step 3 of ADR 0053 D4's lock order for a reversal: the payment row `FOR UPDATE`, its state read
+/// on the locked row.
+pub(super) async fn lock_reversed_payments(
     conn: &mut PgConnection,
     changes: &Changes,
 ) -> Result<(), RepositoryError> {
@@ -342,6 +341,20 @@ pub(super) async fn lock_reversals(
         if !matches!(deleted, Some(None)) {
             return Err(gone(PAYMENT_GONE));
         }
+    }
+    Ok(())
+}
+
+/// The rest of a reversal's prefix (DBA 3.1), after the cards: every title of the commit in global
+/// id order, then the inter-company titles' live settlements, checked under those locks.
+pub(super) async fn lock_reversed_titles(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    for change in &changes.intercompany_payments {
+        let Stored::Changed(payment) = change else {
+            continue;
+        };
         let mut ids: Vec<Uuid> = changes
             .titles
             .iter()

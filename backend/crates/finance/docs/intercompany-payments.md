@@ -59,8 +59,8 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 
 ## Locks (Delta 3b, DBA 3.1)
 
-- Register: `Changes.offer_uses` locks the link, then the offer, `FOR SHARE`, at the top of the commit, each still live, otherwise `OFFER_GONE` → 422 `account_not_offered`. Then the existing order: categories, titles (B's by version), the payment row insert (before the settlements: `settlements_intercompany_payment_fkey`), the settlement, A's `Out` (A's account `FOR SHARE`; a removed account is a 409).
-- Reversal: the payment row `FOR UPDATE` first, `deleted_at` read on the locked row (`PAYMENT_GONE` → 404), then every title of the commit in global id order `FOR UPDATE`, then the inter-company titles' live settlements (`PAYMENT_SETTLED` → 422), then the writes, the row marked reversed last (`WHERE deleted_at IS NULL`).
+- Register: `Changes.offer_uses` locks the link, then the offer, `FOR SHARE`, at the top of the commit, each still live, otherwise `OFFER_GONE` → 422 `account_not_offered`. The cards (ADR 0053 D4) come next, then the existing order: categories, titles (B's by version), the payment row insert (before the settlements: `settlements_intercompany_payment_fkey`), the settlement, A's `Out` (A's account `FOR SHARE`; a removed account is a 409).
+- Reversal: the payment row `FOR UPDATE` first, `deleted_at` read on the locked row (`PAYMENT_GONE` → 404), then the cards, then every title of the commit in global id order `FOR UPDATE`, then the inter-company titles' live settlements (`PAYMENT_SETTLED` → 422), then the writes, the row marked reversed last (`WHERE deleted_at IS NULL`).
 - Two payments of one installment: B's title version makes one 409 (AC-13). Two reversals: the second finds the row reversed, 404.
 - Account removal in A locks the account only and never touches offers.
 

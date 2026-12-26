@@ -16,7 +16,7 @@ use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::{
-    insert_payment, lock_offer_use, lock_reversals, mark_reversed,
+    insert_payment, lock_offer_use, lock_reversed_payments, lock_reversed_titles, mark_reversed,
 };
 use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
@@ -2676,6 +2676,10 @@ impl PgUnitOfWork {
         }
         lock_purchase_requests(&mut tx, &mut changes).await?;
         lock_names(&mut tx, &changes).await?;
+        lock_reversed_payments(&mut tx, &changes).await?;
+        for offer_use in &changes.offer_uses {
+            lock_offer_use(&mut tx, offer_use).await?;
+        }
         lock_credit_cards(&mut tx, &changes.credit.locks).await?;
         lock_payment_cards(&mut tx, &changes.card_marks).await?;
         for change in &changes.cards {
@@ -2687,16 +2691,13 @@ impl PgUnitOfWork {
                 .execute(&mut *tx)
                 .await?;
         }
-        // The salary-month guard first, then the #78 prefixes. Never combine them in one commit
-        // (cycle on the inter-company payment row and the payable); `check_salary_month_disjoint`
-        // above refuses a commit that does.
+        // Never combine the salary-month guard with the #78 prefixes in one commit (cycle on the
+        // inter-company payment row and the payable); `check_salary_month_disjoint` above refuses
+        // a commit that does.
         if let Some(guard) = &changes.salary_month {
             lock_salary_month(&mut tx, guard, &changes).await?;
         }
-        lock_reversals(&mut tx, &changes).await?;
-        for offer_use in &changes.offer_uses {
-            lock_offer_use(&mut tx, offer_use).await?;
-        }
+        lock_reversed_titles(&mut tx, &changes).await?;
         for change in &changes.sharing_links {
             write_sharing_link(&mut tx, change).await?;
         }
