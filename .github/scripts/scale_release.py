@@ -1,10 +1,10 @@
-"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1 and Amendments 1 and 2).
+"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1 and Amendments 1 to 3).
 
 The output is the set of assets of one GitHub release, in one folder named as the tag:
 
     <dist>/scale-app-v<version>/<installer>, <installer>.sig, SHA256SUMS, download.json, latest.json
 
-The base URL is the public repository's releases URL (https://github.com/Soul-Tech-Agency/scvc-system/releases);
+The base URL is the releases URL of the repository that publishes (https://github.com/<owner>/<repo>/releases);
 every asset URL is <base>/download/scale-app-v<version>/<file>. Publishing uploads the five files in that
 order (latest.json last) to a draft release and publishes it afterwards.
 """
@@ -54,6 +54,18 @@ def base_url(value: str) -> str:
             f"the base URL must be https://github.com/<owner>/<repo>/releases without a trailing slash: {value!r}"
         )
     return value
+
+
+def repository(base: str) -> str:
+    return "/".join(urlsplit(base_url(base)).path.split("/")[1:3])
+
+
+def plan(update_base: str, this_repository: str, also_here: str) -> dict:
+    """Which repositories receive the version: the one of the updates' address and, in the transition, this one too."""
+    if also_here not in ("", "true", "false"):
+        raise ReleaseError(f"SCALE_RELEASE_ALSO_HERE must be true, false, or unset: {also_here!r}")
+    elsewhere = repository(update_base).lower() != this_repository.lower()
+    return {"elsewhere": elsewhere, "here": not elsewhere or also_here == "true"}
 
 
 def tag_of(version: str) -> str:
@@ -216,12 +228,20 @@ def main(argv=None) -> int:
         p.add_argument("--base-url", required=True)
     e = commands.add_parser("endpoint", help="print the updater endpoint derived from the base URL")
     e.add_argument("--base-url", required=True)
+    t = commands.add_parser("plan", help="print elsewhere= and here=, the publish jobs that run")
+    t.add_argument("--base-url", required=True)
+    t.add_argument("--this-repository", required=True)
+    t.add_argument("--also-here", default="")
     w.add_argument("--installer", type=Path, required=True)
     w.add_argument("--pub-date")
     args = parser.parse_args(argv)
     try:
         if args.command == "endpoint":
             print(updater_endpoint(args.base_url))
+            return 0
+        if args.command == "plan":
+            for job, runs in plan(args.base_url, args.this_repository, args.also_here).items():
+                print(f"{job}={str(runs).lower()}")
             return 0
         if args.command == "write":
             pub_date = args.pub_date or datetime.datetime.now(datetime.timezone.utc).strftime(

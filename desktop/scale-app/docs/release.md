@@ -1,6 +1,6 @@
 # Scale app: build, release, and update host (GitHub Releases)
 
-**Owner:** DevOps (slice D4) · **Status:** skeleton; completed after D3 · **Decision:** [ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decisions 11 and 12, [ADR 0010](../../../docs/adr/0010-scale-program-download.md) Decision 1 (`download.json`) and Amendments 1 (host: GitHub Releases) and 2 (this repository, `GITHUB_TOKEN`) · **Workflow:** `.github/workflows/scale-app.yml`
+**Owner:** DevOps (slice D4) · **Status:** skeleton; completed after D3 · **Decision:** [ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decisions 11 and 12, [ADR 0010](../../../docs/adr/0010-scale-program-download.md) Decision 1 (`download.json`) and Amendments 1 (host: GitHub Releases) 2 (this repository, `GITHUB_TOKEN`) and 3 (publishing in an installers repository) · **Workflow:** `.github/workflows/scale-app.yml`
 
 User decisions this follows: Tauri 2 with a Rust core; automatic daily signed updates from the GitHub Releases of this repository, `Soul-Tech-Agency/scvc-system`, public on purpose (decision 2026-12-11, replacing the binaries-only repository of 2026-10-31, which had replaced the bucket and `downloads.<domain>`); installer unsigned (no Authenticode) for now. Items marked **ASSUMPTION** wait for D1, D2, D3, or the scale computer's facts; nothing below was verified against a real workspace yet.
 
@@ -8,15 +8,16 @@ User decisions this follows: Tauri 2 with a Rust core; automatic daily signed up
 
 | Job | Runs on | When | What |
 |---|---|---|---|
-| `linux-tests` | `ubuntu-24.04` + SQL Server service container | every push/PR touching `desktop/scale-app/**`, `backend/openapi.json`, the workflow, or the release script | the release script's tests (`.github/scripts/test_scale_release.py`), `cargo fmt --check`, `clippy -D warnings`, `cargo test` of every crate except the Tauri one, then the UI's lint/typecheck/test when `app/ui` has a `pnpm-lock.yaml` |
+| `linux-tests` | `ubuntu-24.04` + SQL Server service container | every push/PR touching `desktop/scale-app/**`, `backend/openapi.json`, the workflow, or the release script | the release scripts' tests (`.github/scripts/test_*scale_release.py`), `cargo fmt --check`, `clippy -D warnings`, `cargo test` of every crate except the Tauri one, then the UI's lint/typecheck/test when `app/ui` has a `pnpm-lock.yaml` |
 | `windows-build` | `windows-2022` | same | `cargo test --workspace`, then `cargo tauri build --bundles nsis` **without** the updater signature; uploads the unsigned installer and its SHA-256 (14 days) |
 | `windows-install-smoke` | `windows-2022` (fresh runner) | after `windows-build` | installs the unsigned installer with `/S` per user, checks files, version, HKCU uninstall and `Run` entries, nothing machine-wide, the `--pending-count` / `--forget-credentials` exit codes, runs the app hidden for about 20 s (no outbound connection before setup), a second launch (one process), uninstalls with the app running, checks the data folder is kept and a reinstall finds it; the job summary names the QA-plan cases covered and not covered (`.github/scripts/windows-install-smoke.ps1`). `release` needs it |
 | `release` | `windows-2022`, environment `scale-release` | tag `scale-app-vX.Y.Z` only | checks the tag equals `tauri.conf.json`'s version, builds with `createUpdaterArtifacts`, signs with the updater key, writes `SHA256SUMS`, `download.json`, and `latest.json` next to the installer and its `.sig` in `scale-app-vX.Y.Z/` and checks them (`.github/scripts/scale_release.py`, steps 4 and 5 below), uploads them as a CI artifact (90 days) |
-| `publish` | `ubuntu-24.04`, environment `scale-release` | after `release`, tag only | publishes the five files as a GitHub Release of this repository with the workflow's `GITHUB_TOKEN` (`permissions: contents: write` on this job only): draft release on the existing tag, upload (installer, `.sig`, `SHA256SUMS`, `download.json`, `latest.json` last), read-back check, then publish and mark latest (`.github/scripts/publish-scale-release.sh`, step 6 below) |
+| `publish-elsewhere` | `ubuntu-24.04`, environment `scale-release` | after `release`, tag only, and only when `SCALE_UPDATE_BASE_URL` names another repository; skipped today | publishes the five files as a GitHub Release of that repository, with `SCALE_INSTALLERS_TOKEN` (see "Publishing in an installers repository") |
+| `publish` | `ubuntu-24.04`, environment `scale-release` | after `release` (and `publish-elsewhere`, when it runs), tag only; skipped when the version goes only to another repository | publishes the five files as a GitHub Release of this repository with the workflow's `GITHUB_TOKEN` (`permissions: contents: write` on this job only): draft release on the existing tag, upload (installer, `.sig`, `SHA256SUMS`, `download.json`, `latest.json` last), read-back check, then publish and mark latest (`.github/scripts/publish-scale-release.sh`, step 6 below) |
 
 Until `desktop/scale-app/Cargo.toml` (and, for Windows, `app/src-tauri/tauri.conf.json`) exists, each job passes with a notice and does nothing, so the workflow can land before D1 and D3.
 
-Only `publish` writes outside the CI run, only on a `scale-app-v*` tag, and only after a reviewer of the environment approved the `publish` job itself (it asks for its own approval after `release`). Nothing is published by a push to a branch or a pull request. Every other job keeps the workflow's `permissions: contents: read`.
+Only `publish` and `publish-elsewhere` write outside the CI run, only on a `scale-app-v*` tag, and only after a reviewer of the environment approved that job itself (each asks for its own approval after `release`). Nothing is published by a push to a branch or a pull request. Every other job keeps the workflow's `permissions: contents: read`.
 
 **Latest rule.** Only the scale app's releases (`scale-app-vX.Y.Z`) may be marked "latest" in this repository, because the API and the updater read `<B>/latest/download/…`. Any other release in this repository must be created with `--latest=false` (and never be edited to latest); otherwise the scales screen answers `502` and the updater finds no `latest.json`.
 
@@ -44,12 +45,14 @@ Nothing secret is committed. The release job runs only in the GitHub environment
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | environment `scale-release` | the updater's private key (minisign, produced by `cargo tauri signer generate`) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | environment `scale-release` | the key's password (empty only if the key was generated without one; not recommended) |
 | `SCALE_UPDATER_PUBKEY` | variable | environment `scale-release` | the updater's public key (contents of the `.pub` file; not a secret); the release injects it into the app with `--config`, replacing the `SET_BY_RELEASE_PIPELINE` placeholder of `tauri.conf.json` |
-| `SCALE_UPDATE_BASE_URL` | variable | environment `scale-release` | `https://github.com/Soul-Tech-Agency/scvc-system/releases` (no trailing slash); `publish` fails if it names a repository other than the one running the workflow. The job derives the updater endpoint `<value>/latest/download/latest.json` and each asset URL `<value>/download/scale-app-vX.Y.Z/<file>`; it fails if unset, not `https://github.com/<owner>/<repo>/releases`, or ending in `/`. The API's `SCALE_APP_DOWNLOAD_BASE_URL` has the same value |
+| `SCALE_UPDATE_BASE_URL` | variable | environment `scale-release` | `https://github.com/Soul-Tech-Agency/scvc-system/releases` (no trailing slash). It is where the built app looks for updates **and** the repository that receives the version. The job derives the updater endpoint `<value>/latest/download/latest.json` and each asset URL `<value>/download/scale-app-vX.Y.Z/<file>`; it fails if unset, not `https://github.com/<owner>/<repo>/releases`, or ending in `/`. The API's `SCALE_APP_DOWNLOAD_BASE_URL` has the same value |
+| `SCALE_RELEASE_ALSO_HERE` | variable | environment `scale-release` | optional; `true` also publishes the version in this repository when `SCALE_UPDATE_BASE_URL` names another one (the transition). Unset or `false`: only the repository of the address. Any other value fails the release |
+| `SCALE_INSTALLERS_TOKEN` | secret | environment `scale-release` | only when `SCALE_UPDATE_BASE_URL` names another repository: a fine-grained token of that repository alone, **Contents: Read and write** |
 | `SCALE_MSSQL_IMAGE` | variable | repository | optional SQL Server image for the Linux job |
 
-No personal token publishes the release: `publish` uses the workflow's own `GITHUB_TOKEN`, with `contents: write` granted to that job only.
+No personal token publishes the release in this repository: `publish` uses the workflow's own `GITHUB_TOKEN`, with `contents: write` granted to that job only.
 
-The public half of the key is not a secret. `tauri.conf.json` keeps the literal `SET_BY_RELEASE_PIPELINE` in `plugins.updater.pubkey` and `endpoints`; only the `release` job replaces both (`--config` with `SCALE_UPDATER_PUBKEY` and `<SCALE_UPDATE_BASE_URL>/latest/download/latest.json`) and fails if the placeholder is still in the settings or in the built `scvc-balanca.exe`. The installer of `windows-build` (CI artifact) keeps the placeholder on purpose: it never updates itself and ships a `NOT-FOR-INSTALLATION.txt`.
+The public half of the key is not a secret. `tauri.conf.json` keeps the literal `SET_BY_RELEASE_PIPELINE` in `plugins.updater.pubkey` and `endpoints`; only the `release` job replaces both (`--config` with `SCALE_UPDATER_PUBKEY` and `<SCALE_UPDATE_BASE_URL>/latest/download/latest.json`) and fails if the placeholder is still in the settings or in the built `scvc-balanca.exe`, or if the built app does not hold that address. The installer of `windows-build` (CI artifact) keeps the placeholder on purpose: it never updates itself and ships a `NOT-FOR-INSTALLATION.txt`.
 
 ### Creating the updater key (once, by the user or the owner, on a trusted machine)
 
@@ -73,7 +76,7 @@ The public half of the key is not a secret. `tauri.conf.json` keeps the literal 
    - `download.json` is `{schema: 1, version, file, url, sha256}` and nothing else: `sha256` equals the `SHA256SUMS` line and the file (lowercase hex), `version` equals the tag, `file` ends in `-setup.exe`, `url` is `<base URL>/download/scale-app-vX.Y.Z/<file>` (by tag, never `latest`);
    - `latest.json` has the tag's `version`, the same `url`, and a non-empty `signature` equal to the `.sig` file's contents.
 6. `publish` (`.github/scripts/publish-scale-release.sh`, `GH_TOKEN` = the workflow's `GITHUB_TOKEN`, `--repo` = this repository), in this order:
-   1. stops if `SCALE_UPDATE_BASE_URL` names another repository, or if any release for the tag (even a draft) already exists: assets are never replaced, a fix is a higher version (a draft left by a failed run is deleted by hand, never by the job). The tag itself exists already: it started the run;
+   1. stops if any release for the tag (even a draft) already exists: assets are never replaced, a fix is a higher version (a draft left by a failed run is deleted by hand, never by the job). The tag itself exists already: it started the run;
    2. creates the release as a **draft** on that existing tag (`--verify-tag`, no `--target`, `--latest=false`); if the job lacks `contents: write`, it fails here with that message;
    3. uploads the installer, then its `.sig`, `SHA256SUMS`, `download.json`, and `latest.json` **last**;
    4. downloads the draft's assets with the token, compares them byte by byte with the build's files, and runs the check above on them;
@@ -98,6 +101,29 @@ User decision 2026-12-11: the host is the GitHub Releases of this repository, `S
 - The release's tag is the tag that started the run, `scale-app-vX.Y.Z`. GitHub decides the cache headers; the CDN serves only the per-tag files.
 - GitHub answers an asset with a `302` to its CDN. The updater (reqwest's default policy) and the browser follow it; the API follows it under the host allowlist of the ADR. Step 7 above (N-1 updates to N) is the check against GitHub.
 - Whoever can write releases in this repository can publish an installer that a person downloads for a first install; updates stay protected by the updater signature (a compromised repository can withhold updates but cannot push one). The workflow's write token exists only in the `publish` job, which runs only after a reviewer of the environment approved that job, and expires with the job; there is no personal token to renew.
+
+## Publishing in an installers repository (ADR 0010 Amendment 3)
+
+The versions can go to another public repository that holds only installers. Nothing changes while `SCALE_UPDATE_BASE_URL` keeps this repository's address.
+
+| `SCALE_UPDATE_BASE_URL` | `SCALE_RELEASE_ALSO_HERE` | The built app looks for updates at | Published in |
+|---|---|---|---|
+| this repository (today) | any | this repository | this repository |
+| the installers repository | `true` (the transition) | the installers repository | the installers repository, then this one |
+| the installers repository | unset or `false` (after it) | the installers repository | the installers repository |
+
+**The transition is one version, T, published in both.** The address is baked into each installed app, so a computer changes address only by installing a version that carries the new one. An app at T-1 reads this repository, finds T, installs it, and from then on reads the installers repository, where T is the latest too (same version, nothing to install). The next version goes only there.
+
+- One build, one signature: both releases hold the same installer, `.sig`, and `SHA256SUMS`, byte for byte. Only the addresses inside `download.json` and `latest.json` differ, each naming its own repository, because the API refuses a `url` outside its base address. The updater key (`TAURI_SIGNING_PRIVATE_KEY`, `SCALE_UPDATER_PUBKEY`) does not change.
+- `publish-elsewhere` runs first: when this repository offers T, the address it leads to already answers. If it fails, nothing is published here.
+- If `publish` fails after it, use **Re-run failed jobs**: only `publish` runs again. "Re-run all jobs" would stop, because the installers repository already has the release.
+- T stays "latest" in this repository, for a computer that was off during the transition: it installs T when it is turned on, then the current version. Do not remove T or make it unreadable while any computer is below T; such a computer would then need a reinstall by hand.
+- In the installers repository the release creates the tag on the default branch, so it needs one commit (a `README.md`). The job stops before any draft if the repository is not public, or already has the tag or a release for it. The latest rule and release immutability apply there too. Never rename or delete that repository: its address is baked into the installed apps.
+- Rollback marks N-1 as latest in the repository the computers read: during the transition, in both. A computer already at T reads only the installers repository, so N-1 there must exist: for T itself the way back is a higher version.
+- **`SCALE_INSTALLERS_TOKEN`, least rights:** fine-grained personal access token; resource owner = the owner of the installers repository; **Only select repositories** = that one; **Contents: Read and write** (Metadata: Read-only comes with it) and nothing else; with an expiry. It cannot write in this repository, and it is given only to the last step of `publish-elsewhere`. When it is missing or expired, `publish-elsewhere` stops before any draft and nothing is published here either: set or renew it and use **Re-run failed jobs**. Before it is created, `scale-release` must have required reviewers and accept only `scale-app-v*` tags, and creating those tags must be restricted: without them, whoever can push a branch can use it.
+- **The API's `SCALE_APP_DOWNLOAD_BASE_URL`** changes to the new address only **after** T is published there; before that the scales screen says that no program is published. Until it changes, the screen keeps offering T from this repository.
+
+**By hand, no job checks it:** the `release` and Windows jobs run only when a release is made, so before relying on the transition: (1) the `release` job reached the end, with its check of the address in the built app; (2) a computer at T-1 updates to T by itself, its settings and queue kept; (3) the first version after T, published only in the installers repository, reaches that computer; (4) the scales screen downloads the installer after the API's address changes, and its SHA-256 matches.
 
 ## Passo a passo para o dono (pt-BR)
 
@@ -144,6 +170,30 @@ A tela de balanças do sistema mostra o botão de baixar o programa da balança,
 - Avise o Maestro quando os passos 3, 4 e 5 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job `release` espera sua aprovação no environment antes de usar a chave, o job `publish` pede uma segunda aprovação depois dele, e então publica sozinho nas Releases deste repositório (não há envio manual).
 - Depois da primeira release, abra `https://github.com/Soul-Tech-Agency/scvc-system/releases/latest/download/download.json` no navegador: deve mostrar a versão e o SHA-256 do instalador.
 
+### 7. Quando for usar um repositório só de instaladores
+
+Nada disto é necessário enquanto os endereços continuarem como estão. `<dono>/<repositório>` é o repositório novo; T é a versão da transição, maior que a publicada hoje.
+
+0. **Antes de criar o token**, confira neste repositório:
+   - **Settings → Environments → `scale-release`**: **Required reviewers** marcado, com pelo menos uma pessoa;
+   - no mesmo lugar, **Deployment branches and tags** em **Selected branches and tags**, só com a regra de tag `scale-app-v*`;
+   - **Settings → Rules → Rulesets**: um ruleset de tag ativo para `scale-app-v*`, com **Restrict creations**, **Restrict updates** e **Restrict deletions**, e bypass só para administradores.
+1. **Crie o repositório**, público, com um `README.md` (precisa ter um primeiro commit). Não coloque código nele. Depois da versão T, **nunca mude o nome dele nem o apague**: o endereço fica dentro dos programas instalados.
+2. No repositório novo, em **Settings → General → Releases**, ligue a **imutabilidade de releases** antes da versão T.
+3. **Crie o token** em **Settings → Developer settings → Personal access tokens → Fine-grained tokens**: em **Resource owner**, o dono do repositório novo; em **Repository access**, **Only select repositories** e só ele; em **Permissions**, **Contents: Read and write** e mais nada; com data de validade. Se o dono for uma organização, ela pode precisar aprovar o token.
+4. Neste repositório, em **Settings → Environments → `scale-release`**:
+   - secret `SCALE_INSTALLERS_TOKEN`: o token;
+   - variável `SCALE_UPDATE_BASE_URL`: `https://github.com/<dono>/<repositório>/releases`, sem barra no final;
+   - variável `SCALE_RELEASE_ALSO_HERE`: `true`.
+   - **Não mexa** em `TAURI_SIGNING_PRIVATE_KEY`, na senha nem em `SCALE_UPDATER_PUBKEY`.
+5. **Publique a versão T** como sempre (versão nova na `main` e tag `scale-app-vT`). São três aprovações: `release`, `publish-elsewhere` e `publish`.
+6. **Confira** no navegador, sem estar logado, que os dois endereços mostram a versão T: `https://github.com/<dono>/<repositório>/releases/latest/download/download.json` e `https://github.com/Soul-Tech-Agency/scvc-system/releases/latest/download/download.json`.
+7. **Na API (EasyPanel):** troque `SCALE_APP_DOWNLOAD_BASE_URL` para o mesmo valor novo e faça o deploy. Depois, baixe o programa pela tela de balanças.
+8. **Espere todos os computadores das balanças chegarem à versão T** e confira a versão em cada um. Não apague a versão T deste repositório.
+9. **Encerre a transição:** apague a variável `SCALE_RELEASE_ALSO_HERE`. As próximas versões saem só no repositório novo e pedem duas aprovações. Na primeira delas, confira que um computador atualizou sozinho.
+
+Para desistir antes do passo 5, volte `SCALE_UPDATE_BASE_URL` ao valor de hoje e apague `SCALE_RELEASE_ALSO_HERE` e o secret.
+
 ## Rollback and recovery
 
 - **Bad release (app still starts):** publish a new higher version with the fix; the app only moves forward. Quick brake: mark the previous release as latest, `gh release edit scale-app-vN-1 --repo Soul-Tech-Agency/scvc-system --latest`; the API (scales screen) and the updater see N-1 again, so computers that have not updated yet stay on the old version. Never delete or edit a published release's assets. Computers already on the bad version stay on it (no downgrade); they need the fixed higher version.
@@ -152,7 +202,7 @@ A tela de balanças do sistema mostra o botão de baixar o programa da balança,
 - **Failed `publish` / draft stuck:** before step 5 nothing is visible to readers, but a **draft** release `scale-app-vX.Y.Z` may remain in this repository, and it blocks the next run (step 1 refuses a tag that already has a release). The job never deletes it. To clear it:
   1. Open `https://github.com/Soul-Tech-Agency/scvc-system/releases` (drafts show only to people with write access, marked "Draft"); read the failed run's log for the cause.
   2. Delete the draft (**Delete** on its page) and **keep the tag** `scale-app-vX.Y.Z`: it is the source tag of the run. Never delete a release that is not a draft.
-  3. Fix the cause (usual ones: the job lacks `contents: write`; `SCALE_UPDATE_BASE_URL` names another repository; an asset name GitHub rewrote), then **Re-run** the `publish` job of the same workflow run (the artifact lives 90 days), or tag a higher version if the build itself was wrong.
+  3. Fix the cause (usual ones: the job lacks `contents: write`; `SCALE_INSTALLERS_TOKEN` expired; an asset name GitHub rewrote), then **Re-run** the `publish` job of the same workflow run (the artifact lives 90 days), or tag a higher version if the build itself was wrong.
   After step 5, a failure in step 6 leaves the release published: check `latest/download/download.json` and, if wrong, mark the previous release as latest (above).
 - The CI run, tag, and artifact name record the source commit and artifact identity of every release; keep `SHA256SUMS` with the published files.
 - **A wrong `download.json`:** an invalid one makes the API answer `502`, and the scales screen shows its error state with "Tentar de novo". Installed apps are not affected (they read `latest.json`). Publish a higher version, or mark the previous release as latest.

@@ -1,6 +1,6 @@
 # ADR 0010: Where the web reads the scale program's download
 
-**Status:** accepted (2026-10-31, Maestro); amended 2026-10-31 (Amendment 1: GitHub Releases host, user decision); amended 2026-12-11 (Amendment 2: releases of this repository with `GITHUB_TOKEN`, user decision), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
+**Status:** accepted (2026-10-31, Maestro); amended 2026-10-31 (Amendment 1: GitHub Releases host, user decision); amended 2026-12-11 (Amendment 2: releases of this repository with `GITHUB_TOKEN`, user decision); amended 2026-12-26 (Amendment 3: the target repository follows the variable, off until it is set), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
 
 ## Context
 
@@ -165,6 +165,15 @@ The API and the updater read `<B>/latest/download/…`, so **only the scale app'
 - Trust: whoever can write releases in this repository can publish an installer used for a first install (updates stay protected by the updater signature). The write token exists only inside the `publish` job, after the reviewers' approval, and expires with the job; no long-lived credential to renew or leak.
 - Required: release immutability on in this repository (Settings → General → Releases) before the first release. Recommended: a tag ruleset for `scale-app-v*` (creation limited to admins, update and deletion blocked) and "Prevent self-review" on environment `scale-release` when it has more than one reviewer.
 - The user changes `SCALE_UPDATE_BASE_URL` (and later the API's `SCALE_APP_DOWNLOAD_BASE_URL`) to `<B>` and deletes the secret `SCALE_RELEASES_TOKEN`.
+
+## Amendment 3 (2026-12-26): the target repository follows the variable
+
+**Changes** step 1 of A2.2, which refused an address of another repository. Everything else of Amendment 2 stands, and holds unchanged while `SCALE_UPDATE_BASE_URL` names this repository.
+
+- **A3.1 Target.** The version is published in the repository of `SCALE_UPDATE_BASE_URL`, the address baked into the app. Another repository is written by the job `publish-elsewhere` with the environment secret `SCALE_INSTALLERS_TOKEN` (fine-grained, that repository only, Contents: Read and write); this one, still by `publish` with `GITHUB_TOKEN`. That repository must be public and hold a first commit, and its release creates the tag.
+- **A3.2 Transition.** With `SCALE_RELEASE_ALSO_HERE=true`, one version is published in both: the same installer and signature, each repository's `download.json` and `latest.json` naming its own address. The other repository goes first. Installed apps get it here and look there from then on. Rejected: `latest.json` here pointing at the other repository's file (the API refuses a `url` outside its base) and two endpoints in the app (the app would keep reading this repository).
+- **A3.3 API.** No code change. `SCALE_APP_DOWNLOAD_BASE_URL` changes after the transition version is published in the other repository.
+- **A3.4 Consequences.** The updater key does not change. A long-lived token exists again, limited to installers and to one environment with reviewers. The transition version stays published here while any computer is below it. Steps: `desktop/scale-app/docs/release.md`, "Publishing in an installers repository".
 
 ## Consequences
 
