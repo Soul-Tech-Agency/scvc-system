@@ -323,3 +323,42 @@ async fn the_payment_keeps_whether_the_title_was_payroll(pool: PgPool) {
 
     assert_eq!(marks, [(100, Some(false)), (200, Some(true))]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn ac_36_b_s_closed_month_refuses_the_card_and_is_read_before_a_s(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let title = api.payable(9_000).await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, '2026-01-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(api.grain)
+    .execute(&pool)
+    .await
+    .unwrap();
+    api.close_card(&card, "2026-01-01", "counted").await;
+    let before = api.rows().await;
+
+    let paid = purchase(title, &card, 9_000, "2026-01-20", 1);
+    for (status, body) in [
+        api.pay_as(PAYER, paid).await,
+        api.reverse(api.grain, REVERSER, &payment["id"]).await,
+        api.reverse(api.farm, Who::Owner, &payment["id"]).await,
+    ] {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(code(&body), "period_closed");
+        assert_eq!(
+            body["error"]["message"],
+            "O mês 01/2026 está fechado na empresa Cerealista Pioneiro. Lançamentos entre empresas precisam do mês aberto nas duas."
+        );
+    }
+    assert_eq!(api.rows().await, before);
+
+    let mut with_an_account = purchase(title, &card, 9_000, "2026-01-20", 1);
+    with_an_account["account_id"] = json!(api.card);
+    with_an_account["installments"] = Value::Null;
+    let (status, body) = api.pay_as(PAYER, with_an_account).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

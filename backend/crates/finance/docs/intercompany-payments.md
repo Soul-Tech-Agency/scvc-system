@@ -57,7 +57,9 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 
 The offered account may be a credit card's. The commit above also writes a `purchase` entry on A's transaction, in `installments` bills (one when absent; only on a credit card, 422 `invalid` otherwise); the two inter-company titles keep one installment. The reversal also reverses the entry. `GET /offered-accounts` says only `credit_card`, so B can choose the installments: B never reads the bills, their dates or the limit. A's bill line carries `intercompany { payment_id, company_name }`.
 
-Whatever A's card refuses (its month or a bill's month closed, a date before `controlled_from`, a bill with a payment, the card removed) answers B with one code, `card_unavailable_in_other_company`, one text for the payment and one for the reversal, and no month, scope or account. It is checked last, in place of step 6. A, reversing as the owner, reads the card's own refusal.
+Whatever A's card refuses (its month or a bill's month closed, a date before `controlled_from`, a bill with a payment, the card removed) answers B with one code, `card_unavailable_in_other_company`, one text for the payment and one for the reversal, and no month, scope or account. It is checked last, in place of step 6, after B's closed month. A, reversing as the owner, reads the card's own refusal.
+
+A payment with a credit card, and its reversal by either side, is refused when B's month of the payment date is closed: `period_closed`, scope `intercompany`, with B's name (AC-36). A payment with any other account doesn't check B's month yet: that belongs to #129 (Not here).
 
 `intercompany_payments.payroll` keeps whether the title paid was a payroll one at the payment. Null, on a payment without a known mark, follows the payroll rule.
 
@@ -107,4 +109,4 @@ Whatever A's card refuses (its month or a bill's month closed, a date before `co
 
 ## Not here
 
-The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`).
+The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.

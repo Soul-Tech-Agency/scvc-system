@@ -15,7 +15,7 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::application::usecases::card::check_bills;
 use crate::application::usecases::period_lock::{
-    first_closed, intercompany_closed, saved_transactions,
+    first_closed, first_closed_month, intercompany_closed, saved_transactions,
 };
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
@@ -97,13 +97,19 @@ pub(crate) struct Counterparties<'a> {
     pub account_company_id: uuid::Uuid,
     pub account_company_name: &'a str,
     pub expense_company_name: &'a str,
-    /// Set when B writes on a credit card of A.
+    /// Set when the account is a credit card of A.
     pub card: Option<OnTheirCard>,
+    /// A itself writes, and reads what its card refuses.
+    pub by_account_side: bool,
 }
 
 impl Counterparties<'_> {
+    fn unexplained(&self) -> Option<OnTheirCard> {
+        self.card.filter(|_| !self.by_account_side)
+    }
+
     fn refusal(&self, closed: ClosedPeriod) -> UseCaseError {
-        match self.card {
+        match self.unexplained() {
             Some(card) => card.refusal(self.account_company_name),
             None => intercompany_closed(self.account_company_name, closed.month()),
         }
@@ -111,9 +117,21 @@ impl Counterparties<'_> {
 
     /// What A's card refused, without its reason to B.
     pub(crate) fn on_card(&self, refused: UseCaseError) -> UseCaseError {
-        match (refused, self.card) {
+        match (refused, self.unexplained()) {
             (UseCaseError::Domain(_), Some(card)) => card.refusal(self.account_company_name),
             (refused, _) => refused,
+        }
+    }
+
+    /// The paying company's closed month (AC-36), before anything that A's card refuses.
+    pub(crate) async fn check_expense_month(
+        &self,
+        repositories: &crate::application::usecases::Repositories,
+        changes: &crate::application::repositories::traits::unit_of_work::Changes,
+    ) -> Result<(), UseCaseError> {
+        match first_closed_month(repositories, changes).await? {
+            Some(month) => Err(intercompany_closed(self.expense_company_name, month)),
+            None => Ok(()),
         }
     }
 
@@ -146,6 +164,9 @@ impl Counterparties<'_> {
 
     pub(crate) fn commit_error(&self, error: RepositoryError) -> UseCaseError {
         match closed_period_of(&error) {
+            Some(ClosedPeriod::Month { month }) if self.card.is_some() => {
+                intercompany_closed(self.expense_company_name, month)
+            }
             Some(closed) => self.refusal(closed),
             None => commit_error(error),
         }

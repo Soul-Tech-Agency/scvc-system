@@ -9,6 +9,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveIntercompanyPaymentRequest {
     pub id: Uuid,
@@ -57,6 +58,7 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Account => actor.require_owner()?,
         }
         let snapshots = payment.snapshots().clone();
+        let settled_on = payment.settled_on();
         let (Some(expense), Some(account)) = (payment.expense(), payment.account()) else {
             return Err(side_purged());
         };
@@ -108,7 +110,8 @@ impl RemoveIntercompanyPaymentUseCase {
             account_company_id: account.company_id,
             account_company_name: &snapshots.account_company_name,
             expense_company_name: &snapshots.expense_company_name,
-            card: (on_card && side == PaymentSide::Expense).then_some(OnTheirCard::Reversal),
+            card: on_card.then_some(OnTheirCard::Reversal),
+            by_account_side: side == PaymentSide::Account,
         };
 
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
@@ -171,6 +174,14 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
+        if on_card {
+            changes
+                .periods
+                .push(PeriodTouch::month(expense.company_id, settled_on));
+        }
+        counterparties
+            .check_expense_month(repositories, &changes)
+            .await?;
         let purchase = purchase_to_undo(repositories, account.company_id, account.transaction_id)
             .await
             .map_err(|refused| counterparties.on_card(refused))?;

@@ -26,6 +26,7 @@ use crate::enterprise::entities::settlement::{IntercompanySettlementDraft, Settl
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -365,6 +366,9 @@ impl RegisterIntercompanyPaymentUseCase {
             ..Changes::default()
         };
         if let (Some(card), Some(lock), Some(entry)) = (&card, lock, entry) {
+            changes
+                .periods
+                .push(PeriodTouch::month(expense_company, request.settled_on));
             changes.periods.extend(bill_touches(card, &entry));
             changes.credit.locks.push(lock);
             changes.credit.bills = bills_of(card, entry.installments.iter().map(|part| part.month));
@@ -375,7 +379,11 @@ impl RegisterIntercompanyPaymentUseCase {
             account_company_name: &account_company_name,
             expense_company_name: &expense_company_name,
             card: card.is_some().then_some(OnTheirCard::Payment),
+            by_account_side: false,
         };
+        counterparties
+            .check_expense_month(repositories, &changes)
+            .await?;
         counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work
