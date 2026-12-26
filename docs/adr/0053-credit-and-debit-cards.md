@@ -1144,7 +1144,7 @@ BEGIN
 END $$;
 ```
 
-**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`. The three `CHECK`s enter `NOT VALID`, after the table below, and the next migration validates them:
+**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`. The three `CHECK`s enter `NOT VALID`, after the table below, and the next migration validates them. **C4 goes out before C5 or in the same release, never after:** M4 replaces the known purposes of `assert_offsets_checks_known()` without `intercompany_refund`, so it would refuse a database that already has M5, and the `api` wouldn't start:
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -1210,7 +1210,8 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF EXISTS (SELECT 1 FROM finance.intercompany_payments p
                WHERE p.id = NEW.payment_id AND p.expense_company_id = NEW.expense_company_id
-                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL) THEN
+                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL
+               FOR SHARE) THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION USING ERRCODE = 'SC003', MESSAGE = 'card_mismatch', DETAIL = TG_TABLE_NAME;
@@ -1373,6 +1374,8 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 ## D10. The other company (C5)
 
 - **Payment [Q-7].** ADR 0025's operation, unchanged, plus a `purchase` entry on A's `Out` of origin `intercompany`, with the installments. The titles between the companies keep one installment, due on the payment date. Salary may be paid with another company's account or card, as any account to pay. The payment stores, when it is recorded, whether the title it pays is a payroll one, and so does its refund: each side answers by the stored mark. M5 fills it on the payments that exist, from the title each one's settlement pays, reversed settlements included. A payment without the mark (its settlement already gone, or recorded by an older binary) follows the payroll rule. Its records on both sides follow the assistant's payroll rule (D6).
+- **What the routes gain for a payment.** `POST /intercompany-payments` takes `installments`, only on a credit card. `GET /offered-accounts` says `credit_card` (true or false) and nothing else of the card, so B can choose the installments. A's bill line carries `intercompany { payment_id, company_name }`.
+- **B's closed month (AC-36).** A payment with A's credit card, and its reversal by either side, is refused when B's month of the payment date is closed, with ADR 0045's text between companies. A payment with any other account still doesn't check it: that belongs to #129.
 - **Refund (AC-36b).** One commit, one row in `intercompany_refunds`, two-sided like `intercompany_payments`: A's `In` and `credit` entry; B's `expense_refunds` row on its inter-company settlement; the reduction of both titles, a no-bank settlement of purpose `intercompany_refund` on each side, by the smaller open amount; and, for what is left, a pair of titles in the opposite direction, in the same system categories the reports leave out.
 - **Checked against ADR 0025.** It moves no bank account and uses D2.2's checks for each side: B with the live common owner, an owner of A without it. Three of its points change: `intercompany_title_has_settlements` doesn't count a refund's own reduction, but the payment can't be reversed while a refund stands; the purge of either side nulls its side here too; the readers of an inter-company title's other company also know the two new origins.
 - **Who refunds.**

@@ -161,7 +161,8 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF EXISTS (SELECT 1 FROM finance.intercompany_payments p
                WHERE p.id = NEW.payment_id AND p.expense_company_id = NEW.expense_company_id
-                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL) THEN
+                 AND p.account_company_id = NEW.account_company_id AND p.deleted_at IS NULL
+               FOR SHARE) THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION USING ERRCODE = 'SC003', MESSAGE = 'card_mismatch', DETAIL = TG_TABLE_NAME;

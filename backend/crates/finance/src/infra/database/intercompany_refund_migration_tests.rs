@@ -329,6 +329,44 @@ async fn a_refund_names_the_two_companies_of_a_payment_that_stands(pool: PgPool)
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_refund_waits_for_the_reversal_of_its_payment_and_is_refused(pool: PgPool) {
+    migrate(&pool).await;
+    let pair = Pair::new();
+    let payment = pair.payment(&pool, Uuid::now_v7()).await;
+    let mut reversal = pool.begin().await.unwrap();
+    run(
+        &mut reversal,
+        "UPDATE finance.intercompany_payments SET deleted_at = now(), deleted_by = id",
+    )
+    .await
+    .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let sql = pair.refund(payment);
+    let refund = tokio::spawn(async move { run(&mut conn, &sql).await });
+    let waits = async {
+        while sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+            == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), waits)
+        .await
+        .unwrap();
+
+    reversal.commit().await.unwrap();
+
+    let refused = refund.await.unwrap().unwrap_err();
+    assert!(refused.contains("card_mismatch"), "{refused}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn each_side_of_a_refund_matches_what_was_reduced(pool: PgPool) {
     migrate(&pool).await;
     let pair = Pair::new();
