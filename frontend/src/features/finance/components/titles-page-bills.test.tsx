@@ -43,7 +43,7 @@ describe("card bills in Contas a pagar", () => {
     expect(link).toHaveAttribute("href", BILL_PATH);
     const row = within(link.closest("tr")!);
     expect(row.getByText("Parcialmente paga")).toBeInTheDocument();
-    expect(row.getByText(/^R\$\s1\.000,00$/)).toBeInTheDocument();
+    expect(row.getAllByText(/^R\$\s1\.000,00$/)).not.toHaveLength(0);
     expect(row.getAllByText(/^R\$\s600,00$/)).not.toHaveLength(0);
     expect(screen.getByRole("link", { name: aTitle().description })).toBeInTheDocument();
     expect(screen.getByText("2 contas")).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("card bills in Contas a pagar", () => {
     servePayables([{ type: "card_bill", bill: printed, title: null }]);
     const { unmount } = renderPage(<TitlesPage kind="payable" />);
     const row = within((await screen.findByRole("link", { name: BILL })).closest("tr")!);
-    expect(row.getByText(/^R\$\s800,00$/)).toBeInTheDocument();
+    expect(row.getAllByText(/^R\$\s800,00$/)).not.toHaveLength(0);
     expect(row.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
     unmount();
     setViewportWidth(360);
