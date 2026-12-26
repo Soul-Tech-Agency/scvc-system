@@ -179,8 +179,15 @@ test.describe("The designed editor", () => {
       return second / first;
     });
     expect(share).toBeCloseTo(2, 1);
-    const after = await page.locator("[data-table] + p").evaluateAll((texts) => texts.map((text) => Number.parseFloat(getComputedStyle(text).paddingTop)));
-    expect(Math.min(...after)).toBeGreaterThan(2);
+    const after = await page.locator("[data-table] + p").evaluateAll((texts) =>
+      texts.map((text) => {
+        const { paddingTop, borderTopWidth, fontSize } = getComputedStyle(text);
+        const point = (text.closest("[data-sheet]")?.getBoundingClientRect().width ?? 0) / 595.276;
+        return (Number.parseFloat(paddingTop) + Number.parseFloat(borderTopWidth) / 2 + 0.291 * Number.parseFloat(fontSize)) / point;
+      }),
+    );
+    expect(after).toHaveLength(2);
+    for (const distance of after) expect(distance).toBeCloseTo(8, 0);
     const wider = await page.locator("[data-table]").evaluateAll(
       (tables) => tables.filter((table) => [...table.querySelectorAll("td, p")].some((node) => node.getBoundingClientRect().right > table.getBoundingClientRect().right + 1)).length,
     );
