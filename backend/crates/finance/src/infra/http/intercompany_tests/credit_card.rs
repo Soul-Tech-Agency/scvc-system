@@ -1021,7 +1021,7 @@ async fn a_moves_b_s_purchase_between_its_bills_and_b_sees_the_same(pool: PgPool
     assert_eq!(api.seen_by_b(&payment).await, seen);
     assert_eq!(api.debts().await, debts);
 
-    api.close_card(&card, "2026-02-01", "counted").await;
+    api.close_card(&card, "2026-01-01", "bill").await;
     let (_, body) = moved(0).await;
     assert_eq!(code(&body), "period_closed", "{body}");
     assert_eq!(owing().await, [("2026-03-05".to_string(), 9_000)]);
