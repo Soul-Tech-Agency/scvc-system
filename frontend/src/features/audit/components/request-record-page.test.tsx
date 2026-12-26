@@ -70,7 +70,7 @@ describe("RequestRecordPage", () => {
     );
     expect(
       screen.getByRole("link", { name: "Ver as alterações feitas por esta requisição" }),
-    ).toHaveAttribute("href", "/auditoria/alteracoes?requisicao=rq1");
+    ).toHaveAttribute("href", "/auditoria/alteracoes?requisicao=rq1&periodo=personalizado&de=2026-10-07&ate=2026-10-21");
   });
 
   it("hides the link to the changes from who may not read them", async () => {

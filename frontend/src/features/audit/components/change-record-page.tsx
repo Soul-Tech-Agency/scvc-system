@@ -19,7 +19,7 @@ import { useChangeRecord } from "../api/change-records";
 import type { ChangeRecord } from "../api/types";
 import { recordName } from "../lib/audit-fields";
 import { actionLabel, entityLabel } from "../lib/audit-labels";
-import { CHANGE_RECORDS_PATH, CHANGE_RECORDS_TITLE, changeRecordsHref } from "../lib/audit-params";
+import { CHANGE_RECORDS_PATH, CHANGE_RECORDS_TITLE, changeRecordsHref, requestChangesHref } from "../lib/audit-params";
 import { ActorName } from "./actor-name";
 import { AssistantDetail } from "./assistant-detail";
 import { ChangeDiff } from "./change-diff";
@@ -86,7 +86,7 @@ function Related({ record }: { record: ChangeRecord }) {
       <ul className="flex flex-col gap-2">
         {record.request_id ? (
           <li>
-            <TextLink href={changeRecordsHref({ requisicao: record.request_id })} className="inline-block max-md:py-3">
+            <TextLink href={requestChangesHref(record.request_id, record.occurred_at)} className="inline-block max-md:py-3">
               Ver as outras alterações desta mesma requisição
             </TextLink>
           </li>

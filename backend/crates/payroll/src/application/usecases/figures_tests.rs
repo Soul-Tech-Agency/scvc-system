@@ -402,6 +402,21 @@ async fn october_vacation_consumes_the_provision_and_the_balance_goes_negative()
         .find(|row| row.employee_id == farm.october.inputs[0].employee_id)
         .unwrap();
     assert_eq!(overtime.balance.vacation, (290_000 + 60_837) * 4 / 36 + 1);
+    for row in &list {
+        let alone = provisions
+            .statement(
+                &folha(farm.world.company_id),
+                GetProvisionStatementRequest {
+                    employee_id: row.employee_id,
+                    from: "2026-10-01".parse().unwrap(),
+                    to: "2026-10-01".parse().unwrap(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(alone.last().unwrap().balance, row.balance);
+    }
 }
 
 fn thirteenth_rubric(company_id: Uuid) -> Rubric {

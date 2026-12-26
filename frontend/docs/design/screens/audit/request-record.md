@@ -62,7 +62,7 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 
 | Link | Where | Shown when |
 |---|---|---|
-| Ver as alterações feitas por esta requisição | `/auditoria/alteracoes?requisicao={request_id}` | the viewer is an owner or has `change_record:read`, and the method is not `GET` (a read changes nothing) |
+| Ver as alterações feitas por esta requisição | `/auditoria/alteracoes?requisicao={request_id}&periodo=personalizado&de={7 days before}&ate={7 days after}`, counted from the request's day in Brasília time | the viewer is an owner or has `change_record:read`, and the method is not `GET` (a read changes nothing) |
 
 ## Actions
 

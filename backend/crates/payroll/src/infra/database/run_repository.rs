@@ -425,17 +425,28 @@ impl RunRepository for PgRunRepository {
         page: &PageRequest,
     ) -> Result<Page<RunSummary>, RepositoryError> {
         let rows: Vec<SummaryRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT r.id, r.company_id, r.competence, r.run_type, r.label, r.created_by, r.created_at,
-                    t.number, t.void, t.earnings, t.deductions, t.net, t.reported_earnings,
+            "WITH page AS (
+               SELECT r.id, r.company_id, r.competence, r.run_type, r.label, r.created_by, r.created_at,
+                      v.id AS run_version_id, count(*) OVER () AS total
+               FROM payroll.runs r
+               JOIN payroll.current_run_versions v ON v.company_id = r.company_id AND v.run_id = r.id
+               WHERE {FILTER}
+               ORDER BY r.competence DESC, r.created_at DESC, r.id DESC
+               LIMIT $5 OFFSET $6
+             )
+             SELECT r.id, r.company_id, r.competence, r.run_type, r.label, r.created_by, r.created_at,
+                    t.number, t.kind = 'reversal' AS void, t.earnings, t.deductions, t.net, t.reported_earnings,
                     t.reported_deductions, t.reported_net,
                     (SELECT count(*) FROM payroll.run_employees e
-                     WHERE e.company_id = t.company_id AND e.run_version_id = t.run_version_id) AS employees,
-                    count(*) OVER () AS total
-             FROM payroll.runs r
-             JOIN payroll.run_totals t ON t.company_id = r.company_id AND t.run_id = r.id
-             WHERE {FILTER}
-             ORDER BY r.competence DESC, r.created_at DESC, r.id DESC
-             LIMIT $5 OFFSET $6"
+                     WHERE e.company_id = r.company_id AND e.run_version_id = r.run_version_id) AS employees,
+                    r.total
+             FROM page r
+             CROSS JOIN LATERAL (
+               SELECT * FROM payroll.run_version_totals t
+               WHERE t.company_id = r.company_id AND t.run_version_id = r.run_version_id
+               OFFSET 0
+             ) t
+             ORDER BY r.competence DESC, r.created_at DESC, r.id DESC"
         )))
         .bind(company_id)
         .bind(filter.from.map(|competence| competence.first_day()))
@@ -506,8 +517,10 @@ impl RunRepository for PgRunRepository {
                 .fetch_one(&self.pool)
                 .await?;
         let recorded: Vec<NaiveDate> = sqlx::query_scalar(
-            "SELECT DISTINCT competence FROM payroll.run_totals
-             WHERE company_id = $1 AND run_type = 'monthly' AND NOT void",
+            "SELECT DISTINCT r.competence
+             FROM payroll.runs r
+             JOIN payroll.current_run_versions v ON v.company_id = r.company_id AND v.run_id = r.id
+             WHERE r.company_id = $1 AND r.run_type = 'monthly' AND v.kind <> 'reversal'",
         )
         .bind(company_id)
         .fetch_all(&self.pool)
