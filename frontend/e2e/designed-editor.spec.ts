@@ -1,13 +1,20 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import type { DocumentDefinition } from "@/features/printable_forms/api/types";
 import { PRESETS } from "@/features/printable_forms/lib/design";
-import { CATALOG, LIMITS, SVG_PAGE, TEMPLATE_ID, aDefinition, aTemplate } from "@/features/printable_forms/test/factories";
+import { CATALOG, LIMITS, SVG_PAGE, TEMPLATE_ID, aDefinition, aTemplate, anImage } from "@/features/printable_forms/test/factories";
 import { aCompany } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+import { API_URL, horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
+
+const PICTURE = path.join(__dirname, "assets/logo.png");
+const FRONT = anImage();
+const MARK = anImage({ id: "0193a000-0000-7000-8000-000000000603", name: "Marca", purpose: "logo", width_px: 600, height_px: 200 });
 
 const merchant = aCompany({ id: "g1", name: "Cerealista Dona", kind: "grain_merchant" });
 const clause = "O vendedor entrega os grãos no armazém do comprador, limpos e secos, dentro do prazo combinado entre as partes. ";
@@ -57,13 +64,33 @@ function handlers(definition: DocumentDefinition): Handlers {
   };
 }
 
-async function openDesigned(page: Page, definition = aDesigned()) {
+async function openDesigned(page: Page, definition = aDesigned(), serve?: (page: Page) => Promise<void>) {
   await storeActiveCompany(page, merchant.id);
   await mockApi(page, handlers(definition));
+  await serve?.(page);
   await page.goto(`/formularios/modelos/${TEMPLATE_ID}/editar`);
   await waitForHydration(page);
   await expect(page.locator("[data-sheet]")).toBeVisible();
   await expect(page.getByText("A página 2 começa por aqui")).toBeVisible();
+}
+
+async function serveImages(page: Page) {
+  const images = [FRONT, anImage({ id: "0193a000-0000-7000-8000-000000000602", name: `Pátio de secagem ${"W".repeat(40)}` }), MARK];
+  await page.route(`${API_URL}/printable-forms/images**`, async (route) => {
+    const request = route.request();
+    const cors = { "access-control-allow-origin": request.headers().origin ?? "", "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type, x-company-id", "access-control-allow-methods": "GET, POST, DELETE" };
+    const reply = (status: number, body: unknown) => route.fulfill({ status, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (request.method() === "POST") return reply(201, { data: FRONT });
+    const purpose = new URL(request.url()).searchParams.get("purpose");
+    const data = images.filter((image) => image.purpose === purpose);
+    return reply(200, { data, meta: { total: data.length, page: 1, per_page: 100 } });
+  });
+  await page.route(`${API_URL}/printable-forms/images/*/thumbnail`, async (route) => {
+    const cors = { "access-control-allow-origin": route.request().headers().origin ?? "", "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type, x-company-id" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    await route.fulfill({ status: 200, headers: { ...cors, "content-type": "image/png" }, body: readFileSync(PICTURE) });
+  });
 }
 
 async function openSettings(page: Page) {
@@ -200,6 +227,62 @@ test.describe("The designed editor", () => {
       for (let step = 0; step < 2; step += 1) await box.getByRole("button", { name: "Mover para cima" }).click();
       await expect(box.getByRole("button", { name: "Mover para cima" })).toBeHidden();
       await expect(box.getByRole("button", { name: "Remover trecho" })).toBeVisible();
+    });
+  }
+
+  const picture = (align: "left" | "center" | "right", width_mm: number): DocumentDefinition["body"][number] => ({ type: "image", image_id: FRONT.id, width_mm, align });
+
+  test("shows images and the logo inside the page without axe violations", { tag: "@visual" }, async ({ page }) => {
+    const [title, parties, ...rest] = aDesigned().body;
+    await openDesigned(
+      page,
+      aDesigned({
+        header: { logo: { source: "template", logo_id: MARK.id }, title: "CONTRATO DE COMPRA E VENDA DE GRÃOS", subtitle: "Safra 2026/27" },
+        body: [title, picture("left", 40), parties, picture("right", 80), rest[0], picture("center", 160), ...rest],
+      }),
+      serveImages,
+    );
+    const text = page.getByRole("textbox", { name: "Texto do documento" });
+    const images = text.getByRole("img", { name: "Fachada" });
+    await expect(images).toHaveCount(3);
+    await expect(page.locator('[data-page-part="header"] img')).toBeVisible();
+    const boxes = await images.evaluateAll((all) =>
+      all.map((image) => {
+        const [own, body] = [image.getBoundingClientRect(), (image.closest(".ProseMirror") as Element).getBoundingClientRect()];
+        return { share: own.width / body.width, left: own.left - body.left, right: body.right - own.right };
+      }),
+    );
+    expect(boxes[0].share).toBeCloseTo(0.25, 1);
+    expect(boxes[0].left).toBeLessThan(2);
+    expect(boxes[1].share).toBeCloseTo(0.5, 1);
+    expect(boxes.every(({ left, right }) => left >= -1 && right >= -1)).toBe(true);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`sends an image, and chooses one already sent, in ${colorScheme}`, { tag: "@visual" }, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await openDesigned(page, aDesigned(), serveImages);
+      await page.getByRole("button", { name: "Inserir", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Inserir imagem" }).click();
+      const dialog = page.getByRole("dialog", { name: "Inserir imagem" });
+      await dialog.getByLabel("Escolher arquivo").setInputFiles(PICTURE);
+      await expect(dialog.getByRole("textbox", { name: "Nome da imagem" })).toHaveValue("logo");
+      expect(await wcagViolations(page)).toEqual([]);
+      await dialog.getByRole("button", { name: "Enviar e inserir" }).click();
+      const image = page.getByRole("textbox", { name: "Texto do documento" }).getByRole("img", { name: "Fachada" });
+      await expect(image).toBeVisible();
+      await openSettings(page);
+      const card = page.getByRole("region", { name: "Imagem" });
+      await card.getByRole("button", { name: "Pequena" }).click();
+      await expect(card.getByRole("textbox", { name: "Largura (mm)" })).toHaveValue("40");
+      expect(await wcagViolations(page)).toEqual([]);
+      await card.getByRole("button", { name: "Trocar imagem" }).click();
+      const library = page.getByRole("dialog", { name: "Trocar imagem" });
+      await expect(library.getByRole("radio")).toHaveCount(2);
+      expect(await wcagViolations(page)).toEqual([]);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
 

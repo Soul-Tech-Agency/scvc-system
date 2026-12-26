@@ -67,9 +67,13 @@ describe("no link, image or HTML node survives the schema", () => {
     expect(JSON.stringify(doc.toJSON())).not.toMatch(/img|src|data:|<|>/);
   });
 
-  it("has no link or image mark or node in the schema at all", () => {
+  it("has no link mark or node in the schema, and builds an image only from the definition", () => {
     expect(Object.keys(documentSchema.marks).sort()).toEqual(["bold", "italic", "underline"]);
-    expect(Object.keys(documentSchema.nodes).filter((name) => /link|image|html|embed/i.test(name))).toEqual([]);
+    expect(Object.keys(documentSchema.nodes).filter((name) => /link|image|html|embed/i.test(name))).toEqual(["image"]);
+    expect(documentSchema.nodes.image.spec.parseDOM).toBeUndefined();
+    const { html, dropped } = cleanPastedHtml('<p>a</p><div data-document-image="left">x</div>');
+    expect(html).toBe("<p>a</p>");
+    expect(dropped).toBe(true);
   });
 
   it("does not turn pasted HTML-looking text into markup", () => {

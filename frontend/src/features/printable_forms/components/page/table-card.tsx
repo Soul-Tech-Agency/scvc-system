@@ -27,7 +27,38 @@ export const TABLE_TEXTS = {
   widthHelp: "A largura é a parte de cada coluna. 1 e 2 dão um terço e dois terços.",
 };
 
-export type TableAction = { key: string; label: string; reason: string | null; disabled?: boolean; destructive?: boolean; onSelect: () => void };
+export type CardAction = { key: string; label: string; reason: string | null; disabled?: boolean; destructive?: boolean; wide?: boolean; onSelect: () => void };
+
+export function CardActions({ actions, disabled }: { actions: readonly CardAction[]; disabled: boolean }) {
+  const id = useId();
+  const reasons = [...new Set(actions.flatMap((action) => action.reason ?? []))];
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        {actions.map((action) => (
+          <Button
+            key={action.key}
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn("h-auto min-h-8 whitespace-normal aria-disabled:opacity-50 max-md:min-h-11", (action.destructive || action.wide) && "col-span-2", action.destructive && "text-destructive")}
+            disabled={disabled}
+            aria-disabled={action.disabled || action.reason !== null || undefined}
+            aria-describedby={action.reason ? `${id}-reasons` : undefined}
+            onClick={() => !action.disabled && action.reason === null && action.onSelect()}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+      <div id={`${id}-reasons`} className="flex flex-col gap-1 text-sm text-muted-foreground empty:hidden">
+        {reasons.map((reason) => (
+          <p key={reason}>{reason}</p>
+        ))}
+      </div>
+    </>
+  );
+}
 
 function ColumnFields({
   number,
@@ -101,14 +132,13 @@ export function TableCard({
   onColumn,
 }: {
   table: TableAt;
-  actions: readonly TableAction[];
+  actions: readonly CardAction[];
   disabled: boolean;
   onTable: (change: { look?: TableLook; header_row?: boolean }) => void;
   onColumn: (column: number, change: Partial<TableColumn>, typing?: boolean) => void;
 }) {
   const id = useId();
   const total = table.columns.reduce((sum, column) => sum + column.width, 0);
-  const reasons = [...new Set(actions.flatMap((action) => action.reason ?? []))];
   return (
     <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-4 rounded-md border p-3">
       <h3 id={`${id}-heading`} className="font-semibold">
@@ -119,28 +149,7 @@ export function TableCard({
         <Switch id={`${id}-header`} checked={table.headerRow} disabled={disabled} onCheckedChange={(header_row) => onTable({ header_row })} data-card-first="" />
         <FieldLabel htmlFor={`${id}-header`}>{TABLE_TEXTS.headerRow}</FieldLabel>
       </Field>
-      <div className="grid grid-cols-2 gap-2">
-        {actions.map((action) => (
-          <Button
-            key={action.key}
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn("h-auto min-h-8 whitespace-normal aria-disabled:opacity-50 max-md:min-h-11", action.destructive && "col-span-2 text-destructive")}
-            disabled={disabled}
-            aria-disabled={action.disabled || action.reason !== null || undefined}
-            aria-describedby={action.reason ? `${id}-reasons` : undefined}
-            onClick={() => !action.disabled && action.reason === null && action.onSelect()}
-          >
-            {action.label}
-          </Button>
-        ))}
-      </div>
-      <div id={`${id}-reasons`} className="flex flex-col gap-1 text-sm text-muted-foreground empty:hidden">
-        {reasons.map((reason) => (
-          <p key={reason}>{reason}</p>
-        ))}
-      </div>
+      <CardActions actions={actions} disabled={disabled} />
       {table.columns.map((column, index) => (
         <ColumnFields
           key={`${table.pos}-${table.columns.length}-${index}`}

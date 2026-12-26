@@ -40,7 +40,7 @@ describe("the design of a document", () => {
     expect(limited("uma\r\nlinha", 60)).toBe("uma linha");
     expect(limited("com\ttab\u200b e\u00ad marca\ufeff", 60)).toBe("com tab e marca");
     expect(limited("é".repeat(61), 60)).toHaveLength(60);
-    expect(newHeader("N".repeat(80)).title).toHaveLength(60);
+    expect(newHeader("N".repeat(80), false).title).toHaveLength(60);
   });
 
   it("serves the same font files the engine prints with", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, FileText, Info, Pencil, Plus, SlidersHorizontal, Table2, TriangleAlert, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Node as PmNode } from "prosemirror-model";
@@ -35,12 +35,15 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { companyLogoQueryOptions } from "@/features/party/api/company-logo";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
+import type { ImagePurpose, TemplateImage } from "../../api/images";
 import { fetchDocumentPreview } from "../../api/issued";
 import { formsKeys } from "../../api/keys";
 import { convertDefinition, fetchTemplate, usePublishTemplate } from "../../api/templates";
@@ -68,7 +71,8 @@ import {
   type ToolbarState,
 } from "../../lib/editor/commands";
 import { bodyToDoc, chipsOf, countDoc, docToBody, isDocEmpty, pathToRange, plainChipCount } from "../../lib/editor/convert";
-import { PRESETS, designFields, designFrom, designOf, isAdjusted, newFooter, newHeader, type Design } from "../../lib/design";
+import { MAX_IMAGES, PRESETS, designFields, designFrom, designOf, isAdjusted, newFooter, newHeader, type Design } from "../../lib/design";
+import { imageAt, imageIds, insertImage, moveSelectedBlock, removeSelectedBlock, setImage } from "../../lib/editor/fixed-blocks";
 import { pageMarks, type PageLook } from "../../lib/editor/page-look";
 import { SUMMARY_SOURCES, summaryTable } from "../../lib/editor/summary-table";
 import {
@@ -93,7 +97,7 @@ import { TEMPLATES_PATH } from "../../lib/paths";
 import { TEXTS, thousands } from "../../lib/texts";
 import { CopyTemplateDialog, DeleteTemplateDialog, DiscardDraftDialog, RenameTemplateDialog } from "../template-dialogs";
 import { EditorToolbar, TOOLBAR_TEXTS, type ToolbarActions } from "../editor/editor-toolbar";
-import { ProseEditor, type EditorSnapshot, type ProseEditorHandle } from "../editor/prose-editor";
+import { IMAGE_TEXTS, ProseEditor, type EditorSnapshot, type ProseEditorHandle } from "../editor/prose-editor";
 import { VariablePicker } from "../editor/variable-picker";
 import { DataSourcePanel } from "../panel/data-source-panel";
 import { FreeFieldDialog, type FreeFieldDialogMode } from "../panel/free-field-dialog";
@@ -101,10 +105,13 @@ import { FREE_FIELDS_TEXTS, FreeFieldsPanel } from "../panel/free-fields-panel";
 import { SignaturesPanel } from "../panel/signatures-panel";
 import { FooterCard } from "../page/footer-card";
 import { HeaderCard } from "../page/header-card";
+import { ImageCard } from "../page/image-card";
+import { ImageLibraryDialog, type LibraryTab } from "../page/image-library-dialog";
 import { PageSurface, type SurfacePart, type SurfaceZoom } from "../page/page-surface";
 import { InsertTableDialog } from "../page/insert-table-dialog";
 import { StylePanel } from "../page/style-panel";
-import { TableCard, type TableAction } from "../page/table-card";
+import { TableCard, type CardAction } from "../page/table-card";
+import { useEditorImages } from "../page/use-editor-images";
 import { PAGES_PREVIEW_TEXTS, PagesPreview, pagesText } from "@/components/shared/pages-preview";
 import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { newFreeFieldId } from "../../schemas/free-field";
@@ -190,6 +197,11 @@ export const EDITOR_TEXTS = {
   detached: "Suas mudanças não estão sendo salvas. Copie o que precisar e recarregue.",
   forbidden: "Você não pode mais mudar modelos. Suas mudanças não foram salvas. Peça a um dono da companhia.",
   refreshed: "Rascunho atualizado.",
+  insertImage: "Inserir imagem",
+  imagesLimit: `O documento pode ter no máximo ${MAX_IMAGES} imagens.`,
+  imageRemoved: "Imagem removida do documento.",
+  imageProblem: (name: string) => `Imagem ${name}`,
+  goToImage: "Ir à imagem",
   insertTable: "Inserir tabela",
   insertSummary: "Inserir quadro resumo",
   summaryInserted: "Quadro resumo inserido.",
@@ -273,6 +285,8 @@ export function DocumentWorkbench({
   onReload: () => void;
 }) {
   const router = useRouter();
+  const company = useActiveCompany()?.company;
+  const canChangeCompany = useCan("company:update");
   const queryClient = useQueryClient();
   const id = useId();
   const editorId = `${id}-editor`;
@@ -321,6 +335,8 @@ export function DocumentWorkbench({
   const [converting, setConverting] = useState<{ change: DesignChange; then?: Command } | null>(null);
   const [convertingDraft, setConvertingDraft] = useState(false);
   const [tableDialog, setTableDialog] = useState(false);
+  const [imageDialog, setImageDialog] = useState<{ purpose: ImagePurpose; tab: LibraryTab; current: string | null; used: string[] } | null>(null);
+  const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [, setCardRequests] = useState(0);
   const [look, setLook] = useState<PageLook | null>(null);
   const [seen, setSeen] = useState<{ status: string; data: unknown; signed: boolean } | null>(null);
@@ -484,6 +500,25 @@ export function DocumentWorkbench({
   const tooLong = preview.data?.too_long ?? false;
 
   const design = designOf(doc.current);
+  const imageErrors: Record<string, string> = {};
+  for (const detail of fieldErrors) {
+    if (!/^body\.\d+\.(image_id|width_mm)$/.test(detail.path)) continue;
+    const range = pathToRange(doc.current, detail.path);
+    const imageId = range && (doc.current.nodeAt(range.from)?.attrs.image_id as string | undefined);
+    if (imageId) imageErrors[imageId] = detail.message;
+  }
+  const usedImages = imageIds(doc.current);
+  const logo = design?.header?.logo ?? null;
+  const images = useEditorImages(usedImages, imageErrors);
+  const logoId = logo?.source === "template" ? logo.logo_id : null;
+  const templateLogo = useEditorImages(logoId ? [logoId] : [], {}, "logo");
+  const companyLogo = company?.logo ?? null;
+  const companyLogoFile = useQuery({
+    ...companyLogoQueryOptions(company?.id ?? "", companyLogo?.updated_at ?? ""),
+    enabled: company !== undefined && companyLogo !== null && logo?.source === "company",
+  });
+  const logoBlob = logo?.source === "company" ? (companyLogo ? companyLogoFile.data : undefined) : logoId ? (templateLogo[logoId]?.blob ?? undefined) : undefined;
+  const image = designed && snapshot ? imageAt(snapshot.state) : null;
   const table = designed && snapshot ? tableAt(snapshot.state) : null;
   const tableLook = PRESET_TABLE_LOOKS[design?.style.preset ?? "classico"];
   const signed = signatures !== null;
@@ -493,7 +528,7 @@ export function DocumentWorkbench({
     else if (preview.status === "error" || look?.signed !== signed) setLook({ signed, marks: [] });
   }
   const designErrors: Record<string, string> = {};
-  for (const detail of fieldErrors) if (/^(header|footer|style)\b/.test(detail.path)) designErrors[detail.path] = detail.message;
+  for (const detail of [...(preview.data?.details ?? []).filter(({ path }) => path === "header.logo"), ...fieldErrors]) if (/^(header|footer|style)\b/.test(detail.path)) designErrors[detail.path] = detail.message;
 
   const announce = (text: string) => {
     setAnnouncement("");
@@ -592,12 +627,48 @@ export function DocumentWorkbench({
     editor.current?.run(insert, { focus: false });
   };
 
+  const openLibrary = (purpose: ImagePurpose, tab: LibraryTab, current: string | null) => {
+    setImageDialog({ purpose, tab, current, used: purpose === "image" ? usedImages : logoId ? [logoId] : [] });
+    setImageDialogOpen(true);
+  };
+
+  const chooseImage = (chosen: TemplateImage) => {
+    setImageDialogOpen(false);
+    if (imageDialog?.purpose === "logo") {
+      changeDesign((value) => (value.header ? { ...value, header: { ...value.header, logo: { source: "template", logo_id: chosen.id } } } : value));
+    } else if (imageDialog?.current) editor.current?.run(setImage({ image_id: chosen.id }), { focus: false });
+    else insertBlock(insertImage(chosen.id));
+  };
+
+  const onImage = (action: "replace" | "remove") => {
+    const selectedImage = editor.current?.selectedImage();
+    if (!selectedImage) return;
+    if (action === "replace") {
+      toText.current = true;
+      openLibrary("image", "send", selectedImage.image_id);
+    } else {
+      run(removeSelectedBlock);
+      offerUndo(EDITOR_TEXTS.imageRemoved);
+    }
+  };
+
+  const imageActions = (): CardAction[] => {
+    if (!image) return [];
+    const move = (step: -1 | 1) => () => editor.current?.run(moveSelectedBlock(step), { focus: false });
+    return [
+      { key: "replace", label: IMAGE_TEXTS.replace, reason: null, wide: true, onSelect: () => openLibrary("image", "library", image.image_id) },
+      { key: "up", label: EDITOR_TEXTS.moveUp, reason: null, disabled: image.index === 0, onSelect: move(-1) },
+      { key: "down", label: EDITOR_TEXTS.moveDown, reason: null, disabled: image.index === doc.current.childCount - 1, onSelect: move(1) },
+      { key: "remove", label: IMAGE_TEXTS.remove, reason: null, destructive: true, onSelect: () => onImage("remove") },
+    ];
+  };
+
   const insertSummary = () => {
     insertBlock(insertTable(summaryTable(dataSource, tableLook), true));
     if (design) notify.success(EDITOR_TEXTS.summaryInserted);
   };
 
-  const tableActions = (place: "card" | "menu"): TableAction[] => {
+  const tableActions = (place: "card" | "menu"): CardAction[] => {
     if (!table || !tableLimits) return [];
     const add = addProblems(doc.current, table, tableLimits);
     const index = doc.current.resolve(table.pos).index(0);
@@ -630,7 +701,7 @@ export function DocumentWorkbench({
     setSelected(part);
     announce(part === "header" ? EDITOR_TEXTS.headerSelected : EDITOR_TEXTS.footerSelected);
     const current = designOf(doc.current);
-    if (part === "header" && !current?.header) changeDesign((value) => ({ ...value, header: value.header ?? newHeader(name) }));
+    if (part === "header" && !current?.header) changeDesign((value) => ({ ...value, header: value.header ?? newHeader(name, companyLogo !== null) }));
     if (part === "footer" && !current?.footer) changeDesign((value) => ({ ...value, footer: value.footer ?? newFooter() }));
   };
 
@@ -639,7 +710,7 @@ export function DocumentWorkbench({
     window.setTimeout(() => {
       const target = path ? document.querySelector<HTMLElement>(`[data-path="${path}"]`) : null;
       const card = target ?? document.querySelector<HTMLElement>("[data-card-first]");
-      (card?.matches("[role=radiogroup], [role=group]") ? card.querySelector<HTMLElement>("button") : card)?.focus();
+      (card?.matches("fieldset, [role=radiogroup], [role=group]") ? card.querySelector<HTMLElement>("[role=radio][aria-checked=true], button") : card)?.focus();
     }, 0);
   };
 
@@ -651,11 +722,11 @@ export function DocumentWorkbench({
     if (design?.[part]) selectPart(part);
   };
 
-  const focusColumn = (range: { from: number; to: number }, column: string) => {
+  const focusField = (range: { from: number; to: number }, path: string) => {
     showPrint(false, false);
     window.setTimeout(() => {
       editor.current?.select(range.from, range.to);
-      cardFocus.current = `table.columns.${column}.width`;
+      cardFocus.current = path;
       setSelected(null);
       setCardRequests((value) => value + 1);
       if (!desktop) setSettingsOpen(true);
@@ -710,7 +781,12 @@ export function DocumentWorkbench({
         }
       }
       const column = detail.message.startsWith(EDITOR_TEXTS.narrowColumn) ? /^body\.\d+\.rows\.\d+\.(\d+)/.exec(detail.path)?.[1] : undefined;
-      return { key, text, onSelect: () => (range && column ? focusColumn(range, column) : focusBodyRange(range)) };
+      const imageId = range && (doc.current.nodeAt(range.from)?.attrs.image_id as string | undefined);
+      if (range && imageId) {
+        const imageName = images[imageId]?.name;
+        return { key, text: `${imageName ? EDITOR_TEXTS.imageProblem(imageName) : IMAGE_TEXTS.heading}: ${detail.message}`, onSelect: () => focusField(range, "image.width_mm") };
+      }
+      return { key, text, onSelect: () => (range && column ? focusField(range, `table.columns.${column}.width`) : focusBodyRange(range)) };
     }
     const signature = /^signatures\.lines\.(\d+)/.exec(detail.path);
     if (signature) {
@@ -734,7 +810,7 @@ export function DocumentWorkbench({
           showPrint(false, false);
           if (part === "style") setDesignTab("style");
           else setSelected(part as SurfacePart);
-          focusCard(detail.path);
+          focusCard(detail.path.replace(".logo_id", ""));
         },
       };
     }
@@ -826,6 +902,7 @@ export function DocumentWorkbench({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
+        {menuItem("image", EDITOR_TEXTS.insertImage, usedImages.length >= MAX_IMAGES ? EDITOR_TEXTS.imagesLimit : null, () => openLibrary("image", "send", null))}
         {tableLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
         {tableLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
         {menuItem("page-break", TOOLBAR_TEXTS.pageBreak, null, actions.pageBreak)}
@@ -918,6 +995,8 @@ export function DocumentWorkbench({
               }
               onCard={() => focusCard()}
               onUnknownBlock={(event) => (event === "removed" ? offerUndo(EDITOR_TEXTS.unknownRemoved) : setPasteNotice(EDITOR_TEXTS.unknownKept))}
+              images={images}
+              onImage={onImage}
               tables={design && tableLimits ? { limits: tableLimits, look: tableLook } : null}
               onToolbar={() => toolbar.current?.querySelector<HTMLElement>("button, [role=combobox]")?.focus()}
               onAnnounce={announce}
@@ -1050,8 +1129,13 @@ export function DocumentWorkbench({
         header={design?.header ?? null}
         errors={designErrors}
         disabled={readOnly || convertingDraft}
-        onShow={(show) => changeDesign((value) => ({ ...value, header: show ? newHeader(name) : null }))}
-        onChange={(header) => changeDesign((value) => ({ ...value, header }), { typing: true })}
+        onShow={(show) => changeDesign((value) => ({ ...value, header: show ? newHeader(name, companyLogo !== null) : null }))}
+        logo={{
+          company: { exists: companyLogo !== null, blob: companyLogoFile.data, canChange: canChangeCompany },
+          template: { name: logoId ? (templateLogo[logoId]?.name ?? null) : null, blob: logoBlob },
+          onPick: (tab) => openLibrary("logo", tab, logoId),
+        }}
+        onChange={(header, typing) => changeDesign((value) => ({ ...value, header }), { typing })}
       />
     ) : selected === "footer" ? (
       <FooterCard
@@ -1059,6 +1143,15 @@ export function DocumentWorkbench({
         errors={designErrors}
         disabled={readOnly || convertingDraft}
         onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), { typing })}
+      />
+    ) : image ? (
+      <ImageCard
+        image={image}
+        name={images[image.image_id]?.name ?? null}
+        message={images[image.image_id]?.missing ? IMAGE_TEXTS.missing : (images[image.image_id]?.message ?? null)}
+        actions={imageActions()}
+        disabled={readOnly}
+        onChange={(change, typing) => editor.current?.run(setImage(change), { focus: false, group: typing ? `image-${typingSession.current}` : undefined })}
       />
     ) : table ? (
       <TableCard
@@ -1079,7 +1172,7 @@ export function DocumentWorkbench({
         typingSession.current += 1;
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !(selected || table) || !desktop || event.defaultPrevented) return;
+        if (event.key !== "Escape" || !(selected || table || image) || !desktop || event.defaultPrevented) return;
         event.preventDefault();
         if (selected) focusPart(selected);
         else editor.current?.focus();
@@ -1110,6 +1203,21 @@ export function DocumentWorkbench({
   );
 
   const previewWarnings = [...new Set(preview.data?.warnings?.map(({ message }) => message))];
+
+  const imageProblem = previewDetails.find(({ path }) => /^body\.\d+\.image_id$/.test(path));
+  const imageProblemRange = imageProblem ? pathToRange(doc.current, imageProblem.path) : null;
+  const imageProblems =
+    imageProblem && imageProblemRange ? (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-2">
+          {imageProblem.message}
+          <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => focusBodyRange(imageProblemRange)}>
+            {EDITOR_TEXTS.goToImage}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    ) : null;
 
   const pagePane = (
     <section
@@ -1177,6 +1285,7 @@ export function DocumentWorkbench({
       {printing ? (
         <>
           <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.printLine}</p>
+          {imageProblems}
           {previewPane}
         </>
       ) : null}
@@ -1187,8 +1296,10 @@ export function DocumentWorkbench({
             {preview.notice.text}
           </p>
         ) : null}
+        {imageProblems}
         <PageSurface
           design={design}
+          logo={logoBlob}
           zoom={zoom}
           chips={chips}
           signatures={signatures}
@@ -1503,6 +1614,15 @@ export function DocumentWorkbench({
             setTableDialog(false);
             insertBlock(insertTable(emptyTable(columns, rows, headerRow, tableLook)));
           }}
+          onCloseAutoFocus={focusTextOnClose}
+        />
+      ) : null}
+      {imageDialog ? (
+        <ImageLibraryDialog
+          {...imageDialog}
+          open={imageDialogOpen}
+          onOpenChange={setImageDialogOpen}
+          onChoose={chooseImage}
           onCloseAutoFocus={focusTextOnClose}
         />
       ) : null}

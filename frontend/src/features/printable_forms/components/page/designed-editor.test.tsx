@@ -405,7 +405,7 @@ describe("the designed editor", () => {
   it("shows a block it doesn't know as a fixed box, moves it and takes it out only by its button", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");
-    const image = { type: "image", image_id: "i1", width_mm: 60, align: "center" } as unknown as DocumentDefinition["body"][number];
+    const image = { type: "chart", source: "x" } as unknown as DocumentDefinition["body"][number];
     const { editor, saves } = await openEditor(designed({ body: [...aDefinition().body, image] }));
     const box = within(editor).getByRole("group", { name: "Este trecho ainda não pode ser editado aqui." });
     await user.click(within(box).getByRole("button", { name: "Mover para cima" }));

@@ -38,7 +38,9 @@ export type TableBlock = {
   columns: TableColumn[];
   rows: { content: Inline[] }[][];
 };
-export type BodyBlock = HeadingBlock | ParagraphBlock | ListBlock | PageBreakBlock | TableBlock;
+export type ImageAlign = Exclude<Align, "justify">;
+export type ImageBlock = { type: "image"; image_id: string; width_mm: number; align: ImageAlign };
+export type BodyBlock = HeadingBlock | ParagraphBlock | ListBlock | PageBreakBlock | TableBlock | ImageBlock;
 
 export type FreeField = {
   id: string;
@@ -58,7 +60,7 @@ export type Spacing = "compact" | "normal" | "wide";
 export type FooterCompanyItem = "name" | "document" | "state_registration" | "address";
 
 export type DocumentStyle = { preset: StylePreset; accent: string; font: DocumentFont; section: SectionLook; spacing: Spacing };
-export type HeaderLogo = { source: "company" } | { source: "template"; logo_id: string } | { source: "none" };
+export type HeaderLogo = { source: "company" } | { source: "template"; logo_id: string | null } | { source: "none" };
 export type DocumentHeader = { logo: HeaderLogo; title: string; subtitle: string | null };
 export type DocumentFooter = { company: FooterCompanyItem[]; text: string | null };
 

@@ -1,3 +1,4 @@
+import type { TemplateImage } from "../api/images";
 import type {
   DocumentCatalog,
   DocumentDefinition,
@@ -160,6 +161,20 @@ export function aPublishedTemplate(overrides: Partial<Template> = {}): Template 
     ...aSummary(),
     published: { number: 1, definition: aDefinition(), layout_revision: 1 },
     draft: null,
+    ...overrides,
+  };
+}
+
+export function anImage(overrides: Partial<TemplateImage> = {}): TemplateImage {
+  return {
+    id: "0193a000-0000-7000-8000-000000000601",
+    name: "Fachada",
+    purpose: "image",
+    media_type: "image/jpeg",
+    width_px: 1600,
+    height_px: 900,
+    size_bytes: 312_000,
+    uploaded_at: "2026-12-20T15:00:00Z",
     ...overrides,
   };
 }

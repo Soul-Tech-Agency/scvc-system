@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { DocumentHeader } from "../../api/types";
 import { HEADER_SUBTITLE_MAX, HEADER_TITLE_MAX, limited } from "../../lib/design";
 import { scalarLength } from "../../lib/editor/convert";
+import { LogoField, type LogoInfo } from "./logo-field";
 
 export const HEADER_TEXTS = {
   heading: "Cabeçalho",
@@ -17,7 +18,7 @@ export const HEADER_TEXTS = {
   title: "Título",
   titleRequired: "Escreva o título do cabeçalho.",
   subtitle: "Subtítulo (opcional)",
-  help: "O título quebra em mais linhas se for grande.",
+  help: "O título quebra em mais linhas se for grande. Ele nunca cobre o logotipo.",
 };
 
 export function counterFrom(text: string, max: number): string | null {
@@ -27,16 +28,18 @@ export function counterFrom(text: string, max: number): string | null {
 
 export function HeaderCard({
   header,
+  logo,
   errors,
   disabled,
   onShow,
   onChange,
 }: {
   header: DocumentHeader | null;
+  logo: LogoInfo;
   errors: Record<string, string>;
   disabled: boolean;
   onShow: (show: boolean) => void;
-  onChange: (header: DocumentHeader) => void;
+  onChange: (header: DocumentHeader, typing: boolean) => void;
 }) {
   const id = useId();
   const titleError = header && header.title.trim() === "" ? HEADER_TEXTS.titleRequired : errors["header.title"];
@@ -54,6 +57,13 @@ export function HeaderCard({
       </Field>
       {header ? (
         <>
+          <LogoField
+            logo={header.logo}
+            info={logo}
+            error={errors["header.logo"] ?? errors["header.logo.logo_id"]}
+            disabled={disabled}
+            onChange={(next) => onChange({ ...header, logo: next }, false)}
+          />
           <Field data-invalid={titleError ? "true" : undefined}>
             <FieldLabel htmlFor={`${id}-title`}>{HEADER_TEXTS.title}</FieldLabel>
             <Input
@@ -66,7 +76,7 @@ export function HeaderCard({
               disabled={disabled}
               aria-invalid={titleError ? "true" : undefined}
               aria-describedby={`${id}-title-help`}
-              onChange={(event) => onChange({ ...header, title: limited(event.target.value, HEADER_TITLE_MAX) })}
+              onChange={(event) => onChange({ ...header, title: limited(event.target.value, HEADER_TITLE_MAX) }, true)}
             />
             <div id={`${id}-title-help`} className="flex flex-col gap-1">
               {titleError ? <FieldError>{titleError}</FieldError> : null}
@@ -84,7 +94,7 @@ export function HeaderCard({
               disabled={disabled}
               aria-invalid={subtitleError ? "true" : undefined}
               aria-describedby={`${id}-subtitle-help`}
-              onChange={(event) => onChange({ ...header, subtitle: limited(event.target.value, HEADER_SUBTITLE_MAX) || null })}
+              onChange={(event) => onChange({ ...header, subtitle: limited(event.target.value, HEADER_SUBTITLE_MAX) || null }, true)}
             />
             <div id={`${id}-subtitle-help`}>
               {subtitleError ? <FieldError>{subtitleError}</FieldError> : null}

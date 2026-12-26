@@ -16,11 +16,11 @@ import type { TableLimits, TableLook } from "../../api/types";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
+import { dropsUnknownBlock, imageAt, moveSelectedBlock, removeSelectedBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { UNKNOWN_BLOCK_LABEL, documentSchema, lineSchema } from "../../lib/editor/schema";
 import { cellCount, columnsPlugin, pasteInTable, tableAt, tablesOf, tabCommand } from "../../lib/editor/tables";
-import { dropsUnknownBlock, moveUnknownBlock, removeUnknownBlock } from "../../lib/editor/unknown-block";
 
 export type Highlight = { from: number; to: number } | null;
 
@@ -31,6 +31,7 @@ export type ProseEditorHandle = {
   run: (command: Command, options?: { focus?: boolean; group?: string }) => boolean;
   insertChip: (type: "variable" | "free_field", value: string, triggerPos?: number | null) => void;
   select: (from: number, to: number) => void;
+  selectedImage: () => ImageAt | null;
   setDesign: (design: Design | null, options?: { group?: string; tableLook?: TableLook }) => void;
   setDoc: (doc: PmNode) => void;
   getDoc: () => PmNode | null;
@@ -39,6 +40,19 @@ export type ProseEditorHandle = {
 };
 
 export const UNKNOWN_BLOCK_TEXTS = { moveUp: "Mover para cima", moveDown: "Mover para baixo", remove: "Remover trecho" };
+
+export const IMAGE_TEXTS = {
+  heading: "Imagem",
+  missing: "Imagem não encontrada. Envie a imagem de novo.",
+  replace: "Trocar imagem",
+  remove: "Remover imagem do documento",
+  selected: "Imagem selecionada.",
+};
+
+export type EditorImage = { name: string | null; blob: Blob | null; missing: boolean; failed: boolean; message: string | null };
+export type EditorImages = Readonly<Record<string, EditorImage | undefined>>;
+
+const NO_IMAGES: EditorImages = {};
 
 export type PasteNotice = { dropped: boolean; over: boolean };
 
@@ -52,6 +66,8 @@ export type ProseEditorProps = {
   onPasteNotice?: (notice: PasteNotice) => void;
   onCard?: () => void;
   onUnknownBlock?: (event: "kept" | "removed") => void;
+  images?: EditorImages;
+  onImage?: (action: "replace" | "remove") => void;
   tables?: { limits: TableLimits; look: TableLook } | null;
   onToolbar?: () => void;
   onAnnounce?: (text: string) => void;
@@ -141,11 +157,35 @@ class ChipView implements NodeView {
   }
 }
 
-const UNKNOWN_BLOCK_ACTIONS: readonly { label: string; command: Command; className?: string }[] = [
-  { label: UNKNOWN_BLOCK_TEXTS.moveUp, command: moveUnknownBlock(-1), className: "group-first/unknown:hidden" },
-  { label: UNKNOWN_BLOCK_TEXTS.moveDown, command: moveUnknownBlock(1), className: "group-last/unknown:hidden" },
-  { label: UNKNOWN_BLOCK_TEXTS.remove, command: removeUnknownBlock, className: "text-destructive" },
-];
+type BoxAction = { label: string; className?: string; onClick: () => void };
+
+function noticeBox(text: string, actions: readonly BoxAction[], className?: string): HTMLElement {
+  const box = document.createElement("div");
+  box.className = cn("on-surface my-2 flex flex-col gap-2 rounded-lg border bg-card p-3 text-left font-sans text-sm text-card-foreground ring-ring", className);
+  const paragraph = document.createElement("p");
+  paragraph.textContent = text;
+  const buttons = document.createElement("div");
+  buttons.className = "flex flex-wrap gap-2 in-aria-readonly:hidden";
+  for (const action of actions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = cn(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-11", action.className);
+    button.textContent = action.label;
+    button.addEventListener("click", action.onClick);
+    buttons.append(button);
+  }
+  box.append(paragraph, buttons);
+  return box;
+}
+
+function selectBlock(view: EditorView, getPos: () => number | undefined): boolean {
+  const pos = getPos();
+  if (pos === undefined) return false;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  return true;
+}
+
+const fromButton = (event: Event) => event.target instanceof Element && event.target.closest("button") !== null;
 
 function unknownBlockView(view: EditorView, getPos: () => number | undefined, onRemoved: () => void): NodeView {
   const dom = document.createElement("div");
@@ -154,34 +194,117 @@ function unknownBlockView(view: EditorView, getPos: () => number | undefined, on
   dom.setAttribute("data-unknown-block", "");
   dom.setAttribute("role", "group");
   dom.setAttribute("aria-label", UNKNOWN_BLOCK_LABEL);
-  const box = document.createElement("div");
-  box.className = "on-surface my-2 flex flex-col gap-2 rounded-lg border bg-card p-3 text-left font-sans text-sm text-card-foreground ring-ring";
-  const text = document.createElement("p");
-  text.textContent = UNKNOWN_BLOCK_LABEL;
-  const buttons = document.createElement("div");
-  buttons.className = "flex flex-wrap gap-2 in-aria-readonly:hidden";
-  UNKNOWN_BLOCK_ACTIONS.forEach(({ label, command, className }, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = cn(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-11", className);
-    button.textContent = label;
-    button.addEventListener("click", () => {
-      const pos = getPos();
-      if (pos === undefined) return;
-      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
-      if (!command(view.state, view.dispatch)) return;
-      view.focus();
-      if (command === removeUnknownBlock) onRemoved();
-      else {
-        const moved = view.nodeDOM(view.state.selection.from);
-        if (moved instanceof HTMLElement) moved.querySelectorAll("button")[index]?.focus();
-      }
-    });
-    buttons.append(button);
-  });
-  box.append(text, buttons);
-  dom.append(box);
-  return { dom, stopEvent: (event) => event.target instanceof Element && event.target.closest("button") !== null, ignoreMutation: () => true };
+  const run = (command: Command) => {
+    if (!selectBlock(view, getPos) || !command(view.state, view.dispatch)) return false;
+    view.focus();
+    return true;
+  };
+  const move = (step: -1 | 1, index: number) => () => {
+    if (!run(moveSelectedBlock(step))) return;
+    const moved = view.nodeDOM(view.state.selection.from);
+    if (moved instanceof HTMLElement) moved.querySelectorAll("button")[index]?.focus();
+  };
+  dom.append(
+    noticeBox(UNKNOWN_BLOCK_LABEL, [
+      { label: UNKNOWN_BLOCK_TEXTS.moveUp, className: "group-first/unknown:hidden", onClick: move(-1, 0) },
+      { label: UNKNOWN_BLOCK_TEXTS.moveDown, className: "group-last/unknown:hidden", onClick: move(1, 1) },
+      { label: UNKNOWN_BLOCK_TEXTS.remove, className: "text-destructive", onClick: () => run(removeSelectedBlock) && onRemoved() },
+    ]),
+  );
+  return { dom, stopEvent: fromButton, ignoreMutation: () => true };
+}
+
+class ImageView implements NodeView {
+  dom: HTMLDivElement;
+  private url: string | null = null;
+  private blob: Blob | null = null;
+  private shown = "";
+
+  constructor(
+    private node: PmNode,
+    private readonly lookup: () => EditorImages,
+    private readonly registry: Set<ImageView>,
+    private readonly onAction: (action: "replace" | "remove") => void,
+  ) {
+    this.dom = document.createElement("div");
+    this.dom.contentEditable = "false";
+    this.dom.className = "[&.ProseMirror-selectednode>:first-child]:ring-2";
+    this.render();
+    registry.add(this);
+  }
+
+  render(): void {
+    const { image_id, width_mm, align } = this.node.attrs as { image_id: string; width_mm: number; align: string };
+    const image = this.lookup()[image_id];
+    const blob = image?.blob ?? null;
+    const look = JSON.stringify([width_mm, align, image?.name, image?.missing, image?.failed, image?.message]);
+    if (blob === this.blob && look === this.shown) return;
+    this.shown = look;
+    if (blob !== this.blob) {
+      if (this.url) URL.revokeObjectURL(this.url);
+      this.blob = blob;
+      this.url = blob ? URL.createObjectURL(blob) : null;
+    }
+    this.dom.setAttribute("data-document-image", align);
+    this.dom.style.setProperty("--image-width", String(width_mm));
+    if (image?.missing) {
+      this.dom.replaceChildren(
+        noticeBox(
+          IMAGE_TEXTS.missing,
+          [
+            { label: IMAGE_TEXTS.replace, onClick: () => this.onAction("replace") },
+            { label: IMAGE_TEXTS.remove, className: "text-destructive", onClick: () => this.onAction("remove") },
+          ],
+          "border-dashed",
+        ),
+      );
+      return;
+    }
+    const name = image?.name ?? IMAGE_TEXTS.heading;
+    let picture: HTMLElement;
+    if (this.url) {
+      const img = document.createElement("img");
+      img.src = this.url;
+      img.alt = name;
+      img.draggable = false;
+      picture = img;
+    } else {
+      picture = document.createElement("div");
+      picture.setAttribute("role", "img");
+      picture.setAttribute("aria-label", name);
+      picture.textContent = image?.failed ? name : "";
+      picture.className = cn("flex min-h-16 items-center justify-center border border-dashed border-current p-2 font-sans text-sm", !image?.failed && "animate-pulse");
+    }
+    picture.classList.add("ring-ring");
+    const parts = [picture];
+    if (image?.message) {
+      const message = document.createElement("p");
+      message.className = "mt-1 w-full font-sans text-sm text-destructive";
+      message.textContent = image.message;
+      parts.push(message);
+    }
+    this.dom.replaceChildren(...parts);
+  }
+
+  update(node: PmNode): boolean {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    this.render();
+    return true;
+  }
+
+  stopEvent(event: Event): boolean {
+    return fromButton(event);
+  }
+
+  ignoreMutation(): boolean {
+    return true;
+  }
+
+  destroy(): void {
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.registry.delete(this);
+  }
 }
 
 const decorationKey = new PluginKey<Highlight>("printable-forms-decorations");
@@ -329,7 +452,7 @@ function plainOfSlice(slice: Slice, chips: ChipCatalog): string {
         current = "";
       }
       node.forEach(walk);
-      if (node.type.name === "page_break" || node.type.name === "unknown_block") return;
+      if (["page_break", "unknown_block", "image"].includes(node.type.name)) return;
       lines.push(current);
       current = "";
     }
@@ -352,6 +475,8 @@ export function ProseEditor({
   onPasteNotice,
   onCard,
   onUnknownBlock,
+  images = NO_IMAGES,
+  onImage,
   tables = null,
   onToolbar,
   onAnnounce,
@@ -369,18 +494,23 @@ export function ProseEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const registry = useRef(new Set<ChipView>());
-  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
+  const imageViews = useRef(new Set<ImageView>());
+  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, images, onImage, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
   const pasted = useRef<PasteNotice>({ dropped: false, over: false });
   const initial = useRef(initialDoc);
 
   useEffect(() => {
-    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
+    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, images, onImage, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
     viewRef.current?.setProps({});
   });
 
   useEffect(() => {
     for (const view of registry.current) view.render();
   }, [chips]);
+
+  useEffect(() => {
+    for (const view of imageViews.current) view.render();
+  }, [images]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -400,7 +530,7 @@ export function ProseEditor({
             Tab: tabCommand(1),
             "Shift-Tab": tabCommand(-1),
             "Alt-Enter": (state) => {
-              if (!props.current.onCard || !isInTable(state)) return false;
+              if (!props.current.onCard || !(isInTable(state) || imageAt(state))) return false;
               props.current.onCard();
               return true;
             },
@@ -424,6 +554,10 @@ export function ProseEditor({
         variable: chipView,
         free_field: chipView,
         unknown_block: (_node, blockView, getPos) => unknownBlockView(blockView, getPos, () => props.current.onUnknownBlock?.("removed")),
+        image: (node, imageView, getPos) =>
+          new ImageView(node, () => props.current.images, imageViews.current, (action) => {
+            if (selectBlock(imageView, getPos)) props.current.onImage?.(action);
+          }),
       },
       editable: () => !props.current.readOnly,
       attributes: () => {
@@ -517,6 +651,8 @@ export function ProseEditor({
         if (cell && (cell.row !== left?.row || cell.column !== left.column || cell.pos !== left.pos)) {
           props.current.onAnnounce?.(`Linha ${cell.row + 1}, coluna ${cell.column + 1}`);
         }
+        const image = imageAt(next);
+        if (image && image.pos !== imageAt(before)?.pos) props.current.onAnnounce?.(IMAGE_TEXTS.selected);
         props.current.onSnapshot?.(snapshotOf(next));
       },
     });
@@ -582,6 +718,7 @@ export function ProseEditor({
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
     },
+    selectedImage: () => (viewRef.current ? imageAt(viewRef.current.state) : null),
     setDesign: (design, { group, tableLook } = {}) => {
       const view = viewRef.current;
       if (!view) return;

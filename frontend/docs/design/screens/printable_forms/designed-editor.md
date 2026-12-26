@@ -66,6 +66,7 @@ A block of the draft whose type, properties, inline content or marks this versio
 - Its buttons are "Mover para cima", "Mover para baixo" (each absent when there is nowhere to go) and "Remover trecho" (`text-destructive`), 44 px high on a phone. Toast after removing: "Trecho removido." with "Desfazer".
 - Nothing else takes it out: Backspace, typing over it, cutting or pasting over a selection that holds it changes nothing and shows "Há um trecho que não pode ser editado aqui, e ele ficou no lugar. Para tirar, use Remover trecho."
 - It isn't copied with the text around it.
+- Its moves go over a whole list, never into it.
 
 ## Header and footer (AC-78, AC-79)
 
@@ -76,11 +77,11 @@ Clicking the header or footer on the page, or its item in "Inserir", selects it 
 | Label | Type | Required | Default | Message | API field |
 |---|---|---|---|---|---|
 | Mostrar cabeçalho | `Switch` | no | on when added | | `header` (absent when off) |
-| Logotipo | `RadioGroup`: "Logotipo da companhia", "Logotipo do modelo", "Sem logotipo" | yes | company when V-7 is delivered and a logo exists, else "Sem logotipo" | "Escolha ou envie o logotipo do modelo." | `header.logo` |
+| Logotipo | `RadioGroup`: "Logotipo da companhia", "Logotipo do modelo", "Sem logotipo" | yes | company when it has a logo, else "Sem logotipo" | "Escolha ou envie o logotipo do modelo." | `header.logo` |
 | Título | `Input`, counter from 48 | yes | the template's name, cut at 60 | "Escreva o título do cabeçalho." | `header.title` |
 | Subtítulo (opcional) | `Textarea` of 2 rows, no line breaks, counter from 96 | no | empty | "O subtítulo pode ter no máximo 120 caracteres." | `header.subtitle` |
 
-"Logotipo do modelo" follows `builder-header-logo.md` (send, "Escolher entre os já enviados"), with the library of `designed-editor-blocks.md` and purpose `logo` (1 MB). "Logotipo da companhia" is not drawn until V-7 ships. Help: "O título quebra em mais linhas se for grande. Ele nunca cobre o logotipo."
+"Logotipo do modelo" follows `builder-header-logo.md` (send, "Escolher entre os já enviados"), with the library of `designed-editor-blocks.md` and purpose `logo` (1 MB). "Logotipo da companhia" without a logo shows "A companhia não tem logotipo." with the link "Abrir os dados da companhia" (`/companhia#logotipo`), or "Peça a um dono da companhia." for who can't change it. Help: "O título quebra em mais linhas se for grande. Ele nunca cobre o logotipo."
 
 **Card "Rodapé"**
 

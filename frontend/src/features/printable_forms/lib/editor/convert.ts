@@ -1,6 +1,6 @@
 import type { Mark as PmMark, Node as PmNode, Schema } from "prosemirror-model";
 
-import type { Align, BodyBlock, Inline, Mark, PlainInline, TableBlock, TableColumn, TableLook } from "../../api/types";
+import type { Align, BodyBlock, ImageBlock, Inline, Mark, PlainInline, TableBlock, TableColumn, TableLook } from "../../api/types";
 import type { Design } from "../design";
 import { documentSchema, lineSchema } from "./schema";
 
@@ -75,6 +75,7 @@ const BLOCK_KEYS: Record<BodyBlock["type"], readonly string[]> = {
   paragraph: ["type", "align", "content"],
   list: ["type", "style", "align", "items"],
   page_break: ["type"],
+  image: ["type", "image_id", "width_mm", "align"],
   table: ["type", "look", "header_row", "columns", "rows"],
 };
 
@@ -95,7 +96,7 @@ function isKnownInline(inline: Inline): boolean {
 
 function isKnownBlock(block: BodyBlock): boolean {
   if (!hasOnly(block, BLOCK_KEYS[block.type])) return false;
-  if (block.type === "page_break") return true;
+  if (block.type === "page_break" || block.type === "image") return true;
   if (block.type === "table" && !block.columns.every((column) => hasOnly(column, ["width", "align"]))) return false;
   const parts = block.type === "table" ? block.rows.flat() : block.type === "list" ? block.items : [{ content: block.content }];
   return parts.every((part) => hasOnly(part, ["content"]) && part.content.every(isKnownInline));
@@ -117,6 +118,7 @@ export function bodyToDoc(body: readonly BodyBlock[], design: Design | null = nu
         blocks.push(schema.nodes.list_item.create({ style: block.style, align: block.align }, inlineNodes(item.content)));
       }
     } else if (block.type === "table") blocks.push(tableNode(block));
+    else if (block.type === "image") blocks.push(schema.nodes.image.create({ image_id: block.image_id, width_mm: block.width_mm, align: block.align }));
     else blocks.push(schema.nodes.page_break.create());
   }
   if (blocks.length === 0) blocks.push(schema.nodes.paragraph.create());
@@ -162,6 +164,7 @@ function walkBody(doc: PmNode): { body: BodyBlock[]; index: BlockIndex[] } {
     if (name === "paragraph") body.push({ type: "paragraph", align: node.attrs.align as Align, content: contentOf(node) });
     else if (name === "heading") body.push({ type: "heading", level: node.attrs.level as 1 | 2, align: node.attrs.align as Align, content: contentOf(node) });
     else if (name === "unknown_block") body.push(node.attrs.block as BodyBlock);
+    else if (name === "image") body.push({ type: "image", ...(node.attrs as Omit<ImageBlock, "type">) });
     else body.push({ type: "page_break" });
   });
   return { body, index };
@@ -181,7 +184,7 @@ export type PathTarget = { from: number; to: number; kind: "block" | "text" | "c
 
 export function pathToRange(doc: PmNode, path: string, offset?: number): PathTarget | null {
   const { index } = walkBody(doc);
-  const match = /^(body\.\d+(?:\.items\.\d+|\.rows\.\d+\.\d+)?)(?:\.content\.(\d+))?$/.exec(path);
+  const match = /^(body\.\d+(?:\.items\.\d+|\.rows\.\d+\.\d+)?)(?:\.content\.(\d+)|\.image_id|\.width_mm)?$/.exec(path);
   if (!match) return null;
   const [, blockPath, contentIndex] = match;
   const listBlock = /^body\.\d+$/.test(blockPath) ? index.find((entry) => entry.path === `${blockPath}.items.0`) : undefined;

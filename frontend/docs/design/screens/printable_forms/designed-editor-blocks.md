@@ -101,14 +101,18 @@ Help: "Quem edita os modelos desta companhia poderá ver esta imagem. O Claude p
 | Largura (mm) | integer `Input`, with pills "Pequena" (40), "Média" (80), "Largura toda" (160) | 80 | "A largura da imagem deve ficar entre 10 e 160 mm." | `width_mm` |
 | Alinhamento | `ToggleGroup` "Esquerda", "Centro", "Direita" | Centro | | `align` |
 
-Buttons "Trocar imagem", "Mover para cima", "Mover para baixo", "Remover imagem do documento" (toast with "Desfazer"; the file stays in the library). Help: "A proporção não muda. Se não couber no resto da página, a imagem vai inteira para a próxima." Desktop may add a corner handle to resize; the number is always the complete way. The image's `alt` on screen is its name.
+Buttons "Trocar imagem", "Mover para cima", "Mover para baixo", "Remover imagem do documento" (toast with "Desfazer"; the file stays in the library). Help: "A proporção não muda. Se não couber no resto da página, a imagem vai inteira para a próxima." The number is the complete way to resize; there is no corner handle. The image's `alt` on screen is its name.
+
+**As built:** the picture on the page is the thumbnail (`blob:`), so it is less sharp than in print. "Trocar imagem" opens the same dialog, titled "Trocar imagem", with "Enviar e usar"; the width and the alignment stay. An image used in the open document can't be deleted from the library: the menu says why. Names are searched without accents. Cutting or copying text leaves its images out, as pasted images are. For the logo, the same dialog says "logotipo" ("Escolher logotipo", "Logotipos já enviados", "Usar este logotipo").
+
+**Refused by the server** (`body.<i>.image_id` in the preview or at publish): its message shows under the image, in the card and in an `Alert` above the page with "Ir à imagem"; in the list of publish problems it reads "Imagem {nome}: …" and leads to the card. The dashed box appears only when the image itself is gone (404 of the thumbnail). Until the engine draws images (V-6), it refuses every image this way.
 
 ## Limits
 
 | Case | Message |
 |---|---|
 | 11th image | "O documento pode ter no máximo 10 imagens." ("Inserir imagem" disabled with this text) |
-| Over 6 MB together | "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor." |
+| Over 6 MB together | "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor." (the server's, shown under the text) |
 | Company at 200 | "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa." ("Enviar imagem" disabled with this text once the API says so) |
 | Image gone (deleted meanwhile) | the block shows a dashed box "Imagem não encontrada. Envie a imagem de novo." with "Trocar imagem" and "Remover imagem do documento" |
 

@@ -2,23 +2,23 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, ImageOff, Info } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { chosenFileAnnouncement, fileProblem } from "@/components/shared/file-input";
+import { chosenFileAnnouncement } from "@/components/shared/file-input";
+import { ImageFileField, PaperBox, type ChosenImage } from "@/components/shared/image-file-field";
 import { useBlobUrl } from "@/components/shared/media-viewer";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { companyKeys } from "@/lib/account/keys";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatFileSize } from "@/lib/files";
 import { formatDate } from "@/lib/formatters";
-import { readImageSize, type ImageSize } from "@/lib/image-size";
+import type { ImageSize } from "@/lib/image-size";
 import { notify } from "@/lib/notify";
-import { cn } from "@/lib/utils";
 
 import {
   companyLogoQueryOptions,
@@ -60,19 +60,11 @@ export const LOGO_TEXTS = {
 } as const;
 
 export const LOGO_ANCHOR = "logotipo";
-const ACCEPT = "image/png,image/jpeg,.png,.jpg,.jpeg";
-const MAX_SIDE = 4096;
-const FILE_RULES = { accept: ACCEPT, maxBytes: 1024 * 1024, messages: LOGO_TEXTS };
+const MAX_BYTES = 1024 * 1024;
 const FULL_WIDTH_ON_PHONES = "max-sm:h-11 max-sm:w-full";
 
-type Chosen = { file: File; url: string; size: ImageSize };
-
 function LogoBox({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex h-24 w-full max-w-sm shrink-0 items-center justify-center overflow-hidden rounded-md border bg-paper p-2 text-paper-foreground sm:h-32">
-      {children}
-    </div>
-  );
+  return <PaperBox className="h-24 w-full max-w-sm sm:h-32">{children}</PaperBox>;
 }
 
 function BoxMessage({ children }: { children: ReactNode }) {
@@ -138,7 +130,7 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
   const saveButton = useRef<HTMLButtonElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const backToInput = useRef(false);
-  const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [chosen, setChosen] = useState<ChosenImage | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string } | null>(null);
@@ -170,27 +162,6 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
     clearMessages();
     backToInput.current = true;
     setChosen(null);
-  };
-
-  const choose = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    clearMessages();
-    const problem = fileProblem(file, FILE_RULES);
-    if (problem) {
-      setFieldError(problem);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    const size = await readImageSize(url).catch(() => null);
-    if (!size || Math.max(size.width, size.height) > MAX_SIDE) {
-      URL.revokeObjectURL(url);
-      setFieldError(size ? LOGO_TEXTS.tooManyPixels : LOGO_TEXTS.unreadable);
-      return;
-    }
-    setAnnouncement(chosenFileAnnouncement(file));
-    setChosen({ file, url, size });
   };
 
   const save = async () => {
@@ -276,27 +247,22 @@ function LogoControls({ companyId, logo }: { companyId: string; logo: CompanyLog
         <>
           <PresentLogo companyId={companyId} logo={logo} />
           <div className="flex flex-col gap-2 sm:flex-row">
-            <input
+            <ImageFileField
               ref={input}
               id={id}
-              type="file"
-              accept={ACCEPT}
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? `${id}-error ${id}-help` : `${id}-help`}
-              onChange={(event) => void choose(event)}
-              className="peer sr-only"
+              label={logo ? LOGO_TEXTS.replace : LOGO_TEXTS.send}
+              maxBytes={MAX_BYTES}
+              messages={LOGO_TEXTS}
+              invalid={fieldError !== null}
+              describedBy={fieldError ? `${id}-error ${id}-help` : `${id}-help`}
+              className={FULL_WIDTH_ON_PHONES}
+              onStart={clearMessages}
+              onChoose={(image) => {
+                setAnnouncement(chosenFileAnnouncement(image.file));
+                setChosen(image);
+              }}
+              onProblem={setFieldError}
             />
-            <label
-              htmlFor={id}
-              className={cn(
-                buttonVariants({ variant: "outline" }),
-                "cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
-                FULL_WIDTH_ON_PHONES,
-                fieldError && "border-destructive",
-              )}
-            >
-              {logo ? LOGO_TEXTS.replace : LOGO_TEXTS.send}
-            </label>
             {logo ? (
               <Button
                 ref={removeButton}

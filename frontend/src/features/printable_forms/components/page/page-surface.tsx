@@ -11,6 +11,7 @@ import type { DocumentFont, PlainInline, SignatureLine, Spacing } from "../../ap
 import type { ChipCatalog } from "../../lib/catalog";
 import { FOOTER_COMPANY_LABELS, PRESETS, type Design } from "../../lib/design";
 import "./page-surface.css";
+import { BlobImage } from "./blob-image";
 import { DOCUMENT_FONTS, useDocumentFont } from "./use-document-font";
 
 export const SURFACE_TEXTS = {
@@ -96,6 +97,7 @@ function Part({
 
 export function PageSurface({
   design,
+  logo,
   zoom,
   chips,
   signatures,
@@ -109,6 +111,7 @@ export function PageSurface({
   children,
 }: {
   design: Design | null;
+  logo: Blob | undefined;
   zoom: SurfaceZoom;
   chips: ChipCatalog;
   signatures: { lines: SignatureLine[] } | null;
@@ -164,8 +167,11 @@ export function PageSurface({
             label={`${SURFACE_TEXTS.header}: ${header.title.trim() || SURFACE_TEXTS.untitled}`}
             className="document-header document-header-filled"
           >
-            <span className={cn("document-title", "block")}>{header.title.trim() || SURFACE_TEXTS.untitled}</span>
-            {header.subtitle ? <span className={cn("document-subtitle", "block")}>{header.subtitle}</span> : null}
+            <BlobImage blob={logo} alt="" className="document-logo" />
+            <span className="block min-w-0 flex-1">
+              <span className={cn("document-title", "block")}>{header.title.trim() || SURFACE_TEXTS.untitled}</span>
+              {header.subtitle ? <span className={cn("document-subtitle", "block")}>{header.subtitle}</span> : null}
+            </span>
           </Part>
         ) : locked ? null : (
           <Part {...part} part="header" selected={selected === "header"} label={SURFACE_TEXTS.addHeader} className={cn("document-header", absent)}>

@@ -26,7 +26,7 @@ export function cleanText(text: string): string {
     .join("");
 }
 
-const DROPPED_TAGS = ["img", "picture", "svg", "video", "audio", "iframe", "object", "embed", "canvas", "style", "script", "meta", "link", "title", "head", "[data-unknown-block]"];
+const DROPPED_TAGS = ["img", "picture", "svg", "video", "audio", "iframe", "object", "embed", "canvas", "style", "script", "meta", "link", "title", "head", "[data-unknown-block]", "[data-document-image]"];
 const VISIBLE_STYLE = /(?:^|;)\s*(?:color|background|background-color|font-family|font-size|font|mso-highlight)\s*:/i;
 
 export type CleanedHtml = { html: string; dropped: boolean; over: boolean };

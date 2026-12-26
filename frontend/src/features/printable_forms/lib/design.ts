@@ -20,6 +20,9 @@ export const HEADER_TITLE_MAX = 60;
 export const HEADER_SUBTITLE_MAX = 120;
 export const FOOTER_TEXT_MAX = 120;
 
+export const MAX_IMAGES = 10;
+export const IMAGE_WIDTH = { min: 10, max: 160, default: 80 };
+
 const MIN_CONTRAST = 4.5;
 
 export const PRESETS: Record<StylePreset, DocumentStyle> = {
@@ -99,8 +102,8 @@ export function designFields(design: Design | null): Pick<DocumentDefinition, "f
   };
 }
 
-export function newHeader(templateName: string): DocumentHeader {
-  return { logo: { source: "none" }, title: limited(templateName, HEADER_TITLE_MAX).trim(), subtitle: null };
+export function newHeader(templateName: string, companyLogo: boolean): DocumentHeader {
+  return { logo: { source: companyLogo ? "company" : "none" }, title: limited(templateName, HEADER_TITLE_MAX).trim(), subtitle: null };
 }
 
 export function newFooter(): DocumentFooter {

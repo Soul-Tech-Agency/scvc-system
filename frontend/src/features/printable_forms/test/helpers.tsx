@@ -3,11 +3,13 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
+import type { Company } from "@/lib/account/queries";
 import { aCompany } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
+import type { TemplateImage } from "../api/images";
 import type { DocumentBuilderPreview, Template, TemplateSummary } from "../api/types";
 import { CATALOG, LIMITS, SVG_PAGE } from "./factories";
 
@@ -33,13 +35,14 @@ export function renderForms(
     membership,
     searchParams,
     kind = "grain_merchant",
-  }: { membership?: ActiveCompany["membership"]; searchParams?: string; kind?: "farm" | "grain_merchant" } = {},
+    logo = null,
+  }: { membership?: ActiveCompany["membership"]; searchParams?: string; kind?: "farm" | "grain_merchant"; logo?: Company["logo"] } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter hasMemory searchParams={searchParams}>
       {ui}
     </NuqsTestingAdapter>,
-    { company: aCompany({ kind }), ...(membership ? { membership } : {}) },
+    { company: aCompany({ kind, logo }), ...(membership ? { membership } : {}) },
   );
 }
 
@@ -92,6 +95,31 @@ export function serveDraftSave(answer: (body: unknown) => Response | Template): 
     }),
   );
   return recorded;
+}
+
+export function serveImages(initial: TemplateImage[], { missing = [], inUse = [] }: { missing?: string[]; inUse?: string[] } = {}) {
+  const state = { images: initial, thumbnails: 0 };
+  server.use(
+    http.get(url("/printable-forms/images"), ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const found = state.images.filter((image) => image.purpose === query.get("purpose"));
+      const [page, size] = [Number(query.get("page")), Number(query.get("per_page"))];
+      return HttpResponse.json({ data: found.slice((page - 1) * size, page * size), meta: { total: found.length, page, per_page: size } });
+    }),
+    http.get(url("/printable-forms/images/:id/thumbnail"), ({ params }) => {
+      state.thumbnails += 1;
+      if (missing.includes(params.id as string)) return HttpResponse.json(errorJson("not_found", "Não encontrado."), { status: 404 });
+      return new HttpResponse("image", { headers: { "Content-Type": "image/jpeg" } });
+    }),
+    http.delete(url("/printable-forms/images/:id"), ({ params }) => {
+      if (inUse.includes(params.id as string)) {
+        return HttpResponse.json(errorJson("image_in_use", "Esta imagem está em um modelo e não pode ser excluída."), { status: 409 });
+      }
+      state.images = state.images.filter((image) => image.id !== params.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return state;
 }
 
 export function serveTemplates(items: TemplateSummary[] | (() => TemplateSummary[])): Recorded {

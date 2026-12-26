@@ -116,6 +116,14 @@ const unknownBlock: NodeSpec = {
   toDOM: (): DOMOutputSpec => ["div", { "data-unknown-block": "" }, UNKNOWN_BLOCK_LABEL],
 };
 
+const image: NodeSpec = {
+  group: "block",
+  atom: true,
+  selectable: true,
+  attrs: { image_id: {}, width_mm: {}, align: {} },
+  toDOM: (): DOMOutputSpec => ["div", { "data-document-image": "" }],
+};
+
 const TABLE_LOOKS: readonly TableLook[] = ["lines", "grid", "bands"];
 export const COLUMN_WIDTH = { min: 1, max: 12 };
 
@@ -251,6 +259,7 @@ export const documentSchema = new Schema({
     list_item: listItem,
     page_break: pageBreak,
     unknown_block: unknownBlock,
+    image,
     table,
     table_row: tableRow,
     table_cell: tableCell,

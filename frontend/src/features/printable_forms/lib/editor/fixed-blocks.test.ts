@@ -5,13 +5,14 @@ import { describe, expect, it } from "vitest";
 import type { BodyBlock } from "../../api/types";
 import { insertPageBreak } from "./commands";
 import { bodyPositions, bodyToDoc, countDoc, docToBody, pathToRange } from "./convert";
-import { dropsUnknownBlock, moveUnknownBlock, removeUnknownBlock } from "./unknown-block";
+import { dropsUnknownBlock, imageAt, insertImage, moveSelectedBlock, removeSelectedBlock, setImage } from "./fixed-blocks";
 
 const text = (value: string) => [{ type: "text" as const, text: value }];
 const paragraph = (value: string): BodyBlock => ({ type: "paragraph", align: "justify", content: text(value) });
 const block = (value: unknown) => value as BodyBlock;
 
-const IMAGE = block({ type: "image", image_id: "0b8f7c52-6f43-4f0e-9a39-0f6b3f5d1c11", width_mm: 60, align: "center" });
+const IMAGE: BodyBlock = { type: "image", image_id: "0b8f7c52-6f43-4f0e-9a39-0f6b3f5d1c11", width_mm: 60, align: "center" };
+const CHART = block({ type: "chart", source: "x" });
 const INVENTED = block({ zeta: [1, { b: null, a: "ç" }], type: "chart", content: "x", items: {} });
 
 function editorOf(body: BodyBlock[]) {
@@ -38,7 +39,7 @@ function editorOf(body: BodyBlock[]) {
 
 describe("blocks the editor doesn't know", () => {
   it.each([
-    ["an image", IMAGE],
+    ["an image with a property of its own", block({ ...IMAGE, rotation: 90 })],
     ["an invented block", INVENTED],
     ["a paragraph with a property of its own", block({ type: "paragraph", align: "left", content: text("a"), indent: 2 })],
     ["a list with an inline of its own", block({ type: "list", style: "numbered", align: "left", items: [{ content: [{ type: "link", href: "x" }] }] })],
@@ -59,13 +60,13 @@ describe("blocks the editor doesn't know", () => {
   it("move over the block beside them and leave only by their own command", () => {
     const editor = editorOf([paragraph("um"), IMAGE, paragraph("dois")]);
     editor.select(4);
-    expect(editor.run(moveUnknownBlock(-1))).toEqual({ done: true, drops: false });
+    expect(editor.run(moveSelectedBlock(-1))).toEqual({ done: true, drops: false });
     expect(editor.body()).toEqual([IMAGE, paragraph("um"), paragraph("dois")]);
-    expect(editor.run(moveUnknownBlock(-1)).done).toBe(false);
-    editor.run(moveUnknownBlock(1));
-    editor.run(moveUnknownBlock(1));
+    expect(editor.run(moveSelectedBlock(-1)).done).toBe(false);
+    editor.run(moveSelectedBlock(1));
+    editor.run(moveSelectedBlock(1));
     expect(editor.body()).toEqual([paragraph("um"), paragraph("dois"), IMAGE]);
-    expect(editor.run(removeUnknownBlock)).toEqual({ done: true, drops: false });
+    expect(editor.run(removeSelectedBlock)).toEqual({ done: true, drops: false });
     expect(editor.body()).toEqual([paragraph("um"), paragraph("dois")]);
     expect(editor.run(undo)).toEqual({ done: true, drops: false });
     expect(editor.body()).toEqual([paragraph("um"), paragraph("dois"), IMAGE]);
@@ -76,12 +77,12 @@ describe("blocks the editor doesn't know", () => {
     const bullets: BodyBlock = { ...list, style: "bulleted" };
     const editor = editorOf([IMAGE, list, bullets]);
     editor.select(0);
-    editor.run(moveUnknownBlock(1));
+    editor.run(moveSelectedBlock(1));
     expect(editor.body()).toEqual([list, IMAGE, bullets]);
-    editor.run(moveUnknownBlock(1));
+    editor.run(moveSelectedBlock(1));
     expect(editor.body()).toEqual([list, bullets, IMAGE]);
-    editor.run(moveUnknownBlock(-1));
-    editor.run(moveUnknownBlock(-1));
+    editor.run(moveSelectedBlock(-1));
+    editor.run(moveSelectedBlock(-1));
     expect(editor.body()).toEqual([IMAGE, list, bullets]);
   });
 
@@ -93,7 +94,7 @@ describe("blocks the editor doesn't know", () => {
   });
 
   it("are missed when any other change takes them", () => {
-    const { state } = editorOf([paragraph("um"), IMAGE, INVENTED, paragraph("dois")]);
+    const { state } = editorOf([paragraph("um"), CHART, INVENTED, paragraph("dois")]);
     const all = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
     expect(dropsUnknownBlock(state.doc, all.tr.deleteSelection())).toBe(true);
     const picked = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 4)));
@@ -105,7 +106,46 @@ describe("blocks the editor doesn't know", () => {
   it("leave an empty text behind when they were alone", () => {
     const editor = editorOf([IMAGE]);
     editor.select(0);
-    editor.run(removeUnknownBlock);
+    editor.run(removeSelectedBlock);
     expect(editor.body()).toEqual([]);
+  });
+});
+
+describe("images", () => {
+  it("go to the text and back as they came", () => {
+    const body = [paragraph("um"), IMAGE, paragraph("dois")];
+    const doc = bodyToDoc(body);
+    doc.check();
+    expect(doc.child(1).type.name).toBe("image");
+    expect(docToBody(doc)).toEqual(body);
+    expect(pathToRange(doc, "body.1.image_id")).toEqual({ from: 4, to: 5, kind: "block" });
+  });
+
+  it("enter after the selection, selected, with the usual width in the center", () => {
+    const editor = editorOf([paragraph("um"), paragraph("dois")]);
+    editor.run(insertImage("a"));
+    expect(imageAt(editor.state)).toEqual({ image_id: "a", width_mm: 80, align: "center", pos: 4, index: 1 });
+    editor.run(insertImage("b"));
+    expect(imageAt(editor.state)).toMatchObject({ image_id: "b", index: 2 });
+    expect(editor.body()).toHaveLength(4);
+    const empty = editorOf([]);
+    empty.run(insertImage("a"));
+    expect(empty.state.doc.children.map((node) => node.type.name)).toEqual(["image", "paragraph"]);
+  });
+
+  it("change in place and stay selected", () => {
+    const editor = editorOf([IMAGE, paragraph("um")]);
+    editor.select(0);
+    editor.run(setImage({ width_mm: 160, align: "right" }));
+    editor.run(setImage({ image_id: "c" }));
+    expect(imageAt(editor.state)).toEqual({ image_id: "c", width_mm: 160, align: "right", pos: 0, index: 0 });
+    expect(editor.run(insertPageBreak).done).toBe(true);
+    expect(editor.body().map(({ type }) => type)).toEqual(["image", "page_break", "paragraph"]);
+  });
+
+  it("may be deleted with the text", () => {
+    const { state } = editorOf([paragraph("um"), IMAGE]);
+    const all = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+    expect(dropsUnknownBlock(state.doc, all.tr.deleteSelection())).toBe(false);
   });
 });
