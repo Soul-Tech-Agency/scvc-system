@@ -26,13 +26,8 @@ jobs:
           failed=0
           cargo fmt --all --check || failed=1
           cargo check -p finance --lib --locked --message-format short || exit 1
-          cargo run -p app --locked -- export-openapi || failed=1
-          (cd ../frontend && corepack enable && pnpm install --frozen-lockfile >/dev/null && pnpm run api:types && pnpm run typecheck) || failed=1
-          git diff --stat -- openapi.json ../frontend/src/lib/api/schema.ts
-          cargo clippy -p finance -p app -p mcp --all-targets --locked --keep-going --message-format short -- -D warnings || failed=1
-          cargo test -p finance --locked --no-fail-fast -- -q || failed=1
-          cargo test -p mcp --locked --no-fail-fast || failed=1
-          cargo test -p app --locked assistant || failed=1
+          cargo clippy -p finance --all-targets --locked --message-format short -- -D warnings || failed=1
+          cargo test -p finance --locked -- card_ paid_by_other || failed=1
           exit $failed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

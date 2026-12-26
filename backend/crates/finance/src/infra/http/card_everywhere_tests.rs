@@ -311,8 +311,8 @@ async fn who_records_a_lancamento_sees_the_bills_it_enters(pool: PgPool) {
     ] {
         let (status, answer) = api.call(Some(&[permission]), Method::GET, &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{permission} {answer}");
-        assert_eq!(answer["data"].as_array().unwrap().len(), 3);
-        assert_eq!(answer["data"][0]["open_amount"], Value::Null);
+        assert_eq!(answer["data"]["bills"].as_array().unwrap().len(), 3);
+        assert_eq!(answer["data"]["bills"][0]["open_amount"], Value::Null);
     }
     let (status, _) = api
         .call(Some(&["account:read"]), Method::GET, &uri, None)
