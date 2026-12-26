@@ -60988,7 +60988,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `purchase_request:read`, `quote:read` and `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
+            /** @description Without `purchase_request:read`, `quote:read` and `quote:update` (or `quote:create` on a quote the caller registered): a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -61184,7 +61184,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `quote:update`: a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant */
+            /** @description Without `quote:update` (who registered the quote removes only their own files, before the store is chosen): a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant */
             403: {
                 headers: {
                     [name: string]: unknown;
