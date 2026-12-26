@@ -197,7 +197,7 @@ paths:
         "200": { description: One block for each card account not removed and with no bills, content: { application/json: { schema: { $ref: '#/components/schemas/CardAccountsPreviewBody' } } } }
         "403": { description: "forbidden (a member, an integration key or the assistant)" }
         "404": { description: "not_found (account_id, bank_account_id)" }
-        "422": { description: "invalid, with field (cards, kind, credit, bank_account_id, name, brand, last_digits, closing_day, due_day, opening)" }
+        "422": { description: "invalid, with field as cards.<account_id>.<field> (account_id sent twice, kind, credit, bank_account_id, name, brand, last_digits, closing_day, due_day, opening)" }
   /card-bills/{id}:
     parameters: [ { $ref: '#/components/parameters/Id' } ]
     get:
@@ -607,7 +607,7 @@ components:
             accounts: { type: array, items: { $ref: '#/components/schemas/CardAccountPreview' } }
     CardAccountPreview:
       type: object
-      required: [account_id, name, balance, opening_on, last_closed_month, starts_on, starting_debt, purchases, payments, undecided, undecided_movements, dashboard_cards, answer, conversion]
+      required: [account_id, name, balance, opening_on, last_closed_month, starts_on, starting_debt, movements, purchases, payments, undecided, undecided_movements, dashboard_cards, answer, conversion]
       properties:
         account_id: { type: string, format: uuid }
         name: { type: string }
@@ -616,11 +616,12 @@ components:
         last_closed_month: { type: [string, 'null'] }
         starts_on: { type: string, format: date }
         starting_debt: { $ref: '#/components/schemas/Money', description: negative when the account started with money in it }
-        purchases: { $ref: '#/components/schemas/CardAccountGroup' }
-        payments: { $ref: '#/components/schemas/CardAccountGroup' }
-        undecided: { $ref: '#/components/schemas/CardAccountGroup' }
+        movements: { type: integer, description: how many entries from starts_on on }
+        purchases: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ], description: null with the answer other_person, as payments and undecided }
+        payments: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ] }
+        undecided: { oneOf: [ { $ref: '#/components/schemas/CardAccountGroup' }, { type: 'null' } ] }
         undecided_movements:
-          description: the first 200, by date
+          description: the first 200, by date; empty with the answer other_person
           type: array
           items:
             type: object

@@ -6210,7 +6210,7 @@
         "tags": [
           "finance"
         ],
-        "description": "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone.",
+        "description": "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
         "operationId": "finance_card_account_preview",
         "parameters": [
           {
@@ -6279,7 +6279,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): the same account twice (`cards`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`)",
+            "description": "Invalid data (`invalid`, with `field` as `cards.<account_id>.<field>`): the same account twice (`account_id`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76182,6 +76182,7 @@
           "last_closed_month",
           "starts_on",
           "starting_debt",
+          "movements",
           "purchases",
           "payments",
           "undecided",
@@ -76234,6 +76235,12 @@
             "description": "`yyyy-MM`; `null` when no month was ever closed on the account",
             "example": "2026-01"
           },
+          "movements": {
+            "type": "integer",
+            "description": "How many entries the account has from `starts_on` on",
+            "example": 15,
+            "minimum": 0
+          },
           "name": {
             "type": "string",
             "example": "Cartão da fazenda"
@@ -76243,10 +76250,25 @@
             "format": "date"
           },
           "payments": {
-            "$ref": "#/components/schemas/CardAccountGroupData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountGroupData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "purchases": {
-            "$ref": "#/components/schemas/CardAccountGroupData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountGroupData",
+                "description": "`null` with the answer `other_person`, as `payments` and `undecided`: its entries are not read"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "starting_debt": {
             "type": "integer",
@@ -76260,14 +76282,21 @@
             "description": "The day the bills would start: the first one after the last closed month, or the account's opening"
           },
           "undecided": {
-            "$ref": "#/components/schemas/CardAccountGroupData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountGroupData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "undecided_movements": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardAccountUndecidedData"
             },
-            "description": "The first 200, by date"
+            "description": "The first 200, by date; empty with the answer `other_person`"
           }
         }
       },

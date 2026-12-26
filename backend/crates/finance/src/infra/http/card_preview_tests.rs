@@ -239,6 +239,8 @@ async fn a_credit_after_the_last_bill_or_a_wrong_starting_debt_blocks(pool: PgPo
 async fn someone_elses_card_and_one_left_as_it_is_show_only_their_figures(pool: PgPool) {
     let old = Old::new(&pool).await;
     let credit = old.api.credit_card(&old.bank, NewCard::default()).await;
+    old.moves("out", 2_000, "2026-01-20").await;
+    old.moves("in", 1_000, "2026-01-21").await;
     for (body, answer) in [
         (json!({}), Value::Null),
         (
@@ -256,7 +258,16 @@ async fn someone_elses_card_and_one_left_as_it_is_show_only_their_figures(pool: 
         assert_ne!(blocks[0]["account_id"], credit["credit"]["account_id"]);
         assert_eq!(blocks[0]["answer"], answer);
         assert_eq!(blocks[0]["conversion"], Value::Null);
-        assert_eq!(blocks[0]["balance"], -30_000);
+        assert_eq!(blocks[0]["balance"], -31_000);
+        assert_eq!(blocks[0]["movements"], 2);
+        let read = answer != "other_person";
+        for reading in ["purchases", "payments", "undecided"] {
+            assert_eq!(blocks[0][reading].is_object(), read, "{reading}");
+        }
+        assert_eq!(
+            blocks[0]["undecided_movements"].as_array().unwrap().len(),
+            usize::from(read)
+        );
     }
 }
 
@@ -314,16 +325,19 @@ async fn the_answers_are_checked(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn only_an_owner_in_their_own_session_sees_it(pool: PgPool) {
     let old = Old::new(&pool).await;
-    let (status, _) = old
-        .api
-        .call(
-            Some(&["account:read", "title:read", "account:update"]),
-            Method::POST,
-            PREVIEW,
-            Some(json!({})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let bad = json!({ "cards": [{ "account_id": old.card["id"], "kind": "debit" }] });
+    for body in [json!({}), bad] {
+        let (status, _) = old
+            .api
+            .call(
+                Some(&["account:read", "title:read", "account:update"]),
+                Method::POST,
+                PREVIEW,
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
 
     let usecase = PreviewCardAccountsUseCase::new(
         Arc::new(PgCardAccountReader::new(pool.clone())),
@@ -339,6 +353,242 @@ async fn only_an_owner_in_their_own_session_sees_it(pool: PgPool) {
         usecase.handle(&by_the_assistant, asked()).await,
         Err(shared_kernel::UseCaseError::ForbiddenBecause { .. })
     ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_invalid_answer_names_its_account(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    let other = old.api.old_card("Outro cartão", 0).await;
+    let good = old.credit(json!([]))["cards"][0].clone();
+    let of_other = |change: &dyn Fn(&mut Value)| {
+        let mut answer = good.clone();
+        answer["account_id"] = other["id"].clone();
+        change(&mut answer);
+        json!({ "cards": [good, answer] })
+    };
+    let mut twice = of_other(&|_| ());
+    let again = twice["cards"][1].clone();
+    twice["cards"].as_array_mut().unwrap().push(again);
+    for (body, field) in [
+        (of_other(&|answer| answer["kind"] = json!("debit")), "kind"),
+        (of_other(&|answer| answer["credit"] = Value::Null), "credit"),
+        (
+            of_other(&|answer| answer["credit"]["closing_day"] = json!(32)),
+            "closing_day",
+        ),
+        (
+            of_other(&|answer| answer["credit"]["last_digits"] = json!("1")),
+            "last_digits",
+        ),
+        (
+            of_other(&|answer| answer["credit"]["bank_account_id"] = other["id"].clone()),
+            "bank_account_id",
+        ),
+        (
+            of_other(&|answer| {
+                answer["credit"]["opening"] = json!([{ "month": "2026-01", "amount": 0 }]);
+            }),
+            "opening",
+        ),
+        (twice, "account_id"),
+    ] {
+        let (status, answer) = old.api.owner(Method::POST, PREVIEW, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+        assert_eq!(
+            answer["error"]["field"],
+            format!("cards.{}.{field}", id(&other))
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_was_removed_or_reversed_is_not_read(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    let removed = old.moves("in", 1_000, "2026-01-10").await;
+    old.api
+        .owner(Method::DELETE, &at("transactions", &removed), None)
+        .await;
+    let title = old.api.bill_to_pay(7_000).await;
+    let settled = old
+        .api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": title["id"], "version": 0, "installment_number": 1,
+                "account_id": old.card["id"], "amount": 7_000, "settled_on": "2026-01-27"
+            }),
+        )
+        .await;
+    assert_eq!(old.preview(json!({})).await["accounts"][0]["movements"], 1);
+    old.api
+        .owner(Method::DELETE, &at("settlements", &settled), None)
+        .await;
+    let gone = old.api.old_card("Cartão removido", 0).await;
+    assert_eq!(
+        old.preview(json!({})).await["accounts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    old.api
+        .ok(Method::DELETE, &at("accounts", &gone), None)
+        .await;
+
+    let data = old.preview(json!({})).await;
+
+    let blocks = data["accounts"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["account_id"], old.card["id"]);
+    assert_eq!(blocks[0]["movements"], 0);
+    assert_eq!(blocks[0]["balance"], -30_000);
+    let answer = json!({ "cards": [{ "account_id": gone["id"], "kind": "keep" }] });
+    assert_eq!(
+        old.api.error(Method::POST, PREVIEW, Some(answer)).await,
+        not_found()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reopened_close_moves_the_start_back(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    old.moves("out", 20_000, "2026-02-20").await;
+    for month in ["2026-01-01", "2026-02-01"] {
+        old.api.close(&old.card["id"], month, "counted").await;
+    }
+    let start = async || {
+        let block = old.preview(json!({})).await["accounts"][0].clone();
+        (
+            block["starts_on"].as_str().unwrap().to_string(),
+            block["starting_debt"].as_i64().unwrap(),
+            block["movements"].as_i64().unwrap(),
+        )
+    };
+    assert_eq!(start().await, ("2026-03-01".to_string(), 50_000, 0));
+
+    sqlx::query(
+        "UPDATE finance.account_period_closes
+         SET reopened_by = gen_random_uuid(), reopened_at = now(),
+             reopen_reason = 'Engano', reopen_cause = 'account'
+         WHERE month = '2026-02-01'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(start().await, ("2026-02-01".to_string(), 30_000, 1));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_on_the_closing_day_goes_to_the_next_bill(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    for (amount, on) in [
+        (1, "2026-01-24"),
+        (10, "2026-01-25"),
+        (100, "2026-01-31"),
+        (1_000, "2026-02-27"),
+        (10_000, "2026-02-28"),
+    ] {
+        old.moves("out", amount, on).await;
+    }
+    let bills = async |closing_day: i16| {
+        let mut body = old.credit(json!([]));
+        body["cards"][0]["credit"]["closing_day"] = json!(closing_day);
+        let data = old.preview(body).await;
+        data["accounts"][0]["conversion"]["bills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|bill| {
+                (
+                    bill["month"].as_str().unwrap().to_string(),
+                    bill["total"].as_i64().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = |list: [(&str, i64); 3]| list.map(|(month, total)| (month.to_string(), total));
+
+    assert_eq!(
+        bills(25).await,
+        expected([("2026-01", 1), ("2026-02", 110), ("2026-03", 11_000)])
+    );
+    assert_eq!(
+        bills(31).await,
+        expected([("2026-01", 11), ("2026-02", 1_100), ("2026-03", 10_000)])
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn cash_pays_a_bill_and_an_intercompany_payment_is_a_purchase(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    let cash = old
+        .api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Caixa", "kind": "cash", "opening_balance": 50_000,
+                "opening_on": "2026-01-01"
+            }),
+        )
+        .await;
+    old.transfers(&cash, &old.card, 30_000, "2026-02-05").await;
+    sqlx::query(
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            origin_id, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 'out', 700, '2026-01-27', 'x', 'intercompany',
+                 gen_random_uuid(), now())",
+    )
+    .bind(old.api.company_id)
+    .bind(id(&old.card).parse::<Uuid>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let data = old
+        .preview(old.credit(json!([{ "month": "2026-01", "amount": 30_000 }])))
+        .await;
+
+    let block = &data["accounts"][0];
+    assert_eq!(block["payments"], json!({ "count": 1, "amount": 30_000 }));
+    assert_eq!(block["purchases"], json!({ "count": 1, "amount": 700 }));
+    assert_eq!(block["undecided"]["count"], 0);
+    assert_eq!(block["conversion"]["convertible"], true, "{block}");
+}
+
+/// The closes are read through a view that refuses any other kind of transaction.
+#[sqlx::test(migrations = false)]
+async fn the_reader_runs_read_only_and_on_one_snapshot(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    old.api
+        .close(&old.card["id"], "2026-01-01", "counted")
+        .await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION finance.only_reads() RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$
+         BEGIN
+           IF current_setting('transaction_read_only') <> 'on'
+              OR current_setting('transaction_isolation') <> 'repeatable read' THEN
+             RAISE EXCEPTION 'not a read only snapshot';
+           END IF;
+           RETURN true;
+         END $$;
+         ALTER TABLE finance.account_period_closes RENAME TO closes_behind;
+         CREATE VIEW finance.account_period_closes AS
+           SELECT * FROM finance.closes_behind WHERE finance.only_reads();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let plain = sqlx::query("SELECT month FROM finance.account_period_closes")
+        .fetch_all(&pool)
+        .await;
+    assert!(plain.is_err(), "the view must see a plain read");
+
+    let block = old.preview(json!({})).await["accounts"][0].clone();
+
+    assert_eq!(block["last_closed_month"], "2026-01");
 }
 
 /// Every row of the module and of the outbox, by table.

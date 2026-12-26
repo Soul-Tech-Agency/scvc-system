@@ -95,7 +95,7 @@ The lock order, after the company's month keys and the names' key: the cards by 
 `POST /card-accounts/preview` answers what each card account with no bills would become (ADR 0053 D12, AC-37). **It only reads.** Converting waits for the user's own word on the preview: no route, usecase or query of it exists.
 
 - An owner in their own session: never a member, an integration key or the assistant.
-- The answers (`credit`, `other_person`, `keep`) stay in the request, in no table. An account with no answer, or with `other_person` or `keep`, comes with its figures and no `conversion`. What is done with someone else's card is open for the user.
+- The answers (`credit`, `other_person`, `keep`) stay in the request, in no table. An account with no answer, or with `other_person` or `keep`, comes with its figures and no `conversion`; with `other_person`, `purchases`, `payments` and `undecided` are `null` too, and only `movements` counts its entries. An `invalid` names the account in `field`: `cards.<account_id>.<field>`. What is done with someone else's card is open for the user.
 - One `REPEATABLE READ, READ ONLY` transaction reads everything of `finance`. The usecase receives only the reader and `SavedDashboardCards`, nothing that writes.
 - The bills start on the first day after the last month closed on the account, or on its opening date. What it owed before is `starting_debt`, which the owner splits by bill.
 - From there on: what paid a title or an inter-company payment, and a manual outflow, is a purchase in 1 installment; a transfer from a bank or cash account pays the oldest bill that owes, whole. Everything else is `undecided`, never guessed.

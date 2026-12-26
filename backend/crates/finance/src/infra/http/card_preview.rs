@@ -19,9 +19,10 @@ use crate::application::ports::saved_dashboard_cards::SavedDashboardCards;
 use crate::application::repositories::traits::card_account_reader::CardMovement;
 use crate::application::usecases::card::preview::{
     CardAccountAnswer, CardAccountPreview, ConversionPreview, CreditAnswer,
-    PreviewCardAccountsRequest, PreviewCardAccountsUseCase,
+    PreviewCardAccountsRequest, PreviewCardAccountsUseCase, of_account,
 };
 use crate::application::usecases::invalid;
+use crate::application::usecases::not_charged::require_owner_on_screen;
 use crate::enterprise::entities::card_conversion::{PlannedBill, Reading};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::infra::database::card_account_reader::PgCardAccountReader;
@@ -81,7 +82,14 @@ pub struct PreviewCardAccountsBody {
 
 impl CardAccountAnswerBody {
     fn answer(self) -> Result<(Uuid, CardAccountAnswer), UseCaseError> {
-        let answer = match (self.kind.as_str(), self.credit) {
+        let account_id = self.account_id;
+        self.kind()
+            .map(|kind| (account_id, kind))
+            .map_err(|error| of_account(account_id, error))
+    }
+
+    fn kind(self) -> Result<CardAccountAnswer, UseCaseError> {
+        Ok(match (self.kind.as_str(), self.credit) {
             ("credit", Some(credit)) => CardAccountAnswer::Credit(CreditAnswer {
                 bank_account_id: credit.bank_account_id,
                 brand: credit.brand,
@@ -109,8 +117,7 @@ impl CardAccountAnswerBody {
                 ));
             }
             _ => return Err(invalid("kind", "Informe o que esta conta é.")),
-        };
-        Ok((self.account_id, answer))
+        })
     }
 }
 
@@ -238,10 +245,17 @@ pub struct CardAccountPreviewData {
     /// What was owed before `starts_on`, to be split by bill in `opening`; negative when the account had money in it
     #[schema(example = 15_000)]
     starting_debt: i64,
-    purchases: CardAccountGroupData,
-    payments: CardAccountGroupData,
-    undecided: CardAccountGroupData,
-    /// The first 200, by date
+    /// How many entries the account has from `starts_on` on
+    #[schema(example = 15)]
+    movements: usize,
+    /// `null` with the answer `other_person`, as `payments` and `undecided`: its entries are not read
+    #[schema(required = true)]
+    purchases: Option<CardAccountGroupData>,
+    #[schema(required = true)]
+    payments: Option<CardAccountGroupData>,
+    #[schema(required = true)]
+    undecided: Option<CardAccountGroupData>,
+    /// The first 200, by date; empty with the answer `other_person`
     undecided_movements: Vec<CardAccountUndecidedData>,
     /// How many cards saved on the dashboards of the company's members name this account
     #[schema(example = 2)]
@@ -306,11 +320,12 @@ fn conversion_data(
 impl From<CardAccountPreview> for CardAccountPreviewData {
     fn from(preview: CardAccountPreview) -> Self {
         let account = preview.account;
+        let read = preview.answer != Some("other_person");
         let mut purchases = CardAccountGroupData::default();
         let mut payments = CardAccountGroupData::default();
         let mut undecided = CardAccountGroupData::default();
         let mut undecided_movements = Vec::new();
-        for movement in &account.movements {
+        for movement in account.movements.iter().filter(|_| read) {
             match movement.reading {
                 Reading::Purchase => purchases.add(movement.amount),
                 Reading::Payment => payments.add(movement.amount),
@@ -339,9 +354,10 @@ impl From<CardAccountPreview> for CardAccountPreviewData {
             last_closed_month: account.last_closed_month.map(yyyy_mm),
             starts_on: account.starts_on,
             starting_debt: -account.starting_balance,
-            purchases,
-            payments,
-            undecided,
+            movements: account.movements.len(),
+            purchases: read.then_some(purchases),
+            payments: read.then_some(payments),
+            undecided: read.then_some(undecided),
             undecided_movements,
             dashboard_cards: preview.dashboard_cards,
             answer: preview.answer.map(str::to_string),
@@ -358,7 +374,7 @@ impl From<CardAccountPreview> for CardAccountPreviewData {
     path = "/card-accounts/preview",
     operation_id = "finance_card_account_preview",
     tag = "finance",
-    description = "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone.",
+    description = "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
     security(("session" = [])),
     request_body = PreviewCardAccountsBody,
     responses(
@@ -367,7 +383,7 @@ impl From<CardAccountPreview> for CardAccountPreviewData {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner in their own session: a member, an integration key or the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "An `account_id` that isn't one of these accounts, or a bank account that doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): the same account twice (`cards`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field` as `cards.<account_id>.<field>`): the same account twice (`account_id`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -376,6 +392,7 @@ pub async fn preview(
     actor: Actor,
     ApiJson(body): ApiJson<PreviewCardAccountsBody>,
 ) -> Result<Json<CardAccountsPreviewBody>, UseCaseError> {
+    require_owner_on_screen(&actor)?;
     let response = PreviewCardAccountsUseCase::new(
         Arc::new(PgCardAccountReader::new(state.pool.clone())),
         state.dashboards.clone(),

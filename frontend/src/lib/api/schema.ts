@@ -701,7 +701,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone. */
+        /** @description What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries. */
         post: operations["finance_card_account_preview"];
         delete?: never;
         options?: never;
@@ -8184,12 +8184,17 @@ export interface components {
              * @example 2026-01
              */
             last_closed_month: string | null;
+            /**
+             * @description How many entries the account has from `starts_on` on
+             * @example 15
+             */
+            movements: number;
             /** @example Cartão da fazenda */
             name: string;
             /** Format: date */
             opening_on: string;
-            payments: components["schemas"]["CardAccountGroupData"];
-            purchases: components["schemas"]["CardAccountGroupData"];
+            payments: components["schemas"]["CardAccountGroupData"] | null;
+            purchases: components["schemas"]["CardAccountGroupData"] | null;
             /**
              * Format: int64
              * @description What was owed before `starts_on`, to be split by bill in `opening`; negative when the account had money in it
@@ -8201,8 +8206,8 @@ export interface components {
              * @description The day the bills would start: the first one after the last closed month, or the account's opening
              */
             starts_on: string;
-            undecided: components["schemas"]["CardAccountGroupData"];
-            /** @description The first 200, by date */
+            undecided: components["schemas"]["CardAccountGroupData"] | null;
+            /** @description The first 200, by date; empty with the answer `other_person` */
             undecided_movements: components["schemas"]["CardAccountUndecidedData"][];
         };
         CardAccountUndecidedData: {
@@ -26450,7 +26455,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): the same account twice (`cards`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`) */
+            /** @description Invalid data (`invalid`, with `field` as `cards.<account_id>.<field>`): the same account twice (`account_id`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`) */
             422: {
                 headers: {
                     [name: string]: unknown;
