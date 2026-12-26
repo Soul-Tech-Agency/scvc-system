@@ -12,7 +12,7 @@ test.describe("a touch screen", () => {
 
   test("keeps the text of a field at 16 px on a tablet, so the page never zooms", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
-    await expect(page.getByRole("searchbox")).toHaveCSS("font-size", "16px");
+    await expect(page.getByRole("search").getByRole("textbox")).toHaveCSS("font-size", "16px");
     await open(page, "/comercial/contratos/novo", SHORT);
     await expect(page.getByRole("textbox", { name: /Número do contrato/ })).toHaveCSS("font-size", "16px");
   });
@@ -23,7 +23,7 @@ test.describe("a computer and a phone", () => {
 
   test("keeps the text of a field at 14 px with a mouse", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
-    await expect(page.getByRole("searchbox")).toHaveCSS("font-size", "14px");
+    await expect(page.getByRole("search").getByRole("textbox")).toHaveCSS("font-size", "14px");
   });
 
   test("keeps the action bar of a form at the edge of the phone at the end of the page", async ({ page }) => {
@@ -48,7 +48,7 @@ test.describe("a computer and a phone", () => {
   test("prints a list with its title, notices and rows, and without filters, menus and actions", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
     const menu = page.getByRole("button", { name: /^Ações do ticket/ }).first();
-    const filters = page.getByRole("group", { name: "Filtros" });
+    const filters = page.getByRole("group", { name: "Filtros da lista" });
     const create = page.getByRole("link", { name: "Novo ticket manual" });
     for (const each of [menu, filters, create]) await expect(each).toBeVisible();
 
