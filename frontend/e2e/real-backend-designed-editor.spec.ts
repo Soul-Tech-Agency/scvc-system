@@ -7,7 +7,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import type { BodyBlock, DocumentDefinition, StylePreset } from "@/features/printable_forms/api/types";
 import { PRESETS } from "@/features/printable_forms/lib/design";
 
-import { measuresOf, pdfPages, pdfParts, sheetLayout, startsOf } from "./support/document-layout";
+import { footerMeasures, measuresOf, pdfPages, pdfParts, sheetLayout, startsOf } from "./support/document-layout";
 import { randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
@@ -174,14 +174,14 @@ const SIGNATURES: DocumentDefinition["signatures"] = {
   ],
 };
 
-function definitionOf(preset: StylePreset, logo: string, body: BodyBlock[]): DocumentDefinition {
+function definitionOf(preset: StylePreset, logo: string, body: BodyBlock[], spacing = PRESETS[preset].spacing): DocumentDefinition {
   return {
     format: 2,
     kind: "document",
     data_source: "none",
     partner_role: null,
     free_fields: [],
-    style: PRESETS[preset],
+    style: { ...PRESETS[preset], spacing },
     header: { logo: { source: "template", logo_id: logo }, title: "CONTRATO DE COMPRA E VENDA", subtitle: "Safra 2026/27" },
     footer: { company: ["name"], text: "Rio Verde, Goiás" },
     body,
@@ -274,9 +274,9 @@ test.describe("The designed editor and the real API", () => {
       const [yard, tower] = [await sent(session, "Pátio", "image", await drawing(page, "yard")), await sent(session, "Torre", "image", await drawing(page, "tower"))];
       for (const shape of ["wide", "square", "tall"] as const) {
         const logo = await sent(session, `Marca ${shape}`, "logo", await drawing(page, shape));
-        const bodies = { measured: measuredBody(yard, tower), ...(shape === "wide" ? { contract: contractBody(yard) } : {}) };
+        const bodies = { measured: measuredBody(yard, tower), ...(shape === "wide" ? { contract: contractBody(yard) } : {}), ...(preset === "campo" && shape === "wide" ? { compact: measuredBody(yard, tower) } : {}) };
         for (const [name, body] of Object.entries(bodies)) {
-          const id = await templateOf(session, `Contrato ${shape} ${name}`, definitionOf(preset, logo, body));
+          const id = await templateOf(session, `Contrato ${shape} ${name}`, definitionOf(preset, logo, body, name === "compact" ? "compact" : undefined));
           const { sheet } = await openEditor(page, id);
           await page.getByRole("radio", { name: "Zoom da página: 150%" }).click();
           const pictures = 1 + body.filter((block) => block.type === "image").length;
@@ -288,7 +288,7 @@ test.describe("The designed editor and the real API", () => {
           await expect(sheet.getByText(`Página 1 de ${pages.length}`)).toBeVisible();
           const layout = await sheetLayout(sheet);
           const print = pdfParts(pages, layout.parts);
-          const measures = measuresOf(layout.parts, print);
+          const measures = [...measuresOf(layout.parts, print), ...footerMeasures(layout, pages)];
           writeFileSync(info.outputPath(`${shape}-${name}.json`), JSON.stringify({ measures, starts: layout.starts, print: startsOf(print), layout, pages: print }));
           const far = measures.filter((each) => Math.abs(each.page - each.print) > (each.what === "lines" ? 0 : TOLERANCE));
           expect.soft(far, `${shape} ${name}: measures in points`).toEqual([]);

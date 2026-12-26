@@ -19,6 +19,12 @@
   overflow-wrap: anywhere;
 }
 
+@supports (width: round(down, 1px, 1px)) {
+  .document-sheet {
+    --section-line: max(1px, round(down, calc(0.75 * var(--page)), 1px));
+  }
+}
+
 .document-fit {
   --sheet: min(100cqw, 315mm);
 }

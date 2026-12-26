@@ -22,6 +22,7 @@
 #let rule-color = rgb(187, 187, 187)
 #let band-fill = rgb(243, 243, 243)
 
+// The template editor's page repeats this program's measures: see "The editor's page" in docs/templates.md before changing one.
 #let text-width = 160mm
 #let page-margin = 25mm
 #let footer-gap = 4mm
