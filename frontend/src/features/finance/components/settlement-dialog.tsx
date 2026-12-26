@@ -41,6 +41,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useFileUpload } from "@/lib/use-file-upload";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
@@ -292,11 +293,6 @@ function SettlementForm({
   const [typedAmount, setTypedAmount] = useState(false);
   const answerLost = useRef(false);
   const accountTouched = useRef(false);
-  const focused = useRef(false);
-  const interacted = useRef(false);
-  const markInteracted = () => {
-    interacted.current = true;
-  };
   const [conflict, setConflict] = useState(false);
   const [extrasOpen, setExtrasOpen] = useState(false);
   const { rows: list, count: accountCount, only } = payableFrom(accounts.data);
@@ -331,13 +327,9 @@ function SettlementForm({
     if (form.getValues("account") === null) form.setValue("account", onlyAccount);
   }, [onlyAccount, form]);
 
-  useEffect(() => {
-    if (focused.current) return;
-    if (canReadAccounts && (accountCount === null || cards.isPending)) return;
-    focused.current = true;
-    if (interacted.current) return;
-    form.setFocus(canReadAccounts && (accountCount ?? 0) + cardRows.length > 1 ? "account" : "amount");
-  }, [accountCount, cardRows.length, cards.isPending, canReadAccounts, form]);
+  useInitialFocus(!canReadAccounts || (accountCount !== null && !cards.isPending), () =>
+    form.setFocus(canReadAccounts && (accountCount ?? 0) + cardRows.length > 1 ? "account" : "amount"),
+  );
 
   useEffect(() => {
     if (staleAccount) form.setValue("account", null);
@@ -532,11 +524,7 @@ function SettlementForm({
   return (
     <>
       {upload.view && receipt.file ? <ReceiptUploadRow file={receipt.file} upload={upload} /> : null}
-      <div
-        hidden={upload.view !== null}
-        onKeyDownCapture={markInteracted}
-        onPointerDownCapture={markInteracted}
-      >
+      <div hidden={upload.view !== null}>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {conflict ? <RefreshAlert message={SETTLEMENT_TEXTS.conflict} onRefresh={() => void refresh()} /> : null}
           <EarlierRecordActions

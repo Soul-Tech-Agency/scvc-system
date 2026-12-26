@@ -656,10 +656,10 @@ function ApproveForm({
         </p>
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={WAIVER_TEXTS.approving} className="max-sm:h-11">
+        <SubmitButton pendingLabel={WAIVER_TEXTS.approving}>
           {WAIVER_TEXTS.approveSubmit}
         </SubmitButton>
       </DialogFooter>
@@ -726,10 +726,10 @@ function DismissForm({
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={WAIVER_TEXTS.dismissing} variant="destructive" className="max-sm:h-11">
+        <SubmitButton pendingLabel={WAIVER_TEXTS.dismissing} variant="destructive">
           {WAIVER_TEXTS.dismissSubmit}
         </SubmitButton>
       </DialogFooter>

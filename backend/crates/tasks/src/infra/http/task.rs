@@ -4,15 +4,15 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
     PersonData, PersonKindData, PersonRefBody, PriorityData, RefData, ResponsibleData,
-    TaskSituationData, TaskStatusData, TasksState, area_ref, bad_query, parsed, parsed_enum,
-    present, references, sector_ref,
+    TaskSituationData, TaskStatusData, TasksState, area_ref, bad_query, created_or, parsed,
+    parsed_enum, present, references, sector_ref,
 };
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::people::{ListPeopleRequest, PickablePerson};
@@ -353,21 +353,23 @@ pub struct TaskSummaryBody {
     operation_id = "tasks_task_register",
     tag = "tasks",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per task, sent again with every retry of the same request. For 7 days, the same key and body answer the task the first request saved, and save nothing")),
     request_body = RegisterTaskBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the task the first request saved, as it is now; nothing is saved", body = TaskBody),
         (status = 201, description = "The task, A fazer, with the company's next number; the requester is the calling user unless sent (an integration key must send it); the priority is `medium` unless sent", body = TaskBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `task:create` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): no title, no responsible or more than 10, a requester or responsible who isn't a member, a removed area, or a sector not active in the area", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): no title, no responsible or more than 10, a requester or responsible who isn't a member, a removed area, or a sector not active in the area; the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(usecases): TasksState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterTaskBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTaskBody>,
 ) -> Result<(StatusCode, Json<TaskBody>), UseCaseError> {
     let response = usecases
         .register_task
@@ -384,11 +386,12 @@ pub async fn register(
                 responsible_ids: body.responsible_ids,
                 priority: body.priority.map(Into::into),
                 deadline: body.deadline,
+                retry,
             },
         )
         .await?;
     Ok((
-        StatusCode::CREATED,
+        created_or(response.replayed),
         Json(TaskBody::new(&response.data, &response.labels)),
     ))
 }

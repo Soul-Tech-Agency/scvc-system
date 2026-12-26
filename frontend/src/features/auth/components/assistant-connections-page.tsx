@@ -265,7 +265,7 @@ function OwnConnectionBlock({
   );
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-lg border p-4">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3 surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id={headingId} className="font-medium">

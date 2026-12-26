@@ -22,7 +22,7 @@ export function WorkItemCard({
   action?: { label: string; name: string; onClick: () => void };
 }) {
   return (
-    <li className="flex min-h-18 flex-col gap-2 rounded-lg border p-4">
+    <li className="flex min-h-18 flex-col gap-2 surface p-4">
       <TextLink href={href} data-work-item={id} className="line-clamp-3 self-start text-base">
         {title}
       </TextLink>

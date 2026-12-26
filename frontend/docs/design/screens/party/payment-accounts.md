@@ -106,7 +106,7 @@ The text only gets longer for an account that needs it, so the usual name stays 
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and stacked footers (6.4); the menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. The confirmations stay in the center, 16 px from the edges, with stacked footers (6.4); the menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

@@ -129,7 +129,7 @@ function SurplusBadge({ status }: { status: string | null }) {
 function LoadsTable({ product, name }: { product: ClosingProduct; name: string }) {
   const canReadTickets = useCan("ticket:read");
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table className="max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:sr-only">
         <caption className="sr-only">{`Cargas que formaram a sobra de ${name}`}</caption>
         <TableHeader>
@@ -247,7 +247,7 @@ function SurplusBlock({
             ) : null}
             <p>{HARVEST_CLOSING_TEXTS.rejectedWhat}</p>
             {canCreateMovements ? (
-              <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+              <Button asChild variant="outline" className="text-foreground">
                 <Link href={adjustmentPath(id, closing.harvest_id)}>{HARVEST_CLOSING_TEXTS.registerAdjustment}</Link>
               </Button>
             ) : null}
@@ -269,7 +269,7 @@ function History({ closing, closings }: { closing: HarvestClosing; closings: rea
       <h2 id="historico" className="text-lg font-semibold">
         {HARVEST_CLOSING_TEXTS.history}
       </h2>
-      <div className="rounded-lg border">
+      <div className="surface">
         <Table>
           <caption className="sr-only">{`Fechamentos da safra ${closing.harvest_name ?? ""}`}</caption>
           <TableHeader>
@@ -447,7 +447,7 @@ function ClosingView({ id }: { id: string }) {
         </TextLink>
       </p>
     ) : canClose ? (
-      <Button asChild className="max-sm:h-11 max-sm:w-full">
+      <Button asChild className="max-sm:w-full">
         <Link href={newHarvestClosingPath(data.harvest_id)}>{HARVEST_CLOSING_TEXTS.closeAgain}</Link>
       </Button>
     ) : null;

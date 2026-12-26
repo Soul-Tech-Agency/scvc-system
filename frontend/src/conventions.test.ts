@@ -175,8 +175,12 @@ describe("conventions in the code", () => {
       /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|lab|lch)\(|\[#|\b(?:bg|text|border|ring|fill|stroke|from|to|via)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?\b/;
 
     const videoPlayer = join("features", "monitoring", "components", "live-player.tsx");
+    const installedApp = join("src", "lib", "brand.ts");
+    const allowed = [videoPlayer, installedApp];
 
-    expect(offenders(appSources.filter((path) => !path.endsWith(videoPlayer)), hardCoded)).toEqual([]);
+    expect(
+      offenders(appSources.filter((path) => !allowed.some((file) => path.endsWith(file))), hardCoded),
+    ).toEqual([]);
   });
 
   it("uses no arbitrary pixel sizes outside the generated components", () => {

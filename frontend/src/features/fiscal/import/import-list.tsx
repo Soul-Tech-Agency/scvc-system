@@ -116,7 +116,7 @@ export function ImportList({
     return (
       <ul aria-label={IMPORT_TEXTS.tableCaption} className="flex flex-col gap-3">
         {locals.map((item) => (
-          <li key={item.localId} className="flex flex-col gap-2 rounded-lg border p-3">
+          <li key={item.localId} className="flex flex-col gap-2 surface p-3">
             <LocalName item={item} />
             <LocalStatus item={item} handlers={localHandlers} />
           </li>
@@ -128,7 +128,7 @@ export function ImportList({
     );
   }
   return (
-    <div role="region" aria-label={IMPORT_TEXTS.tableCaption} tabIndex={0} className="overflow-x-auto rounded-lg border">
+    <div role="region" aria-label={IMPORT_TEXTS.tableCaption} tabIndex={0} className="overflow-x-auto surface">
       <Table>
         <TableCaption className="sr-only">{IMPORT_TEXTS.tableCaption}</TableCaption>
         <TableHeader>
@@ -226,7 +226,7 @@ function RowCard({ props }: { props: RowViewProps }) {
   const result = resultOf(props);
   const zip = row.media === "zip";
   return (
-    <li data-row-id={row.id} tabIndex={-1} className="flex flex-col gap-2 rounded-lg border p-3">
+    <li data-row-id={row.id} tabIndex={-1} className="flex flex-col gap-2 surface p-3">
       <div className="flex items-start justify-between gap-2">
         <FileName row={row} />
         <RemoveButton props={props} />

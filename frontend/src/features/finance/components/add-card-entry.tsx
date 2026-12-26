@@ -27,10 +27,10 @@ export function AddCardEntry({
   const done = () => onDone?.();
   return (
     <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
-      <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setCharging(true)}>
+      <Button type="button" variant="outline" onClick={() => setCharging(true)}>
         {CARD_ENTRY_TEXTS.addCharge}
       </Button>
-      <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setRefunding(true)}>
+      <Button type="button" variant="outline" onClick={() => setRefunding(true)}>
         {CARD_ENTRY_TEXTS.refund}
       </Button>
       <CardChargeDialog

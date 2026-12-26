@@ -198,7 +198,7 @@ function RulesGrid(props: Omit<CellProps, "profile" | "destination"> & { profile
     return (
       <div className="flex flex-col gap-4">
         {profiles.map((profile) => (
-          <section key={profile.id} aria-label={profile.name} className="flex flex-col gap-3 rounded-lg border p-3">
+          <section key={profile.id} aria-label={profile.name} className="flex flex-col gap-3 surface p-3">
             <h3 className="text-base">
               <ProfileHeader profile={profile} />
             </h3>
@@ -214,7 +214,7 @@ function RulesGrid(props: Omit<CellProps, "profile" | "destination"> & { profile
     );
   }
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto surface">
       <table className="w-full text-sm">
         <caption className="sr-only">{TAX_RULES_TEXTS.caption}</caption>
         <thead>

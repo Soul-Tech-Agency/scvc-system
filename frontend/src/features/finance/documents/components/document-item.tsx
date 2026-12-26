@@ -241,7 +241,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const dateOfCapture = document.captured_at ? formatCalendarDate(document.captured_at.slice(0, 10)) : null;
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3">
+    <li className="flex flex-col gap-2 surface p-3">
       <div className="flex items-start justify-between gap-2 max-sm:flex-wrap">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium wrap-anywhere" title={displayName(document)}>

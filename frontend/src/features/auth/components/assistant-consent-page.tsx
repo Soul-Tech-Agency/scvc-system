@@ -90,7 +90,7 @@ function isGone(error: unknown): boolean {
 
 function ConsentCard({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:rounded-xl sm:border sm:p-6">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:surface sm:p-6">
       {children}
     </div>
   );
@@ -201,7 +201,7 @@ function NoCompanyEnabled({
         variant="outline"
         pending={denying}
         pendingLabel="Cancelando…"
-        className="max-sm:h-11 max-sm:w-full sm:self-end"
+        className="max-sm:w-full sm:self-end"
         onClick={onCancel}
       >
         Cancelar
@@ -567,7 +567,6 @@ function Consent({
           pending={deny.isPending}
           pendingLabel="Cancelando…"
           disabled={busy}
-          className="max-sm:h-11"
           onClick={() => void handleCancel()}
         >
           Cancelar
@@ -577,7 +576,6 @@ function Consent({
           pending={consent.isPending}
           pendingLabel="Permitindo…"
           disabled={busy || !online}
-          className="max-sm:h-11"
           onClick={() => void handleAllow()}
         >
           {fullAccess ? ALLOW_FULL_LABEL : ALLOW_LABEL}

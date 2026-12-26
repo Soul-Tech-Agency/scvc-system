@@ -176,7 +176,7 @@ function GroupBlocks({ month, groups, fgtsByEmployee }: { month: string; groups:
       </h2>
       <ul aria-label={CHARGES_TEXTS.phoneCaption(month)} className="flex flex-col gap-3">
         {groups.map((row) => (
-          <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+          <li key={row.key} className="flex flex-col gap-2 surface p-3">
             <h3 className="font-medium">
               {row.label}
               {row.hidden ? <span className="sr-only"> ({row.hidden})</span> : null}
@@ -363,7 +363,7 @@ function Withholdings({
         </h2>
         <ul className="flex flex-col gap-3">
           {rows.map(([label, value]) => (
-            <li key={label} className="flex flex-col gap-1 rounded-lg border p-3">
+            <li key={label} className="flex flex-col gap-1 surface p-3">
               <h3 className="flex items-center justify-between gap-2 font-medium">
                 {label}
                 {value.divergent ? <DivergenceBadge status="divergent" /> : null}
@@ -430,7 +430,7 @@ function Guides({ guides, canSeeTitles }: { guides: readonly ChargeGuideData[]; 
         {guides.map((entry) => {
           const name = guideName(entry.guide);
           return (
-            <li key={entry.guide.id} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={entry.guide.id} className="flex flex-col gap-2 surface p-3">
               <span className="font-medium">{name}</span>
               <ul className="flex flex-col gap-1">
                 {entry.titles.map((title) =>

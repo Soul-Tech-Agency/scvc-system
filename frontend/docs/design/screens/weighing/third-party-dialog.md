@@ -52,7 +52,7 @@ Unmarking:
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-lg` (a dialog with a form, 2.3). Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 

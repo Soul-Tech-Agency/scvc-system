@@ -463,14 +463,14 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
               <Button
                 type="button"
                 variant="outline"
-                className="max-sm:h-11 max-sm:w-full"
+                className="max-sm:w-full"
                 onClick={() => setCarryOpen(true)}
               >
                 {CARD_ENTRY_TEXTS.carry}
               </Button>
             ) : null}
             {canPay && bill.open_amount > 0 ? (
-              <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setPaying(true)}>
+              <Button type="button" className="max-sm:w-full" onClick={() => setPaying(true)}>
                 {CARD_BILL_TEXTS.pay}
               </Button>
             ) : null}

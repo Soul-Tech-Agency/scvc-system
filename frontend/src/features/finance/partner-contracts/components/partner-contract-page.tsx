@@ -266,7 +266,7 @@ function LoadsSection({ contract, onUnlink }: { contract: PartnerContract; onUnl
     <section aria-labelledby="cargas" className="flex flex-col gap-3">
       <h2 id="cargas" className="text-lg font-semibold">{`Cargas (${loads.length})`}</h2>
       {loads.length === 0 ? (
-        <div className="flex flex-col items-start gap-2 rounded-lg border p-4">
+        <div className="flex flex-col items-start gap-2 surface p-4">
           <p className="font-medium">{PAGE_TEXTS.noLoads}</p>
           {help}
         </div>
@@ -308,7 +308,7 @@ function LoadsSection({ contract, onUnlink }: { contract: PartnerContract; onUnl
           ) : (
             <ul className="flex flex-col gap-2">
               {loads.map((load) => (
-                <li key={load.withdrawal_id} className="flex items-start justify-between gap-2 rounded-lg border p-3">
+                <li key={load.withdrawal_id} className="flex items-start justify-between gap-2 surface p-3">
                   <div className="flex flex-col gap-1 text-sm">
                     <span className="tabular-nums">
                       {formatCalendarDate(load.withdrawn_on)} · {originOf(load, canTicket)}
@@ -393,13 +393,13 @@ function ContractView({ contract }: { contract: PartnerContract }) {
           canUpdate || canHistory || canWithdrawals ? (
             <>
               {canUpdate && open ? (
-                <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => router.push(partnerContractEditPath(contract.id))}>
+                <Button type="button" variant="outline" onClick={() => router.push(partnerContractEditPath(contract.id))}>
                   Editar
                 </Button>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button ref={menuTrigger} type="button" variant="outline" className="max-sm:h-11">
+                  <Button ref={menuTrigger} type="button" variant="outline">
                     Mais ações
                   </Button>
                 </DropdownMenuTrigger>

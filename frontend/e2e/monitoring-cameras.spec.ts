@@ -70,6 +70,10 @@ test.describe("Câmeras", () => {
     const player = page.getByRole("region", { name: "Vídeo ao vivo da câmera Silo 2" });
     await expect(player.getByText("Câmera offline. A imagem volta sozinha quando a câmera reconectar.")).toBeVisible();
     await expect(player.getByText("Sem áudio")).toBeVisible();
+    const since = await player.getByText(/^Offline há/).boundingBox();
+    const controls = await player.getByText("Sem áudio").locator("..").boundingBox();
+    const beside = since!.x + since!.width <= controls!.x;
+    expect(beside || since!.y + since!.height <= controls!.y).toBe(true);
     await expect(page.getByText("A câmera está enviando H.265. Configure o fluxo extra em H.264.")).toBeVisible();
     await expect(page.getByText("Microfone ligado: o áudio é descartado; desligue o microfone na câmera.")).toBeVisible();
     const details = page.getByRole("region", { name: "Transmissão" });

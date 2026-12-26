@@ -41,7 +41,7 @@ function NotPrinted({ bill }: { bill: BillToClose }) {
         </AlertDescription>
       </Alert>
       {bill.not_printed.length > 0 ? (
-        <div className="flex flex-col rounded-lg border">
+        <div className="flex flex-col surface">
           <ul aria-label={BILL_TEXTS.notPrintedCaption} className="flex flex-col divide-y">
             {bill.not_printed.map((line) => (
               <li

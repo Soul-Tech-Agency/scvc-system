@@ -220,7 +220,7 @@ function PdfFieldsDialogBody({
   return (
     <>
       <Dialog open={open} onOpenChange={close}>
-        <DialogContent className="grid-cols-[minmax(0,1fr)] max-sm:h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none sm:max-w-lg">
+        <DialogContent className="grid-cols-[minmax(0,1fr)] max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{PDF_DIALOG_TEXTS.title}</DialogTitle>
             <DialogDescription className="wrap-anywhere">
@@ -315,10 +315,10 @@ function PdfFieldsDialogBody({
               </Alert>
             ) : null}
             <DialogFooter className="max-sm:flex-col-reverse">
-              <Button type="button" variant="outline" onClick={() => close(false)} className="max-md:h-11">
+              <Button type="button" variant="outline" onClick={() => close(false)}>
                 Cancelar
               </Button>
-              <PendingButton type="submit" pending={patch.isPending} pendingLabel="Salvando…" className="max-md:h-11">
+              <PendingButton type="submit" pending={patch.isPending} pendingLabel="Salvando…">
                 {networkProblem ? "Tentar de novo" : "Salvar os dados"}
               </PendingButton>
             </DialogFooter>

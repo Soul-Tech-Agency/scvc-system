@@ -336,7 +336,7 @@ describe("salary change: the months already paid (AC-47)", () => {
     const footer = dialog.querySelector('[data-slot="dialog-footer"]');
     expect(footer?.className).toContain("max-sm:[&>*]:h-11");
     expect(footer?.className).toContain("max-sm:[&>*]:w-full");
-    expect(dialog.className).toContain("max-sm:w-[calc(100%-2rem)]");
+    expect(dialog.className).not.toMatch(/max-sm:(max-)?w-\[/);
   });
 });
 

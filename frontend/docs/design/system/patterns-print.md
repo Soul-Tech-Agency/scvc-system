@@ -21,3 +21,5 @@ A few documents are printed: signed records (the monthly time sheet, `screens/st
 The screen shows the same block on a white surface with a `border` (no shadow), at the width of the printable area on a wide screen and at full width below 768 px, where it is read and not printed.
 
 The `@media print` rules live in the stylesheet of the document's own component (`TimeSheetPaper`, local to `features/staff`); no library is used.
+
+**Any other page printed from the browser** keeps its titles, totals, notices and tables. The shared pieces leave the paper by themselves: `FilterBar`, `SectionNav`, the page buttons of a list, `FormActions`, `StepActions`, and every `Button`, except the ones that say something on paper: a link in the text (`variant="link"`), a chosen value (`role="combobox"`, a date, or a pressed toggle), and the title of a part that opens and closes. A row is never cut between pages. A list narrowed by a filter or a search says so in one line that `FilterBar` prints ("Filtros: Vencimento 01/12/2026 a 31/12/2026, Situação Em aberto"); a filter built in a page joins the line with `useFilterOnPaper`. Nothing is added to a page for this.

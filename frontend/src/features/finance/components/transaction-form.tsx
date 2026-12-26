@@ -32,6 +32,7 @@ import {
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { todayInBrasilia } from "@/lib/period";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
@@ -218,7 +219,6 @@ function TransactionForm() {
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
-  const autofocused = useRef(false);
   const accountTouched = useRef(initial.account !== null);
   const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -237,12 +237,9 @@ function TransactionForm() {
     accountTouched.current = true;
   }, [onlyAccount, form]);
 
-  useEffect(() => {
-    if (autofocused.current || initial.kind === null) return;
-    if (canReadAccounts && accountCount === null) return;
-    autofocused.current = true;
-    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
-  }, [accountCount, canReadAccounts, initial.kind, form]);
+  useInitialFocus(initial.kind !== null && (!canReadAccounts || accountCount !== null), () =>
+    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount"),
+  );
 
   useEffect(() => {
     if (isSubmitting || !focusAfterSave.current) return;

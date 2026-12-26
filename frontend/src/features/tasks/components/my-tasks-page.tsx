@@ -113,7 +113,7 @@ export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: R
   };
 
   const register = canCreate ? (
-    <Button asChild variant="outline" className="max-sm:h-11">
+    <Button asChild variant="outline">
       <Link href={NEW_TASK_PATH}>{MY_TASKS_TEXTS.register}</Link>
     </Button>
   ) : null;

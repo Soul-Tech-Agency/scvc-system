@@ -461,7 +461,7 @@ function NotChargedFlow({
       </fieldset>
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
         {closing ? (
-          <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={onClose}>
+          <Button type="button" variant="outline" className="max-sm:w-full" onClick={onClose}>
             {NOT_CHARGED_TEXTS.close}
           </Button>
         ) : step === 1 ? (
@@ -470,7 +470,7 @@ function NotChargedFlow({
               type="button"
               variant="outline"
               disabled={pending}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={onClose}
             >
               {CANCEL_LABEL}
@@ -480,7 +480,7 @@ function NotChargedFlow({
               form={formId}
               pending={preview.isPending}
               pendingLabel={NOT_CHARGED_TEXTS.checking}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
             >
               {NOT_CHARGED_TEXTS.check}
             </PendingButton>
@@ -492,7 +492,7 @@ function NotChargedFlow({
               type="button"
               variant="outline"
               disabled={pending}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={back}
             >
               {NOT_CHARGED_TEXTS.back}
@@ -503,7 +503,7 @@ function NotChargedFlow({
               pending={register.isPending}
               disabled={preview.isPending || !shown?.preview_token}
               pendingLabel={NOT_CHARGED_TEXTS.confirming}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={() => void confirm()}
             >
               {NOT_CHARGED_TEXTS.confirm}
@@ -552,7 +552,7 @@ export function NotChargedDialog({
       }}
     >
       <DialogContent
-        className="max-sm:max-w-[calc(100%-2rem)] sm:max-w-md"
+        className="sm:max-w-md"
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
           const amount = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>(
@@ -581,7 +581,7 @@ export function NotChargedDialog({
               <AlertDescription>{NOT_CHARGED_TEXTS.cannotNotCharge}</AlertDescription>
             </Alert>
             <DialogFooter>
-              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 {NOT_CHARGED_TEXTS.close}
               </Button>
             </DialogFooter>

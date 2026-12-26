@@ -188,6 +188,13 @@ test.describe("error alert", () => {
     );
 
     expect(await wcagViolations(page)).toEqual([]);
+
+    await page.emulateMedia({ media: "print" });
+    const { border, text } = await page.getByRole("status").evaluate((alert) => {
+      const style = getComputedStyle(alert);
+      return { border: style.borderTopColor, text: style.color };
+    });
+    expect(border).toBe(text);
   });
 });
 
@@ -226,30 +233,27 @@ test.describe("app shell measures", () => {
     await expect(page.getByRole("main")).toHaveCSS("padding-left", padding);
   });
 
-  test("shows the page title as the one h1, 24 px from 640 px and 20 px below", async ({ page }) => {
+  test("shows the page title as the one h1, 26 px from 640 px and 28 px below", async ({ page }) => {
     await openStaticPage(page, appShell(true));
 
     const title = page.getByRole("heading", { level: 1 });
     await expect(title).toHaveCount(1);
     await expect(title).toHaveText("Parceiros");
-    await expect(title).toHaveCSS("font-size", (await width(page)) >= 640 ? "24px" : "20px");
+    await expect(title).toHaveCSS("font-size", (await width(page)) >= 640 ? "26px" : "28px");
     await expect(title).toHaveCSS("font-weight", "600");
   });
 
   test("sizes buttons and inputs for touch below 768 px", async ({ page }) => {
     await openStaticPage(page, appShell(true));
 
-    const expected = (await width(page)) >= 768 ? 40 : 44;
-    for (const control of [
-      page.getByRole("button", { name: "Cadastrar parceiro" }),
-      page.getByRole("button", { name: "Cerealista Boa Safra" }),
-      page.getByLabel("Nome"),
-    ]) {
-      expect((await control.boundingBox())?.height).toBe(expected);
+    const wide = (await width(page)) >= 768;
+    for (const name of ["Cadastrar parceiro", "Cerealista Boa Safra"]) {
+      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBe(wide ? 40 : 48);
     }
+    expect((await page.getByLabel("Nome").boundingBox())?.height).toBe(wide ? 40 : 44);
     const trigger = page.getByRole("button", { name: "Abrir ou fechar o menu" });
     const triggerBox = await trigger.boundingBox();
-    const side = (await width(page)) >= 768 ? 36 : 44;
+    const side = wide ? 36 : 44;
     expect([triggerBox?.width, triggerBox?.height]).toEqual([side, side]);
   });
 

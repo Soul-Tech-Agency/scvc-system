@@ -13,6 +13,8 @@ Four layouts exist. Nothing else is allowed.
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
 
+**On the home screen** (user, 2026-12-24). The system can be installed on a phone or a computer (`src/app/manifest.ts`): it opens at `/`, full screen, with the page's background as the theme color, and its icons are drawn from `src/app/icon.svg`. There is no service worker: nothing is stored to work offline, and signing in and out is the same as in the browser.
+
 ### 3.1 App layout
 
 ```
@@ -57,7 +59,7 @@ Below 768 px:
 +--------------------------------+
 ```
 
-The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
+When the header is narrower than 18rem (large text on a phone) it takes two lines: the menu button, "Abrir o Claude" and the user on the first, the company and the harvest on the second, so the company's name is still seen. Its real height is in `--header-height`; the fields of a form use `scroll-mt-header`, so the header never hides the one that takes the focus. Below 768 px the page also has the bottom bar of 3.9 (`bottom-bar.md`). The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
 
 ### 3.2 Sidebar
 
@@ -176,7 +178,7 @@ All pages inside the App and Bare layouts start with `PageHeader`. Pages are one
 | **Detail** | `PageHeader` with breadcrumb (title, status badges, actions) > sections of `LabeledValue`s (`h2`, a `dl` each) > related tables; the actions are what the record allows (estornar, ver histórico), never a form | `max-w-3xl`; a related table may use the full width |
 | **Auth** | brand mark > `Card` with title, one form, links | `max-w-sm` |
 
-`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. There is at most one primary button per screen.
+`PageHeader`: title (h1), optional description (`text-muted-foreground`, `max-w-prose`), optional count under the title ("134 parceiros"), and actions on the right. The primary action is a `Button` with a leading icon (`Plus` for creating). Below 640 px the actions go under the title and the primary one is full width. The links to other pages (`links`: "Contas removidas", "Transferir") are `outline` buttons from 640 px; below it, beside a primary action, they go into the menu "Mais ações", so the page shows one main action. There is at most one primary button per screen.
 
 `SectionNav` (when a page belongs to a group of sibling routes, such as Perfil and Sessões) sits right under the `PageHeader`, before the content. Each page keeps its own h1 and `<title>`.
 

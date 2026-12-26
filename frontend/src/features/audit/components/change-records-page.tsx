@@ -247,7 +247,7 @@ function ChangeRecordsList() {
             <>
               <FilterField kind="period">
                 <PeriodFilter
-                  value={draft.period}
+                  value={draft.period} active={draft.period.preset !== (fromRecord ? "todos" : DEFAULT_PERIOD)}
                   allowAll={fromRecord}
                   onChange={(next) => update({ period: next })}
                 />
