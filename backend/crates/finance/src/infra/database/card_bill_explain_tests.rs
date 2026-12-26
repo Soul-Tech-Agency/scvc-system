@@ -200,7 +200,8 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
 }
 
 /// 5 thousand titles, 10 thousand settlements, 100 categories, 2 thousand purchases with a card
-/// and a refund of each one, 2 thousand documents and one per bill's payment.
+/// and a refund of each one, 13 thousand manual expenses, 3 thousand of them charges of the card
+/// with 500 refunds and 100 more by category, 2 thousand documents and one per bill's payment.
 async fn seed_refunds(conn: &mut PgConnection, company_id: Uuid) {
     for sql in [
         "INSERT INTO finance.accounts
@@ -246,6 +247,23 @@ async fn seed_refunds(conn: &mut PgConnection, company_id: Uuid) {
          SELECT gen_random_uuid(), $1, account_id, 'out', 10000, settled_on, 'Conta', 'settlement',
                 id, now()
          FROM finance.settlements WHERE company_id = $1",
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            category_id, created_at)
+         SELECT gen_random_uuid(), $1,
+                md5($1::text || CASE WHEN n <= 3000 THEN 'card' ELSE 'bank' END)::uuid, 'out', 1,
+                DATE '2026-01-01' + n % 330, 'Despesa', 'manual',
+                md5($1::text || (1 + n % 100))::uuid, now()
+         FROM generate_series(1, 13000) n",
+        "INSERT INTO finance.expense_refunds
+           (id, company_id, origin, origin_id, amount, refunded_on, created_at)
+         (SELECT gen_random_uuid(), $1, 'transaction', id, 1, occurred_on + 20, now()
+          FROM finance.transactions
+          WHERE company_id = $1 AND origin = 'manual' AND account_id = md5($1::text || 'card')::uuid
+          LIMIT 500)
+         UNION ALL
+         SELECT gen_random_uuid(), $1, 'category', md5($1::text || n)::uuid, 1, '2026-06-01', now()
+         FROM generate_series(1, 100) n",
         "INSERT INTO finance.expense_refunds
            (id, company_id, origin, origin_id, amount, refunded_on, created_at)
          SELECT gen_random_uuid(), $1, 'settlement', id, 100, settled_on + 20, now()
@@ -258,7 +276,8 @@ async fn seed_refunds(conn: &mut PgConnection, company_id: Uuid) {
                 'Reembolso', 'card_refund', id, now()
          FROM finance.expense_refunds WHERE company_id = $1",
         "INSERT INTO finance.card_entries (id, company_id, card_id, kind, transaction_id, created_at)
-         SELECT id, $1, account_id, CASE origin WHEN 'settlement' THEN 'purchase' ELSE 'credit' END,
+         SELECT id, $1, account_id, CASE origin WHEN 'settlement' THEN 'purchase' WHEN 'manual' THEN 'charge'
+                                               ELSE 'credit' END,
                 id, now()
          FROM finance.transactions
          WHERE company_id = $1 AND account_id = md5($1::text || 'card')::uuid",

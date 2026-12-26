@@ -84,12 +84,31 @@ JOIN finance.card_bill_payments y
   ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
 JOIN finance.card_installments i ON i.bill_id = y.bill_id
 JOIN finance.card_entries e ON e.id = i.entry_id
-JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin IN ('manual', 'card_refund')
-LEFT JOIN finance.expense_refunds r
-  ON x.origin = 'card_refund' AND r.id = x.origin_id AND r.company_id = l.company_id
-LEFT JOIN finance.transactions charge
-  ON r.origin = 'transaction' AND charge.id = r.origin_id AND charge.company_id = l.company_id
+JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
 JOIN finance.categories c
-  ON c.id = COALESCE(x.category_id, charge.category_id,
-                     CASE WHEN r.origin = 'category' THEN r.origin_id END)
- AND c.company_id = l.company_id AND c.is_payroll;
+  ON c.id = x.category_id AND c.company_id = l.company_id AND c.is_payroll
+UNION
+SELECT l.company_id, l.document_id
+FROM finance.document_links l
+JOIN finance.card_bill_payments y
+  ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
+JOIN finance.card_installments i ON i.bill_id = y.bill_id
+JOIN finance.card_entries e ON e.id = i.entry_id
+JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'card_refund'
+JOIN finance.expense_refunds r
+  ON r.id = x.origin_id AND r.company_id = l.company_id AND r.origin = 'category'
+JOIN finance.categories c
+  ON c.id = r.origin_id AND c.company_id = l.company_id AND c.is_payroll
+UNION
+SELECT l.company_id, l.document_id
+FROM finance.document_links l
+JOIN finance.card_bill_payments y
+  ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
+JOIN finance.card_installments i ON i.bill_id = y.bill_id
+JOIN finance.card_entries e ON e.id = i.entry_id
+JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'card_refund'
+JOIN finance.expense_refunds r
+  ON r.id = x.origin_id AND r.company_id = l.company_id AND r.origin = 'transaction'
+JOIN finance.transactions charge ON charge.id = r.origin_id AND charge.company_id = l.company_id
+JOIN finance.categories c
+  ON c.id = charge.category_id AND c.company_id = l.company_id AND c.is_payroll;
