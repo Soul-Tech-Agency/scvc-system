@@ -26759,7 +26759,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`) */
+            /** @description The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), the card was removed (`card_removed`), or `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42738,7 +42738,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`) */
+            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -47866,7 +47866,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`) */
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60988,7 +60988,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `purchase_request:read`, `quote:read` and `quote:update`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
+            /** @description Without `purchase_request:read`, `quote:read` and `quote:update` (or `quote:create` on a quote the caller registered): a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key or the assistant */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -61184,7 +61184,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `quote:update`: a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant */
+            /** @description Without `quote:update` (who registered the quote removes only their own files, before the store is chosen): a file someone else sent, any file once the store is chosen, or a request that isn't of a task he is responsible for or that doesn't exist (`forbidden`); without `purchase_request:read` or `quote:read`; an integration key or the assistant */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -66618,7 +66618,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); or in a closed month (`period_closed`) */
+            /** @description Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73639,7 +73639,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open) */
+            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74271,7 +74271,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`) */
+            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

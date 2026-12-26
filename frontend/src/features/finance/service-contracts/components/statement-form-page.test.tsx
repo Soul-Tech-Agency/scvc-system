@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { renderPage } from "../../test/helpers";
 import { CATEGORY_ID, CONTRACT_ID, aLink, aPreview, aServiceContract, aStatement, anItem } from "../test/factories";
@@ -159,6 +160,22 @@ describe("StatementFormPage", () => {
     serveLinks([]);
     renderPage(<StatementFormPage contractId={CONTRACT_ID} />);
     expect(await screen.findByText("Vincule os tickets do cliente antes de gerar a medição.")).toBeInTheDocument();
+  });
+
+  it("says why Atualizar could not read the contract", async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(notify, "error").mockImplementation(() => undefined as never);
+    serveServiceContract(aServiceContract({ status: "closed" }));
+    server.use(
+      http.post("/service-contracts/{id}/reopen", ({ response }) => response(409).json(apiError("conflict", "Registro alterado."))),
+    );
+    const { queryClient } = renderPage(<StatementFormPage contractId={CONTRACT_ID} />);
+    await user.click(await screen.findByRole("button", { name: "Reabrir contrato" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reabrir contrato" }));
+    const refresh = await screen.findByRole("button", { name: "Atualizar" });
+    await failTheReread(queryClient, "/service-contracts/:id");
+    await user.click(refresh);
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno."));
   });
 
   it("explains a closed contract", async () => {

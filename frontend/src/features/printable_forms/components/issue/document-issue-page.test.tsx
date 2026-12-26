@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ALREADY_SAVED_MESSAGE, LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
+import { failTheReread } from "@/test/reread";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
 import type { DocumentIssuePreview, IssueBody } from "../../api/types";
@@ -78,6 +79,17 @@ beforeEach(() => {
 });
 
 describe("DocumentIssuePage", () => {
+  it("keeps what was typed when reading the template again fails", async () => {
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    const { queryClient } = renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    const field = await screen.findByRole("textbox", { name: /Local de entrega/ });
+    await userEvent.type(field, "Armazém 2");
+    await failTheReread(queryClient, "/printable-forms/templates/:id");
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue("Armazém 2");
+  });
+
   it("asks for the contract first and shows no pages until one is chosen", async () => {
     serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
     serveContracts();

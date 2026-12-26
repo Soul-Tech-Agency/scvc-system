@@ -23,6 +23,7 @@ import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-err
 import { REGISTER_KEY_ERRORS } from "@/lib/api/register-key";
 import { formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { HoldsPage } from "@/lib/page-hold";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useChangeSteps, useTaskSteps, type StepChange, type TaskStep } from "../api/steps";
@@ -101,7 +102,7 @@ function useStepForm(text: string) {
 function AddStep({ onChange, onRegisterAsNew }: { onChange: Change; onRegisterAsNew: () => void }) {
   const form = useStepForm("");
   const added = useRef(false);
-  const { isSubmitting } = form.formState;
+  const { isSubmitting, isDirty } = form.formState;
 
   useEffect(() => {
     if (isSubmitting || !added.current) return;
@@ -121,6 +122,7 @@ function AddStep({ onChange, onRegisterAsNew }: { onChange: Change; onRegisterAs
         added.current = true;
       }}
     >
+      {isDirty ? <HoldsPage /> : null}
       <EarlierRecordActions onRegisterAsNew={onRegisterAsNew} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">

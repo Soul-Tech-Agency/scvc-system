@@ -22,6 +22,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 import { formatPercent } from "@/lib/percent";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
@@ -739,6 +740,7 @@ function PurchaseLoader({ id }: { id: string }) {
         isWaiting(data) || (reversalAsked && (data.status === "pending" || data.status === "priced")),
     ),
   });
+  const purchaseError = usePageError(purchase);
   const data = purchase.data;
 
   if (data && (data.status !== track.status || data.stock_movement_id !== track.movement)) {
@@ -766,8 +768,8 @@ function PurchaseLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(purchase.error)) return <ForbiddenState />;
-  if (isNotFound(purchase.error)) {
+  if (isForbidden(purchaseError)) return <ForbiddenState />;
+  if (isNotFound(purchaseError)) {
     return <NotFoundState listName={PURCHASE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
   }
   if (!data) {

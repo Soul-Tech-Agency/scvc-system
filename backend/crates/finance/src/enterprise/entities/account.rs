@@ -247,6 +247,20 @@ impl Account {
         Ok(())
     }
 
+    /// Undoing an entry changes the balance, which a removed account keeps until it is restored.
+    pub fn check_undo(&self) -> Result<(), DomainError> {
+        if self.is_removed() {
+            return Err(DomainError::Invalid {
+                field: "account_id",
+                message: format!(
+                    "A conta {} foi removida. Para desfazer este lançamento, restaure a conta antes.",
+                    self.name
+                ),
+            });
+        }
+        Ok(())
+    }
+
     pub fn check_date(&self, date: NaiveDate, field: &'static str) -> Result<(), DomainError> {
         if date < self.opening_on {
             return Err(DomainError::Invalid {

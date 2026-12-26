@@ -19,6 +19,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount } from "@/lib/formatters";
 import { searchParser, useListFilters } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import { FILTER_PAGE_SIZE, useProperties, useRemoveProperty, type Property } from "../api/fields";
 import { FIELD_PAGES, FIELD_PAGES_LABEL, historyPath, propertyFieldsPath } from "../lib/paths";
@@ -53,11 +54,12 @@ function PropertiesList() {
   const canSeeHistory = useCan("change_record:read");
   const { filters: values, setFilters, clearFilters, isFiltered } = useListFilters(filters);
   const properties = useProperties({ page: 1, per_page: FILTER_PAGE_SIZE, ...(values.busca ? { search: values.busca } : {}) });
+  const propertiesError = usePageError(properties);
   const remove = useRemoveProperty();
   const [dialog, setDialog] = useState<{ property: Property | null } | null>(null);
   const [removing, setRemoving] = useState<Property | null>(null);
 
-  if (isApiError(properties.error) && properties.error.status === 403) return <ForbiddenState />;
+  if (isApiError(propertiesError) && propertiesError.status === 403) return <ForbiddenState />;
 
   const entries = (property: Property): MenuEntry[] => [
     ...(canUpdate ? [{ kind: "action" as const, label: "Renomear", onSelect: () => setDialog({ property }) }] : []),

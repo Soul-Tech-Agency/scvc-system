@@ -55,7 +55,7 @@ export function CardBillPaymentReceipts({
         <p className="text-sm text-muted-foreground">{DOCUMENT_TEXTS.paymentRestricted}</p>
       ) : documents.isPending ? (
         <Skeleton className="h-18 w-3/5" />
-      ) : documents.isError ? (
+      ) : documents.isLoadingError ? (
         <ErrorAlert message={errorMessage(documents.error)} onRetry={() => void documents.refetch()} />
       ) : (
         <>

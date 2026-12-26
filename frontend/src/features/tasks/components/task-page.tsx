@@ -26,6 +26,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { ACCEPT_PHOTOS } from "@/lib/media";
+import { usePageError } from "@/lib/page-hold";
 
 import { useTaskFiles } from "../api/files";
 import { useTask, type Task } from "../api/tasks";
@@ -358,8 +359,9 @@ export function TaskPage({
   renderPurchaseNotice?: RenderPurchaseNotice;
 }) {
   const task = useTask(id);
+  const taskError = usePageError(task);
   if (task.isPending) return <TaskSkeleton />;
-  if (isApiError(task.error) && (task.error.status === 403 || task.error.status === 404)) return <ForbiddenState />;
+  if (isApiError(taskError) && (taskError.status === 403 || taskError.status === 404)) return <ForbiddenState />;
   if (!task.data) {
     return (
       <div className="mx-auto w-full max-w-5xl">

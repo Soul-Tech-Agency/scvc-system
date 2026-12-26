@@ -34,6 +34,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 
 import { BlocksSkeleton, TitleSkeleton } from "../../components/detail-parts";
@@ -958,8 +959,9 @@ function ContractView({ contract }: { contract: ServiceContract }) {
 
 function ServiceContractLoader({ id }: { id: string }) {
   const contract = useServiceContract(id);
-  if (isForbidden(contract.error)) return <ForbiddenState />;
-  if (isNotFound(contract.error)) return <NotFoundState listName="contratos de serviço" listHref={SERVICE_CONTRACTS_PATH} />;
+  const contractError = usePageError(contract);
+  if (isForbidden(contractError)) return <ForbiddenState />;
+  if (isNotFound(contractError)) return <NotFoundState listName="contratos de serviço" listHref={SERVICE_CONTRACTS_PATH} />;
   if (contract.isPending) {
     return (
       <div className="mx-auto w-full max-w-3xl">

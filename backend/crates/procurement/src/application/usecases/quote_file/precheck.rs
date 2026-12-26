@@ -26,7 +26,8 @@ pub fn quote_file_key(request_id: Uuid, quote_id: Uuid) -> UploadTargetKey {
 }
 
 /// Who sends a file to a quote: a member who sees its price and corrects it, by permission or as
-/// the task's responsible, in any status but canceled.
+/// the task's responsible, or who registered it and still has `quote:create`, in any status but
+/// canceled.
 pub(super) async fn sender(
     quotes: &QuoteFiles,
     actor: &Actor,

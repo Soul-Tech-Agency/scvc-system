@@ -870,6 +870,15 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         {
             return Err(conflict("transactions"));
         }
+        let transaction = change.entity();
+        if transaction.is_removed()
+            && state
+                .accounts
+                .iter()
+                .any(|account| account.id() == transaction.account_id() && account.is_removed())
+        {
+            return Err(conflict("accounts"));
+        }
     }
     for change in &changes.offsets {
         if let Stored::Changed(offset) = change

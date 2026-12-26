@@ -3,6 +3,7 @@ use super::*;
 use crate::application::usecases::card::register::{
     OpeningDebt, RegisterCardRequest, RegisterCardUseCase, RegisterCredit,
 };
+use crate::application::usecases::fixtures::unique_name;
 
 const NOT_NOW: &str =
     "Este cartão não pode ser usado agora. Fale com um dono da Fazenda São Carlos.";
@@ -505,7 +506,7 @@ impl Api {
         .await
         .unwrap();
         let account = self
-            .account(company_id, &Uuid::now_v7().to_string(), "2026-01-01")
+            .account(company_id, &unique_name("Conta"), "2026-01-01")
             .await;
         let (status, body) = self
             .finance(

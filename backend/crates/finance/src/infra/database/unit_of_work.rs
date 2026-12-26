@@ -388,6 +388,8 @@ async fn write_transaction(
         Stored::Changed(transaction) => {
             if transaction.deleted_at().is_none() {
                 lock_corrected_accounts(conn, transaction).await?;
+            } else {
+                lock_undone_account(conn, transaction).await?;
             }
             let updated = sqlx::query(
                 "UPDATE finance.transactions
@@ -736,6 +738,25 @@ async fn invalidate_matches(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Undoing a transaction takes its account live: a removal that committed first refuses it.
+async fn lock_undone_account(
+    conn: &mut PgConnection,
+    transaction: &Transaction,
+) -> Result<(), RepositoryError> {
+    let live: Option<bool> = sqlx::query_scalar(
+        "SELECT deleted_at IS NULL FROM finance.accounts
+         WHERE id = $1 AND company_id = $2 FOR SHARE",
+    )
+    .bind(transaction.account_id())
+    .bind(transaction.company_id())
+    .fetch_optional(&mut *conn)
+    .await?;
+    match live {
+        Some(true) => Ok(()),
+        _ => Err(conflict("accounts")),
+    }
 }
 
 type LockedAccount = (Uuid, Option<DateTime<Utc>>, NaiveDate);

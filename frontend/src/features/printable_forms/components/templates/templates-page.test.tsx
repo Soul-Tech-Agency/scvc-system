@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setViewportWidth } from "@/test/match-media";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { failTheReread } from "@/test/reread";
 
 import { TEMPLATE_ID, aSummary, aTemplate } from "../../test/factories";
 import { MANAGER, errorJson, member, renderForms, serveTemplates, url } from "../../test/helpers";
@@ -73,6 +74,26 @@ describe("TemplatesPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Criar modelo" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/formularios/modelos/${TEMPLATE_ID}/editar`));
     expect(body).toEqual({ name: "Contrato de compra", kind: "document" });
+  });
+
+  it.each(["new", "rename"])("keeps the name typed in the %s dialog when reading the list again answers 403", async (kind) => {
+    const user = userEvent.setup();
+    serveTemplates(ROWS);
+    const { queryClient } = renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await screen.findByRole("table");
+    if (kind === "new") await user.click(screen.getByRole("button", { name: "Novo modelo" }));
+    else {
+      await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Ações do modelo Ficha de compra" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Renomear modelo…" }));
+    }
+    const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: kind === "new" ? "Nome do modelo" : "Novo nome" });
+    await user.clear(field);
+    await user.type(field, "Ficha nova");
+    await failTheReread(queryClient, "/printable-forms/templates", 403);
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue("Ficha nova");
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
   it("puts a name in use on the field", async () => {

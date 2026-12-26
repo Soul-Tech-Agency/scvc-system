@@ -19,6 +19,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 
 import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
 import { CARD_PREVIEW_NOTICE } from "../lib/card-preview-notice";
@@ -118,13 +119,14 @@ function AccountsList() {
   const canRestore = useCan("account:delete");
   const pagination = usePaginationParams();
   const accounts = useAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
+  const accountsError = usePageError(accounts);
   const total = accounts.data?.meta.total;
   const actionsFor = useAccountActions(payableFrom(accounts.data).count ?? 0);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  if (isForbidden(accounts.error)) return <ForbiddenState />;
+  if (isForbidden(accountsError)) return <ForbiddenState />;
 
   const askRemove = (account: Account) => {
     setRemoved(false);

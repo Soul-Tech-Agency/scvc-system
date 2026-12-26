@@ -26,6 +26,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, formatDuration } from "@/lib/formatters";
 import { currentMonthInBrasilia, isYearMonth, monthEnd, monthTitle, spokenMonth } from "@/lib/month";
+import { usePageError } from "@/lib/page-hold";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
@@ -160,13 +161,14 @@ function SheetView({ id }: { id: string }) {
   const [current] = useState(() => currentMonthInBrasilia());
   const month = isYearMonth(param) && param <= current ? param : current;
   const sheet = useTimeSheet(id, month);
+  const sheetError = usePageError(sheet);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [addDate, setAddDate] = useState<string | null>(null);
   const [closingDialog, setClosingDialog] = useState<"close" | "reopen" | null>(null);
 
-  if (isForbidden(sheet.error)) return <ForbiddenState />;
-  if (isNotFound(sheet.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
+  if (isForbidden(sheetError)) return <ForbiddenState />;
+  if (isNotFound(sheetError)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
 
   const data = sheet.data?.data;
   const name = data ? sheetName(data) : "";

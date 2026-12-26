@@ -11,6 +11,7 @@ import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import type { CardAccountAnswer, CardAccountPreview } from "../api/card-accounts";
 import {
@@ -32,7 +33,7 @@ const OLD_ID = "01960000-0000-7000-8000-0000000000d2";
 const farm = aCardAccountPreview();
 const old = aCardAccountPreview({ account_id: OLD_ID, name: "Cartão antigo", starting_debt: 0, last_closed_month: null });
 
-type Refusal = { status: 404 | 422 | 500; body: ReturnType<typeof errorBody> };
+type Refusal = { status: 403 | 404 | 422 | 500; body: ReturnType<typeof errorBody> };
 
 function servePreview(
   accounts: () => CardAccountPreview[],
@@ -363,6 +364,19 @@ describe("CardPreviewPage", () => {
     fails = false;
     await userEvent.click(account.getByRole("button", { name: "Tentar de novo" }));
     expect(await account.findByRole("table", { name: "Hoje e com faturas" })).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when the calculation or a new reading answers 403", async () => {
+    servePreview(
+      () => [farm],
+      () => ({ status: 403, body: errorBody("forbidden", "Sem permissão.") }),
+    );
+    const { queryClient } = renderPage(<CardPreviewPage />);
+    const account = await calculate();
+
+    expect(await account.findByRole("alert")).toHaveTextContent("Sem permissão.");
+    await failTheReread(queryClient, "/card-accounts/preview", 403, "post");
+    expect(account.getByLabelText("Bandeira")).toHaveValue("Visa");
   });
 
   it("reads the list again when an account is gone, keeping the answers of the others", async () => {

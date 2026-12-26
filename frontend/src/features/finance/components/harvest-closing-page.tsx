@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDate, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 import { formatQuantity } from "@/lib/units";
 import { useWaitWindow } from "@/lib/wait-window";
 
@@ -365,6 +366,7 @@ function ClosingView({ id }: { id: string }) {
   const company = useActiveCompany();
   const isMerchant = company?.company.kind === "grain_merchant";
   const query = useHarvestClosing(id, wait.refetchWhile(isWaiting));
+  const queryError = usePageError(query);
   const data = query.data;
   const history = useHarvestClosings(data?.harvest_id ?? null, HISTORY_PAGE_SIZE, { enabled: data !== undefined });
   const [reopening, setReopening] = useState(false);
@@ -389,8 +391,8 @@ function ClosingView({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) {
+  if (isForbidden(queryError)) return <ForbiddenState />;
+  if (isNotFound(queryError)) {
     return (
       <div className="mx-auto w-full max-w-3xl">
         <EmptyState

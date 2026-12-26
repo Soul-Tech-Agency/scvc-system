@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 
 import { EMPLOYEES_PAGE_SIZE, useEmployees, type Employee } from "../api/employees";
 import {
@@ -125,6 +126,7 @@ function EmployeesList() {
     page: pagination.page,
     per_page: EMPLOYEES_PAGE_SIZE,
   });
+  const employeesError = usePageError(employees);
   const readAfterTermination = useReadAfterTermination(employees.data?.data ?? []);
   const entriesFor = useEmployeeEntries();
   const [target, setTarget] = useState<Employee | null>(null);
@@ -135,7 +137,7 @@ function EmployeesList() {
   const defaultEmpty = total === 0 && !narrowed && values.situacao === "active";
   const hasAny = useHasAnyEmployee(defaultEmpty);
 
-  if (isForbidden(employees.error)) return <ForbiddenState />;
+  if (isForbidden(employeesError)) return <ForbiddenState />;
 
   const open = (employee: Employee) => (next: Dialog) => {
     setRemoved(false);

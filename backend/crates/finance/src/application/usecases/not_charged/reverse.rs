@@ -7,10 +7,12 @@ use uuid::Uuid;
 use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::paid_by_other::check_reversal;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const OFFSET_IS_INTERCOMPANY: &str =
     "Este Não cobrado vale para as duas companhias. Estorne pelo acerto entre companhias.";
@@ -117,12 +119,15 @@ impl ReverseOffsetUseCase {
         .read_permission(READ_PERMISSION)
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, offset.settled_on()));
         changes.titles.push(Stored::Changed(title));
         changes.offsets.push(Stored::Changed(offset));
         changes
             .settlements
             .extend(settlements.into_iter().map(Stored::Changed));
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         let title = self
             .repositories

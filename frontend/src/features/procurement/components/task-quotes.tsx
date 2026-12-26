@@ -14,6 +14,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -390,6 +391,7 @@ export function TaskQuotes({
   const canSee = responsible || (canReadRequests && canReadQuotes);
   const canStart = responsible || (canCreateRequest && canCreateQuote);
   const list = useTaskRequests(task.id, canSee);
+  const listError = usePageError(list);
   const settings = useProcurementSettings({ enabled: canSee && canUpdateQuote });
   const [adding, setAdding] = useState(false);
   const saved = useRef(false);
@@ -411,7 +413,7 @@ export function TaskQuotes({
     onChange?.({ nextStep });
   }, [onChange, nextStep]);
 
-  if (!canSee || (isApiError(list.error) && list.error.status === 403)) return null;
+  if (!canSee || (isApiError(listError) && listError.status === 403)) return null;
 
   const isEmpty = list.data !== undefined && requests.length === 0;
   if (isEmpty && !(canStart && isOpen)) return null;

@@ -32,6 +32,7 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { NETWORK_ERROR_MESSAGE, errorMessage, isApiError, isNetworkError } from "@/lib/api/api-error";
+import { sayReadError } from "@/lib/api/say-read-error";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -832,7 +833,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
           redo();
         }}
         onGone={() => void refreshContract(queryClient, contract.id)}
-        onRefresh={() => void refreshContract(queryClient, contract.id)}
+        onRefresh={() => void refreshContract(queryClient, contract.id, { throwOnError: true }).catch(sayReadError)}
       />
     </div>
   );
@@ -864,7 +865,7 @@ function ClosedNotice({ contract }: { contract: ServiceContract }) {
         onOpenChange={setReopening}
         onDone={() => undefined}
         onGone={() => void refreshContract(queryClient, contract.id)}
-        onRefresh={() => void refreshContract(queryClient, contract.id)}
+        onRefresh={() => void refreshContract(queryClient, contract.id, { throwOnError: true }).catch(sayReadError)}
       />
     </Alert>
   );

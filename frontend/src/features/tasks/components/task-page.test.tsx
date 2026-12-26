@@ -7,6 +7,7 @@ import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { ANA, JOAO, PEDRO, TASK_ID, aTask } from "../test/factories";
 import { errorJson, serveMe, wire } from "../test/helpers";
@@ -88,6 +89,19 @@ describe("TaskPage", () => {
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Tarefa cancelada."));
     expect(await screen.findByText("Duplicada")).toBeInTheDocument();    expect(screen.getByText("Tarefa 12 cancelada.")).toBeInTheDocument();
+  });
+
+  it.each(["Escreva um comentário", "Novo passo"])("keeps what was typed in %s when reading the task again answers 403", async (name) => {
+    serveMe();
+    serveTask(aTask());
+    const { queryClient } = renderPage(<TaskPage id={TASK_ID} />);
+    const field = await screen.findByRole("textbox", { name });
+    await userEvent.type(field, "Falta a escada");
+    await failTheReread(queryClient, "/tasks/:id", 403);
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue("Falta a escada");
+    await userEvent.clear(field);
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
   it("answers 403 with the forbidden state, also for an id that does not exist", async () => {

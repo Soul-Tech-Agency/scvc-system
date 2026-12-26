@@ -71,6 +71,7 @@ fn on_first_quote(error: DomainError) -> DomainError {
 fn add_first_quote(
     draft: &mut PurchaseRequest,
     quote: FirstQuote,
+    registered_by: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> Result<(), DomainError> {
     let quote = Quote::new(
@@ -79,7 +80,8 @@ fn add_first_quote(
         quote.service_unit_price,
         now,
     )?
-    .with_details(quote.details)?;
+    .with_details(quote.details)?
+    .with_registered_by(registered_by);
     draft.add_quote(quote)
 }
 
@@ -178,7 +180,7 @@ impl RegisterPurchaseRequestUseCase {
             now,
         )?;
         if let Some(quote) = request.quote {
-            add_first_quote(&mut draft, quote, now).map_err(on_first_quote)?;
+            add_first_quote(&mut draft, quote, actor.user_id(), now).map_err(on_first_quote)?;
         }
         if let Some(product_id) = draft.product_id() {
             check_product(&self.ports, actor.company_id(), product_id).await?;

@@ -80,6 +80,18 @@ pub fn inbox(subscriber: &'static str) -> InboxEntry {
     }
 }
 
+/// A name no other test uses, without digits: never read as a card number.
+pub fn unique_name(prefix: &str) -> String {
+    let letters: String = Uuid::now_v7().simple().to_string()[20..]
+        .bytes()
+        .map(|byte| match byte {
+            b'0'..=b'9' => char::from(byte - b'0' + b'g'),
+            letter => char::from(letter),
+        })
+        .collect();
+    format!("{prefix} {letters}")
+}
+
 pub fn date(text: &str) -> NaiveDate {
     text.parse().unwrap()
 }

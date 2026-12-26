@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { StockStatus, Ticket } from "../api/tickets";
@@ -313,6 +314,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
 
 function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
+  const ticketError = usePageError(ticket);
   const [seen, setSeen] = useState<StockStatus | null>(null);
   const [seenScale, setSeenScale] = useState<string | null | undefined>(undefined);
   const [announcement, setAnnouncement] = useState("");
@@ -338,8 +340,8 @@ function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: 
       </div>
     );
   }
-  if (isForbidden(ticket.error)) return <ForbiddenState />;
-  if (isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
+  if (isForbidden(ticketError)) return <ForbiddenState />;
+  if (isNotFound(ticketError)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

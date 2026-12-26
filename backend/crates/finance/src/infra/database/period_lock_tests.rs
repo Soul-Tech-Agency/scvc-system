@@ -11,7 +11,7 @@ use crate::application::repositories::traits::company_data_repository::CompanyDa
 use crate::application::repositories::traits::unit_of_work::{
     Changes, Stored, UnitOfWork, closed_period_of,
 };
-use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::fixtures::{date, inbox, unique_name};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -1105,7 +1105,7 @@ impl Pg {
             .handle(
                 &crate::application::usecases::fixtures::owner(self.company_id),
                 RegisterAccountRequest {
-                    name: format!("Conta {}", &Uuid::now_v7().simple().to_string()[20..]),
+                    name: unique_name("Conta"),
                     kind: "cash".to_string(),
                     bank: None,
                     opening_balance: 0,
@@ -1682,7 +1682,7 @@ async fn the_unit_of_work_refuses_a_closed_month_only_on_a_restored_account(pool
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_unit_of_work_undoes_on_a_removed_account_only_in_an_open_month(pool: PgPool) {
+async fn the_unit_of_work_undoes_nothing_on_a_removed_account(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     pg.close_month(pg.company_id, "2026-10-01").await;
     let mut in_closed = pg.stored("2026-10-10").await;
@@ -1707,10 +1707,37 @@ async fn the_unit_of_work_undoes_on_a_removed_account_only_in_an_open_month(pool
             month: date("2026-10-01")
         }
     );
+    let refused = pg
+        .commit_transaction(Stored::Changed(in_open))
+        .await
+        .unwrap_err();
     assert!(
-        pg.commit_transaction(Stored::Changed(in_open))
-            .await
-            .unwrap()
+        matches!(&refused, RepositoryError::Conflict(name) if name == "finance.accounts"),
+        "{refused:?}"
+    );
+    assert_eq!(pg.count().await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn undoing_an_entry_waits_for_the_removal_of_its_account_and_is_refused(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let mut entry = pg.stored("2026-11-10").await;
+    entry.remove();
+    let mut removal = pool.begin().await.unwrap();
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(pg.account.id())
+        .execute(&mut *removal)
+        .await
+        .unwrap();
+
+    let (undone, ()) = tokio::join!(pg.commit_transaction(Stored::Changed(entry)), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        removal.commit().await.unwrap();
+    });
+
+    assert!(
+        matches!(&undone, Err(RepositoryError::Conflict(name)) if name == "finance.accounts"),
+        "{undone:?}"
     );
     assert_eq!(pg.count().await, 1);
 }

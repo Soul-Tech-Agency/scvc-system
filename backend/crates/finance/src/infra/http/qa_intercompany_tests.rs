@@ -2186,3 +2186,44 @@ async fn qa_delta_a5221203_an_int78_database_with_the_old_180000_is_refused_by_c
     );
     println!("int-78 refusal: {text}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_from_a_removed_account_is_reversed_by_neither_side_until_the_restore(
+    pool: PgPool,
+) {
+    let q = Q::new(&pool).await;
+    let (_, by_b) = q.pay(1_000).await;
+    let (_, by_a) = q.pay(1_000).await;
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(q.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = q.snapshot().await;
+
+    let (status, body) = q.reverse(q.grain, Who::Owner, &by_b).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "invalid");
+    assert_eq!(
+        body["error"]["message"],
+        "A conta usada neste pagamento, da companhia Fazenda São Carlos, foi removida. Para desfazer, a Fazenda São Carlos precisa restaurar a conta antes."
+    );
+    absent(&body, &["Cartão SCVC".to_string()], "B");
+    let (status, body) = q.reverse(q.farm, Who::Owner, &by_a).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "A conta Cartão SCVC foi removida. Para desfazer este lançamento, restaure a conta antes."
+    );
+    assert_eq!(q.snapshot().await, before);
+
+    sqlx::query("UPDATE finance.accounts SET deleted_at = NULL, restored_at = now() WHERE id = $1")
+        .bind(q.card)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (company, payment) in [(q.grain, &by_b), (q.farm, &by_a)] {
+        let (status, body) = q.reverse(company, Who::Owner, payment).await;
+        assert!(status.is_success(), "{status} {body}");
+    }
+}

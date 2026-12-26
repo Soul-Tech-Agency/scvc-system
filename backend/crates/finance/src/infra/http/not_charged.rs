@@ -208,7 +208,7 @@ pub struct NotChargedTitleBody {
         (status = 403, description = "Not an owner of the active company, or an integration key (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -339,7 +339,7 @@ pub async fn register(
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such \"Não cobrar\" in the company, or it was already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -26,6 +26,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { useCompanies } from "@/lib/account/queries";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { usePageError } from "@/lib/page-hold";
 import { isGrain } from "@/lib/product-categories";
 import {
   manualReversal,
@@ -322,6 +323,7 @@ function MovementDetail({ id }: { id: string }) {
   const companyId = useActiveCompany()?.company.id ?? "";
   const queryClient = useQueryClient();
   const movement = useMovement(id);
+  const movementError = usePageError(movement);
   const canReverse = useCan("movement:create");
   const canSeeHistory = useCan("change_record:read");
   const [reversing, setReversing] = useState(false);
@@ -339,8 +341,8 @@ function MovementDetail({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(movement.error)) return <ForbiddenState />;
-  if (isNotFound(movement.error)) return <NotFoundState listName="movimentos" listHref={LIST_PATH} />;
+  if (isForbidden(movementError)) return <ForbiddenState />;
+  if (isNotFound(movementError)) return <NotFoundState listName="movimentos" listHref={LIST_PATH} />;
   if (!movement.data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

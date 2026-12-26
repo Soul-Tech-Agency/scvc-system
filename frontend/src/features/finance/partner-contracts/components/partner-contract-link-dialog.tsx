@@ -101,7 +101,10 @@ function LinkBody({
   const link = useLinkWithdrawal();
   const { withdrawal, contracts } = linkable;
   const current = withdrawal.partner_contract?.id ?? null;
-  const [picked, setPicked] = useState<string | null>(current ?? (contracts.length === 1 ? (contracts[0]?.id ?? null) : null));
+  const [choice, setPicked] = useState<string | null>(null);
+  const picked = contracts.some((contract) => contract.id === choice)
+    ? choice
+    : (current ?? (contracts.length === 1 ? (contracts[0]?.id ?? null) : null));
   const [needsChoice, setNeedsChoice] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const refreshAfterLink = useRefreshAfterLink();
@@ -277,7 +280,6 @@ export function PartnerContractLinkDialog({
           </>
         ) : linkable.data ? (
           <LinkBody
-            key={linkable.dataUpdatedAt}
             linkable={linkable.data}
             prefill={prefill}
             onClose={close}

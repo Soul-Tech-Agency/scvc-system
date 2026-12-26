@@ -3,6 +3,7 @@ use axum::http::{Method, Request, StatusCode};
 use chrono::Duration;
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::period_lock::hold_periods;
 use shared_kernel::{Actor, Caller};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -12,7 +13,7 @@ use super::{NotChargedPreviewKey, not_charged_router};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::fixtures::Kit;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
-use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::calendar::{first_of_month, format_month, today};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::infra::database::repositories;
@@ -784,4 +785,119 @@ async fn only_an_owner_turns_a_category_payroll_and_another_company_sees_nothing
     assert_eq!(read, StatusCode::NOT_FOUND);
     assert_eq!(write, StatusCode::NOT_FOUND);
     assert_eq!(title, StatusCode::NOT_FOUND);
+}
+
+const CLOSE: &str =
+    "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+     VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')";
+
+impl Http {
+    async fn close(&self, conn: impl sqlx::PgExecutor<'_>, company_id: Uuid) {
+        sqlx::query(CLOSE)
+            .bind(company_id)
+            .bind(first_of_month(today()))
+            .execute(conn)
+            .await
+            .unwrap();
+    }
+
+    async fn reopen(&self) {
+        sqlx::query(
+            "UPDATE finance.month_closes
+             SET reopened_at = now(), reopened_by = gen_random_uuid(), reopen_reason = 'Conferir de novo.',
+                 reopen_cause = 'month_reopen'
+             WHERE reopened_at IS NULL",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn previewed(&self, owner: &Actor, amount: i64) -> Value {
+        let (status, preview) = self
+            .call(
+                owner.clone(),
+                &self.preview_uri(),
+                self.body(amount).to_string(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let mut register = self.body(amount);
+        register["preview_token"] = preview["data"]["preview_token"].clone();
+        register
+    }
+}
+
+fn assert_month_closed((status, body): (StatusCode, Value)) {
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "period_closed", "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        format!(
+            "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+            format_month(today())
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_refuses_not_charging_and_its_reversal_until_it_is_reopened(pool: PgPool) {
+    let http = Http::new(&pool, &[100_000]).await;
+    let owner = http.kit.owner();
+    http.close(&pool, Uuid::now_v7()).await;
+    let register = http.previewed(&owner, 40_000).await;
+    http.close(&pool, http.kit.company_id).await;
+
+    let preview = http.body(40_000).to_string();
+    assert_month_closed(http.call(owner.clone(), &http.preview_uri(), preview).await);
+    assert_month_closed(
+        http.call(owner.clone(), &http.register_uri(), register.to_string())
+            .await,
+    );
+    assert_eq!(http.rows().await, (0, 0, 0));
+
+    http.reopen().await;
+    let (status, body) = http
+        .call(owner.clone(), &http.register_uri(), register.to_string())
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    http.close(&pool, http.kit.company_id).await;
+    let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let uri = format!("/offsets/{offset_id}/reverse");
+    let reverse =
+        json!({"reason": "Lançado na conta errada.", "version": http.title.version() + 1})
+            .to_string();
+    assert_month_closed(http.call(owner.clone(), &uri, reverse.clone()).await);
+    assert_eq!(http.live_offsets().await, 1);
+
+    http.reopen().await;
+    let (status, body) = http.call(owner, &uri, reverse).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(http.live_offsets().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_while_the_register_waits_refuses_it(pool: PgPool) {
+    let http = Http::new(&pool, &[100_000]).await;
+    let owner = http.kit.owner();
+    let register = http.previewed(&owner, 40_000).await.to_string();
+    let month = first_of_month(today());
+    let mut closing = pool.begin().await.unwrap();
+    hold_periods(&mut closing, &[(http.kit.company_id, month)])
+        .await
+        .unwrap();
+    http.close(&mut *closing, http.kit.company_id).await;
+
+    let uri = http.register_uri();
+    let (answer, ()) = tokio::join!(http.call(owner, &uri, register), async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        closing.commit().await.unwrap();
+    });
+
+    assert_month_closed(answer);
+    assert_eq!(http.rows().await, (0, 0, 0));
 }

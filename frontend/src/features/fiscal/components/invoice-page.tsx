@@ -40,6 +40,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import {
   downloadInvoiceFile,
   invoiceKeys,
@@ -172,6 +173,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canDelete = useCan("invoice:delete");
   const canSeeHistory = useCan("change_record:read");
   const { query, timedOut, restartWait } = useInvoice(id);
+  const queryError = usePageError(query);
   const invoice = query.data;
   const retry = useRetryInvoice();
   const operationTarget = useOperationTarget();
@@ -225,8 +227,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       </div>
     );
   }
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
+  if (isForbidden(queryError)) return <ForbiddenState />;
+  if (isNotFound(queryError)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
   if (!invoice) {
     return (
       <div className="mx-auto w-full max-w-3xl">

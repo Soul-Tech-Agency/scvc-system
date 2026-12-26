@@ -25,6 +25,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import { archiveTemplate, reactivateTemplate, useStartDraft, useTemplateAction, useTemplates } from "../../api/templates";
 import type { TemplateListQuery, TemplateSummary } from "../../api/types";
@@ -117,6 +118,7 @@ function TemplatesList() {
     ...(kind ? { kind } : {}),
   };
   const templates = useTemplates(query);
+  const pageError = usePageError(templates);
   const [published, setPublished] = useQueryState("publicado", parseAsString);
   const loaded = templates.data !== undefined;
 
@@ -129,7 +131,7 @@ function TemplatesList() {
     void setPublished(null);
   }, [published, loaded, setPublished]);
 
-  if (isApiError(templates.error) && templates.error.status === 403) return <ForbiddenState />;
+  if (isApiError(pageError) && pageError.status === 403) return <ForbiddenState />;
 
   const isFiltered = Boolean(filters.busca || status || kind);
   const usable = (template: TemplateSummary) => template.status === "published" && !template.archived;

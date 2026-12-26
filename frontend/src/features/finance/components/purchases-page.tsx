@@ -16,6 +16,7 @@ import { PurchaseTabs } from "@/components/shared/purchase-tabs";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCount, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 
 import { purchaseKeys, type PurchaseListParams } from "../api/keys";
 import { usePendingPurchaseCount, usePurchases, type Purchase } from "../api/purchases";
@@ -120,6 +121,7 @@ function PurchasesList() {
   const { partner, ...rest } = list.params;
   const params: PurchaseListParams = { ...rest, ...(partner ? { producer_id: partner } : {}) };
   const purchases = usePurchases(params);
+  const purchasesError = usePageError(purchases);
   const pending = usePendingPurchaseCount();
   const actionsFor = usePurchaseActions();
   const [pricing, setPricing] = useState<Purchase | null>(null);
@@ -130,7 +132,7 @@ function PurchasesList() {
     contract: chipRow ? (chipRow.contract_number ?? chipRow.contract_partner_name) : undefined,
   });
 
-  if (isForbidden(purchases.error)) return <ForbiddenState />;
+  if (isForbidden(purchasesError)) return <ForbiddenState />;
 
   const pendingCount = pending.data ?? 0;
   const stripLines =
