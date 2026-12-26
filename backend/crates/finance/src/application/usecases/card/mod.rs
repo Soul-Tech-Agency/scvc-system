@@ -38,7 +38,7 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
 
-/// ADR 0053 D2: credit cards are offered only when C2 to C5 are in the same release.
+/// ADR 0053 D2: credit cards, and the labels of other people's cards, are offered only when C2 to C5 are in the same release.
 pub const CREDIT_CARDS_OFFERED: bool = false;
 
 pub fn card_json(card: &Card) -> serde_json::Value {

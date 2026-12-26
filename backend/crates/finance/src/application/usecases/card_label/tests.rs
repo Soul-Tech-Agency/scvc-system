@@ -12,6 +12,7 @@ const NAME: &str = "Cartão da Pessoa Exemplo";
 
 async fn register(kit: &Kit, actor: &Actor, name: &str) -> Result<PersonCardLabel, UseCaseError> {
     RegisterCardLabelUseCase::new(kit.repositories.clone())
+        .offering_credit()
         .handle(
             actor,
             RegisterCardLabelRequest {
