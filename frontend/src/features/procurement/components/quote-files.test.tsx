@@ -125,7 +125,19 @@ describe("QuoteFiles", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(await screen.findByRole("button", { name: "Sair desta tela" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Loja B" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ações da cotação Loja B" })).toHaveFocus());
     part.open();
+  });
+
+  it("gives the focus back after a photo and after the sheet", async () => {
+    const { block } = await openFiles([aFile("f1", "camera.png", { kind: "photo", content_type: "image/png" })]);
+    const see = await block.findByRole("button", { name: "Ver camera.png" });
+    await userEvent.click(see);
+    expect(await screen.findByRole("dialog", { name: "Foto 1 de 1" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(see).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ações da cotação Loja B" })).toHaveFocus());
   });
 
   it("removes a file after asking", async () => {

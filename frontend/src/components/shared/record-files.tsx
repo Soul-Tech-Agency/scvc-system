@@ -160,6 +160,7 @@ export function RecordFiles({
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
   const [unfinished, setUnfinished] = useState(0);
   const lastKey = useRef(0);
+  const left = useRef(false);
   const rows = files.data ?? [];
   const photos = rows.filter((file) => file.kind === "photo");
   const taken = rows.length + sending.length;
@@ -323,7 +324,14 @@ export function RecordFiles({
         confirmLabel={UPLOAD_TEXTS.leave}
         cancelLabel={UPLOAD_TEXTS.back}
         variant="default"
-        onConfirm={() => leaving?.leave()}
+        onCloseAutoFocus={(event) => {
+          if (left.current) event.preventDefault();
+          left.current = false;
+        }}
+        onConfirm={() => {
+          left.current = true;
+          leaving?.leave();
+        }}
       />
       <ConfirmDialog
         open={removing !== null}

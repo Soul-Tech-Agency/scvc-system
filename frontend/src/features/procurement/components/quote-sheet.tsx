@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/lib/formatters";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 import type { PurchaseRequest, Quote } from "../api/purchase-requests";
 import { perUnit, quantityText, requestSummary } from "../lib/labels";
@@ -36,10 +37,15 @@ export function QuoteSheet({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const per = perUnit(request.unit);
   const files = useRef<AskBeforeClosing>(null);
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
   const leave = (go: () => void) => (files.current ? files.current(go) : go());
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)))}>
-      <SheetContent side={isDesktop ? "right" : "bottom"} onCloseAutoFocus={onCloseAutoFocus}>
+      <SheetContent
+        side={isDesktop ? "right" : "bottom"}
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+      >
         <SheetHeader className="pr-12">
           <SheetTitle>{quote?.store_name}</SheetTitle>
           <SheetDescription>{requestSummary(request)}</SheetDescription>
