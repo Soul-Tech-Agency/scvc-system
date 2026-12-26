@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { hasReimbursement } from "../lib/paid-by-other";
@@ -22,8 +23,20 @@ export async function previewNotCharged(titleId: string, body: NotChargedBody): 
   return dataOf(await api.POST("/titles/{id}/not-charged/preview", { params: { path: { id: titleId } }, body })).data;
 }
 
-export async function registerNotCharged(titleId: string, body: RegisterNotChargedBody): Promise<TitleDetail> {
-  return dataOf(await api.POST("/titles/{id}/not-charged", { params: { path: { id: titleId } }, body })).data;
+export const REGISTER_NOT_CHARGED_PATH = "/titles/{id}/not-charged";
+
+export async function registerNotCharged(
+  titleId: string,
+  body: RegisterNotChargedBody,
+  key: string,
+  companyId?: string,
+): Promise<{ title: TitleDetail; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_NOT_CHARGED_PATH, {
+    params: { path: { id: titleId }, header: { "Idempotency-Key": key } },
+    body,
+    headers: companyHeaders(companyId),
+  });
+  return { title: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function reverseNotCharged(offsetId: string, body: ReverseOffsetBody): Promise<TitleDetail> {
@@ -52,10 +65,19 @@ export function usePreviewNotCharged(titleId: string) {
 
 export function useRegisterNotCharged(titleId: string) {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_NOT_CHARGED_PATH);
   return useMutation({
-    mutationFn: (body: RegisterNotChargedBody) => registerNotCharged(titleId, body),
+    mutationFn: ({ answerLost, ...body }: RegisterNotChargedBody & { answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(titleId);
+      return send(async (key) =>
+        refuseUnexpectedRepeat(await registerNotCharged(titleId, body, key, companyId), answerLost),
+      );
+    },
     onSuccess: () => refreshAfterNotCharged(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterNotCharged(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

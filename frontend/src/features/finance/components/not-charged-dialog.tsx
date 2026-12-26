@@ -24,18 +24,29 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, isApiError, isHandledByTheShell, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
+import {
+  LOST_ANSWER_MESSAGE,
+  REGISTER_AS_NEW_LABEL,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+  isLostAnswer,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
+  REGISTER_NOT_CHARGED_PATH,
   refreshAfterNotCharged,
   usePreviewNotCharged,
   useRegisterNotCharged,
   type NotChargedBody,
   type NotChargedPreview,
   type NotChargedTitle,
+  type RegisterNotChargedBody,
 } from "../api/not-charged";
 import { useTitle, type TitleDetail } from "../api/titles";
 import { isTitleKind, type TitleKind } from "../lib/labels";
@@ -51,7 +62,7 @@ import { NotChargedReasonField } from "./not-charged-reason-field";
 type Problem = {
   tone: "destructive" | "warning";
   message: string;
-  action: "close" | "refresh" | "recheck" | null;
+  action: "close" | "refresh" | "recheck" | "another" | null;
 };
 
 const CLOSING_CODES = [
@@ -79,12 +90,14 @@ function ProblemAlert({
   actionRef,
   onRefresh,
   onRecheck,
+  onRegisterAsNew,
 }: {
   problem: Problem;
   pending: boolean;
   actionRef: RefObject<HTMLButtonElement | null>;
   onRefresh: () => void;
   onRecheck: () => void;
+  onRegisterAsNew: () => void;
 }) {
   const Icon = problem.tone === "warning" ? TriangleAlert : CircleAlert;
   return (
@@ -95,6 +108,17 @@ function ProblemAlert({
         {problem.action === "refresh" ? (
           <Button ref={actionRef} type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onRefresh}>
             {NOT_CHARGED_TEXTS.refresh}
+          </Button>
+        ) : null}
+        {problem.action === "another" ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="max-sm:h-11"
+            onClick={onRegisterAsNew}
+          >
+            {REGISTER_AS_NEW_LABEL}
           </Button>
         ) : null}
         {problem.action === "recheck" ? (
@@ -267,6 +291,7 @@ function NotChargedFlow({
   kind,
   preview,
   register,
+  onSend,
   onClose,
   onDone,
 }: {
@@ -274,6 +299,7 @@ function NotChargedFlow({
   kind: TitleKind;
   preview: ReturnType<typeof usePreviewNotCharged>;
   register: ReturnType<typeof useRegisterNotCharged>;
+  onSend: () => void;
   onClose: () => void;
   onDone?: () => void;
 }) {
@@ -287,7 +313,11 @@ function NotChargedFlow({
   const [shown, setShown] = useState<NotChargedPreview | null>(null);
   const [sent, setSent] = useState<NotChargedBody | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const { renew: renewKey } = useRegisterKey(REGISTER_NOT_CHARGED_PATH, title.id);
+  const outcome = useRegisterOutcome();
+  const unanswered = useRef<RegisterNotChargedBody | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const problemAction = useRef<HTMLButtonElement>(null);
   const form = useForm<NotChargedFormInput, unknown, NotChargedFormValues>({
     resolver: zodResolver(notChargedSchema({ openAmount, today })),
@@ -307,6 +337,8 @@ function NotChargedFlow({
 
   useEffect(() => {
     if (problem?.action === "refresh" || problem?.action === "recheck") problemAction.current?.focus();
+    else if (problem?.action === "another") backButton.current?.focus();
+    else if (problem?.action === null) confirmButton.current?.focus();
   }, [problem]);
 
   const toField = (field: keyof NotChargedFormInput, message: string) => {
@@ -322,6 +354,10 @@ function NotChargedFlow({
       return;
     }
     if (isHandledByTheShell(error)) return;
+    if (isEarlierRecordError(error.code)) {
+      setProblem({ tone: "destructive", message: error.message, action: "another" });
+      return;
+    }
     if (error.status === 404) {
       notify.error(NOT_CHARGED_TEXTS.gone);
       void refreshAfterNotCharged(queryClient);
@@ -367,6 +403,27 @@ function NotChargedFlow({
     notify.error(error.message);
   };
 
+  const send = async (body: RegisterNotChargedBody) => {
+    setProblem(null);
+    onSend();
+    try {
+      const { alreadySaved } = await register.mutateAsync({ ...body, answerLost: unanswered.current !== null });
+      outcome.saved(alreadySaved, NOT_CHARGED_KIND_TEXTS[kind].registered);
+    } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) unanswered.current = body;
+      if (isLostAnswer(error)) {
+        setProblem({ tone: "destructive", message: LOST_ANSWER_MESSAGE, action: null });
+        return;
+      }
+      fail(error);
+      return;
+    }
+    if (outcome.hasLeft()) return;
+    onDone?.();
+    onClose();
+  };
+
   const check = async (body: NotChargedBody) => {
     setProblem(null);
     try {
@@ -375,22 +432,17 @@ function NotChargedFlow({
       setShown(answer);
       setStep(2);
     } catch (error) {
+      if (unanswered.current && isApiError(error) && error.code === "conflict") {
+        await send(unanswered.current);
+        return;
+      }
       fail(error);
     }
   };
 
   const confirm = async () => {
     if (!sent || !shown?.preview_token) return;
-    setProblem(null);
-    try {
-      await register.mutateAsync({ ...sent, preview_token: shown.preview_token });
-    } catch (error) {
-      fail(error);
-      return;
-    }
-    notify.success(NOT_CHARGED_KIND_TEXTS[kind].registered);
-    onDone?.();
-    onClose();
+    await send({ ...sent, preview_token: shown.preview_token });
   };
 
   const back = () => {
@@ -433,6 +485,11 @@ function NotChargedFlow({
           onRefresh={refresh}
           onRecheck={() => {
             if (sent) void check(sent);
+          }}
+          onRegisterAsNew={() => {
+            renewKey();
+            unanswered.current = null;
+            void confirm();
           }}
         />
       ) : null}
@@ -498,10 +555,11 @@ function NotChargedFlow({
               {NOT_CHARGED_TEXTS.back}
             </Button>
             <PendingButton
+              ref={confirmButton}
               type="button"
               variant="destructive"
               pending={register.isPending}
-              disabled={preview.isPending || !shown?.preview_token}
+              disabled={preview.isPending || !shown?.preview_token || problem?.action === "another"}
               pendingLabel={NOT_CHARGED_TEXTS.confirming}
               className="max-sm:w-full"
               onClick={() => void confirm()}
@@ -533,6 +591,7 @@ export function NotChargedDialog({
   const busy = preview.isPending || register.isPending;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [session, setSession] = useState(0);
+  const [sentIn, setSentIn] = useState<number | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -541,7 +600,7 @@ export function NotChargedDialog({
   const data = title.data && title.data.id === titleId ? title.data : null;
   const kind = data && isTitleKind(data.kind) ? data.kind : null;
   const checked: NotChargedTitle | null = data;
-  const refused = checked?.can_not_charge === false;
+  const refused = checked?.can_not_charge === false && sentIn !== session;
 
   return (
     <Dialog
@@ -593,6 +652,7 @@ export function NotChargedDialog({
             kind={kind}
             preview={preview}
             register={register}
+            onSend={() => setSentIn(session)}
             onClose={() => onOpenChange(false)}
             onDone={onDone}
           />

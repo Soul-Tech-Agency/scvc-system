@@ -1482,6 +1482,8 @@ mod money_retry_tests;
 #[cfg(test)]
 mod not_charged_http_tests;
 #[cfg(test)]
+mod not_charged_retry_tests;
+#[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
 mod qa_service_tests;

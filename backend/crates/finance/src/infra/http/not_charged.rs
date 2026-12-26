@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -257,16 +257,20 @@ pub async fn preview(
     operation_id = "finance_title_not_charged_register",
     tag = "finance",
     security(("session" = [])),
-    params(("id" = Uuid, Path, description = "The title's id")),
+    params(
+        ("id" = Uuid, Path, description = "The title's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing"),
+    ),
     request_body = RegisterNotChargedBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again, whatever happened since to the title's version, what it owes or the preview's token: the title as it is now; nothing is saved", body = NotChargedTitleBody),
         (status = 201, description = "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`)", body = ErrorBody),
-        (status = 422, description = "As the preview", body = ErrorBody),
+        (status = 422, description = "As the preview; the `Idempotency-Key` already saved a register with another body (`idempotency_key_reused`), or that one was reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -274,13 +278,13 @@ pub async fn register(
     State(state): NotChargedState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    request: Result<ApiJson<RegisterNotChargedBody>, Response>,
+    request: Result<IdempotentJson<RegisterNotChargedBody>, Response>,
 ) -> Response {
     if let Err(error) = require_owner(&actor) {
         return error.into_response();
     }
-    let request = match request {
-        Ok(ApiJson(request)) => request,
+    let (request, retry) = match request {
+        Ok(IdempotentJson(request, retry)) => (request, retry),
         Err(rejection) => return rejection,
     };
     let finance = &state.finance;
@@ -300,12 +304,17 @@ pub async fn register(
                 version: request.version,
             },
             preview_token: request.preview_token,
+            retry,
         },
     )
     .await
     {
         Ok(response) => (
-            StatusCode::CREATED,
+            if response.replayed {
+                StatusCode::OK
+            } else {
+                StatusCode::CREATED
+            },
             Json(NotChargedTitleBody {
                 data: TitleDetailData::new(&response.data, &response.labels),
             }),
