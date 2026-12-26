@@ -155,6 +155,7 @@ struct LinkRow {
     target: String,
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    card_bill_payment_id: Option<Uuid>,
     linked_by: Uuid,
     linked_at: DateTime<Utc>,
     unlinked_by: Option<Uuid>,
@@ -167,9 +168,11 @@ impl LinkRow {
             self.target.parse::<TargetKind>().map_err(corrupt)?,
             self.title_id,
             self.settlement_id,
+            self.card_bill_payment_id,
         ) {
-            (TargetKind::Title, Some(id), None) => LinkTarget::Title(id),
-            (TargetKind::Settlement, None, Some(id)) => LinkTarget::Settlement(id),
+            (TargetKind::Title, Some(id), None, None) => LinkTarget::Title(id),
+            (TargetKind::Settlement, None, Some(id), None) => LinkTarget::Settlement(id),
+            (TargetKind::CardBillPayment, None, None, Some(id)) => LinkTarget::CardBillPayment(id),
             _ => return Err(bad("O vínculo é inválido.")),
         };
         Ok(DocumentLink {
@@ -190,7 +193,7 @@ impl LinkRow {
 struct LinkViewRow {
     #[sqlx(flatten)]
     link: LinkRow,
-    owner_title_id: Uuid,
+    owner_title_id: Option<Uuid>,
     settlement_reversed: bool,
     visible: bool,
     title_kind: String,
@@ -198,15 +201,20 @@ struct LinkViewRow {
 }
 
 const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
-        l.title_id, l.settlement_id, l.linked_by, l.linked_at, l.unlinked_by, l.unlinked_at,
-        t.id AS owner_title_id,
-        COALESCE(s.deleted_at IS NOT NULL, false) AS settlement_reversed,
+        l.title_id, l.settlement_id, l.card_bill_payment_id, l.linked_by, l.linked_at,
+        l.unlinked_by, l.unlinked_at, t.id AS owner_title_id,
+        COALESCE(s.deleted_at, y.reversed_at) IS NOT NULL AS settlement_reversed,
         (l.unlinked_at IS NULL AND d.purged_at IS NULL AND t.deleted_at IS NULL) AS visible,
-        t.kind AS title_kind, t.description AS title_description
+        COALESCE(t.kind, 'payable') AS title_kind,
+        COALESCE(t.description, x.description) AS title_description
      FROM finance.document_links l
      JOIN finance.documents d ON d.id = l.document_id AND d.company_id = l.company_id
      LEFT JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
-     JOIN finance.titles t ON t.id = COALESCE(l.title_id, s.title_id) AND t.company_id = l.company_id";
+     LEFT JOIN finance.titles t
+       ON t.id = COALESCE(l.title_id, s.title_id) AND t.company_id = l.company_id
+     LEFT JOIN finance.card_bill_payments y
+       ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
+     LEFT JOIN finance.transactions x ON x.id = y.bank_transaction_id";
 
 fn person(text: Option<String>) -> Result<Option<PersonDocument>, RepositoryError> {
     text.map(|text| PersonDocument::new(&text).map_err(corrupt))
@@ -576,8 +584,8 @@ async fn insert_links(
         sqlx::query(
             "INSERT INTO finance.document_links
                (id, company_id, document_id, doc_type, target, title_id, settlement_id,
-                linked_by, linked_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                card_bill_payment_id, linked_by, linked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(link.id)
         .bind(link.company_id)
@@ -586,6 +594,7 @@ async fn insert_links(
         .bind(link.target.kind().as_str())
         .bind(link.target.title_id())
         .bind(link.target.settlement_id())
+        .bind(link.target.card_bill_payment_id())
         .bind(link.linked_by)
         .bind(link.linked_at)
         .execute(&mut *conn)
@@ -799,13 +808,57 @@ async fn lock_title_ids(
 #[derive(sqlx::FromRow)]
 struct TargetRow {
     id: Uuid,
-    title_id: Uuid,
+    title_id: Option<Uuid>,
     partner_id: Option<Uuid>,
     payroll: bool,
     reversed: bool,
     offset: bool,
     visible_links: i64,
 }
+
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, a charge of a
+/// payroll category, or a refund of either (ADR 0053 D5, as `finance.restricted_documents`).
+macro_rules! bill_has_payroll {
+    ($bill:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
+                     JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = $1
+                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            ")
+             OR EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'card_refund'
+                     JOIN finance.expense_refunds r
+                       ON r.id = x.origin_id AND r.company_id = $1 AND r.origin = 'settlement'
+                     JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = $1
+                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            ")
+             OR EXISTS (SELECT 1 FROM finance.card_installments i
+                     JOIN finance.card_entries e ON e.id = i.entry_id
+                     JOIN finance.transactions x
+                       ON x.id = e.transaction_id AND x.origin IN ('manual', 'card_refund')
+                     LEFT JOIN finance.expense_refunds r
+                       ON x.origin = 'card_refund' AND r.id = x.origin_id AND r.company_id = $1
+                     LEFT JOIN finance.transactions charge
+                       ON r.origin = 'transaction' AND charge.id = r.origin_id
+                      AND charge.company_id = $1
+                     JOIN finance.categories c
+                       ON c.id = COALESCE(x.category_id, charge.category_id,
+                                          CASE WHEN r.origin = 'category' THEN r.origin_id END)
+                      AND c.company_id = $1 AND c.is_payroll
+                     WHERE i.company_id = $1 AND i.bill_id = ",
+            $bill,
+            "))"
+        )
+    };
+}
+pub(super) use bill_has_payroll;
 
 async fn target_rows(
     conn: &mut PgConnection,
@@ -872,7 +925,63 @@ async fn target_rows(
             });
         }
     }
+    let payment_ids: Vec<Uuid> = targets
+        .iter()
+        .filter_map(|t| t.card_bill_payment_id())
+        .collect();
+    if !payment_ids.is_empty() {
+        for row in sqlx::query_as::<_, TargetRow>(concat!(
+            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id, ",
+            bill_has_payroll!("y.bill_id"),
+            " AS payroll,
+                    y.reversed_at IS NOT NULL AS reversed, false AS offset,
+                    (SELECT count(*) FROM finance.document_links l
+                     JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                     WHERE l.card_bill_payment_id = y.id AND l.unlinked_at IS NULL)
+                      AS visible_links
+             FROM finance.card_bill_payments y
+             WHERE y.company_id = $1 AND y.id = ANY($2)"
+        ))
+        .bind(company_id)
+        .bind(&payment_ids)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            found.push(TargetInfo {
+                target: LinkTarget::CardBillPayment(row.id),
+                title_id: row.title_id,
+                partner_id: row.partner_id,
+                payroll: row.payroll,
+                settlement_reversed: row.reversed,
+                settlement_offset: row.offset,
+                visible_links: row.visible_links,
+            });
+        }
+    }
     Ok(found)
+}
+
+/// Holds the bills' payments among the targets, so none is undone while a document enters.
+async fn hold_payments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    targets: &[LinkTarget],
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = targets
+        .iter()
+        .filter_map(|t| t.card_bill_payment_id())
+        .collect();
+    if !ids.is_empty() {
+        sqlx::query(
+            "SELECT id FROM finance.card_bill_payments
+             WHERE company_id = $1 AND id = ANY($2) ORDER BY id FOR SHARE",
+        )
+        .bind(company_id)
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Re-checks the targets inside the saving transaction, after the title locks.
@@ -882,6 +991,7 @@ async fn recheck_targets(
     targets: &[LinkTarget],
     document_id: Option<Uuid>,
 ) -> Result<Option<Saved>, RepositoryError> {
+    hold_payments(conn, company_id, targets).await?;
     let infos = target_rows(conn, company_id, targets).await?;
     for target in targets {
         let Some(info) = infos.iter().find(|info| info.target == *target) else {
@@ -897,12 +1007,14 @@ async fn recheck_targets(
             let linked: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM finance.document_links
                  WHERE company_id = $1 AND document_id = $2 AND unlinked_at IS NULL
-                   AND title_id IS NOT DISTINCT FROM $3 AND settlement_id IS NOT DISTINCT FROM $4)",
+                   AND title_id IS NOT DISTINCT FROM $3 AND settlement_id IS NOT DISTINCT FROM $4
+                   AND card_bill_payment_id IS NOT DISTINCT FROM $5)",
             )
             .bind(company_id)
             .bind(document_id)
             .bind(target.title_id())
             .bind(target.settlement_id())
+            .bind(target.card_bill_payment_id())
             .fetch_one(&mut *conn)
             .await?;
             if linked {
@@ -922,6 +1034,7 @@ async fn same_bytes_in(
 ) -> Result<Option<Uuid>, RepositoryError> {
     let title_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.title_id()).collect();
     let settlement_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.settlement_id()).collect();
+    let payment_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.card_bill_payment_id()).collect();
     Ok(sqlx::query_scalar(
         "SELECT v.document_id FROM finance.document_versions v
          JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
@@ -931,12 +1044,15 @@ async fn same_bytes_in(
              SELECT 1 FROM finance.restricted_documents r
              WHERE r.company_id = $1 AND r.document_id = v.document_id))
            AND NOT EXISTS (
-             SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS wanted(title_id, settlement_id)
+             SELECT 1 FROM unnest($3::uuid[], $4::uuid[], $6::uuid[])
+               AS wanted(title_id, settlement_id, card_bill_payment_id)
              WHERE NOT EXISTS (
                SELECT 1 FROM finance.document_visible_links l
+               JOIN finance.document_links k ON k.id = l.id
                WHERE l.document_id = v.document_id
                  AND l.title_id IS NOT DISTINCT FROM wanted.title_id
-                 AND l.settlement_id IS NOT DISTINCT FROM wanted.settlement_id))
+                 AND l.settlement_id IS NOT DISTINCT FROM wanted.settlement_id
+                 AND k.card_bill_payment_id IS NOT DISTINCT FROM wanted.card_bill_payment_id))
          ORDER BY v.uploaded_at, v.document_id LIMIT 1",
     )
     .bind(company_id)
@@ -944,6 +1060,7 @@ async fn same_bytes_in(
     .bind(&title_ids)
     .bind(&settlement_ids)
     .bind(see_restricted)
+    .bind(&payment_ids)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -1320,9 +1437,13 @@ impl DocumentRepository for PgDocumentRepository {
                AND EXISTS (
                  SELECT 1 FROM finance.document_visible_links l
                  WHERE l.document_id = d.id
-                   AND ((l.target = 'title' AND $2) OR (l.target = 'settlement' AND $3))
+                   AND ((l.target = 'title' AND $2)
+                        OR (l.target IN ('settlement', 'card_bill_payment') AND $3))
                    AND ($6::uuid IS NULL OR l.owner_title_id = $6)
-                   AND ($7::uuid IS NULL OR l.settlement_id = $7))
+                   AND ($7::uuid IS NULL OR l.settlement_id = $7)
+                   AND ($14::uuid IS NULL OR EXISTS (
+                     SELECT 1 FROM finance.document_links k
+                     WHERE k.id = l.id AND k.card_bill_payment_id = $14)))
                AND ($4 OR NOT EXISTS (
                  SELECT 1 FROM finance.restricted_documents x
                  WHERE x.company_id = $1 AND x.document_id = d.id))
@@ -1365,6 +1486,7 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(filter.duplicate)
         .bind(page.limit())
         .bind(page.offset())
+        .bind(filter.card_bill_payment_id)
         .fetch_all(&self.pool)
         .await?;
         let total = rows.first().map_or(0, |(_, total)| *total);
@@ -2142,7 +2264,7 @@ impl DocumentRepository for PgDocumentRepository {
     ) -> Result<Vec<DocumentLink>, RepositoryError> {
         sqlx::query_as::<_, LinkRow>(
             "SELECT id, company_id, document_id, doc_type, target, title_id, settlement_id,
-                    linked_by, linked_at, unlinked_by, unlinked_at
+                    card_bill_payment_id, linked_by, linked_at, unlinked_by, unlinked_at
              FROM finance.document_links
              WHERE company_id = $1 AND (title_id = $2 OR settlement_id IN (
                SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2))
@@ -2494,7 +2616,7 @@ fn brief(
     }
 }
 
-async fn restricted_in(
+pub(super) async fn restricted_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_ids: &[Uuid],

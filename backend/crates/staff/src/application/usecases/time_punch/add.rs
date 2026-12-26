@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -19,11 +20,14 @@ pub struct AddPunchRequest {
     pub employee_id: Uuid,
     pub punched_at: Option<DateTime<Utc>>,
     pub reason: Option<String>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct AddPunchResponse {
     pub data: TimePunch,
     pub labels: PunchLabels,
+    /// The punch an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct AddPunchUseCase {
@@ -55,7 +59,54 @@ impl AddPunchUseCase {
     ) -> Result<AddPunchResponse, UseCaseError> {
         actor.require("time_punch:update")?;
         let user_id = actor.caller().require_user()?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.time_punch_repository.find_attempt(attempt),
+            self.save(actor, user_id, &request, attempt.as_ref()),
+        )
+        .await?;
+        let (punch, replayed) = match outcome {
+            Outcome::Saved(punch) => (punch, false),
+            Outcome::Replayed(id) => {
+                let punch = self
+                    .time_punch_repository
+                    .find_by_id(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if punch.version() > 1 && !actor.has("time_punch:read") {
+                    return Err(key_reused());
+                }
+                (punch, true)
+            }
+        };
+
+        let labels = PunchLabels::load(
+            self.time_punch_repository.as_ref(),
+            self.membership_directory.as_ref(),
+            actor.company_id(),
+            &[punch.id()],
+        )
+        .await?;
+        Ok(AddPunchResponse {
+            data: punch,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: &AddPunchRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<TimePunch, UseCaseError> {
         let now = Utc::now();
         let employee = self
             .employee_repository
@@ -80,21 +131,26 @@ impl AddPunchUseCase {
                 .after(punch_json(&punch, Some(adjustment.reason())))
                 .personal_fields(["/reason"])
                 .subject_ids(subjects(&employee));
-        self.time_punch_repository
-            .register(&punch, Some(&adjustment), Some(&months), &action)
-            .await?;
-
-        let labels = PunchLabels::load(
-            self.time_punch_repository.as_ref(),
-            self.membership_directory.as_ref(),
-            actor.company_id(),
-            &[punch.id()],
-        )
-        .await?;
-        Ok(AddPunchResponse {
-            data: punch,
-            labels,
-        })
+        match attempt {
+            Some(attempt) => {
+                self.time_punch_repository
+                    .register_attempt(
+                        &punch,
+                        Some(&adjustment),
+                        Some(&months),
+                        None,
+                        &action,
+                        attempt,
+                    )
+                    .await?
+            }
+            None => {
+                self.time_punch_repository
+                    .register(&punch, Some(&adjustment), Some(&months), None, &action)
+                    .await?
+            }
+        }
+        Ok(punch)
     }
 }
 
@@ -119,6 +175,7 @@ mod tests {
 
     fn request(world: &World, punched_at: DateTime<Utc>) -> AddPunchRequest {
         AddPunchRequest {
+            retry: None,
             employee_id: world.jose.id(),
             punched_at: Some(punched_at),
             reason: Some("Esqueceu de bater a saída".to_string()),

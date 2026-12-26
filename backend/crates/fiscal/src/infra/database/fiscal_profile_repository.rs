@@ -7,9 +7,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::invoice_repository::HIGHEST_ISSUED_NUMBER;
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CertificateExpiry, CounterChanges, CounterLocks,
-    FiscalProfileRepository,
+    FiscalProfileRepository, NUMBER_BELOW_HIGHEST_CONFLICT,
 };
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::fiscal_profile::{
@@ -176,6 +177,32 @@ impl PgFiscalProfileRepository {
                 if locked {
                     return Err(RepositoryError::Conflict(
                         COUNTER_LOCKED_CONFLICT.to_string(),
+                    ));
+                }
+            }
+        }
+        let series_moved =
+            numbering && stored.is_some_and(|(series, ..)| series != profile.series());
+        if let Some(series) = profile.series() {
+            for (changed, environment) in [
+                (changes.homologation, NfeEnvironment::Homologation),
+                (changes.production, NfeEnvironment::Production),
+            ] {
+                let Some(next) = profile
+                    .next_number_for(environment)
+                    .filter(|_| changed || series_moved)
+                else {
+                    continue;
+                };
+                let highest: Option<i64> = sqlx::query_scalar(HIGHEST_ISSUED_NUMBER)
+                    .bind(profile.company_id())
+                    .bind(environment.as_str())
+                    .bind(series)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                if highest.is_some_and(|highest| next <= highest) {
+                    return Err(RepositoryError::Conflict(
+                        NUMBER_BELOW_HIGHEST_CONFLICT.to_string(),
                     ));
                 }
             }
@@ -645,6 +672,91 @@ mod tests {
             repository.counter_locks(company_id).await.unwrap(),
             CounterLocks::default()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_waiting_for_another_write_compares_with_the_note_it_committed(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let mut stored = profile(company_id);
+        stored.change(numbering(2, None, None)).unwrap();
+        repository.save(&stored, &action(company_id)).await.unwrap();
+        insert_note(&pool, company_id, 1, "production").await;
+        let both = CounterChanges {
+            homologation: true,
+            production: true,
+        };
+
+        let mut writing = pool.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM fiscal.profiles WHERE company_id = $1 FOR UPDATE")
+            .bind(company_id)
+            .execute(&mut *writing)
+            .await
+            .unwrap();
+        stored.change(numbering(1, Some(1), Some(2))).unwrap();
+        let saving = {
+            let repository = PgFiscalProfileRepository::new(pool.clone());
+            let stored = stored.clone();
+            tokio::spawn(async move {
+                repository
+                    .save_update(&stored, both, &action(company_id))
+                    .await
+            })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(
+            !saving.is_finished(),
+            "the save must wait for the other write"
+        );
+        insert_note(&pool, company_id, 1, "homologation").await;
+        writing.commit().await.unwrap();
+
+        assert!(matches!(
+            saving.await.unwrap(),
+            Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT
+        ));
+        let kept = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!((kept.series(), kept.next_number()), (Some(2), None));
+
+        stored.change(numbering(1, Some(2), Some(2))).unwrap();
+        repository
+            .save_update(&stored, both, &action(company_id))
+            .await
+            .unwrap();
+        let saved = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!((saved.series(), saved.next_number()), (Some(1), Some(2)));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_save_that_writes_another_series_than_the_stored_one_compares_its_counters(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgFiscalProfileRepository::new(pool.clone());
+        let company_id = Uuid::now_v7();
+        let read = profile(company_id);
+        repository.save(&read, &action(company_id)).await.unwrap();
+        insert_note(&pool, company_id, 1, "homologation").await;
+        let mut moved = read.clone();
+        moved.change(numbering(2, None, None)).unwrap();
+        repository
+            .save_update(&moved, CounterChanges::default(), &action(company_id))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            repository
+                .save_update(&read, CounterChanges::default(), &action(company_id))
+                .await,
+            Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT
+        ));
+        let kept = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!((kept.series(), kept.next_number()), (Some(2), None));
+
+        repository.save(&read, &action(company_id)).await.unwrap();
+        let kept = repository.find(company_id).await.unwrap().unwrap();
+        assert_eq!((kept.series(), kept.next_number()), (Some(2), None));
     }
 
     #[sqlx::test(migrations = false)]

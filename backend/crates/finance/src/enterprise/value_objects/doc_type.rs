@@ -25,11 +25,13 @@ text_enum!(DocType, "type", "Tipo de documento inválido.", {
 pub enum TargetKind {
     Title,
     Settlement,
+    CardBillPayment,
 }
 
-text_enum!(TargetKind, "target", "Destino inválido: use title ou settlement.", {
+text_enum!(TargetKind, "target", "Destino inválido: use title, settlement ou card_bill_payment.", {
     Title => "title",
     Settlement => "settlement",
+    CardBillPayment => "card_bill_payment",
 });
 
 impl DocType {
@@ -37,7 +39,7 @@ impl DocType {
     pub fn goes_on(self, target: TargetKind) -> bool {
         match target {
             TargetKind::Title => !matches!(self, DocType::Comprovante | DocType::Recibo),
-            TargetKind::Settlement => {
+            TargetKind::Settlement | TargetKind::CardBillPayment => {
                 matches!(
                     self,
                     DocType::Comprovante | DocType::Recibo | DocType::Outro
@@ -93,6 +95,7 @@ mod tests {
         for doc_type in DocType::ALL {
             let on_title = doc_type.goes_on(TargetKind::Title);
             let on_settlement = doc_type.goes_on(TargetKind::Settlement);
+            assert_eq!(doc_type.goes_on(TargetKind::CardBillPayment), on_settlement);
             match doc_type {
                 DocType::Outro => assert!(on_title && on_settlement),
                 DocType::Comprovante | DocType::Recibo => assert!(!on_title && on_settlement),

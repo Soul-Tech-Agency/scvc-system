@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useForm, type Control } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -20,11 +20,13 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { REGISTER_AS_NEW_LABEL, isEarlierRecordError, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatCalendarDate, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useAddPunch, useChangePunch, useDisregardPunch, type TimePunch } from "../api/time-clock";
+import { addPunchPath, useAddPunch, useChangePunch, useDisregardPunch, type TimePunch } from "../api/time-clock";
 import { brasiliaInstant, instantDate, todayIn } from "../lib/time";
 import {
   TEXT_MAX_LENGTH,
@@ -84,7 +86,12 @@ function PunchForm({
   const add = useAddPunch(employeeId);
   const change = useChangePunch();
   const disregard = useDisregardPunch();
+  const { renew: renewKey } = useRegisterKey(addPunchPath(employeeId));
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const formElement = useRef<HTMLFormElement>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [savedEarlier, setSavedEarlier] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const punch = action.kind === "add" ? null : action.punch;
   const time = punch ? formatTime(punch.punched_at) : "";
@@ -99,12 +106,21 @@ function PunchForm({
   });
   const pending = add.isPending || change.isPending || disregard.isPending;
 
-  const submit = form.handleSubmit(async (values) => {
+  useEffect(() => {
+    if (problem && action.kind === "add") formElement.current?.querySelector<HTMLElement>("[data-form-alert]")?.focus();
+  }, [problem, action.kind]);
+
+  const save = async (values: PunchValues) => {
     setProblem(null);
+    setSavedEarlier(false);
     try {
       if (action.kind === "add") {
-        await add.mutateAsync({ punched_at: brasiliaInstant(values.date, values.time), reason: values.reason });
-        notify.success("Marcação incluída.");
+        const { alreadySaved } = await add.mutateAsync({
+          punched_at: brasiliaInstant(values.date, values.time),
+          reason: values.reason,
+          answerLost: answerLost.current,
+        });
+        outcome.saved(alreadySaved, "Marcação incluída.");
       } else if (action.kind === "change") {
         if (values.date === instantDate(action.punch.punched_at) && values.time === time) {
           form.setError("time", { type: "same", message: "Informe um horário diferente do atual." }, { shouldFocus: true });
@@ -122,7 +138,10 @@ function PunchForm({
         notify.success("Marcação desconsiderada.");
       }
     } catch (error) {
+      if (action.kind === "add" && outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error) && isHandledByTheShell(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      setSavedEarlier(isApiError(error) && isEarlierRecordError(error.code));
       if (isApiError(error) && error.code === "invalid" && (error.field === "reason" || error.field === "punched_at")) {
         form.setError(error.field === "reason" ? "reason" : "time", { type: "api", message: error.message }, { shouldFocus: true });
         return;
@@ -136,8 +155,9 @@ function PunchForm({
       setProblem(problemOf(error));
       return;
     }
-    onDone();
-  });
+    if (!outcome.hasLeft()) onDone();
+  };
+  const submit = (event?: FormEvent) => void form.handleSubmit(save)(event);
 
   const title =
     action.kind === "add"
@@ -155,7 +175,7 @@ function PunchForm({
   const pendingLabel = action.kind === "add" ? "Incluindo…" : action.kind === "change" ? "Alterando…" : "Desconsiderando…";
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-6">
+    <form ref={formElement} noValidate onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
@@ -167,7 +187,22 @@ function PunchForm({
             onClose();
             onReload();
           }}
-        />
+        >
+          {savedEarlier ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="text-foreground"
+              onClick={() => {
+                renewKey();
+                answerLost.current = false;
+                submit();
+              }}
+            >
+              {REGISTER_AS_NEW_LABEL}
+            </Button>
+          ) : null}
+        </ProblemAlert>
       ) : null}
       <fieldset disabled={pending} className="flex flex-col gap-4">
         {action.kind === "change" ? (
@@ -222,7 +257,7 @@ function PunchForm({
         <InfoLine>{action.kind === "add" ? ADD_PAIRS_LINE : PAIRS_LINE}</InfoLine>
       </fieldset>
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={pending} className="max-sm:h-11" onClick={onClose}>
+        <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
           {action.kind === "disregard" ? "Voltar" : "Cancelar"}
         </Button>
         <PendingButton
@@ -231,7 +266,6 @@ function PunchForm({
           pending={pending}
           pendingLabel={pendingLabel}
           disabled={blocked}
-          className="max-sm:h-11"
         >
           {button}
         </PendingButton>

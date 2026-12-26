@@ -1,28 +1,18 @@
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::events::ActionPerformed;
-use shared_kernel::storage::{FileStorage, MediaKind, MediaPolicy, MediaType};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::storage::FileStorage;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::document_json;
 use super::unsaved::{Record, Unsaved};
+use super::{NewReport, attachable_run, attached, check_report, new_report, report_date};
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
-use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, require_write, sha256_hex, single_chunk,
-};
-use crate::enterprise::entities::document::{Document, NewDocument};
+use crate::application::usecases::single_chunk;
+use crate::enterprise::entities::document::Document;
 use crate::enterprise::entities::run_document::RunDocument;
-use crate::enterprise::value_objects::kinds::DocumentPurpose;
-
-pub const ACCOUNTANT_REPORT: MediaPolicy = MediaPolicy {
-    kinds: &[MediaKind::Document],
-    refused_message: "Envie o relatório do contador em PDF.",
-    max_bytes: None,
-};
 
 pub struct AttachRunDocumentRequest {
     pub run_id: Uuid,
@@ -32,6 +22,7 @@ pub struct AttachRunDocumentRequest {
 
 pub struct AttachRunDocumentResponse {
     pub data: (RunDocument, Document),
+    pub already_attached: bool,
 }
 
 pub struct AttachRunDocumentUseCase {
@@ -61,48 +52,27 @@ impl AttachRunDocumentUseCase {
         actor: &Actor,
         request: AttachRunDocumentRequest,
     ) -> Result<AttachRunDocumentResponse, UseCaseError> {
-        require_write(actor, PAYROLL_CREATE)?;
-
-        let company_id = actor.company_id();
-        let run = self
-            .run_repository
-            .find(company_id, request.run_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("payroll_run"))?;
-        let media = MediaType::sniff_for(&request.bytes, &ACCOUNTANT_REPORT)?;
-        ACCOUNTANT_REPORT.check_size(media, request.bytes.len() as u64)?;
-        let at = self.clock.now();
-        let today = self.clock.today();
-        let document_date = request
-            .document_date
-            .or_else(|| run.competence().last_day().map(|last| last.min(today)));
-        if document_date.is_some_and(|date| date < run.competence().first_day() || date > today) {
-            return Err(DomainError::Invalid {
-                field: "document_date",
-                message: "A data do relatório vai do primeiro dia da competência até hoje."
-                    .to_string(),
-            }
-            .into());
-        }
-        let document = Document::new(NewDocument {
-            company_id,
-            purpose: DocumentPurpose::AccountantReport,
-            media_type: media.mime(),
-            size_bytes: request.bytes.len() as u64,
-            sha256: &sha256_hex(&request.bytes),
-            document_date,
-            uploaded_by: actor_id(actor),
-            now: at,
-        })?;
-        let link = RunDocument::new(company_id, run.id(), document.id(), actor_id(actor), at);
-        let action = ActionPerformed::new(
+        let run = attachable_run(&*self.run_repository, actor, request.run_id).await?;
+        let media = check_report(&request.bytes)?;
+        let document_date = report_date(&run, request.document_date, self.clock.today())?;
+        let NewReport {
+            document,
+            link,
+            action,
+        } = new_report(
             actor,
-            "payroll.run.document_attach",
-            "payroll_run",
-            run.id(),
-        )
-        .after(document_json(&link, &document))
-        .read_permission(AUDIT_READ_PERMISSION);
+            &run,
+            media,
+            &request.bytes,
+            document_date,
+            self.clock.now(),
+        )?;
+        if let Some(data) = attached(&*self.document_repository, &run, document.sha256()).await? {
+            return Ok(AttachRunDocumentResponse {
+                data,
+                already_attached: true,
+            });
+        }
 
         let unsaved = Unsaved::new(
             Record::RunDocument {
@@ -111,30 +81,40 @@ impl AttachRunDocumentUseCase {
             },
             self.storage.clone(),
             &document,
+            None,
         );
         let body = single_chunk(request.bytes);
         if let Err(error) = self.storage.put(&document.storage_key(), body).await {
             unsaved.discard().await;
             return Err(error);
         }
-        if let Err(error) = self
+        match self
             .document_repository
-            .attach(&document, &link, &action)
+            .attach_once(&document, &link, &action)
             .await
         {
-            if !unsaved.confirm().await {
-                return Err(error.into());
+            Ok(None) => unsaved.saved(),
+            Ok(Some(data)) => {
+                unsaved.discard().await;
+                return Ok(AttachRunDocumentResponse {
+                    data,
+                    already_attached: true,
+                });
             }
-            tracing::warn!(
-                document_id = %document.id(),
-                %error,
-                "payroll document attached by a commit that answered an error"
-            );
-        } else {
-            unsaved.saved();
+            Err(error) => {
+                if !unsaved.confirm().await {
+                    return Err(error.into());
+                }
+                tracing::warn!(
+                    document_id = %document.id(),
+                    %error,
+                    "payroll document attached by a commit that answered an error"
+                );
+            }
         }
         Ok(AttachRunDocumentResponse {
             data: (link, document),
+            already_attached: false,
         })
     }
 }

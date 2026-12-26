@@ -37,6 +37,7 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
   const [open, setOpen] = useState(false);
   const settled = useRef(false);
   const closedByConfirm = useRef(false);
+  const failed = useRef(false);
 
   const ask = (grossKg: number, send: () => Promise<T>, details: ReactNode = null) =>
     new Promise<T>((resolve, reject) => {
@@ -56,6 +57,7 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
     }
     setOpen(false);
     closedByConfirm.current = true;
+    failed.current = !outcome.ok;
     if (outcome.ok) pending.resolve(outcome.value);
     else pending.reject(outcome.error);
   };
@@ -88,6 +90,10 @@ export function useWeightConfirm<T>({ confirmLabel, pendingLabel }: { confirmLab
       cancelLabel={BACK_LABEL}
       variant="default"
       onConfirm={handleConfirm}
+      onCloseAutoFocus={(event) => {
+        if (failed.current && document.activeElement !== document.body) event.preventDefault();
+        failed.current = false;
+      }}
     />
   );
 

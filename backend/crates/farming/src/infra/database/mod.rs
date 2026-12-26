@@ -1,5 +1,6 @@
 pub mod application_repository;
 pub mod company_data_repository;
+pub mod dashboard_queries;
 pub mod export;
 pub mod field_repository;
 pub mod harvest_record_repository;
@@ -11,6 +12,7 @@ mod qa_payroll_queries_tests;
 pub mod queries;
 #[cfg(test)]
 mod tests;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 

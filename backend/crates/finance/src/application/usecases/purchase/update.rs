@@ -21,7 +21,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
-use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
+use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::{Competence, Resolved};
@@ -165,7 +165,7 @@ impl UpdatePurchaseUseCase {
                     &self.repositories,
                     actor.company_id(),
                     &[settled.id()],
-                    title_has_settlements(),
+                    settled.settled_refusal(),
                 )
                 .await,
             );
@@ -547,6 +547,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,

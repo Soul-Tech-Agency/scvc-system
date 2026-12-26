@@ -3,6 +3,7 @@
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { CopyButton } from "@/components/shared/copy-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,7 +12,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 import type { PublishUrls } from "../api/cameras";
 import { splitPublishUrl } from "../lib/publish-url";
-import { CopyButton } from "./copy-button";
 import { CHECKLIST_TEXTS, LgpdReminders, SetupSteps } from "./setup-checklist";
 
 export const PUBLISH_TEXTS = {
@@ -111,7 +111,7 @@ function Reveal({ reveal, onDone }: { reveal: PublishReveal; onDone: () => void 
         <Button
           type="button"
           aria-disabled={!saved || undefined}
-          className="max-sm:h-11 max-sm:w-full aria-disabled:opacity-50"
+          className="max-sm:w-full aria-disabled:opacity-50"
           onClick={() => {
             if (saved) onDone();
           }}

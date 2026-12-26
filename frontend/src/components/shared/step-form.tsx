@@ -25,9 +25,11 @@ import {
 } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { RegisteringAsNewContext } from "@/components/shared/earlier-record-actions";
 import { Form } from "@/components/shared/form";
 import { DISCARD_CHANGES, FormActions } from "@/components/shared/form-actions";
 import { OPTIONAL_MARK } from "@/components/shared/form-field";
+import { useRenewPage } from "@/components/shared/fresh-page";
 import { PendingButton } from "@/components/shared/pending-button";
 import {
   BACK_TO_REVIEW_LABEL,
@@ -49,12 +51,17 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { meQueryOptions } from "@/lib/account/queries";
+import { isApiError } from "@/lib/api/api-error";
+import { isEarlierRecordError } from "@/lib/api/register-key";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { whenAddressSettles } from "@/lib/address-settled";
 import {
   draftKey,
   draftSnapshot,
   mergeDraftValues,
   readDraft,
   removeDraft,
+  sameEntryAs,
   subscribeDraftClears,
   writeDraft,
 } from "@/lib/drafts";
@@ -65,10 +72,15 @@ import {
   type ApiErrorTarget,
 } from "@/lib/form-errors";
 import { formatDateTimeText } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { isSessionGateClosed } from "@/lib/session-gate";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 
 export const OPTIONAL_STEP_LINE = "Estes dados são opcionais. Continue se não tiver agora.";
+export const COMPANY_CHANGED_MESSAGE = "Você mudou de companhia. O cadastro não foi salvo. Volte à companhia anterior e cadastre de novo.";
 export const DRAFT_RESTORED_TITLE = "Recuperamos o que você digitou.";
 export const RESTART_LABEL = "Começar de novo";
 export const RESTART_DIALOG = {
@@ -78,6 +90,16 @@ export const RESTART_DIALOG = {
   confirm: RESTART_LABEL,
 };
 export const DRAFT_SAVE_DELAY_MS = 1_000;
+
+type OpenForm = {
+  page: () => void;
+  key: () => string | null;
+  typed: () => unknown;
+  changedByHand: ReadonlySet<string>;
+  empty: () => void;
+};
+
+const openForms = new Set<OpenForm>();
 
 export function draftSavedText(savedAt: string): string {
   return `Guardado em ${formatDateTimeText(savedAt)}.`;
@@ -160,6 +182,7 @@ export type StepFormProps<
   another?: StepFormAnother;
   restartOnSave?: StepFormRestart;
   hasPreset?: boolean;
+  filledByForm?: readonly Path<TFieldValues>[];
   submitDisabled?: boolean;
   submitDescribedBy?: string;
   errorSummary?: boolean;
@@ -341,6 +364,7 @@ function StepFormSteps<
   another,
   restartOnSave,
   hasPreset = false,
+  filledByForm = [],
   submitDisabled,
   submitDescribedBy,
   className,
@@ -352,9 +376,12 @@ function StepFormSteps<
   const headingRef = useRef<HTMLHeadingElement>(null);
   const busy = useRef(false);
   const closed = useRef(false);
+  const finished = useRef(false);
+  const renewPage = useRenewPage();
   const written = useRef(false);
   const lastChange = useRef(0);
   const restoring = useRef(false);
+  const [changedByHand] = useState(() => new Set<string>());
   const coarse = useMediaQuery("(pointer: coarse)");
   const me = useQuery({ ...meQueryOptions(), enabled: false });
   const companyId = useActiveCompany()?.company.id ?? null;
@@ -377,7 +404,10 @@ function StepFormSteps<
   const [after, setAfter] = useState<AfterRender | null>(null);
   const [confirming, setConfirming] = useState<"discard" | "restart" | null>(null);
   const [saving, setSaving] = useState<"main" | "another" | null>(null);
+  const { hasLeft, refusedAfterLeaving } = useRegisterOutcome();
   const [saved, setSaved] = useState(false);
+  const askedForAnother = useRef(false);
+  const asNew = useRef(false);
   const [key, setKey] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -429,8 +459,9 @@ function StepFormSteps<
     written.current = true;
   });
 
-  const flush = useEffectEvent(() => {
-    if (!key || closed.current || !ready || isSubmitting || !isDirty) return;
+  const flush = useEffectEvent((leaving = false) => {
+    if (!key || closed.current || !ready || !isDirty) return;
+    if (isSubmitting && !leaving && !isSessionGateClosed()) return;
     writeNow();
   });
 
@@ -452,6 +483,7 @@ function StepFormSteps<
     if (draft) {
       const restored = mergeDraftValues(form.formState.defaultValues ?? {}, draft.values);
       restoring.current = true;
+      changedByHand.clear();
       lastChange.current = Date.parse(draft.savedAt);
       form.reset(restored as TFieldValues, { keepDefaultValues: true });
     }
@@ -525,12 +557,13 @@ function StepFormSteps<
         formState: { values: true },
         callback: ({ name, type }) => {
           if (!name || type !== "change") return;
+          changedByHand.add(name);
           const field = name as Path<TFieldValues>;
           const state = form.getFieldState(field);
           if (state.error && !state.isTouched) void form.trigger(field);
         },
       }),
-    [form],
+    [form, changedByHand],
   );
 
   useEffect(() => {
@@ -556,9 +589,37 @@ function StepFormSteps<
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
-      flush();
+      flush(true);
     };
   }, []);
+
+  const openKey = useEffectEvent(() => key);
+  const typed = useEffectEvent(() => (isDirty ? form.getValues() : null));
+  const empty = useEffectEvent(() => {
+    closed.current = true;
+    renewPage();
+  });
+
+  useEffect(() => {
+    const open: OpenForm = {
+      page: renewPage,
+      key: () => openKey(),
+      typed: () => typed(),
+      changedByHand,
+      empty: () => empty(),
+    };
+    openForms.add(open);
+    return () => {
+      openForms.delete(open);
+    };
+  }, [renewPage, changedByHand]);
+
+  useEffect(
+    () => () => {
+      if (finished.current) renewPage();
+    },
+    [renewPage],
+  );
 
   const shouldWarn = isDirty && !saved;
   useEffect(() => {
@@ -626,6 +687,7 @@ function StepFormSteps<
     list: Page<TFieldValues>[] = pages,
     options: { status?: string; focus?: AfterRender["focus"]; field?: string; editing?: string | null } = {},
   ) => {
+    if (hasLeft()) return;
     const next = clamp(target, 0, list.length - 1);
     setCurrent(next);
     void setEtapa(next + 1);
@@ -700,20 +762,50 @@ function StepFormSteps<
     goTo(target, list);
   };
 
+  const emptyAfterLeaving = (isWhatWasSent: ReturnType<typeof sameEntryAs>) => {
+    closed.current = true;
+    const reopened = [...openForms].find(
+      (open) => open.page === renewPage || (key !== null && open.key() === key),
+    );
+    const reopenedKey = reopened?.key() ?? key;
+    const typedHere = reopenedKey === key ? reopened?.typed() : null;
+    const held = typedHere ?? (key ? readDraft(key, draftVersion)?.values : null);
+    if (held && !isWhatWasSent(held, reopened?.changedByHand)) return;
+    if (key) removeDraft(key);
+    if (reopenedKey !== key) return;
+    reopened?.empty();
+    renewPage();
+  };
+
   const save = async (withAnother: boolean) => {
     const active = document.activeElement;
     const element = active instanceof HTMLElement ? active : null;
     busy.current = true;
     setSaving(withAnother ? "another" : "main");
     const result: SaveResult<TFieldValues> = { outcome: "failed", target: "none" };
+    let isWhatWasSent: ReturnType<typeof sameEntryAs> = () => true;
     await form
       .handleSubmit(
         async (submitted) => {
+          const companyAtClick = getActiveCompanyId();
+          await new Promise<void>(whenAddressSettles);
+          const company = getActiveCompanyId();
+          if (company !== companyAtClick) {
+            if (company) notify.error(COMPANY_CHANGED_MESSAGE);
+            return;
+          }
+          isWhatWasSent = sameEntryAs(
+            form.formState.defaultValues ?? {},
+            form.getValues(),
+            { sensitive: allSensitive.map((field) => field.name), filledByForm },
+          );
           try {
             await onSubmit(submitted, { another: withAnother });
             result.outcome = "saved";
           } catch (error) {
-            result.target = applyApiError(form, error, apiErrors);
+            if (isApiError(error) && isEarlierRecordError(error.code)) askedForAnother.current = withAnother;
+            if (!hasLeft()) result.target = applyApiError(form, error, apiErrors);
+            else if (getActiveCompanyId() === company) refusedAfterLeaving(error);
             throw error;
           }
         },
@@ -727,18 +819,23 @@ function StepFormSteps<
     setSaving(null);
     const list = pagesOf(steps, form.getValues(), Boolean(review));
     if (outcome === "saved") {
+      if (hasLeft()) {
+        emptyAfterLeaving(isWhatWasSent);
+        return;
+      }
       if (key) removeDraft(key);
       written.current = false;
       const again = withAnother ? (another ?? null) : (restartOnSave ?? null);
       if (!again) {
         closed.current = true;
+        finished.current = true;
         setSaved(true);
         return;
       }
       setVisited(new Set());
       setIncomplete(new Set());
       setFurthest(0);
-      const openAt = withAnother ? await firstIncomplete(list) : 0;
+      const openAt = await firstIncomplete(list);
       setFurthest(openAt);
       setOpening(openAt);
       goTo(openAt, list, {
@@ -786,11 +883,17 @@ function StepFormSteps<
     backTo(holder, list);
   };
 
+  const markAsNew = () => {
+    asNew.current = true;
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const withAnother = Boolean(another) && asNew.current && askedForAnother.current;
+    asNew.current = false;
     if (busy.current || !page || submitDisabled) return;
     const savingPage = index === total - 1 && editing !== page.id;
-    void (savingPage ? save(false) : advance());
+    void (savingPage ? save(withAnother) : advance());
   };
 
   const discard = () => {
@@ -880,17 +983,19 @@ function StepFormSteps<
 
   return (
     <>
+      <RegisteringAsNewContext value={markAsNew}>
       <FormProvider {...form}>
         <form
         ref={formRef}
         noValidate
         onSubmit={handleSubmit}
+        onFocus={showAboveBar}
         onKeyDown={submitOnRadioEnter}
         className={className}
       >
           <fieldset
             disabled={isSubmitting}
-            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
           >
             {notice ? (
               <Alert variant="info" role="status">
@@ -1001,6 +1106,7 @@ function StepFormSteps<
           onConfirm={() => void restart()}
         />
       </FormProvider>
+      </RegisteringAsNewContext>
       {live}
     </>
   );

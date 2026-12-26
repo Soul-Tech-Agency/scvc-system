@@ -40,6 +40,7 @@ import { maskNcm } from "@/lib/fiscal-formats";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { onlyDigits } from "@/lib/masks";
 import { notify } from "@/lib/notify";
+import { useFormRouter } from "@/lib/use-form-router";
 
 import {
   taxRuleKeys,
@@ -384,7 +385,7 @@ function changesOf(values: TaxRuleValues, rule: TaxRule): UpdateTaxRuleBody {
 }
 
 function TaxRuleCreateForm({ preset }: { preset: Preset }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const pendingId = useId();
   const fromCellStart = preset.profile !== null && asDestination(preset.destination) !== null;
   const [fromCell, setFromCell] = useState(fromCellStart);
@@ -437,7 +438,7 @@ function TaxRuleCreateForm({ preset }: { preset: Preset }) {
 }
 
 function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const canReadProfiles = useCan("tax_profile:read");
   const update = useUpdateTaxRule(rule.id);
@@ -559,7 +560,7 @@ function TaxRuleReadOnly({ rule }: { rule: TaxRule }) {
         <LabeledValue label={TAX_RULE_FORM_TEXTS.additionalInfo} value={rule.additional_info} />
       </LabeledValueList>
       <div className="flex md:justify-end">
-        <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+        <Button asChild variant="outline" className="max-md:w-full">
           <Link href={LIST_PATH}>Voltar</Link>
         </Button>
       </div>
@@ -609,7 +610,7 @@ function TaxRuleEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               {TAX_RULE_FORM_TEXTS.remove}

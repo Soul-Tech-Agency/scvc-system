@@ -170,7 +170,7 @@ function History({ profiles, today }: { profiles: ChargeProfile[]; today: string
       </div>
       <ul aria-label={CHARGE_PROFILE_TEXTS.historyCaption} className="flex flex-col gap-3 md:hidden">
         {profiles.map((profile) => (
-          <li key={profile.id} className="flex flex-col gap-2 rounded-lg border p-3">
+          <li key={profile.id} className="flex flex-col gap-2 surface p-3">
             <span className="font-medium">{periodText(profile)}</span>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums">
               <dt className="text-muted-foreground">INSS</dt>
@@ -235,7 +235,7 @@ function ChargeProfileContent() {
         title={CHARGE_PROFILE_TEXTS.title}
         primaryAction={
           canCreate && profiles.data ? (
-            <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={openCreate}>
+            <Button type="button" className="max-sm:w-full" onClick={openCreate}>
               {CHARGE_PROFILE_TEXTS.newVersion}
             </Button>
           ) : null
@@ -319,7 +319,7 @@ function ChargeProfileContent() {
             </div>
             {shown ? (
               <>
-                <div className="rounded-lg border p-4">
+                <div className="surface p-4">
                   <ProfileDetails profile={shown} />
                 </div>
                 {shown.confirmed ? (
@@ -329,7 +329,7 @@ function ChargeProfileContent() {
                     <Button
                       type="button"
                       variant="outline"
-                      className="max-sm:h-11 max-sm:w-full"
+                      className="max-sm:w-full"
                       onClick={() => setDialog({ open: true, editing: shown })}
                     >
                       {CHARGE_PROFILE_TEXTS.edit}

@@ -75,7 +75,7 @@ function CommandInput({
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "h-full w-full text-base outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+            "h-full w-full text-base outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:pointer-fine:text-sm",
             className
           )}
           {...props}
@@ -96,7 +96,7 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        "no-scrollbar max-h-[clamp(6rem,var(--radix-popover-content-available-height,100svh)_-_6rem,18rem)] scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
         className
       )}
       {...props}

@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::document_repository::{
-    DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, TargetInfo, Visibility,
+    DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, StoredIdempotency, TargetInfo,
+    Visibility,
 };
 use crate::application::usecases::{Ports, Repositories};
 use shared_kernel::value_objects::PAYROLL_READ;
@@ -65,11 +66,11 @@ pub fn sees_payroll(actor: &Actor) -> bool {
 }
 
 /// Decision 8: attaching to a title takes `settlement:create` or `title:update`; to a
-/// settlement, `settlement:create` (AC-39). The owner always may.
+/// settlement or to a bill's payment, `settlement:create` (AC-39). The owner always may.
 pub fn may_attach(actor: &Actor, kind: TargetKind) -> bool {
     match kind {
         TargetKind::Title => actor.has("settlement:create") || actor.has("title:update"),
-        TargetKind::Settlement => actor.has("settlement:create"),
+        TargetKind::Settlement | TargetKind::CardBillPayment => actor.has("settlement:create"),
     }
 }
 
@@ -94,12 +95,12 @@ pub fn require_payroll(actor: &Actor) -> Result<(), UseCaseError> {
     }
 }
 
-/// A link the caller may see: title links with `title:read`, settlement links with
-/// `settlement:read` (Decision 8).
+/// A link the caller may see: title links with `title:read`, the links of settlements and of
+/// bills' payments with `settlement:read` (Decision 8; ADR 0053 D4).
 pub fn link_seen(visibility: Visibility, target: LinkTarget) -> bool {
     match target {
         LinkTarget::Title(_) => visibility.titles,
-        LinkTarget::Settlement(_) => visibility.settlements,
+        LinkTarget::Settlement(_) | LinkTarget::CardBillPayment(_) => visibility.settlements,
     }
 }
 
@@ -282,6 +283,7 @@ pub fn link_json(link: &DocumentLink) -> Value {
         "target": link.target.kind().as_str(),
         "title_id": link.target.title_id(),
         "settlement_id": link.target.settlement_id(),
+        "card_bill_payment_id": link.target.card_bill_payment_id(),
         "linked_by": link.linked_by,
         "linked_at": link.linked_at,
         "unlinked_by": link.unlinked_by,
@@ -407,7 +409,7 @@ pub struct DuplicateAnswer {
     pub file_name: String,
     pub reason: crate::application::repositories::traits::document_repository::DuplicateReason,
     pub doc_type: crate::enterprise::value_objects::doc_type::DocType,
-    /// The links the caller may see: the target, its title, the title's description and kind.
+    /// The links to titles the caller may see: the target, its title, the title's description and kind.
     pub targets: Vec<(LinkTarget, Uuid, String, String)>,
 }
 
@@ -455,13 +457,13 @@ pub async fn duplicate_report(
             targets: view
                 .visible_links()
                 .filter(|link| link_seen(visibility, link.link.target))
-                .map(|link| {
-                    (
+                .filter_map(|link| {
+                    Some((
                         link.link.target,
-                        link.title_id,
+                        link.title_id?,
                         link.title_description.clone(),
                         link.title_kind.clone(),
-                    )
+                    ))
                 })
                 .collect(),
         });
@@ -554,6 +556,26 @@ pub fn request_hash(parts: &Value) -> String {
     hex::encode(Sha256::digest(parts.to_string().as_bytes()))
 }
 
+/// What an `Idempotency-Key` already saved, with the SHA-256 of the version it stored.
+pub async fn replayed_file(
+    documents: &Documents,
+    actor: &Actor,
+    caller: IdempotencyCaller,
+    key: Uuid,
+) -> Result<Option<(StoredIdempotency, String)>, UseCaseError> {
+    let company_id = actor.company_id();
+    let repository = &documents.repositories.documents;
+    let Some(stored) = repository.idempotency(company_id, caller, key).await? else {
+        return Ok(None);
+    };
+    Ok(repository
+        .versions(company_id, stored.document_id)
+        .await?
+        .into_iter()
+        .find(|version| version.id == stored.version_id)
+        .map(|version| (stored, version.sha256)))
+}
+
 pub fn idempotency_key_reused() -> UseCaseError {
     crate::application::usecases::rule(
         "idempotency_key_reused",
@@ -586,6 +608,7 @@ mod tests {
                 company_id,
                 true,
                 payroll,
+                shared_kernel::AssistantReach::Member,
                 Uuid::now_v7()
             ))
             .is_err()

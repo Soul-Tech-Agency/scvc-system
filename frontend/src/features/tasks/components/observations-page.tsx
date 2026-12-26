@@ -18,8 +18,9 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
 import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
@@ -27,6 +28,7 @@ import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, pe
 import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
+import { useMemberChipName } from "./member-chip-name";
 import { ObservationSituationBadge } from "./task-badges";
 import { canOpenTask } from "../lib/task-access";
 import { TextLink } from "@/components/shared/text-link";
@@ -156,7 +158,7 @@ function ObservationsList() {
 
   const params: ObservationListParams = {
     ...pagination.apiParams,
-    ...period.apiParams(today),
+    ...periodDateParams(period.value, today),
     ...(filters.area ? { area_id: filters.area } : {}),
     ...(filters.setor ? { sector_id: filters.setor } : {}),
     ...(filters.situacao ? { situation: situationParam(filters.situacao) } : {}),
@@ -166,6 +168,7 @@ function ObservationsList() {
   };
   const observations = useObservations(params);
   const moreChips = useObservationChips(filters, (patch) => setFilters(patch));
+  const authorName = useMemberChipName(filters.autor);
 
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
 
@@ -260,7 +263,7 @@ function ObservationsList() {
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={draft.period} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
+                <PeriodFilter value={draft.period} active={draft.period.preset !== (filters.tarefa ? "todos" : DEFAULT_PERIOD)} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect
@@ -286,6 +289,7 @@ function ObservationsList() {
                   label="Quem registrou"
                   allLabel="Todos"
                   value={draft.autor}
+                  selected={filters.autor && authorName ? { user_id: filters.autor, name: authorName } : null}
                   onChange={(autor) => change({ autor })}
                 />
               </FilterField>
@@ -311,6 +315,27 @@ function ObservationsList() {
             ...(filters.tarefa
               ? [{ key: "tarefa", label: "Só desta tarefa", onRemove: () => setFilters({ tarefa: null }) }]
               : []),
+            ...phoneChips([
+              {
+                key: "periodo",
+                label: "Período",
+                value: periodChanged ? periodChipValue(period.value) : null,
+                onRemove: () => period.setValue({ preset: filters.tarefa ? "todos" : DEFAULT_PERIOD, from: null, to: null }),
+              },
+              {
+                key: "situacao",
+                label: "Situação",
+                value: SITUATION_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null,
+                onRemove: () => setFilters({ situacao: null }),
+              },
+              {
+                key: "tipo",
+                label: "Registrada em",
+                value: RECORD_OPTIONS.find((option) => option.value === filters.tipo)?.label ?? null,
+                onRemove: () => setFilters({ tipo: null }),
+              },
+              { key: "autor", label: "Quem registrou", value: authorName, onRemove: () => setFilters({ autor: null }) },
+            ]),
             ...moreChips,
           ]}
           filterCount={5}

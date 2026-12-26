@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica, Th
 
 A closing is a picture: what the harvest's position was at the moment the owner closed it, kept and never recomputed. This page shows it **exactly as it was kept**, and follows the one part that is still moving after the click: the sobra técnica, which the stock records and the scale reposts a moment later. One job: **read what was closed, and know whether the sobra reached the stock.**
 
-The position (`harvest-position.md`) keeps showing today's figures; this page never does. The two are told apart in words on both.
+The page is reached from Estoque > Safras (the list's row actions and the harvest's page) and from the stock movement of its sobra.
 
 **Slice 2: reopening.** The user decided the owner can reopen a closing and close the harvest again, and that **reopening keeps the sobra and its sales** (the grain physically left, so nothing of it is undone) **and only redoes the figures**. So reopening here is small and honest: the closing leaves force and stays in the history with who reopened it, when, and why; the harvest can be closed again with the numbers of then; and the new closing adds only the loads refused after the earlier one, carrying the sobra already recorded as "Sobra já lançada". The page gets one new action ("Reabrir safra"), one dialog, a "reopened" state of the page, and the list of the harvest's closings.
 
@@ -18,9 +18,9 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 
 ```
 +------------------------------------------------------------------------------+
-| Posição da safra / Fechamento                                                |
+| Safras / Soja 2025/26 / Fechamento                                          |
 |                                                                              |
-| Fechamento da safra Soja 2025/26     [ Ver a posição de hoje ] [ Mais ações v]|
+| Fechamento da safra Soja 2025/26                             [ Mais ações v]|
 | Fechada em 30/04/2026 por Ana Souza.                                         |
 |                                                                              |
 | (i) Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a   |
@@ -56,7 +56,7 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 
 `max-w-3xl`, the Detail template (3.5). "Resultado total" is the page's first figure (`text-3xl`, as on the capacity panel), with its two parts under it. The figures of each product are `HarvestProductFigures` in `kept` mode: the words and layout of the position page, **without** the links to today's lists, and with the owners' totals added up from the kept balances (integers of grams, so the sums are exact).
 
-Phone (360 px): the title in two lines (the name, then the badge), "Ver a posição de hoje" under it as an `outline` button at 44 px; the figures as the position's phone layout; the sobra as labelled pairs with the badge on its own line; the loads as blocks ("Ticket 1201", the quantity, "Ver o ticket" at 44 px).
+Phone (360 px): the title in two lines (the name, then the badge); the figures as the position's phone layout; the sobra as labelled pairs with the badge on its own line; the loads as blocks ("Ticket 1201", the quantity, "Ver o ticket" at 44 px).
 
 ## The sobra's situation
 
@@ -100,7 +100,7 @@ Reopening takes a closing out of force. Nothing the closing did to the stock or 
 ```mermaid
 flowchart TD
     A["Fechamento em vigor"] -->|"Reabrir safra (dono) e motivo"| B["Fechamento reaberto: fica no histórico"]
-    B --> C["Posição: a safra não tem fechamento em vigor"]
+    B --> C["Safras: a safra não tem fechamento em vigor"]
     C -->|"Fechar safra"| D["Prévia: só as cargas recusadas depois do fechamento anterior"]
     D -->|"Confirmar"| E["Novo fechamento em vigor"]
     B -.->|"a sobra e as vendas das cargas continuam"| F["Estoque e vendas: sem mudança"]
@@ -133,7 +133,7 @@ flowchart TD
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4). The confirm button is `default`, not destructive: nothing is removed, the closing is kept. Pending "Reabrindo…", both buttons disabled; the dialog does not close until the API answers. Focus starts in the reason and returns to the "Mais ações" button, or to the page heading when the button is gone.
+`sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4). The confirm button is `default`, not destructive: nothing is removed, the closing is kept. Pending "Reabrindo…", both buttons disabled; the dialog does not close until the API answers. Focus starts in the reason and returns to the "Mais ações" button, or to the page heading when the button is gone.
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -176,11 +176,10 @@ While any product has `surplus_status` `Requested`, the page reads the closing a
 
 | Part | Content |
 |---|---|
-| Breadcrumb | "Posição da safra / Fechamento"; the first item goes to `/comercial/posicao-da-safra?safra={harvest_id}`; below 640 px a single link "Posição da safra" |
+| Breadcrumb | "Safras / {safra} / Fechamento": the list (`/estoque/safras`) and the harvest (`/estoque/safras/{harvest_id}`); below 640 px a single link to the harvest. Hidden from who may not read the harvests |
 | Title | "Fechamento da safra {harvest_name}" |
 | Badge | `Parcial` (`warning`, `TriangleAlert`; title "Havia compras ou vendas sem preço quando a safra foi fechada.") when `partial`; absent otherwise |
 | Description | "Fechada em {closed_at} por {closed_by_name}." with the date as `dd/MM/yyyy`; "Ex-membro" when the name is `null` |
-| Button | "Ver a posição de hoje" (`outline`) |
 | Menu "Mais ações" (`MoreHorizontal`, slice 2, **owner only**) | "Reabrir safra" (opens the dialog below), shown while the closing is in force. Disabled with the second line "Espere o estoque responder." while any sobra is `Aguardando o estoque`. Absent for anyone who is not an owner (the menu itself is then absent). The menu button is named "Mais ações do fechamento" |
 | Button on a reopened closing (owner or `harvest_closing:create`) | "Fechar safra de novo" (`default`), only when the harvest has no closing in force; goes to `/comercial/fechamentos-de-safra/novo?safra={harvest_id}`. When another closing is already in force, the page says so with the link "Ver o fechamento em vigor" |
 
@@ -205,7 +204,6 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 |---|---|---|
 | Open the page | reads the closing; asks again while a sobra is `Requested` (above) | `GET /harvest-closings/{id}` (`finance_harvest_closing_get`) → `id`, `status`, `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `closed_at`, `closed_by_name`, `reopened_at`, `reopened_by_name`, `reopen_reason`, `partial`, `total_result`, `products` (each with `product_name`, the figures from `bought` to `uncovered`, `carried_surplus_quantity`, `carried_surplus_value`, and the sobra's fields), `owners` (each with `product_id`, `owner_id`, `owner_name`, `quantity`, `group`), `tickets` (each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, `customer_name`); quantities in grams, money in cents. Owner or `finance_report:read` |
 | Atualizar (after the wait ran out) | reads the closing again | the same call |
-| Ver a posição de hoje | goes to the position of the same harvest | none |
 | Ver o ajuste, Ver o ticket, Registrar ajuste | navigate | none |
 | Reabrir safra (slice 2, owner) | the dialog of "Reopening": on 200 it closes, the toast says "Safra reaberta.", and the page shows the reopened state; the position, the harvest's other pages, and the list of closings are asked again | `POST /harvest-closings/{id}/reopen` with `{ reason }` (`finance_harvest_closing_reopen`; owner only) |
 | Fechar safra de novo (slice 2) | goes to the closing form of the same harvest | none |
@@ -223,7 +221,7 @@ The balances (owners) of a closing are kept "as before the sobra", and the sobra
 | Reopening in progress (slice 2) | the dialog's "Reabrindo…" with both buttons disabled; the page behind stays as it was |
 | Reopening refused (slice 2) | the errors listed under "Reopening": a field message under the reason, or an `Alert` in the dialog with "Atualizar" |
 | One closing only | no history section |
-| Not found (another company's, or an id that does not exist) | `Not found` state (6.7): title "Fechamento não encontrado", text "Confira o endereço ou volte para a posição da safra.", button "Voltar para a posição" |
+| Not found (another company's, or an id that does not exist) | `Not found` state (6.7): title "Fechamento não encontrado", text "Confira o endereço ou volte para as safras.", button "Voltar para safras" (`/estoque/safras`) |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | A name the member may not open (a ticket, a movement) | plain text instead of the link |
@@ -253,7 +251,7 @@ From `docs/product/features/harvest-close.md`:
 | AC-4 (the adjustment and the reposted tickets) | the status `Lançada no estoque`, "Ver o ajuste", the loads and the sentence under them |
 | AC-9 (the stock refuses the sobra: "Não lançada no estoque" with the cause; the tickets stay refused; the owner records it by hand) | the rejected block and "Registrar ajuste" |
 | AC-10 (a load refused after the closing is not in it) | the last line of the page |
-| AC-11 (a later sale does not change the closing; the position shows today and "Safra fechada em…") | the notice of this page and the closed-harvest `Alert` of `harvest-position.md` |
+| AC-11 (a later sale does not change the closing; the position shows today and "Safra fechada em…") | the notice of this page and the closed-harvest `Alert` of the harvest's page (`screens/inventory/harvest-form.md`) |
 | AC-15 (the mark "Parcial") | the badge and its explanation |
 | AC-17 (reading needs `finance_report:read`; 404 for another company's) | `ForbiddenState`, the not-found state |
 | AC-1, AC-5 to AC-8, AC-12 to AC-14, AC-16, AC-18, AC-19 | `harvest-closing-form.md`, or no interface |

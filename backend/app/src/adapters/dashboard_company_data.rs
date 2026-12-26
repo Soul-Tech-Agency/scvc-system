@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use dashboard::CompanyDashboard;
-use data_export::{CompanyDataSource, ExportBatch};
+use data_export::{CompanyDataSource, ExportBatch, FIRST_PAGE};
 use serde_json::json;
 use shared_kernel::export::ExportEntry;
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -40,8 +40,10 @@ impl CompanyDataSource for DashboardCompanyData {
     }
 
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
-        let (dashboards, has_more) =
-            dashboard::find_company_dashboards(&self.pool, company_id, page).await?;
+        if page != FIRST_PAGE {
+            return Ok(ExportBatch::last(Vec::new()));
+        }
+        let dashboards = dashboard::find_company_dashboards(&self.pool, company_id).await?;
         let members: HashSet<Uuid> = party::find_current_member_ids(&self.pool, company_id)
             .await?
             .into_iter()
@@ -51,7 +53,7 @@ impl CompanyDataSource for DashboardCompanyData {
             .filter(|dashboard| members.contains(&dashboard.user_id))
             .map(entry)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(ExportBatch { entries, has_more })
+        Ok(ExportBatch::last(entries))
     }
 }
 
@@ -60,7 +62,6 @@ mod tests {
     use std::sync::Arc;
 
     use chrono::{TimeDelta, Utc};
-    use data_export::FIRST_PAGE;
     use serde_json::Value;
     use shared_kernel::Caller;
     use shared_kernel::events::{
@@ -71,8 +72,17 @@ mod tests {
     use crate::adapters::testing::{add_member, company_of, paths_of, sign_up, text_of};
 
     const TITLE: &str = "Caixa da Maria";
+    const LABEL: &str = "Lavoura da Maria";
 
     async fn save(pool: &PgPool, company_id: Uuid, user_id: Uuid) {
+        let card = json!({
+            "id": Uuid::now_v7(), "kind": "number", "title": TITLE, "width": 1,
+            "format": "auto", "formula": { "const": "1" },
+        });
+        save_cards(pool, company_id, user_id, &[card]).await;
+    }
+
+    async fn save_cards(pool: &PgPool, company_id: Uuid, user_id: Uuid, cards: &[Value]) {
         sqlx::query(
             "INSERT INTO dashboard.dashboards
                (id, company_id, user_id, version, layout_schema, layout, created_at, updated_at)
@@ -81,10 +91,7 @@ mod tests {
         .bind(Uuid::now_v7())
         .bind(company_id)
         .bind(user_id)
-        .bind(json!({ "cards": [{
-            "id": Uuid::now_v7(), "kind": "number", "title": TITLE, "width": 1,
-            "format": "auto", "formula": { "const": "1" },
-        }] }))
+        .bind(json!({ "cards": cards }))
         .execute(pool)
         .await
         .unwrap();
@@ -140,12 +147,38 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn pages_through_former_members_until_the_last_dashboard(pool: PgPool) {
+    async fn a_card_this_version_cannot_read_is_exported_as_it_is_stored(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         dashboard::migrate(&pool).await.unwrap();
         let owner = sign_up(&pool, "dono@example.com", "+5514999999999", "52998224725").await;
         let company_id = company_of(&pool, owner, "11222333000181").await;
-        for _ in 0..200 {
+        let cards = [
+            json!({
+                "id": Uuid::now_v7(), "kind": "number", "title": TITLE, "width": 1,
+                "format": "auto", "formula": { "const": "1" },
+            }),
+            json!({
+                "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas", "width": 2,
+                "series": [{ "label": "Soja", "formula": { "const": "1" } }],
+            }),
+        ];
+        save_cards(&pool, company_id, owner, &cards).await;
+        let source = DashboardCompanyData::new(pool);
+
+        let batch = source.files(company_id, FIRST_PAGE).await.unwrap();
+
+        let text = text_of(&batch, &format!("paineis/{owner}.json"));
+        let file: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(file["layout"]["cards"], json!(cards));
+    }
+
+    #[sqlx::test]
+    async fn skips_former_members_and_hands_nothing_on_a_later_page(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        dashboard::migrate(&pool).await.unwrap();
+        let owner = sign_up(&pool, "dono@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, owner, "11222333000181").await;
+        for _ in 0..3 {
             save(&pool, company_id, Uuid::now_v7()).await;
         }
         save(&pool, company_id, owner).await;
@@ -154,10 +187,9 @@ mod tests {
         let first = source.files(company_id, FIRST_PAGE).await.unwrap();
         let second = source.files(company_id, FIRST_PAGE + 1).await.unwrap();
 
-        assert!(first.has_more && !second.has_more);
-        let mut paths = paths_of(&first);
-        paths.extend(paths_of(&second));
-        assert_eq!(paths, [format!("paineis/{owner}.json")]);
+        assert!(!first.has_more);
+        assert!(second.entries.is_empty() && !second.has_more);
+        assert_eq!(paths_of(&first), [format!("paineis/{owner}.json")]);
     }
 
     async fn deliver(subscribers: &[Arc<dyn EventSubscriber>], event: &EventEnvelope) {
@@ -189,7 +221,17 @@ mod tests {
                 .await
                 .unwrap();
             let (company_id, user_id) = (Uuid::now_v7(), Uuid::now_v7());
-            save(&pool, company_id, user_id).await;
+            let cards = [
+                json!({
+                    "id": Uuid::now_v7(), "kind": "number", "title": TITLE, "width": 1,
+                    "format": "auto", "formula": { "const": "1" },
+                }),
+                json!({
+                    "id": Uuid::now_v7(), "kind": "chart", "title": "Vendas", "width": 2,
+                    "series": [{ "label": LABEL, "formula": { "const": "1" } }],
+                }),
+            ];
+            save_cards(&pool, company_id, user_id, &cards).await;
             let removed = EventEnvelope::new(
                 &Caller::system(None),
                 &MemberRemoved {
@@ -205,7 +247,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-            assert!(stored.to_string().contains(TITLE));
+            assert!(stored.to_string().contains(TITLE) && stored.to_string().contains(LABEL));
             let action: EventEnvelope = serde_json::from_value(stored).unwrap();
             let purged = purge(company_id, user_id);
 
@@ -223,7 +265,8 @@ mod tests {
             let records = deleted_records(&pool).await;
             assert_eq!(records.len(), 1);
             let left = records[0].0.as_ref().map(Value::to_string);
-            assert!(!left.unwrap_or_default().contains(TITLE));
+            let left = left.unwrap_or_default();
+            assert!(!left.contains(TITLE) && !left.contains(LABEL));
             if purged.event_type == UserPurged::TYPE {
                 assert!(!records[0].1.contains(&user_id));
             }

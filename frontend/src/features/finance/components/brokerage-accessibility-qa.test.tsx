@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
-import { errorBody, aProduct } from "@/test/factories";
+import { errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -12,9 +12,7 @@ import { restrictedTo } from "@/test/render";
 
 import {
   BROKERAGE_ID,
-  CORN_ID,
   SALE_CONTRACT_ID,
-  SOY_ID,
   TITLE_ID,
   aBrokerage,
   aCategory,
@@ -22,7 +20,6 @@ import {
   aContract,
   aContractLink,
   aQualityItem,
-  aQualityStandard,
   aSaleContract,
   aTitle,
   sacks,
@@ -44,9 +41,7 @@ import {
   serveContracts,
   serveFixations,
   servePartners,
-  serveProducts,
   servePurchases,
-  serveQualityStandards,
   serveSales,
   serveTitle,
 } from "../test/helpers";
@@ -54,8 +49,6 @@ import { CommissionsPage } from "./commissions-page";
 import { ContractCreatePage, ContractEditPage } from "./contract-form";
 import { ContractPage } from "./contract-page";
 import { ContractsPage } from "./contracts-page";
-import { QualityStandardEditPage, QualityStandardNewPage } from "./quality-standard-form";
-import { QualityStandardsPage } from "./quality-standards-page";
 import { TitleEditPage } from "./title-form";
 import { TitlePage } from "./title-page";
 
@@ -63,8 +56,6 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 vi.setConfig({ testTimeout: 90_000 });
 configure({ asyncUtilTimeout: 8_000 });
-
-const soyStandard = aQualityStandard({ product_id: SOY_ID });
 
 const brokered = aSaleContract({
   number: "004/2026",
@@ -96,7 +87,7 @@ beforeEach(() => resetNavigation());
 
 describe("Contract form: accessibility of each step", () => {
   it("has no serious or critical axe violation on any step of a sale contract, with the broker and the standard open", async () => {
-    setupContractForm({ standards: [soyStandard] });
+    setupContractForm();
     renderPage(<ContractCreatePage />);
     await fillAbout("Venda");
     await waitFor(() => expect(screen.getByRole("textbox", { name: /Número do contrato/ })).toHaveValue("004/2026"));
@@ -118,12 +109,13 @@ describe("Contract form: accessibility of each step", () => {
     await continueTo(STEP_NAMES.saleExtras);
     await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
-    await userEvent.click(await screen.findByRole("option", { name: /^Vinicius/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Valdemar/ }));
     await userEvent.type(await screen.findByRole("textbox", { name: /Comissão por saca/ }), "10");
     await userEvent.type(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ }), "30062026");
     expect(
-      await screen.findAllByText("O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026."),
+      await screen.findAllByText("O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026."),
     ).not.toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
     await screen.findByRole("textbox", { name: "Nome do item 1" });
     expect(await seriousAxeViolations()).toEqual([]);
   });
@@ -141,7 +133,7 @@ describe("Contract form: accessibility of each step", () => {
     await continueTo(STEP_NAMES.purchaseExtras);
     expect(screen.queryByText("Padrão de classificação")).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
-    await choose(/^Corretor/, "Vinicius");
+    await choose(/^Corretor/, "Valdemar");
     await userEvent.click(screen.getByRole("radio", { name: /Valor fixo/ }));
     expect(await screen.findByRole("textbox", { name: /Valor da comissão/ })).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
@@ -158,7 +150,7 @@ describe("Contract form: accessibility of each step", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Limpar corretor" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Vinicius?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Valdemar?" });
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
@@ -250,7 +242,7 @@ describe("Contract page: accessibility and focus of its dialogs", () => {
   it("has no serious or critical axe violation in the date dialog, and gives the focus back to the button", async () => {
     serveContractPage({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    const trigger = await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" });
+    const trigger = await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" });
     await userEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     const date = within(dialog).getByRole("textbox", { name: "Data de pagamento" });
@@ -348,7 +340,7 @@ describe("Contracts list and commissions: accessibility", () => {
     setViewportWidth(360);
     serveCommissions(() => rows, totals);
     renderPage(<CommissionsPage />);
-    await screen.findAllByText("Vinicius");
+    await screen.findAllByText("Valdemar");
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
@@ -356,7 +348,7 @@ describe("Contracts list and commissions: accessibility", () => {
     serveCommissions(() => [aCommission({ due_on: null, title_id: null, title_status: null })]);
     serveContract(() => ({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) }));
     renderPage(<CommissionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Vinicius em 12/03/2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Valdemar em 12/03/2026" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Definir a data de pagamento" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Data de pagamento" })).toHaveFocus());
@@ -364,118 +356,6 @@ describe("Contracts list and commissions: accessibility", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Comissões" })).toHaveFocus());
-  });
-});
-
-describe("Quality standards: accessibility and keyboard", () => {
-  it("has no serious or critical axe violation on the list, empty, and on a phone", async () => {
-    serveQualityStandards([soyStandard]);
-    const desktop = renderPage(<QualityStandardsPage />);
-    await screen.findByRole("table", { name: "Lista de padrões de classificação" });
-    expect(await seriousAxeViolations()).toEqual([]);
-    desktop.unmount();
-
-    setViewportWidth(360);
-    serveQualityStandards([soyStandard]);
-    const phone = renderPage(<QualityStandardsPage />);
-    await screen.findByRole("link", { name: "Soja" });
-    expect(await seriousAxeViolations()).toEqual([]);
-    phone.unmount();
-
-    setViewportWidth(1280);
-    serveQualityStandards([]);
-    renderPage(<QualityStandardsPage />);
-    await screen.findByRole("heading", { name: "Nenhum padrão de classificação" });
-    expect(await seriousAxeViolations()).toEqual([]);
-  });
-
-  it("has no serious or critical axe violation on the editor with every kind of limit, and the laudo list marks the items already in the standard", async () => {
-    serveQualityStandards([
-      aQualityStandard({
-        product_id: SOY_ID,
-        items: [
-          aQualityItem(),
-          aQualityItem({ position: 2, name: "Insetos vivos", limit: { kind: "yes_no", value: null, unit: null, allowed: false, text: null } }),
-          aQualityItem({ position: 3, name: "Tipo de produto", limit: { kind: "text", value: null, unit: null, allowed: null, text: "Declarado Intacta" } }),
-        ],
-      }),
-    ]);
-    renderPage(<QualityStandardEditPage productId={SOY_ID} />);
-    await screen.findByRole("textbox", { name: "Nome do item 3" });
-    expect(await seriousAxeViolations()).toEqual([]);
-
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar do laudo" }));
-    const picker = await screen.findByRole("button", { name: "Adicionar 0 itens" });
-    expect(picker).toBeDisabled();
-    expect(screen.getByRole("option", { name: /Umidade/ })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getAllByText("Já está no padrão")).toHaveLength(3);
-  });
-
-  it("has no serious or critical axe violation with the laudo list open (nested-interactive)", async () => {
-    serveQualityStandards([soyStandard]);
-    renderPage(<QualityStandardEditPage productId={SOY_ID} />);
-    await screen.findByRole("textbox", { name: "Nome do item 2" });
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar do laudo" }));
-    await screen.findByRole("button", { name: "Adicionar 0 itens" });
-    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
-  });
-
-  it("has no serious or critical axe violation on the new standard with errors, and on a phone with the laudo sheet", async () => {
-    serveQualityStandards([]);
-    serveProducts([aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
-    setViewportWidth(360);
-    renderPage(<QualityStandardNewPage />);
-    await screen.findByRole("heading", { level: 1, name: "Novo padrão" });
-    await userEvent.click(await screen.findByRole("button", { name: "Salvar padrão" }));
-    expect(await screen.findByText("Escolha o produto.")).toBeInTheDocument();
-    expect(await seriousAxeViolations()).toEqual([]);
-
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
-    await userEvent.click(screen.getByRole("button", { name: "Salvar padrão" }));
-    expect(await screen.findByText("Informe o nome do item.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Nome do item 1" })).toHaveAttribute("aria-invalid", "true");
-    expect(await seriousAxeViolations()).toEqual([]);
-  });
-
-  it("has no serious or critical axe violation in the laudo sheet on a phone (nested-interactive)", async () => {
-    serveQualityStandards([]);
-    serveProducts([aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
-    setViewportWidth(360);
-    renderPage(<QualityStandardNewPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Adicionar do laudo" }));
-    await screen.findByRole("dialog", { name: "Adicionar do laudo" });
-    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
-  });
-
-  it("reorders and removes items with the keyboard alone, with the focus following the item", async () => {
-    serveQualityStandards([soyStandard]);
-    const bodies: unknown[] = [];
-    server.use(
-      http.patch("/quality-standards/{product_id}", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return response(200).json({ data: soyStandard });
-      }),
-    );
-    renderPage(<QualityStandardEditPage productId={SOY_ID} />);
-    const down = await screen.findByRole("button", { name: "Descer o item 1" });
-    expect(screen.getByRole("button", { name: "Subir o item 1" })).toBeDisabled();
-    down.focus();
-    await userEvent.keyboard("{Enter}");
-    expect(await screen.findByText("Item 1 movido para a posição 2 de 2.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Nome do item 1" })).toHaveValue("Insetos vivos");
-    expect(screen.getByRole("textbox", { name: "Nome do item 2" })).toHaveValue("Umidade");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Subir o item 2" })).toHaveFocus());
-    expect(screen.getByRole("button", { name: "Descer o item 2" })).toBeDisabled();
-
-    screen.getByRole("button", { name: "Remover o item 1" }).focus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome do item 1" })).toHaveFocus());
-    expect(screen.getByRole("textbox", { name: "Nome do item 1" })).toHaveValue("Umidade");
-
-    screen.getByRole("button", { name: "Remover o item 1" }).focus();
-    await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Adicionar item" })).toHaveFocus());
-    expect(screen.getByText("Nenhum item.", { exact: false })).toBeInTheDocument();
   });
 });
 
@@ -501,4 +381,3 @@ describe("The conta of a broker: accessibility", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 });
-

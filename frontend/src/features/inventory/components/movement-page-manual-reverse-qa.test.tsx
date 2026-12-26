@@ -240,9 +240,9 @@ describe("QA: manual reversal, negative step", () => {
     const dialog = await screen.findByRole("dialog", { name: "Estornar o ajuste de Soja?" });
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("A safra Soja 2025/26 está fechada.");
-    expect(within(alert).getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+    expect(within(alert).getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      `/comercial/posicao-da-safra?safra=${HARVEST}`,
+      `/estoque/safras/${HARVEST}`,
     );
   });
 

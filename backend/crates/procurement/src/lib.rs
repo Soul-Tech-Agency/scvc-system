@@ -6,13 +6,20 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::expense_payment_directory::{
+    ExpensePayment, ExpensePaymentDirectory, ExpenseRef,
+};
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::task_directory::{TaskDirectory, TaskSummary};
 pub use application::queries::purchase_request::PurchaseRequestSummary;
-pub use infra::database::export::export_company;
+pub use enterprise::value_objects::expense_link::ExpenseOrigin;
+pub use infra::database::export::export_company_page;
 pub use infra::database::queries::find_purchase_requests;
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
+pub use infra::quote_file_precheck;
 
 pub const PERMISSIONS: &[&str] = &[
     "purchase_request:create",

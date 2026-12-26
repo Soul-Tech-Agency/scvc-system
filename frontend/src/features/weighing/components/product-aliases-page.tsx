@@ -15,8 +15,11 @@ import { SearchInput } from "@/components/shared/search-input";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
+import { CHIP_NAME_LOADING, CHIP_NAME_UNKNOWN } from "@/lib/chip-name";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { useProductChipName } from "@/lib/record-chip-names";
 
 import { useProductAliases, type ProductAlias, type ProductAliasListParams } from "../api/aliases";
 import { REMOVED_PRODUCT, TICKETS_PATH, auditHref, codeCountText, codesFoundText } from "../lib/labels";
@@ -27,6 +30,7 @@ import {
   InlineLinkButton,
   NameOnScale,
   PRODUCT_LINK_FILTER_VALUES,
+  PRODUCT_LINK_OPTIONS,
   ProductLinkFilterSelect,
   ScaleFilter,
   type ProductLinkFilter,
@@ -79,6 +83,11 @@ function ProductsList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(productFilters);
   const scales = useScaleOptions();
+  const linkedName = useProductChipName(filters.produto);
+  const scaleName = filters.balanca
+    ? (scales.options.find((option) => option.value === filters.balanca)?.label ??
+      (scales.pending ? CHIP_NAME_LOADING : CHIP_NAME_UNKNOWN))
+    : null;
   const [action, setAction] = useState<Action | null>(null);
   const [open, setOpen] = useState(false);
   const [leftList, setLeftList] = useState(false);
@@ -274,6 +283,24 @@ function ProductsList() {
               </FilterField>
             </>
           )}
+          chips={phoneChips([
+            {
+              key: "vinculado",
+              label: "Vínculo",
+              value:
+                filters.vinculado === "false"
+                  ? null
+                  : (PRODUCT_LINK_OPTIONS.find((option) => option.value === filters.vinculado)?.label ?? null),
+              onRemove: () => setFilters({ vinculado: null }),
+            },
+            {
+              key: "balanca",
+              label: "Balança",
+              value: scaleName,
+              onRemove: () => setFilters({ balanca: null }),
+            },
+            { key: "produto", label: "Produto", value: linkedName, onRemove: () => setFilters({ produto: null }) },
+          ])}
           filterCount={scales.show ? 3 : 2}
           sheetFrom={2}
           activeCount={activeKeys.filter((key) => key !== "busca").length}

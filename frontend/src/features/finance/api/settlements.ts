@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isLostAnswer, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
+  cardBillKeys,
+  cardKeys,
   commissionKeys,
   contractKeys,
   financeAccountKeys,
@@ -19,12 +22,24 @@ import { documentKeys } from "../documents/api/keys";
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
 
-export async function registerSettlement(body: RegisterSettlementBody): Promise<Settlement> {
-  return dataOf(await api.POST("/settlements", { body })).data;
+export const REGISTER_SETTLEMENT_PATH = "/settlements";
+
+export async function registerSettlement(
+  body: RegisterSettlementBody,
+  key: string,
+  companyId?: string,
+): Promise<{ settlement: Settlement; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_SETTLEMENT_PATH, {
+    body,
+    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
+  });
+  return { settlement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeSettlement(id: string): Promise<Settlement> {
-  return dataOf(await api.DELETE("/settlements/{id}", { params: { path: { id } } })).data;
+export async function removeSettlement(id: string, companyId?: string): Promise<Settlement> {
+  return dataOf(
+    await api.DELETE("/settlements/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
 export async function updateSettlement(id: string, body: UpdateSettlementBody): Promise<Settlement> {
@@ -50,6 +65,8 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: settlementKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all }),
@@ -58,17 +75,30 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
 
 export function useRegisterSettlement() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   return useMutation({
-    mutationFn: registerSettlement,
+    mutationFn: ({
+      companyId,
+      answerLost,
+      ...body
+    }: RegisterSettlementBody & { companyId?: string; answerLost?: boolean }) => {
+      const key = keyOf(body.title_id, companyId);
+      return key.send(async (value) =>
+        refuseUnexpectedRepeat(await registerSettlement(body, value, key.companyId), answerLost),
+      );
+    },
     onSuccess: () => refreshAfterSettlement(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (isLostAnswer(error)) void refreshAfterSettlement(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 
-export function useRemoveSettlement() {
+export function useRemoveSettlement(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeSettlement,
+    mutationFn: (id: string) => removeSettlement(id, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterSettlement(queryClient),
   });

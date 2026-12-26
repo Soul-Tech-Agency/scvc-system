@@ -351,9 +351,9 @@ describe("MovementPage, estorno of a manual movement", () => {
     const back = await screen.findByRole("dialog", { name: "Estornar o ajuste de Soja?" });
     const alert = await within(back).findByRole("alert");
     expect(alert).toHaveTextContent("A safra Soja 2025/26 está fechada.");
-    expect(within(alert).getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+    expect(within(alert).getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      `/comercial/posicao-da-safra?safra=${OTHER_HARVEST}`,
+      `/estoque/safras/${OTHER_HARVEST}`,
     );
     expect(within(back).getByRole("textbox", { name: /Motivo do estorno/ })).toHaveValue("Desfaz o ajuste");
     await waitFor(() => expect(within(back).getByRole("button", { name: "Estornar" })).toHaveFocus());
@@ -416,7 +416,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(scroll.mock.contexts).toContain(alert.parentElement);
   });
 
-  it("keeps a closing in force inside the dialog with the position link from error.harvest_id", async () => {
+  it("keeps a closing in force inside the dialog with the harvest link from error.harvest_id", async () => {
     serveMovement();
     serveReverse(() =>
       refusal(422, {
@@ -426,7 +426,7 @@ describe("MovementPage, estorno of a manual movement", () => {
       }),
     );
     renderPage(<MovementPage id="m1" />, {
-      membership: restrictedTo("movement:read", "movement:create", "finance_report:read"),
+      membership: restrictedTo("movement:read", "movement:create", "finance_report:read", "harvest:read"),
     });
 
     const dialog = await openDialog("Estornar a saída de Score Flexi?");
@@ -435,14 +435,14 @@ describe("MovementPage, estorno of a manual movement", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("A safra Soja 2026/27 está fechada.");
     expect(alert).toHaveTextContent("Só o dono da companhia pode reabrir o fechamento.");
-    expect(within(alert).getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+    expect(within(alert).getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      `/comercial/posicao-da-safra?safra=${OTHER_HARVEST}`,
+      `/estoque/safras/${OTHER_HARVEST}`,
     );
     expect(within(dialog).getByRole("button", { name: "Estornar" })).toBeEnabled();
   });
 
-  it("falls back to the movement's harvest for the link, and hides it without finance_report:read", async () => {
+  it("falls back to the movement's harvest for the link, and hides it without harvest:read and finance_report:read", async () => {
     serveMovement();
     serveReverse(() =>
       refusal(422, { code: "harvest_closing_in_force", message: "A safra Soja 2026/27 está fechada." }),
@@ -451,18 +451,23 @@ describe("MovementPage, estorno of a manual movement", () => {
     let dialog = await openDialog("Estornar a saída de Score Flexi?");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     let alert = await within(dialog).findByRole("alert");
-    expect(within(alert).getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+    expect(within(alert).getByRole("link", { name: "Ver a safra" })).toHaveAttribute(
       "href",
-      `/comercial/posicao-da-safra?safra=${HARVEST}`,
+      `/estoque/safras/${HARVEST}`,
     );
     expect(alert).not.toHaveTextContent("Só o dono");
     first.unmount();
 
-    renderPage(<MovementPage id="m1" />, { membership: restrictedTo("movement:read", "movement:create") });
-    dialog = await openDialog("Estornar a saída de Score Flexi?");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
-    alert = await within(dialog).findByRole("alert");
-    expect(within(alert).queryByRole("link")).toBeNull();
+    for (const permission of ["harvest:read", "finance_report:read"]) {
+      const view = renderPage(<MovementPage id="m1" />, {
+        membership: restrictedTo("movement:read", "movement:create", permission),
+      });
+      dialog = await openDialog("Estornar a saída de Score Flexi?");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+      alert = await within(dialog).findByRole("alert");
+      expect(within(alert).queryByRole("link")).toBeNull();
+      view.unmount();
+    }
   });
 
   it.each([

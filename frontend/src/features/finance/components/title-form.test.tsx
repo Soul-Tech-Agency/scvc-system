@@ -196,6 +196,31 @@ describe("TitleEditPage", () => {
     expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`);
   });
 
+  it("stays where the member went when the save ends after the form was left", async () => {
+    setup();
+    serveTitle(() => aTitle());
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const sent = vi.fn();
+    server.use(
+      http.patch("/titles/{id}", async ({ response }) => {
+        sent();
+        await waiting;
+        return response(200).json({ data: { ...aTitle(), warnings: [] } });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    success.mockClear();
+    const { unmount } = renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Descrição" }), " paga");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    unmount();
+    answer();
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("sends only what changed, with the conta's version", async () => {
     const bodies = setup();
     serveTitle(() => aTitle());

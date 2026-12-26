@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
@@ -43,6 +45,13 @@ pub trait EmployeeRepository: Send + Sync {
         today: NaiveDate,
     ) -> Result<Option<Employee>, RepositoryError>;
 
+    async fn find_upcoming_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -64,6 +73,15 @@ pub trait EmployeeRepository: Send + Sync {
         user_id: Uuid,
         except: Uuid,
     ) -> Result<bool, RepositoryError>;
+
+    /// Of `ids`, the terminated records whose account keeps the access through another record of
+    /// the company, not removed and not ended on `today`.
+    async fn keeping_access(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        today: NaiveDate,
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
 
     /// Without the salary ledger: test seeding only (writes go through
     /// `SalaryLedgerRepository`).

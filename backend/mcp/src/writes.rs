@@ -5,8 +5,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::api::{Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
+use crate::api::{ApiResponse, Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
 use crate::catalog::{OPENAPI, inline};
+use crate::corrections::Batch;
 use crate::enrichers;
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
@@ -14,12 +15,15 @@ use crate::tools::Assistant;
 pub const WRITE_SCOPE: &str = "partners_titles";
 pub const MAX_ITEMS: usize = 100;
 pub const WRITES_PER_HOUR: u32 = 300;
+const HOUR: Option<u64> = Some(3600);
 pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
 pub(crate) const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
 pub(crate) const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
+const EXPIRED: &str = "confirmation_expired";
+const UNKNOWN: &str = "confirmation_unknown";
 const STOPPING: [&str; 4] = [
     "confirmation_changed",
-    "confirmation_expired",
+    EXPIRED,
     "confirmation_used",
     "confirmation_refused",
 ];
@@ -276,6 +280,7 @@ impl Assistant {
         let employees = self.employees(identity).await?;
         let mut writes = Vec::with_capacity(items.len());
         let mut shown = Vec::with_capacity(items.len());
+        let mut batch = Batch::default();
         for (index, item) in items.iter().enumerate() {
             let at = |message: &str| ToolFailure::new(format!("Item {index}: {message}"));
             let body = item
@@ -308,8 +313,19 @@ impl Assistant {
                         operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
                     writes.push(json!({ "method": method, "path": path, "body": body }));
                     let mut entry = json!({ "index": index, "action": "create", "after": body });
-                    if let Some(line) = enrichers::incomplete_line(tool.create, body, None) {
-                        entry["lines"] = json!([line]);
+                    let mut lines = self
+                        .expense_request(
+                            identity,
+                            &employees,
+                            &body["purchase_request_id"],
+                            &mut batch,
+                        )
+                        .await
+                        .map_err(|failure| at(&failure.message))?
+                        .lines;
+                    lines.extend(enrichers::incomplete_line(tool.create, body, None));
+                    if !lines.is_empty() {
+                        entry["lines"] = json!(lines);
                     }
                     shown.push(entry);
                 }
@@ -504,16 +520,16 @@ impl Assistant {
             }
             answer
         };
+        if self.state.work.stopping.is_cancelled() {
+            return Ok(answer(crate::stock::every(count, &restarting())));
+        }
         let permits = u32::try_from(count).unwrap_or(u32::MAX);
         if !self
             .state
             .writes
             .allow_n(identity.user_id, identity.company_id, permits)
         {
-            return Ok(answer(crate::stock::every(
-                count,
-                &json!({ "status": "pending", "message": TOO_MANY }),
-            )));
+            return Ok(answer(crate::stock::every(count, &limited(HOUR))));
         }
         let unconfirmed = || {
             crate::stock::every(
@@ -540,7 +556,15 @@ impl Assistant {
         };
         let status = response.status;
         if status.is_success() {
-            let mut body = response.json()?;
+            let Some(mut body) = written(&response) else {
+                return Ok(answer(unconfirmed()));
+            };
+            if body["data"].is_null() {
+                return Ok(answer(crate::stock::every(
+                    count,
+                    &json!({ "status": "done", "data": null, "message": ALREADY_WRITTEN }),
+                )));
+            }
             let data = match privacy::apply("", &mut body, employees) {
                 Ok(()) => body["data"].take(),
                 Err(_) => Value::Null,
@@ -552,8 +576,7 @@ impl Assistant {
             ));
         }
         let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
-        let (code, message) = response.error();
-        let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
+        let (code, message) = refusal(&response);
         let results = match (status, code.as_deref()) {
             (StatusCode::UNAUTHORIZED, _) => {
                 return Err(ToolFailure::new(
@@ -561,7 +584,7 @@ impl Assistant {
                 ));
             }
             (StatusCode::TOO_MANY_REQUESTS, _) => {
-                crate::stock::every(count, &json!({ "status": "pending", "message": TOO_MANY }))
+                crate::stock::every(count, &limited(response.retry_after))
             }
             (_, Some(code)) if STOPPING.contains(&code) => {
                 return Err(ToolFailure {
@@ -569,7 +592,9 @@ impl Assistant {
                     message,
                 });
             }
-            (_, Some("confirmation_unconfirmed" | "confirmation_running")) => unconfirmed(),
+            (_, Some("confirmation_unconfirmed" | "confirmation_running" | UNKNOWN)) => {
+                unconfirmed()
+            }
             (status, _) if status.is_server_error() => unconfirmed(),
             (StatusCode::CONFLICT, Some(crate::stock::CONTENTION_CODE)) => crate::stock::every(
                 count,
@@ -583,8 +608,7 @@ impl Assistant {
                 let failed = error["error"]["index"]
                     .as_u64()
                     .and_then(|index| usize::try_from(index).ok())
-                    .filter(|index| *index < count)
-                    .unwrap_or(0);
+                    .filter(|index| *index < count);
                 crate::stock::refused(count, failed, code, &message)
             }
         };
@@ -629,26 +653,38 @@ impl Assistant {
                 .await;
         }
         let mut results = Vec::with_capacity(items.len());
-        let mut stopped: Option<String> = None;
+        let mut stopped: Option<Value> = None;
+        let mut unknown = false;
         let titles = crate::corrections::titles_of(items).ok_or_else(|| {
             ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
         })?;
         for (index, item) in items.iter().enumerate() {
-            if let Some(reason) = &stopped {
-                results.push(json!({ "index": index, "status": "pending", "message": reason }));
+            if unknown {
+                let (method, path) = route(item);
+                let invoice = method
+                    .parse()
+                    .ok()
+                    .and_then(|method| invoice_write(&method, &path));
+                results.push(unconfirmed_item(index, invoice, &path, &item["body"]));
+                continue;
+            }
+            if let Some(rest) = &stopped {
+                results.push(indexed(index, rest));
                 continue;
             }
             // A correction of a title whose earlier item was not applied would
             // go without the title's version, over a title the preview did not see.
             if let Some(title) = titles[index]
-                && (0..index).any(|earlier| {
-                    titles[earlier] == Some(title) && results[earlier]["status"] != "done"
+                && let Some(earlier) = (0..index).find(|earlier| {
+                    titles[*earlier] == Some(title) && results[*earlier]["status"] != "done"
                 })
             {
-                results.push(json!({
-                    "index": index, "status": "pending",
-                    "message": crate::corrections::STOPPED_TITLE,
-                }));
+                let stopped = if results[earlier]["code"] == EXPIRED {
+                    results[earlier].clone()
+                } else {
+                    json!({ "status": "pending", "message": crate::corrections::STOPPED_TITLE })
+                };
+                results.push(indexed(index, &stopped));
                 continue;
             }
             let method = item["method"]
@@ -669,14 +705,18 @@ impl Assistant {
                     "O lote mudou depois da prévia. Gere uma nova prévia.",
                 ));
             }
+            if self.state.work.stopping.is_cancelled() {
+                results.push(indexed(index, &restarting()));
+                stopped = Some(restarting());
+                continue;
+            }
             if !self
                 .state
                 .writes
                 .allow(identity.user_id, identity.company_id)
             {
-                let reason = TOO_MANY.to_owned();
-                results.push(json!({ "index": index, "status": "pending", "message": reason }));
-                stopped = Some(reason);
+                results.push(indexed(index, &limited(HOUR)));
+                stopped = Some(limited(HOUR));
                 continue;
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
@@ -699,7 +739,10 @@ impl Assistant {
             };
             let status = response.status;
             if status.is_success() {
-                let mut body = response.json()?;
+                let Some(mut body) = written(&response) else {
+                    results.push(unconfirmed());
+                    continue;
+                };
                 let data = match privacy::apply("", &mut body, &employees) {
                     Ok(()) => body["data"].take(),
                     Err(_) => Value::Null,
@@ -715,9 +758,8 @@ impl Assistant {
                 results.push(done);
                 continue;
             }
-            let (code, message) = response.error();
+            let (code, message) = refusal(&response);
             let url = response.error_field("url");
-            let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
             match (status, code.as_deref()) {
                 (StatusCode::UNAUTHORIZED, _) => {
                     return Err(ToolFailure::new(
@@ -725,12 +767,19 @@ impl Assistant {
                     ));
                 }
                 (StatusCode::TOO_MANY_REQUESTS, _) => {
-                    results
-                        .push(json!({ "index": index, "status": "pending", "message": TOO_MANY }));
-                    stopped = Some(TOO_MANY.to_owned());
+                    let rest = limited(response.retry_after);
+                    results.push(indexed(index, &rest));
+                    stopped = Some(rest);
                 }
                 (_, Some("confirmation_used")) if invoice.is_some() => {
                     results.push(unconfirmed());
+                }
+                (_, Some(EXPIRED)) => {
+                    results.push(json!({ "index": index, "status": "failed", "code": EXPIRED, "message": message }));
+                }
+                (_, Some(UNKNOWN)) => {
+                    results.push(unconfirmed());
+                    unknown = true;
                 }
                 (_, Some(code)) if STOPPING.contains(&code) => {
                     if index == 0 {
@@ -740,12 +789,9 @@ impl Assistant {
                         });
                     }
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
-                    stopped = Some(message);
+                    stopped = Some(json!({ "status": "pending", "message": message }));
                 }
-                (_, Some("confirmation_unconfirmed")) => {
-                    results.push(unconfirmed());
-                }
-                (_, Some("confirmation_running")) if invoice.is_some() => {
+                (_, Some("confirmation_unconfirmed" | "confirmation_running")) => {
                     results.push(unconfirmed());
                 }
                 (_, Some("confirmation_awaiting_approval")) => {
@@ -779,6 +825,14 @@ impl Assistant {
                 }
             }
         }
+        if results.iter().all(|result| result["code"] == EXPIRED)
+            && let Some(message) = results.first().and_then(|first| first["message"].as_str())
+        {
+            return Err(ToolFailure {
+                status: Some(StatusCode::CONFLICT),
+                message: message.to_owned(),
+            });
+        }
         let previewed: Vec<Value> = items
             .iter()
             .filter_map(|item| {
@@ -799,11 +853,72 @@ impl Assistant {
     }
 }
 
+const ALREADY_WRITTEN: &str = "Já gravado.";
+pub const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const LIMITED: &str = "Muitas solicitações do assistente. Espere {tempo} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
+const RESEND: &str = "envie de novo o lote inteiro";
+const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
     "O cancelamento foi enviado. Consulte a nota para ver a resposta da SEFAZ.";
 const NOTE_UNCONFIRMED: &str = "Não foi possível confirmar o resultado com a SEFAZ. A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia.";
 const CANCEL_UNCONFIRMED: &str = "Não foi possível confirmar o cancelamento. Ele pode ter sido enviado. Consulte a nota antes de tentar de novo.";
+
+fn indexed(index: usize, item: &Value) -> Value {
+    let mut item = item.clone();
+    item["index"] = json!(index);
+    item
+}
+
+/// What a limit stopped may have been written by an earlier send.
+fn limited(retry_after: Option<u64>) -> Value {
+    let message = LIMITED.replace("{tempo}", &wait(retry_after));
+    json!({ "status": "unconfirmed", "message": message })
+}
+
+fn wait(seconds: Option<u64>) -> String {
+    match seconds.map(|seconds| seconds.div_ceil(60)) {
+        None | Some(0) => "alguns minutos".to_owned(),
+        Some(1) => "1 minuto".to_owned(),
+        Some(minutes @ 2..=59) => format!("{minutes} minutos"),
+        Some(minutes) => match minutes.div_ceil(60) {
+            1 => "1 hora".to_owned(),
+            hours => format!("{hours} horas"),
+        },
+    }
+}
+
+/// Whether an item's own message already says to send the whole batch again.
+pub fn asks_to_resend(result: &Value) -> bool {
+    result["message"]
+        .as_str()
+        .is_some_and(|message| message.contains(RESEND))
+}
+
+/// What the stop held back may have been written by an earlier send.
+fn restarting() -> Value {
+    json!({ "status": "unconfirmed", "message": RESTARTING })
+}
+
+/// The body of a 2xx: `Null` when it came empty, `None` when it can't be read.
+fn written(response: &ApiResponse) -> Option<Value> {
+    if response.body.trim_ascii().is_empty() {
+        return Some(Value::Null);
+    }
+    serde_json::from_slice(&response.body).ok()
+}
+
+fn refusal(response: &ApiResponse) -> (Option<String>, String) {
+    let (code, message) = response.error();
+    let message = match message {
+        Some(message) if response.status == StatusCode::FORBIDDEN => {
+            format!("{message} {SENT_BEFORE}")
+        }
+        Some(message) => message,
+        None => UNCONFIRMED.to_owned(),
+    };
+    (code, message)
+}
 
 /// `POST /purchases` or `PATCH /purchases/{id}`: the purchase writes, whose
 /// `negative_balance_unconfirmed` gets the apply hint (AC-3b).

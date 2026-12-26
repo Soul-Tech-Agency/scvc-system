@@ -9,9 +9,12 @@ pub mod export;
 mod file_key;
 #[cfg(feature = "http")]
 pub mod http;
+pub mod idempotency;
 #[cfg(feature = "nfe")]
 pub mod nfe;
 mod pagination;
+#[cfg(feature = "photo")]
+pub mod photo;
 #[cfg(feature = "postgres")]
 mod postgres;
 pub mod retention;
@@ -22,7 +25,7 @@ pub mod text;
 pub mod typeset;
 pub mod value_objects;
 
-pub use actor::{Actor, AssistantConfirmation, Caller, CallerKind, Origin};
+pub use actor::{Actor, AssistantConfirmation, AssistantReach, Caller, CallerKind, Origin};
 pub use clock::now;
 pub use error::{
     Detailed, DetailedStatus, DomainError, ErrorOpenAccount, PathMessage, PeriodScope,

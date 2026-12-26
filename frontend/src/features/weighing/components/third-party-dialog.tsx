@@ -255,7 +255,6 @@ export function ThirdPartyDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               Cancelar
             </Button>
@@ -264,7 +263,6 @@ export function ThirdPartyDialog({
               pending={pending}
               pendingLabel="Salvando…"
               disabled={problem?.blocks ?? false}
-              className="max-sm:h-11"
             >
               {confirmLabel}
             </PendingButton>

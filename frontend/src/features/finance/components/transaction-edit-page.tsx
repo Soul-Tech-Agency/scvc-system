@@ -19,9 +19,9 @@ import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 
 import { useAccount, useSavedAccountState, type Account } from "../api/accounts";
@@ -98,6 +99,8 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
   codes: {
     category_kind_mismatch: "category",
     transaction_from_settlement: "none",
+    transaction_on_card: "alert",
+    transaction_of_card_bill: "alert",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -222,7 +225,7 @@ function MoreDetails({
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {MORE_DETAILS}
         </Button>
@@ -285,7 +288,6 @@ function EditForm({
   });
   const values = useWatch({ control: form.control });
   const { errors } = useFormState({ control: form.control });
-  const [typedAmount, setTypedAmount] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [removedRefusal, setRemovedRefusal] = useState<string | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -308,11 +310,7 @@ function EditForm({
   ];
   const sides = sidesOf(saved);
 
-  const detecting = side.pending;
-  useEffect(() => {
-    if (detecting) return;
-    form.setFocus(removed ? "date" : "amount");
-  }, [form, removed, detecting]);
+  useInitialFocus(!side.pending, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
     if (conflict || removedRefusal) alertRef.current?.focus();
@@ -353,7 +351,6 @@ function EditForm({
     }
     setSaved(fresh);
     form.reset(defaultsOf(fresh));
-    setTypedAmount(false);
   };
 
   const onSubmit = async (valid: TransactionFormValues) => {
@@ -502,16 +499,12 @@ function EditForm({
             name="amount"
             label="Valor"
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typedAmount}
-                onChange={(next) => {
-                  setTypedAmount(true);
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}
@@ -596,7 +589,7 @@ function FromSettlement({ transaction, back }: { transaction: VersionedTransacti
           ) : null}
         </AlertDescription>
       </Alert>
-      <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
+      <Button type="button" variant="outline" className="max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
         {TRANSACTION_EDIT_TEXTS.back}
       </Button>
     </div>

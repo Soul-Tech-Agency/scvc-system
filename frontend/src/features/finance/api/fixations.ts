@@ -1,11 +1,11 @@
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
   commissionKeys,
   contractKeys,
   fixationKeys,
@@ -28,8 +28,19 @@ export async function fetchFixations(params: FixationListParams, signal?: AbortS
   return dataOf(await api.GET("/fixations", { params: { query: params }, signal }));
 }
 
-export async function registerFixation(body: RegisterFixationBody): Promise<Fixation> {
-  return dataOf(await api.POST("/fixations", { body })).data;
+export const REGISTER_FIXATION_PATH = "/fixations";
+
+export async function registerFixation(
+  body: RegisterFixationBody,
+  key: string,
+  companyId?: string,
+): Promise<{ fixation: Fixation; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_FIXATION_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { fixation: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function removeFixation(id: string): Promise<Fixation> {
@@ -68,16 +79,22 @@ function refreshFixations(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);
 }
 
 export function useRegisterFixation() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_FIXATION_PATH);
   return useMutation({
-    mutationFn: registerFixation,
+    mutationFn: ({ answerLost, ...body }: RegisterFixationBody & { answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(body.contract_id);
+      return send(async (key) => refuseUnexpectedRepeat(await registerFixation(body, key, companyId), answerLost));
+    },
     onSuccess: () => refreshFixations(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshFixations(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

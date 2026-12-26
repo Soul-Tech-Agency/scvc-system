@@ -1,5 +1,5 @@
-import { MutationObserver } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { MutationObserver, onlineManager } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, networkError } from "@/lib/api/api-error";
 
@@ -61,6 +61,30 @@ describe("createQueryClient", () => {
       .catch(() => undefined);
 
     expect(onUnauthenticated).not.toHaveBeenCalled();
+  });
+});
+
+describe("a write without a connection", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("fails at once and is never sent when the connection returns", async () => {
+    const client = createQueryClient({ onUnauthenticated: vi.fn() });
+    client.mount();
+    let connected = false;
+    const mutationFn = vi.fn(() => (connected ? Promise.resolve("saved") : Promise.reject(networkError())));
+    const observer = new MutationObserver(client, { mutationFn });
+    onlineManager.setOnline(false);
+    const failed = vi.fn();
+    void observer.mutate().catch(failed);
+
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+    expect(observer.getCurrentResult()).toMatchObject({ status: "error", isPaused: false });
+
+    connected = true;
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    expect(mutationFn).toHaveBeenCalledTimes(1);
+    client.unmount();
   });
 });
 

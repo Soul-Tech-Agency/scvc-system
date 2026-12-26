@@ -5,6 +5,7 @@ pub mod settings_repository;
 use std::sync::{Mutex, MutexGuard};
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use uuid::Uuid;
 
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
@@ -18,6 +19,7 @@ pub struct State {
     pub events: Vec<EventEnvelope>,
     pub inbox: Vec<(Uuid, String)>,
     pub register_conflicts: usize,
+    pub attempts: Vec<(Attempt, Uuid)>,
 }
 
 impl State {

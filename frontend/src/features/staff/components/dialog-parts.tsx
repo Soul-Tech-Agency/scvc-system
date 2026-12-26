@@ -29,7 +29,7 @@ const ICONS = { destructive: CircleAlert, warning: TriangleAlert, info: Info } a
 export function ProblemAlert({ problem, onRefresh, children }: { problem: Problem; onRefresh?: () => void; children?: ReactNode }) {
   const Icon = ICONS[problem.variant];
   return (
-    <Alert variant={problem.variant} role={problem.variant === "info" ? "status" : "alert"}>
+    <Alert variant={problem.variant} role={problem.variant === "info" ? "status" : "alert"} tabIndex={-1} data-form-alert="">
       <Icon aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{problem.message}</p>

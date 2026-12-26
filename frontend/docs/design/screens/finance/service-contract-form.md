@@ -191,7 +191,7 @@ Each block is a `FieldSet` with a `Checkbox` as its legend ("Limpeza", "Secagem"
 Short form for the lists and the contract's page: "A prazo · {N} dias", "A prazo · em {data}", "No dia da medição".
 
 **The number on the form** (the model is `contract-form.md`, "The number on the form", and `partner-contract-form.md`; the sequence is the service contracts' own, per company and year, AC-7a).
-- **New:** as the form opens, the field is editable and empty with the placeholder "Buscando o próximo número…" while `GET /service-contracts/next-number` answers (needs `service_contract:create`, which the form needs anyway; the answer is `{ data: { number } }`). When it answers, the number fills in and the line under the field says "Sugerido pelo sistema. Os contratos de serviço têm numeração própria, separada dos contratos de compra e venda. Você pode trocar pelo número do papel." Once the person types, the line becomes "Os contratos de serviço têm numeração própria, separada dos contratos de compra e venda." The year in the suggestion is the current year; the label of the numbering, "Contrato de prestação de serviço", is the field's hint text (`title` of the line) and the first words of the line on a phone are enough.
+- **New:** as the form opens, the field is editable and empty with the placeholder "Buscando o próximo número…" while `GET /service-contracts/next-number` answers (needs `service_contract:create`, which the form needs anyway; the answer is `{ data: { number } }`). When it answers, the number fills in and the line under the field says "Sugerido pelo sistema. Os contratos de serviço têm numeração própria, separada dos contratos de compra e venda. Você pode trocar pelo número do papel." A suggestion that arrives with the field in focus fills in selected, and so does the first focus, click or tap, so typing replaces it (`contract-form.md`, "The number on the form"). Once the person types, the line becomes "Os contratos de serviço têm numeração própria, separada dos contratos de compra e venda." The year in the suggestion is the current year; the label of the numbering, "Contrato de prestação de serviço", is the field's hint text (`title` of the line) and the first words of the line on a phone are enough.
 - **What is sent:** `number` only when the person typed one (a number different from the suggestion, or typed into an empty field). An untouched suggestion, or an emptied field, sends nothing: the API takes the next number when it saves (under a lock, so two contracts registered at once get consecutive numbers). The number saved may be a later one than the form showed: the toast says which ("Contrato de serviço 005/2026 cadastrado.") and the contract's page shows it.
 - **If the suggestion fails:** the field stays empty and the line says "Não foi possível buscar o próximo número. Deixe em branco: o sistema escolhe ao salvar."
 - **A typed number already in use** is the 409 `service_contract_number_in_use` under the field, focus on it; nothing is renumbered by itself. Any text up to 30 characters is accepted: `NNN/AAAA` is the suggestion, not a rule.
@@ -222,7 +222,7 @@ The API lets some things change only while nothing happened to the contract. The
 | Cadastrar contrato de serviço (pending "Cadastrando…") | 201: toast "Contrato de serviço {número} cadastrado." and goes to the contract's page | `POST /service-contracts` (`finance_service_contract_register`): the body has exactly the fields of the table (`number` only when typed; never `waives_withdrawal_fee` or `waives_withdrawal_fee_until`: the API answers 400 since W1), `payment_term_days` or `payment_due_on` as the modality says, `lines[]` with `base_moisture` only for the per-point line; **never a trading field and never a read-only one** (AC-4) |
 | Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to the contract's page | `PATCH /service-contracts/{id}` (`finance_service_contract_update`) with `{ version, …changed fields }` |
 | Continuar, Voltar, Conferir, Editar (new) | as 6.20 | none |
-| Cancelar | back to the list (new) or to the contract (edit); the leave guard of 6.3 asks first | none |
+| Cancelar | back to the list (new) or to the contract (edit); the leave guard of 6.3 asks first; a new one without `service_contract:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The first service contract a company ever registers also makes two ordinary categories, "Receita de limpeza" and "Receita de secagem" (AC-13); the form says nothing about it, and the statement's category field offers them (`service-statement-form.md`).
 
@@ -244,7 +244,18 @@ The first service contract a company ever registers also makes two ordinary cate
 | 409 `conflict` | the `Alert` of "A stale form" |
 | 422 `harvest_crop_mismatch`, `product_not_grain` | under "Safra" and "Produto": the API's message; the pickers are refreshed |
 | 404 on a register or update that names other records | `Alert` at the top with the API's message and the pickers refreshed (section 9) |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver contratos de serviço", in another tab (only with `service_contract:read`), and the button "Registrar outro"; what was typed stays |
 | Read-only (only `service_contract:read`, or closed) | the fields as `LabeledValue`s, the `Alert` of 6.3 ("Você pode ver estes dados, mas não pode alterá-los.") or the closed one, and "Voltar" |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/service-contracts`. It is stored apart from the draft of the steps; both stay after a lost answer.
+- After a lost answer or an earlier record the service contracts are read again.
+- Who can't read them gets no link, and goes to the home (`/`) instead of the list or the contract.
 
 ## Responsive
 
@@ -257,6 +268,7 @@ The first service contract a company ever registers also makes two ordinary cate
 - The example line is plain text in a polite region, updated at most once per second, never announced at every key.
 - The payment sentence is `role="status"`. The waiver line is a static `Alert` (no live region): it changes only with the product and the period's end.
 - Locked parts are text, not disabled inputs; each states why. Focus: the first field on new, the title on edit; after an error, the first invalid field.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver contratos de serviço" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

@@ -70,7 +70,7 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 | Custo total (each item) | `MoneyInput`, zero allowed | yes | empty | "Informe o custo. Use R$ 0,00 se não houver." | `items[].cost` (cents) |
 | Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | yes | A pagar | — | `installments` or `paid_from` |
 | Parcelas | `InstallmentsField` (6.14), expected total = the items' total | when "A pagar" | one parcela, due on the date of the purchase | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
-| Pago com a conta | `AccountSelect` | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
+| Pago com a conta (with cards: Pago com) | `AccountSelect` with the cards (`cards.md`, "Where an account already paid"); with a credit card, "Parcelas no cartão", its bills, and "A conta a pagar nasce já paga com o cartão {nome}: {valor} entram na fatura, e nenhuma conta bancária muda agora." | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
 | Data do pagamento | `DateInput` | when "Já foi pago" | the date of the purchase | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." | `paid_from.settled_on` |
 
 **Rules the screen follows (the API enforces them):**
@@ -87,12 +87,12 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expense of a bought purchase request as an input purchase (the items enter the stock). Either kind of expense is valid for any request; the input purchase is the one **suggested** when the request names a stock product, and when it names none the form opens with an info `Alert` that says when it fits and a button to the plain payable (`expense-from-request.md`, "Entry points"). What the form reads, checks, fills, shows, and does afterwards is specified once in `screens/procurement/expense-from-request.md`. This form keeps all of its own rules and changes only this:
 
 - **Filled from the request:** "Data da compra" = the purchase date; the first item's "Produto" = the request's product (empty when the request names none), its "Custo total" = the value bought, the chosen quote's total or the value typed without a quote (editable), and its "Quantidade" empty in the product's unit, with the line under it "O pedido foi de 2 Galão. Digite a quantidade na unidade do estoque: litros." (AC-21; when the request's unit is the product's own, the quantity is prefilled and editable); "Como foi pago" = "A pagar" with one parcela due on the purchase date. "Fornecedor", "Nota", and "Categoria" stay empty (the category is required).
-- **"Fornecedor"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, with the line under it "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo."
+- **"Fornecedor"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, with the line under it "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo."
 - **Coming back from the partner form.** The form reads `parceiro={id}` (as the payable form does) and, when it comes with `pedido`, chooses that supplier in "Fornecedor": the clerk who registered the supplier (`/parceiros/novo?tipo=supplier&nome=…&retorno=…`) returns with him chosen.
 - **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step. The review (`Conferir`) adds the line "Pedido de compra: 012/2026" to "A compra" and ends its consequence sentence with " O pedido 012/2026 passa a mostrar esta despesa."
 - **The body** of `POST /input-purchases` carries `purchase_request_id`, besides the fields above.
 - **Not offered:** "Registrar e adicionar outra" (one expense per request). `Cancelar` goes to the request.
-- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido".
+- **Errors:** 422 `purchase_request_changed` as in `screens/procurement/expense-from-request.md`; 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido".
 - **After 201:** the usual toast "Compra de insumos registrada.", then the request's page with `despesa=lancada` (not the purchase's page, whose wait for the stock keeps working when the clerk opens it from the request's "Ver a compra de insumos").
 - **In steps (6.20):** `formId` `compra-de-insumos:pedido:{id}`; the form opens on the first step with a required question empty ("A compra").
 
@@ -102,7 +102,7 @@ The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expens
 |---|---|---|
 | Registrar compra de insumos (submit; Enter) | on 201: toast "Compra de insumos registrada.", goes to the purchase's page, where the page waits for the entries in the stock (6.13) | `POST /input-purchases` (`finance_input_purchase_register`) |
 | Registrar e adicionar outra | registers, shows the toast, keeps the date and the category, clears the supplier, the nota, the items, and the payment; focus on "Fornecedor" | `POST /input-purchases` |
-| Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `input_purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM-dd`), `category_id`, `items` (`product_id`, `quantity` in the smallest unit, `cost` in cents), and either `installments` (`[{ due_on, amount }]`, adding up to the items' total) or `paid_from` (`account_id`, `settled_on`). The answer (201) is the purchase with its conta.
 
@@ -118,10 +118,20 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 | 404 `not_found` (supplier, product, category, or account removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |
 | 409 `conflict` (the category or the account was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de insumos", in another tab (only with `input_purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os produtos", "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toast above |
+| Success | the toast above; a member without `input_purchase:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/input-purchases`.
+- After a lost answer or an earlier record the purchases, the contas a pagar, the extrato, the balances and the stock movements are read again.
+- The dates suggested are of the day the form was opened, also after midnight. A form opened again on another day suggests that day, and the API answers `idempotency_key_reused`.
 
 ## Responsive
 
@@ -132,6 +142,7 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 - Every field has a visible label; in the items table each input has a hidden label that names its row ("Produto do item 2", "Quantidade do item 2", "Custo total do item 2").
 - "Total da compra" and the cost per unit are plain text tied to their fields by `aria-describedby`; the total updates politely, at most once per second.
 - After "Registrar e adicionar outra" focus lands on "Fornecedor" and a polite status says "Compra de insumos registrada. Formulário limpo."
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

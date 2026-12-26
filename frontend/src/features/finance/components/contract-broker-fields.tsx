@@ -146,7 +146,7 @@ export function ContractBrokerFields({
   return (
     <Collapsible open={open || hasErrors} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-4">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="justify-start self-start px-2 max-md:h-11">
+        <Button type="button" variant="ghost" className="justify-start self-start px-2">
           <ChevronDown
             aria-hidden="true"
             data-icon="inline-start"

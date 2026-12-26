@@ -80,7 +80,7 @@ test.describe("Posição do sócio with the keyboard only", () => {
               partner_id: PARTNER_ID,
               product_id: aGrainLine().product_id,
               price_per_sack: 6000,
-              set_by_name: "Luan",
+              set_by_name: "Lauro",
               set_at: new Date().toISOString(),
             },
           },
@@ -103,6 +103,62 @@ test.describe("Posição do sócio with the keyboard only", () => {
     await expect(dialog).toHaveCount(0);
     expect(body).toMatchObject({ partner_id: PARTNER_ID, price_per_sack: 6000 });
     await expect(opener).toBeFocused();
+  });
+
+  test("a price whose answer was lost is saved once, and another only when asked", { tag: "@visual" }, async ({ page }) => {
+    test.slow();
+    const saved = new Set<string>();
+    await open(page, DETAIL, {
+      "POST /shareholder-reference-prices": (request) => {
+        const key = request.headers()["idempotency-key"] ?? "";
+        const status = saved.has(key) ? 200 : 201;
+        saved.add(key);
+        return {
+          status,
+          body: {
+            data: {
+              id: "r1",
+              partner_id: PARTNER_ID,
+              product_id: aGrainLine().product_id,
+              price_per_sack: 6000,
+              set_by_name: "Lauro",
+              set_at: "2026-12-11T15:00:00Z",
+            },
+          },
+        };
+      },
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/shareholder-reference-prices"),
+      async (route) => {
+        saved.add(route.request().headers()["idempotency-key"] ?? "");
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    const dialog = page.getByRole("dialog", { name: "Preço de referência do Milho" });
+    const alert = dialog.getByRole("alert");
+    const send = async () => {
+      await page.getByRole("button", { name: "Definir preço de referência do Milho" }).click();
+      await dialog.getByRole("textbox", { name: "Preço de referência" }).fill("60,00");
+      await dialog.getByRole("button", { name: "Salvar preço" }).click();
+    };
+    await send();
+    await expect(alert.filter({ hasText: /^Não recebemos a resposta do servidor\./ })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await page.reload();
+    await waitForHydration(page);
+    await send();
+    await expect(alert.filter({ hasText: "Este registro já tinha sido salvo. Nada foi duplicado." })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(saved.size).toBe(1);
+
+    await dialog.getByRole("button", { name: "Registrar outro" }).click();
+    await expect(page.getByText("Preço de referência salvo.")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(saved.size).toBe(2);
   });
 
   test("keeps the focus inside the unmark dialog and gives it back on Esc", async ({ page }) => {

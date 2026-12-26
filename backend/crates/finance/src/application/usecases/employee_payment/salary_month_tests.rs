@@ -96,6 +96,7 @@ async fn manual_as(
         .handle(
             &kit.member(granted),
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: employee,
                 kind: Some(kind.to_string()),
                 reference_month: Some(month.to_string()),
@@ -116,6 +117,9 @@ async fn settle(kit: &Kit, title_id: Uuid, amount: i64) {
         .handle(
             &kit.owner(),
             RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
                 title_id,
                 version: None,
                 installment_number: 1,

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -36,6 +37,7 @@ pub struct FakeStore {
     events: Mutex<Vec<EventEnvelope>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+    attempts: Mutex<Vec<(Attempt, Uuid)>>,
 }
 
 fn page_of<T>(items: Vec<T>, page: &PageRequest) -> Page<T> {
@@ -138,6 +140,35 @@ impl FakeStore {
 
     fn record(&self, action: &ActionPerformed) {
         self.actions.lock().unwrap().push(action.clone());
+    }
+
+    fn stored_attempt(&self, attempt: &Attempt) -> Option<Stored> {
+        self.attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            })
+    }
+
+    fn claim(&self, attempt: Option<&Attempt>, record_id: Uuid) -> Result<(), RepositoryError> {
+        let Some(attempt) = attempt else {
+            return Ok(());
+        };
+        if self.stored_attempt(attempt).is_some() {
+            return Err(conflict(CLAIMED));
+        }
+        self.attempts
+            .lock()
+            .unwrap()
+            .push((attempt.clone(), record_id));
+        Ok(())
     }
 
     fn property_name(&self, id: Option<Uuid>) -> Option<String> {
@@ -568,6 +599,13 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|record| record.company_id() == company_id)
                 .count() as i64,
+            write_idempotency: self
+                .attempts
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(attempt, _)| attempt.company_id == company_id)
+                .count() as i64,
         })
     }
 
@@ -585,6 +623,10 @@ impl CompanyDataRepository for FakeStore {
         {
             return Ok(false);
         }
+        self.attempts
+            .lock()
+            .unwrap()
+            .retain(|(attempt, _)| attempt.company_id != company_id);
         self.harvest_records
             .lock()
             .unwrap()
@@ -733,11 +775,16 @@ impl ApplicationRepository for FakeStore {
         }))
     }
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self.stored_attempt(attempt))
+    }
+
     async fn register(
         &self,
         application: &Application,
         action: &ActionPerformed,
         events: &[EventEnvelope],
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let active = self
             .planting(application.planting_id())
@@ -747,6 +794,7 @@ impl ApplicationRepository for FakeStore {
         if !active {
             return Err(conflict("plantings_active"));
         }
+        self.claim(attempt, application.id())?;
         self.applications.lock().unwrap().push(application.clone());
         self.events.lock().unwrap().extend_from_slice(events);
         self.record(action);
@@ -895,10 +943,15 @@ impl HarvestRecordRepository for FakeStore {
             .any(|record| record.planting_id() == planting_id))
     }
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self.stored_attempt(attempt))
+    }
+
     async fn register(
         &self,
         record: &HarvestRecord,
         action: &ActionPerformed,
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let active = self
             .planting(record.planting_id())
@@ -908,6 +961,7 @@ impl HarvestRecordRepository for FakeStore {
         if !active {
             return Err(conflict("plantings_active"));
         }
+        self.claim(attempt, record.id())?;
         self.harvest_records.lock().unwrap().push(record.clone());
         self.record(action);
         Ok(())

@@ -23,7 +23,7 @@ const restrictedB = aCompany({
 });
 
 const activeCompanyId = (page: import("@playwright/test").Page) =>
-  page.evaluate(() => window.localStorage.getItem("active_company_id"));
+  page.evaluate(() => window.sessionStorage.getItem("active_company_id") || null);
 
 test.describe("The session and the active company", () => {
   test("sends a lost session to /entrar and brings the person back to the same page after the code", async ({
@@ -131,7 +131,7 @@ test.describe("The session and the active company", () => {
 
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Boa Vista/ })).toBeVisible();
     await expect(page.locator("header [aria-live=polite]")).toHaveText("Companhia ativa: Fazenda Boa Vista");
-    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
+    await expect(page).toHaveURL(/\/inicio$/);
     await expect.poll(() => activeCompanyId(page)).toBe(restrictedB.id);
   });
 
@@ -149,7 +149,7 @@ test.describe("The session and the active company", () => {
     });
     await page.goto("/perfil");
     await waitForHydration(page);
-    await expect(page.locator("header").getByRole("button", { name: "Luan" })).toBeVisible();
+    await expect(page.locator("header").getByRole("button", { name: "Lauro" })).toBeVisible();
 
     await page.getByRole("textbox", { name: "Nome" }).fill("Mariana Souza");
     await page.getByRole("button", { name: "Salvar" }).click();
@@ -167,7 +167,7 @@ test.describe("The session and the active company", () => {
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "Meu perfil" })).toBeVisible();
 
-    await tabTo(page, page.locator("header").getByRole("button", { name: "Luan" }));
+    await tabTo(page, page.locator("header").getByRole("button", { name: "Lauro" }));
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Meu perfil" })).toBeFocused();
     await page.keyboard.press("ArrowDown");

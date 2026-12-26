@@ -4,9 +4,11 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { plantingCostKeys } from "@/lib/records/farming-keys";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
@@ -20,6 +22,8 @@ import {
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 import { harvestCostKeys } from "./harvests";
+
+export const REGISTER_MOVEMENT_PATH = "/movements";
 
 export type RegisterMovementBody = components["schemas"]["RegisterMovementBody"];
 export type MovementPage = components["schemas"]["MovementListBody"];
@@ -36,8 +40,17 @@ export async function fetchMovement(id: string, signal?: AbortSignal): Promise<M
   return dataOf(result).data;
 }
 
-export async function registerMovement(body: RegisterMovementBody): Promise<Movement> {
-  return dataOf(await api.POST("/movements", { body })).data;
+export async function registerMovement(
+  body: RegisterMovementBody,
+  key: string,
+  companyId?: string,
+): Promise<{ movement: Movement; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_MOVEMENT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { movement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export function movementListQueryOptions(params: MovementListParams) {
@@ -66,16 +79,24 @@ export function useMovement(id: string) {
   return useQuery(movementQueryOptions(id));
 }
 
+function refreshAfterRegister(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: movementKeys.lists() }),
+    queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+    queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
+  ]);
+}
+
 export function useRegisterMovement() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_MOVEMENT_PATH);
   return useMutation({
-    mutationFn: registerMovement,
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: movementKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
-        queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
-      ]),
+    mutationFn: ({ answerLost, ...body }: RegisterMovementBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerMovement(body, key, companyId), answerLost)),
+    onSuccess: () => refreshAfterRegister(queryClient),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterRegister(queryClient);
+    },
   });
 }
 

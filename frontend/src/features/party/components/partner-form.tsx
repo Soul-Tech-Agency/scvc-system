@@ -13,6 +13,7 @@ import { ADDRESS_LABELS, AddressFields } from "@/components/shared/address-field
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentInput } from "@/components/shared/document-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FocusedAlert, FocusedAlertAction } from "@/components/shared/focused-alert";
@@ -32,8 +33,16 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Field, FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  isLostAnswer,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { EMPTY_ADDRESS, addressFormValues, type AddressValue } from "@/lib/form-schemas";
 import { maskCep } from "@/lib/masks";
@@ -46,8 +55,11 @@ import {
   type PartnerType,
 } from "@/lib/records/partners";
 import { stateLabel } from "@/lib/states";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
+  REGISTER_PARTNER_PATH,
   findSameNamePartners,
   usePartner,
   useRegisterPartner,
@@ -105,6 +117,7 @@ const API_ERRORS: ApiErrorOptions<PartnerInput> = {
     conflict: "none",
     network: "alert",
     [DUPLICATE_DECLINED]: "none",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -336,7 +349,7 @@ function AddressSection({
   return (
     <Collapsible open={expanded} onOpenChange={changeOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
           <ChevronRight
             aria-hidden="true"
             data-icon="inline-start"
@@ -348,7 +361,7 @@ function AddressSection({
       <p className="text-sm text-muted-foreground">{ADDRESS_HELP}</p>
       <CollapsibleContent ref={content} className="flex flex-col gap-4 pt-4">
         <AddressFields control={form.control} name="address" />
-        <Button type="button" variant="ghost" className="self-end max-md:h-11" onClick={clear}>
+        <Button type="button" variant="ghost" className="self-end" onClick={clear}>
           Limpar endereço
         </Button>
       </CollapsibleContent>
@@ -380,9 +393,14 @@ function PartnerForm({
   formId: string;
   anotherRef: RefObject<boolean>;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const register = useRegisterPartner();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PARTNER_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const lastAnother = useRef(false);
+  const confirmed = useRef<string | null>(null);
   const update = useUpdatePartner(partner?.id ?? "");
   const form = usePartnerForm(partner);
   const { isSubmitting } = useFormState({ control: form.control });
@@ -394,6 +412,7 @@ function PartnerForm({
   const anotherSubmit = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const canReadPartners = useCan("partner:read");
+  const leavePath = canReadPartners ? PARTNERS_PATH : "/";
   const [duplicates, setDuplicates] = useState<DuplicateAsk | null>(null);
 
   useEffect(() => {
@@ -431,21 +450,38 @@ function PartnerForm({
       router.push(PARTNERS_PATH);
       return;
     }
-    if (values.document === null && canReadPartners) {
+    lastAnother.current = keepGoing;
+    const typed = JSON.stringify(values);
+    if (values.document === null && canReadPartners && confirmed.current !== typed) {
       const matches = await findDuplicates(values.name);
       if (matches.length > 0 && !(await askDuplicate(matches))) {
         throw new ApiError({ status: 0, code: DUPLICATE_DECLINED, message: "" });
       }
     }
-    const created = await register.mutateAsync(registerBody(values));
-    notifySaved("Parceiro cadastrado.", created);
-    if (!keepGoing) {
-      router.push(PARTNERS_PATH);
+    confirmed.current = typed;
+    let saved: { partner: Partner; alreadySaved: boolean };
+    try {
+      saved = await register.mutateAsync({ ...registerBody(values), answerLost: answerLost.current });
+    } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) confirmed.current = null;
+      if (outcome.refusedAfterLeaving(error)) return;
+      throw error;
+    }
+    answerLost.current = false;
+    confirmed.current = null;
+    const { partner: created, alreadySaved } = saved;
+    if (alreadySaved || !created.incomplete) outcome.saved(alreadySaved, "Parceiro cadastrado.");
+    else if (!outcome.signedOut()) notifySaved("Parceiro cadastrado.", created);
+    const activeCompanyId = getActiveCompanyId();
+    if (!keepGoing || (activeCompanyId && activeCompanyId !== companyId)) {
+      router.push(leavePath);
       return;
     }
     form.reset(defaultsOf(null));
     setRound((count) => count + 1);
-    setStatus(created.incomplete ? PARTNER_INCOMPLETE_TEXTS.clearedStatus : CLEARED_STATUS);
+    if (alreadySaved) setStatus(`${ALREADY_SAVED_MESSAGE} Formulário limpo.`);
+    else setStatus(created.incomplete ? PARTNER_INCOMPLETE_TEXTS.clearedStatus : CLEARED_STATUS);
   };
 
   const findDuplicates = async (name: string): Promise<Partner[]> => {
@@ -483,6 +519,15 @@ function PartnerForm({
             }
           />
         ) : null}
+        <EarlierRecordActions
+          href={canReadPartners ? PARTNERS_PATH : undefined}
+          label="Ver parceiros"
+          onRegisterAsNew={() => {
+            renewKey();
+            answerLost.current = false;
+            anotherRef.current = lastAnother.current;
+          }}
+        />
         <FormField
           control={form.control}
           name="name"
@@ -520,7 +565,7 @@ function PartnerForm({
         <FormActions
           submitLabel={partner ? "Salvar" : "Cadastrar parceiro"}
           pendingLabel={partner ? "Salvando…" : "Cadastrando…"}
-          onCancel={() => router.push(PARTNERS_PATH)}
+          onCancel={() => router.push(leavePath)}
           secondaryAction={
             partner ? undefined : (
               <Button
@@ -625,7 +670,7 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
         )}
       </LabeledValueList>
       <div>
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={PARTNERS_PATH}>Voltar</Link>
         </Button>
       </div>
@@ -646,13 +691,14 @@ function Shell({
   nav?: ReactNode;
   children: ReactNode;
 }) {
+  const canReadPartners = useCan("partner:read");
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
         title={title}
         badges={badges}
         actions={actions}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
+        breadcrumb={<PageBreadcrumb trail={canReadPartners ? TRAIL : [{ label: TRAIL[0].label }]} current={title} />}
       />
       {nav}
       {children}
@@ -664,6 +710,7 @@ export function PartnerNewPage() {
   const canCreate = useCan("partner:create");
   const formId = useId();
   const anotherRef = useRef(false);
+  const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   return (
     <Shell
@@ -679,7 +726,7 @@ export function PartnerNewPage() {
         </Button>
       }
     >
-      <PartnerForm partner={null} formId={formId} anotherRef={anotherRef} />
+      <PartnerForm key={companyId} partner={null} formId={formId} anotherRef={anotherRef} />
     </Shell>
   );
 }
@@ -693,7 +740,7 @@ function RemovePartnerButton({ partner }: { partner: Partner }) {
       <Button
         type="button"
         variant="outline"
-        className="text-destructive hover:text-destructive max-md:h-11"
+        className="text-destructive hover:text-destructive"
         onClick={() => setOpen(true)}
       >
         Remover parceiro
@@ -733,7 +780,7 @@ function FormSkeleton() {
 
 function NewPaymentAccountButton({ partnerId }: { partnerId: string }) {
   return (
-    <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+    <Button asChild variant="outline" className="max-sm:w-full">
       <Link href={newPaymentAccountPath(partnerId)}>
         <Plus aria-hidden="true" data-icon="inline-start" />
         {NEW_PAYMENT_ACCOUNT_LABEL}

@@ -6,6 +6,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::expense_refunds::{expense_refunds, refunded_by_category};
+use super::figure_rules::{is_charged, is_own_category, settled_amount};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
 };
@@ -130,7 +132,7 @@ impl CategoryRepository for PgCategoryRepository {
                       WHERE company_id = $2 AND name = $3 AND deleted_at IS NULL)
                     THEN $3 || ' (sistema)' ELSE $3 END,
                     $4, $5, $6
-             ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING",
+             ON CONFLICT DO NOTHING",
         )
         .bind(category.id())
         .bind(category.company_id())
@@ -288,7 +290,11 @@ impl CategoryRepository for PgCategoryRepository {
                WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
              OR EXISTS (
                SELECT 1 FROM finance.transactions
-               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)",
+               WHERE company_id = $1 AND category_id = $2 AND deleted_at IS NULL)
+             OR EXISTS (
+               SELECT 1 FROM finance.expense_refunds
+               WHERE company_id = $1 AND origin = 'category' AND origin_id = $2
+                 AND reversed_at IS NULL)",
         )
         .bind(company_id)
         .bind(id)
@@ -302,46 +308,58 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
-            "SELECT c.id,
-                    COALESCE((
-                      SELECT SUM(i.amount) FROM finance.titles t
-                      JOIN finance.installments i ON i.title_id = t.id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND i.due_on BETWEEN $2 AND $3), 0)::bigint AS due,
-                    (COALESCE((
-                      SELECT SUM(s.amount + s.interest - s.discount) FROM finance.titles t
-                      JOIN finance.settlements s ON s.title_id = t.id
-                      LEFT JOIN finance.offsets o
-                        ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND t.company_id = $1 AND s.company_id = $1
-                        AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
-                        AND o.purpose IS DISTINCT FROM 'not_charged'
-                        AND o.purpose IS DISTINCT FROM 'creditor_forgave'
-                        AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'), 0)
-                     + COALESCE((
-                      SELECT SUM(x.amount) FROM finance.transactions x
-                      WHERE x.category_id = c.id AND x.deleted_at IS NULL
-                        AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done,
-                    COALESCE((
-                      SELECT SUM(s.amount) FROM finance.titles t
-                      JOIN finance.settlements s ON s.title_id = t.id
-                      JOIN finance.offsets o
-                        ON o.id = s.offset_id AND o.company_id = s.company_id
-                      WHERE t.category_id = c.id AND t.deleted_at IS NULL
-                        AND t.company_id = $1 AND s.company_id = $1
-                        AND s.deleted_at IS NULL AND o.deleted_at IS NULL
-                        AND s.settled_on BETWEEN $2 AND $3
-                        AND o.purpose IN ('not_charged', 'creditor_forgave',
-                                          'intercompany_not_charged')), 0)::bigint
-                      AS not_charged
+        let rows: Vec<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(concat!(
+            "WITH ",
+            expense_refunds!(),
+            ", ",
+            refunded_by_category!("$2", "$3"),
+            ", due AS MATERIALIZED (
+               SELECT t.category_id, SUM(i.amount) AS amount
+               FROM finance.titles t
+               JOIN finance.installments i ON i.title_id = t.id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND i.due_on BETWEEN $2 AND $3
+               GROUP BY t.category_id
+             ), settled AS MATERIALIZED (
+               SELECT t.category_id, SUM(",
+            settled_amount!(),
+            ") FILTER (WHERE ",
+            is_charged!(),
+            ") AS amount,
+                      SUM(s.amount) FILTER (
+                        WHERE o.deleted_at IS NULL
+                          AND o.purpose IN ('not_charged', 'creditor_forgave',
+                                            'intercompany_not_charged')) AS not_charged,
+                      SUM(s.amount) FILTER (WHERE o.purpose = 'paid_by_other') AS paid_by_other
+               FROM finance.titles t
+               JOIN finance.settlements s ON s.title_id = t.id
+               LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND s.company_id = $1 AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
+               GROUP BY t.category_id
+             ), manual AS MATERIALIZED (
+               SELECT x.category_id, SUM(x.amount) AS amount
+               FROM finance.transactions x
+               WHERE x.company_id = $1 AND x.category_id IS NOT NULL AND x.deleted_at IS NULL
+                 AND x.occurred_on BETWEEN $2 AND $3
+               GROUP BY x.category_id
+             )
+             SELECT c.id,
+                    COALESCE(due.amount, 0)::bigint AS due,
+                    (COALESCE(settled.amount, 0) + COALESCE(manual.amount, 0)
+                     - COALESCE(refunded.amount, 0))::bigint AS done,
+                    COALESCE(settled.not_charged, 0)::bigint AS not_charged,
+                    COALESCE(settled.paid_by_other, 0)::bigint AS paid_by_other
              FROM finance.categories c
+             LEFT JOIN due ON due.category_id = c.id
+             LEFT JOIN settled ON settled.category_id = c.id
+             LEFT JOIN manual ON manual.category_id = c.id
+             LEFT JOIN refunded ON refunded.category_id = c.id
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
-               AND c.system_key IS DISTINCT FROM 'intercompany_receivable'
-               AND c.system_key IS DISTINCT FROM 'intercompany_payable'
-             ORDER BY c.kind, c.name, c.id",
-        )
+               AND ",
+            is_own_category!(),
+            "
+             ORDER BY c.kind, c.name, c.id"
+        ))
         .bind(company_id)
         .bind(from)
         .bind(to)
@@ -349,12 +367,15 @@ impl CategoryRepository for PgCategoryRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(category_id, due, done, not_charged)| CategoryTotals {
-                category_id,
-                due,
-                done,
-                not_charged,
-            })
+            .map(
+                |(category_id, due, done, not_charged, paid_by_other)| CategoryTotals {
+                    category_id,
+                    due,
+                    done,
+                    not_charged,
+                    paid_by_other,
+                },
+            )
             .collect())
     }
 }

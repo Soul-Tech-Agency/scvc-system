@@ -12,7 +12,10 @@ use utoipa::{Modify, OpenApi};
 
 pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
+const UPLOADS: &str = "/uploads";
 const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
+const UPLOAD_WAITING_RESPONSE: &str = "UploadWaitingTooLong";
+const OWN_429_WAITING: &str = "; or this caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)";
 const OWN_503_TIMEOUT: &str = "; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
@@ -20,13 +23,17 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 #[openapi(
     info(
         title = "Management API",
-        description = "API for managing grain storage and trading."
+        description = "API for managing grain storage and trading. After `idempotency_key_reused` or `idempotency_record_removed`, check the record before sending the request again with a new `Idempotency-Key`. A replay answers no `negative_balances`: an integration that sends `confirm_negative_balance` up front and loses the first answer must read the balance."
     ),
     paths(
         crate::router::health,
         crate::router::permissions,
         crate::router::assistant_employees,
-        crate::router::assistant_companies
+        crate::router::assistant_companies,
+        crate::router::uploads::open,
+        crate::router::uploads::find,
+        crate::router::uploads::cancel,
+        crate::router::uploads::put_part
     ),
     components(schemas(ErrorBody, ErrorDetail, PageMeta)),
     modifiers(&Conventions),
@@ -67,6 +74,25 @@ impl Modify for Conventions {
                 .build()
                 .into(),
         );
+        for (path, item) in &mut openapi.paths.paths {
+            if !path.starts_with(UPLOADS) {
+                continue;
+            }
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation.parameters.get_or_insert_default().insert(
+                    0,
+                    RefOr::Ref(Ref::new(format!(
+                        "#/components/parameters/{COMPANY_HEADER_PARAMETER}"
+                    ))),
+                );
+            }
+        }
     }
 }
 
@@ -130,20 +156,44 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
             "The request took longer than its time limit and was canceled (`timeout`), or the server already takes the most uploads it handles at once (`busy`)",
         )),
     );
+    responses.insert(
+        UPLOAD_WAITING_RESPONSE.to_string(),
+        RefOr::T(unavailable_response(
+            "This caller's uploads kept the server waiting for more than 5 minutes in 10 (`too_many_requests`)",
+        )),
+    );
 
     for (path, item) in spec.paths.paths.iter_mut() {
         if OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
             continue;
         }
-        if let Some(upload) = item
-            .post
-            .as_mut()
-            .filter(|_| crate::middleware::is_upload(&axum::http::Method::POST, path))
-        {
+        let uploads = [
+            (&mut item.post, axum::http::Method::POST),
+            (&mut item.put, axum::http::Method::PUT),
+        ];
+        for upload in uploads.into_iter().filter_map(|(operation, method)| {
+            operation
+                .as_mut()
+                .filter(|_| crate::middleware::is_upload(&method, path))
+        }) {
             upload.responses.responses.insert(
                 "503".to_string(),
                 RefOr::Ref(Ref::from_response_name(TIMEOUT_OR_BUSY_RESPONSE)),
             );
+        }
+        if let Some(upload) = item.post.as_mut()
+            && crate::middleware::is_file_upload(&axum::http::Method::POST, path)
+        {
+            match upload.responses.responses.get_mut("429") {
+                Some(RefOr::T(own)) => own.description.push_str(OWN_429_WAITING),
+                Some(RefOr::Ref(_)) => {}
+                None => {
+                    upload.responses.responses.insert(
+                        "429".to_string(),
+                        RefOr::Ref(Ref::from_response_name(UPLOAD_WAITING_RESPONSE)),
+                    );
+                }
+            }
         }
         let operations = [
             &mut item.get,
@@ -396,6 +446,10 @@ mod tests {
             );
         }
         assert_eq!(
+            spec["paths"]["/uploads/{id}/parts/{n}"]["put"]["responses"]["503"]["$ref"],
+            "#/components/responses/TimeoutOrBusy"
+        );
+        assert_eq!(
             spec["paths"]["/invoices"]["get"]["responses"]["503"]["$ref"],
             "#/components/responses/Timeout"
         );
@@ -592,8 +646,10 @@ mod tests {
 
                 assert!(has("500"), "{method} {path} has no 500");
                 if !OUTSIDE_THE_MIDDLEWARE.contains(&path.as_str()) {
-                    let expected = if method == "post"
-                        && crate::middleware::is_upload(&axum::http::Method::POST, path)
+                    let expected = if method
+                        .to_uppercase()
+                        .parse()
+                        .is_ok_and(|method| crate::middleware::is_upload(&method, path))
                     {
                         "#/components/responses/TimeoutOrBusy"
                     } else {
@@ -642,6 +698,22 @@ mod tests {
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
+        for (path, method) in [
+            ("/purchase-requests", "post"),
+            ("/purchase-requests/{id}/quotes", "post"),
+            ("/purchase-requests/{id}/quotes/{quote_id}", "patch"),
+            ("/purchase-requests/{id}/mark", "post"),
+            ("/purchase-requests/{id}/unmark", "post"),
+            ("/observations", "post"),
+            ("/invoices", "post"),
+            ("/payroll/imports", "post"),
+            ("/payroll/runs/{id}/documents", "post"),
+            ("/tasks/{id}/files", "post"),
+            ("/accounts/{id}/statements/{month}", "post"),
+        ] {
+            assert!(has(path, method, "429"), "{method} {path} has no 429");
+        }
+        assert!(!has("/purchase-requests/{id}/choose", "post", "429"));
         assert!(!has("/company/purge/cancel", "post", "429"));
         assert!(!has("/companies/{id}/purge/cancel", "post", "429"));
         for path in ["/users", "/auth/codes", "/auth/sessions"] {

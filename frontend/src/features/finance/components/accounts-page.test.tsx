@@ -1,15 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http as rawHttp } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
-import { http } from "@/test/msw/http";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { aCard, aCashBox, anAccount } from "../test/factories";
+import { ACCOUNT_TOTALS, aCard, aCashBox, anAccount } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 
@@ -67,11 +68,18 @@ describe("AccountsPage", () => {
     expect(within(row).getByText("−R$ 3.500,00")).toHaveClass("text-destructive");
   });
 
-  it("leaves the total out when the accounts do not fit one page", async () => {
+  it("shows the company's total when the accounts do not fit one page", async () => {
     serveAccounts([anAccount()], 120);
     renderPage(<AccountsPage />);
-    expect(await screen.findByText("120 contas")).toBeInTheDocument();
-    expect(screen.queryByText(/Saldo total/)).not.toBeInTheDocument();
+    expect(await screen.findByText("120 contas · Saldo total R$ 120.000,00")).toBeInTheDocument();
+  });
+
+  it("keeps what is owed on the cards apart from the total", async () => {
+    serveAccounts([anAccount(), aCard({ has_bills: true })]);
+    renderPage(<AccountsPage />);
+    expect(
+      await screen.findByText("2 contas · Saldo total R$ 120.000,00 · Total devido nos cartões R$ 3.500,00"),
+    ).toBeInTheDocument();
   });
 
   it("shows four skeleton rows while the first page loads", async () => {
@@ -111,7 +119,10 @@ describe("AccountsPage", () => {
         calls += 1;
         return calls === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } });
+          : response(200).json({
+              data: [anAccount()],
+              meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS },
+            });
       }),
     );
     renderPage(<AccountsPage />);
@@ -132,6 +143,43 @@ describe("AccountsPage", () => {
     );
     renderPage(<AccountsPage />);
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+
+  it("links to the removed accounts for whoever may remove one", async () => {
+    serveAccounts([anAccount()]);
+    const { unmount } = renderPage(<AccountsPage />, { membership: restrictedTo("account:read", "account:delete") });
+    expect(await screen.findByRole("link", { name: "Contas removidas" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas/removidas",
+    );
+    unmount();
+
+    renderPage(<AccountsPage />, { membership: restrictedTo("account:read", "account:update") });
+    expect(await screen.findByRole("link", { name: "Sicredi Principal" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Contas removidas" })).not.toBeInTheDocument();
+  });
+
+  it("shows the accounts when the API sends no totals, or none for the cards", async () => {
+    let totals: object | undefined = undefined;
+    server.use(
+      rawHttp.get(`${API_URL}/accounts`, () =>
+        HttpResponse.json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1, totals } }),
+      ),
+    );
+    const { unmount } = renderPage(<AccountsPage />);
+    expect(await screen.findByRole("link", { name: "Sicredi Principal" })).toBeInTheDocument();
+    expect(screen.getByText("1 conta")).toBeInTheDocument();
+    unmount();
+    totals = { balance: 12_000_000 };
+    renderPage(<AccountsPage />);
+    expect(await screen.findByText("1 conta · Saldo total R$ 120.000,00")).toBeInTheDocument();
+  });
+
+  it("leaves Transferir out when the other account is a credit card", async () => {
+    serveAccounts([anAccount(), aCard({ has_bills: true })]);
+    renderPage(<AccountsPage />);
+    const menu = await openMenu("Sicredi Principal");
+    expect(within(menu).queryByRole("menuitem", { name: "Transferir" })).not.toBeInTheDocument();
   });
 
   it("offers the row actions the owner may use, in the spec's order", async () => {
@@ -181,7 +229,7 @@ describe("AccountsPage", () => {
       http.get("/accounts", ({ response }) =>
         response(200).json({
           data: removed ? [] : [aCashBox({ balance: 0 })],
-          meta: { page: 1, per_page: 100, total: removed ? 0 : 1 },
+          meta: { page: 1, per_page: 100, total: removed ? 0 : 1, totals: ACCOUNT_TOTALS },
         }),
       ),
       http.delete("/accounts/{id}", ({ response }) => {
@@ -197,7 +245,7 @@ describe("AccountsPage", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Remover a conta Caixa da balança?" });
     expect(
       within(dialog).getByText(
-        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Esta ação não pode ser desfeita.",
+        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));

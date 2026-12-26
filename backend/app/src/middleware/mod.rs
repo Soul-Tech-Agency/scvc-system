@@ -17,6 +17,7 @@ mod response_headers;
 mod service_auth;
 mod timeout;
 mod upload_limit;
+pub mod upload_meter;
 mod user_rate_limit;
 
 use std::sync::Arc;
@@ -30,13 +31,15 @@ use crate::assistant_operations::Operations;
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::MediaAlert;
 
+#[cfg(test)]
+pub use assistant_confirmation::Replayed;
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 #[cfg(test)]
 pub use audit::VIEW_START_ROUTE;
 pub use caller::ConnectionCompanies;
-pub use timeout::is_upload;
+pub use timeout::{is_file_upload, is_upload};
 #[cfg(test)]
 pub use user_rate_limit::NoRender;
 
@@ -53,6 +56,10 @@ fn apply_with(
     let operations = Arc::new(assistant_operations(config.cameras_enabled));
     router
         .layer(from_fn_with_state(
+            &upload_meter::METER,
+            upload_meter::count_single_requests,
+        ))
+        .layer(from_fn_with_state(
             assistant_confirmation::ConfirmationGate::new(
                 pool.clone(),
                 operations.clone(),
@@ -64,7 +71,7 @@ fn apply_with(
             assistant_confirmation::gate,
         ))
         .layer(from_fn_with_state(
-            assistant_rate_limit::AssistantRateLimit::new(),
+            assistant_rate_limit::AssistantRateLimit::new(pool.clone()),
             assistant_rate_limit::limit,
         ))
         .layer(from_fn_with_state(
@@ -77,6 +84,10 @@ fn apply_with(
         ))
         .layer(from_fn_with_state(
             upload_limit::UploadLimit::media(),
+            upload_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            upload_limit::UploadLimit::parts(&upload_meter::METER),
             upload_limit::limit,
         ))
         .layer(from_fn_with_state(
@@ -174,7 +185,7 @@ pub fn secure_responses(router: Router, environment: Environment) -> Router {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
     use axum::response::Response;
@@ -1423,6 +1434,7 @@ mod tests {
             "authorization",
             "x-company-id",
             "idempotency-key",
+            "part-sha256",
         ] {
             assert!(headers.contains(header), "{header}");
         }
@@ -1460,6 +1472,28 @@ mod tests {
                     .contains("idempotency-key"),
                 "{path}"
             );
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_preflight_of_a_part_allows_the_put_with_its_digest(pool: PgPool) {
+        let request = Request::options("/uploads/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/parts/1")
+            .header("origin", "https://app.example.com")
+            .header("access-control-request-method", "PUT")
+            .header(
+                "access-control-request-headers",
+                "content-type,part-sha256,x-company-id",
+            )
+            .body(Body::empty())
+            .unwrap();
+
+        let response = send(&router(&pool), request).await;
+
+        assert!(response.status().is_success());
+        let allowed = |name: &str| response.headers()[name].to_str().unwrap().to_string();
+        assert!(allowed("access-control-allow-headers").contains("part-sha256"));
+        for method in ["PUT", "DELETE"] {
+            assert!(allowed("access-control-allow-methods").contains(method));
         }
     }
 

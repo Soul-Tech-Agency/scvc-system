@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -18,10 +19,13 @@ pub struct FakeStore {
     pub(super) employees: Mutex<Vec<Employee>>,
     pub(super) punches: Mutex<Vec<TimePunch>>,
     pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
+    pub(super) attempts: Mutex<Vec<(Attempt, Uuid)>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
     pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
+    pub(super) published_terminations: Mutex<HashSet<Uuid>>,
     pub(super) events: Mutex<Vec<EventEnvelope>>,
+    pub(super) unreadable_company: Mutex<Option<Uuid>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
@@ -48,6 +52,11 @@ impl FakeStore {
 
     pub fn add_employee(&self, employee: Employee) {
         self.employees.lock().unwrap().push(employee);
+    }
+
+    /// The list of this company's employees to launch answers an error from now on.
+    pub fn fail_employees_of(&self, company_id: Uuid) {
+        *self.unreadable_company.lock().unwrap() = Some(company_id);
     }
 
     pub fn add_punch(&self, punch: TimePunch) {

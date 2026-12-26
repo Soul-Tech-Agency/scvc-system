@@ -37,6 +37,8 @@ pub enum SystemOrigin {
     Settlement,
     Transfer,
     Intercompany,
+    CardBill,
+    CardRefund,
 }
 
 impl SystemOrigin {
@@ -46,6 +48,8 @@ impl SystemOrigin {
             SystemOrigin::Settlement => "settlement",
             SystemOrigin::Transfer => "transfer",
             SystemOrigin::Intercompany => "intercompany",
+            SystemOrigin::CardBill => "card_bill",
+            SystemOrigin::CardRefund => "card_refund",
         }
     }
 }

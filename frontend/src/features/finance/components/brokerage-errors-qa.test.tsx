@@ -2,22 +2,20 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
-import { aProduct, errorBody } from "@/test/factories";
+import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import {
-  CORN_ID,
   SALE_CONTRACT_ID,
-  SOY_ID,
   aBrokerage,
   aCommission,
   aContractLink,
   aQualityItem,
-  aQualityStandard,
   aSaleContract,
 } from "../test/factories";
 import {
@@ -35,16 +33,12 @@ import {
   serveContractLinks,
   serveFixations,
   servePurchases,
-  serveProducts,
-  serveQualityStandards,
   serveSales,
 } from "../test/helpers";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { CommissionsPage } from "./commissions-page";
 import { ContractCreatePage, ContractEditPage } from "./contract-form";
 import { ContractPage } from "./contract-page";
-import { QualityStandardEditPage, QualityStandardNewPage } from "./quality-standard-form";
-import { QualityStandardsPage } from "./quality-standards-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -86,15 +80,14 @@ async function reachSaleExtras() {
 async function chooseBroker() {
   await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
   await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
-  await userEvent.click(await screen.findByRole("option", { name: /^Vinicius/ }));
+  await userEvent.click(await screen.findByRole("option", { name: /^Valdemar/ }));
   await userEvent.type(await screen.findByRole("textbox", { name: /Comissão por saca/ }), "10");
 }
 
 beforeEach(() => resetNavigation());
 
 describe("Registering a contract: what the API answers", () => {
-  it("toasts a 500, keeps the broker and the typed number, and lets the person send again", async () => {
-    const error = vi.spyOn(notify, "error");
+  it("says the answer of a 500 was lost, keeps the broker and the typed number, and lets the person send again", async () => {
     const { bodies } = setupContractForm();
     let fail = true;
     server.use(
@@ -108,7 +101,7 @@ describe("Registering a contract: what the API answers", () => {
     await reachSaleExtras();
     await chooseBroker();
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: /Comissão por saca/ })).toHaveValue("0,10");
     expect(screen.getByRole("button", { name: "Cadastrar contrato" })).toBeEnabled();
@@ -118,7 +111,7 @@ describe("Registering a contract: what the API answers", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/contratos/${SALE_CONTRACT_ID}`));
   });
 
-  it("toasts a 403 with the API's message and a lost connection, without losing the commission", async () => {
+  it("toasts a 403 with the API's message and says a lost connection, without losing the commission", async () => {
     const error = vi.spyOn(notify, "error");
     setupContractForm();
     server.use(
@@ -135,12 +128,12 @@ describe("Registering a contract: what the API answers", () => {
 
     server.use(http.post("/contracts", () => Response.error()));
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByText(LOST_ANSWER_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Comissão por saca/ })).toHaveValue("0,10");
   });
 
   it("puts a refused standard under its list on the last step and keeps the items", async () => {
-    setupContractForm({ standards: [aQualityStandard({ product_id: SOY_ID })] });
+    setupContractForm();
     server.use(
       http.post("/contracts", ({ response }) =>
         response(422).json(errorBody("invalid", "Este item já está no padrão.", "quality_items")),
@@ -148,7 +141,9 @@ describe("Registering a contract: what the API answers", () => {
     );
     renderPage(<ContractCreatePage />);
     await reachSaleExtras();
-    await screen.findByRole("textbox", { name: "Nome do item 1" });
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome do item 1" }), "Umidade");
+    await userEvent.type(screen.getByRole("textbox", { name: "Limite do item 1" }), "14");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     const message = await screen.findByText("Este item já está no padrão.");
     expect(message).toBeInTheDocument();
@@ -334,7 +329,7 @@ describe("The date's dialog: what the API answers", () => {
       ),
     );
     renderPage(<CommissionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Vinicius em 12/03/2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Valdemar em 12/03/2026" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Definir a data de pagamento" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Registro não encontrado."));
     await waitFor(() => expect(served.queries.length).toBeGreaterThan(1));
@@ -345,7 +340,7 @@ describe("The date's dialog: what the API answers", () => {
     const error = vi.spyOn(notify, "error");
     serveContractPage({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     const date = within(dialog).getByRole("textbox", { name: "Data de pagamento" });
     await userEvent.type(date, "30062026");
@@ -380,7 +375,7 @@ describe("The date's dialog: what the API answers", () => {
       }),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));
     expect(await within(dialog).findByText("Informe a data de pagamento.")).toBeInTheDocument();
@@ -459,98 +454,3 @@ describe("Commissions: what the API answers", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 });
-
-describe("Quality standards: what the API answers", () => {
-  it("shows the error of the list with a way to try again", async () => {
-    server.use(
-      http.get("/quality-standards", ({ response }) => response(500).json(errorBody("internal", INTERNAL))),
-    );
-    renderPage(<QualityStandardsPage />);
-    expect(await screen.findByText(INTERNAL)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
-  });
-
-  it("toasts a failed removal and keeps the dialog's standard in the list", async () => {
-    const error = vi.spyOn(notify, "error");
-    serveQualityStandards([aQualityStandard({ product_id: SOY_ID })]);
-    server.use(
-      http.patch("/quality-standards/{product_id}", ({ response }) =>
-        response(500).json(errorBody("internal", INTERNAL)),
-      ),
-    );
-    renderPage(<QualityStandardsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações do padrão de Soja" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover o padrão" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover padrão" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    expect(await screen.findByRole("link", { name: "Soja" })).toBeInTheDocument();
-  });
-
-  it("puts the API's refusals under the product and under the list, and offers to reload on a conflict", async () => {
-    serveQualityStandards([]);
-    serveProducts([aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
-    server.use(
-      http.patch("/quality-standards/{product_id}", ({ response }) =>
-        response(422).json(
-          errorBody("product_not_grain", "A lousa e os contratos são só para produtos da categoria Grão.", "product_id"),
-        ),
-      ),
-    );
-    renderPage(<QualityStandardNewPage />);
-    await userEvent.click(await screen.findByRole("combobox", { name: "Produto" }));
-    await userEvent.click(await screen.findByRole("option", { name: /^Milho/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Nome do item 1" }), "Umidade");
-    await userEvent.type(screen.getByRole("textbox", { name: "Limite do item 1" }), "14");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar padrão" }));
-    expect(
-      await screen.findByText("A lousa e os contratos são só para produtos da categoria Grão."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveAttribute("aria-invalid", "true");
-
-    server.use(
-      http.patch("/quality-standards/{product_id}", ({ response }) =>
-        response(422).json(errorBody("invalid", "O padrão pode ter no máximo 50 itens.", "items")),
-      ),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Salvar padrão" }));
-    expect(await screen.findByText("O padrão pode ter no máximo 50 itens.")).toBeInTheDocument();
-
-    server.use(
-      http.patch("/quality-standards/{product_id}", ({ response }) =>
-        response(409).json(errorBody("conflict", "O padrão mudou enquanto você editava.")),
-      ),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Salvar padrão" }));
-    const alert = (await screen.findByText("O padrão mudou enquanto você editava.")).closest("[role='alert']");
-    expect(alert).not.toBeNull();
-    expect(within(alert as HTMLElement).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
-  });
-
-  it("toasts a lost connection on save and keeps the rows typed", async () => {
-    const error = vi.spyOn(notify, "error");
-    serveQualityStandards([aQualityStandard({ product_id: SOY_ID })]);
-    server.use(http.patch("/quality-standards/{product_id}", () => Response.error()));
-    renderPage(<QualityStandardEditPage productId={SOY_ID} />);
-    const limit = await screen.findByRole("textbox", { name: "Limite do item 1" });
-    await userEvent.clear(limit);
-    await userEvent.type(limit, "13,5");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar padrão" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
-    expect(limit).toHaveValue("13,5");
-    expect(router.push).not.toHaveBeenCalled();
-  });
-
-  it("asks for the permission to read: a 403 on one standard is the forbidden state", async () => {
-    server.use(
-      http.get("/quality-standards/{product_id}", ({ response }) =>
-        response(403).json(errorBody("forbidden", "Você não tem permissão para ver os padrões.")),
-      ),
-    );
-    renderPage(<QualityStandardEditPage productId={SOY_ID} />);
-    expect(await screen.findByRole("heading", { name: /permissão/i })).toBeInTheDocument();
-  });
-});
-

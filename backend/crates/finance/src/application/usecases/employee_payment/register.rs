@@ -1,7 +1,8 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, ScheduledSalaryReplacedByManual};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
@@ -10,17 +11,22 @@ use uuid::Uuid;
 use super::salary_month::{ROUNDS, contention, month_changed};
 use super::{employee_payment_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
+use crate::application::usecases::card::used::with_card;
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
 use crate::application::usecases::period_lock;
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
+use crate::application::usecases::settlement::card_race;
+use crate::application::usecases::{
+    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, rule,
+};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::parse_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::paid_days::PaidDays;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -35,12 +41,15 @@ pub struct RegisterEmployeePaymentRequest {
     pub notes: Option<String>,
     pub due_on: Option<NaiveDate>,
     pub paid_from: Option<PaidFromInput>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterEmployeePaymentResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
     pub salary_duplicate: Option<SalaryDuplicate>,
+    /// The payment an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 /// What a manual Salário did to the automatic launches of its month (ADR 0015 C1-S1b, AC-35).
@@ -91,6 +100,63 @@ impl RegisterEmployeePaymentUseCase {
         request: RegisterEmployeePaymentRequest,
     ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
         actor.require("employee_payment:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let payment = self
+                    .repositories
+                    .employee_payments
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|payment| payment.status() == EmployeePaymentStatus::Registered)
+                    .ok_or_else(record_removed)?;
+                let duplicate = self.standing_duplicate(actor, &payment).await?;
+                self.respond(actor, payment, duplicate, true).await
+            }
+        }
+    }
+
+    /// The warning a replay repeats: an automatic launch still stands beside this Salário.
+    async fn standing_duplicate(
+        &self,
+        actor: &Actor,
+        payment: &EmployeePayment,
+    ) -> Result<Option<SalaryDuplicate>, UseCaseError> {
+        if payment.kind() != EmployeePaymentKind::Salary || !actor.has("employee_payment:read") {
+            return Ok(None);
+        }
+        let stands = self
+            .repositories
+            .employee_payments
+            .registered_salaries(
+                actor.company_id(),
+                payment.employee_id(),
+                payment.reference_month(),
+            )
+            .await?
+            .iter()
+            .any(|stored| matches!(stored.origin(), EmployeePaymentOrigin::ScheduledSalary(_)));
+        Ok(stands.then(|| SalaryDuplicate {
+            reference_month: payment.reference_month(),
+            outcome: SalaryDuplicateOutcome::Warning,
+            canceled_payment_ids: Vec::new(),
+        }))
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterEmployeePaymentRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
         capped_money("amount", request.amount)?;
 
         let kind: EmployeePaymentKind = request
@@ -163,12 +229,15 @@ impl RegisterEmployeePaymentUseCase {
             }],
         })?;
         let mut changes = Changes::default();
+        let mut paid_card = Value::Null;
         if let Some(paid_from) = request.paid_from {
-            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
+            paid_card =
+                settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
         let mut after = employee_payment_json(&payment);
         after["title_id"] = json!(title.id());
         after["paid"] = json!(request.paid_from.is_some());
+        with_card(&mut after, paid_card);
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -181,28 +250,41 @@ impl RegisterEmployeePaymentUseCase {
             .read_permission("employee_payment:read")
             .subject_ids([payment.employee_id()]),
         );
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), payment.id()));
         changes.employee_payments.push(Stored::New(payment.clone()));
         changes.titles.push(Stored::New(title));
         let salary_duplicate = if payment.kind() == EmployeePaymentKind::Salary {
             self.commit_replacing(actor, &payment, changes)
-                .await?
+                .await
+                .map_err(card_race)?
                 .map(|duplicate| visible_to(actor, duplicate))
         } else {
-            period_lock::commit(&self.repositories, changes).await?;
+            period_lock::commit(&self.repositories, changes)
+                .await
+                .map_err(card_race)?;
             None
         };
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&payment)),
-        )
-        .await?;
+        self.respond(actor, payment, salary_duplicate, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        payment: EmployeePayment,
+        salary_duplicate: Option<SalaryDuplicate>,
+        replayed: bool,
+    ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
+        let mut ids = label_ids(std::iter::once(&payment));
+        if replayed && !actor.has("employee_payment:read") {
+            ids.titles.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterEmployeePaymentResponse {
             data: payment,
             labels,
             salary_duplicate,
+            replayed,
         })
     }
 
@@ -322,6 +404,7 @@ mod tests {
 
     fn request(kit: &Kit, employee_id: Uuid) -> RegisterEmployeePaymentRequest {
         RegisterEmployeePaymentRequest {
+            retry: None,
             employee_id,
             kind: Some("salary".to_string()),
             reference_month: Some("2026-09".to_string()),
@@ -379,8 +462,11 @@ mod tests {
         register(
             &kit,
             RegisterEmployeePaymentRequest {
+                retry: None,
                 due_on: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: account.id(),
                     settled_on: date("2026-10-05"),
                 }),
@@ -412,11 +498,14 @@ mod tests {
         let payment = register(
             &kit,
             RegisterEmployeePaymentRequest {
+                retry: None,
                 kind: Some("daily_wage".to_string()),
                 amount: 45_000,
                 days: Some(Decimal::new(45, 1)),
                 due_on: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: cash.id(),
                     settled_on: date("2026-09-12"),
                 }),
@@ -437,6 +526,7 @@ mod tests {
         let kit = Kit::new();
         let antonio = kit.employee("Antônio");
         let daily = |days: Option<Decimal>| RegisterEmployeePaymentRequest {
+            retry: None,
             kind: Some("daily_wage".to_string()),
             days,
             ..request(&kit, antonio)
@@ -452,6 +542,7 @@ mod tests {
                 register(
                     &kit,
                     RegisterEmployeePaymentRequest {
+                        retry: None,
                         days: Some(Decimal::TWO),
                         ..request(&kit, antonio)
                     }
@@ -473,6 +564,7 @@ mod tests {
             (
                 "amount",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     amount: 0,
                     ..request(&kit, jose)
                 },
@@ -480,6 +572,7 @@ mod tests {
             (
                 "kind",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     kind: None,
                     ..request(&kit, jose)
                 },
@@ -487,6 +580,7 @@ mod tests {
             (
                 "kind",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     kind: Some("payroll".to_string()),
                     ..request(&kit, jose)
                 },
@@ -494,6 +588,7 @@ mod tests {
             (
                 "reference_month",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     reference_month: None,
                     ..request(&kit, jose)
                 },
@@ -501,6 +596,7 @@ mod tests {
             (
                 "reference_month",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     reference_month: Some("09/2026".to_string()),
                     ..request(&kit, jose)
                 },
@@ -508,6 +604,7 @@ mod tests {
             (
                 "due_on",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     due_on: None,
                     ..request(&kit, jose)
                 },
@@ -515,7 +612,10 @@ mod tests {
             (
                 "due_on",
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     paid_from: Some(PaidFromInput {
+                        card_id: None,
+                        installments: None,
                         account_id: account.id(),
                         settled_on: date("2026-10-05"),
                     }),
@@ -537,6 +637,7 @@ mod tests {
             register(
                 &kit,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     category_id: kit.income().id(),
                     ..request(&kit, jose)
                 }

@@ -210,18 +210,25 @@ pub fn swap_index(bodies: &[Value]) -> Option<usize> {
 }
 
 /// The per-movement results of an undone batch: the refused item keeps its
-/// error, every other says it was not applied.
-pub fn refused(count: usize, failed: usize, code: Option<&str>, message: &str) -> Vec<Value> {
+/// error, every other says it was not applied. Without the refused item's
+/// index, every item shows the error.
+pub fn refused(
+    count: usize,
+    failed: Option<usize>,
+    code: Option<&str>,
+    message: &str,
+) -> Vec<Value> {
     (0..count)
-        .map(|index| {
-            if index == failed {
+        .map(|index| match failed.filter(|failed| *failed != index) {
+            None => {
                 let mut item =
                     json!({ "index": index, "status": "failed", "code": code, "message": message });
                 if code == Some(crate::enrichers::NEGATIVE_UNCONFIRMED) {
                     item["hint"] = json!(MOVED);
                 }
                 item
-            } else {
+            }
+            Some(failed) => {
                 json!({ "index": index, "status": "failed", "message": not_applied(failed) })
             }
         })

@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyProcurementCounts,
 };
 use crate::application::usecases::require_system;
+use crate::enterprise::entities::quote_file::company_folder;
 
 pub struct PurgeCompanyProcurementRequest {
     pub inbox: InboxEntry,
@@ -19,11 +21,18 @@ pub struct PurgeCompanyProcurementResponse {
 
 pub struct PurgeCompanyProcurementUseCase {
     company_data: Arc<dyn CompanyDataRepository>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl PurgeCompanyProcurementUseCase {
-    pub fn new(company_data: Arc<dyn CompanyDataRepository>) -> Self {
-        Self { company_data }
+    pub fn new(
+        company_data: Arc<dyn CompanyDataRepository>,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
+        Self {
+            company_data,
+            file_storage,
+        }
     }
 
     pub async fn handle(
@@ -33,6 +42,9 @@ impl PurgeCompanyProcurementUseCase {
     ) -> Result<PurgeCompanyProcurementResponse, UseCaseError> {
         require_system(actor)?;
 
+        self.file_storage
+            .delete_prefix(&company_folder(actor.company_id()))
+            .await?;
         let counts = self.company_data.count(actor.company_id()).await?;
         if counts.is_empty() {
             self.company_data.receive(&request.inbox).await?;
@@ -48,6 +60,8 @@ impl PurgeCompanyProcurementUseCase {
         .after(json!({
             "purchase_requests": counts.purchase_requests,
             "quotes": counts.quotes,
+            "quote_files": counts.quote_files,
+            "request_marks": counts.request_marks,
             "settings": counts.settings,
         }));
         let purged = self
@@ -68,13 +82,20 @@ mod tests {
     const SUBSCRIBER: &str = "procurement.CompanyPurged";
 
     fn usecase(kit: &Kit) -> PurgeCompanyProcurementUseCase {
-        PurgeCompanyProcurementUseCase::new(kit.store.clone())
+        PurgeCompanyProcurementUseCase::new(
+            kit.store.clone(),
+            Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+        )
     }
 
     #[tokio::test]
     async fn purges_every_record_of_the_company_and_only_of_it() {
         let kit = Kit::new();
-        kit.quoted();
+        let (mut marked, [a, ..]) = kit.quoted_request();
+        marked
+            .mark_quote(a, None, None, chrono::Utc::now())
+            .unwrap();
+        kit.seed(&marked);
         kit.require_approval();
         let other = Kit::new();
         let foreign = other.new_request(1, "Areia");
@@ -94,6 +115,7 @@ mod tests {
 
         assert_eq!(counts.purchase_requests, 1);
         assert_eq!(counts.quotes, 3);
+        assert_eq!(counts.request_marks, 1);
         assert_eq!(counts.settings, 1);
         let state = kit.store.state();
         assert_eq!(state.requests.len(), 1);

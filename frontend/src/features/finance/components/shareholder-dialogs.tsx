@@ -2,10 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
@@ -24,15 +25,19 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { formatQuantity } from "@/lib/units";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { valueOf } from "@/lib/grain-value";
 
 import { titleKeys } from "../api/keys";
 import {
+  REFERENCE_PRICE_PATH,
+  referencePriceForm,
   shareholderKeys,
   useMarkBill,
   useSetReferencePrice,
@@ -158,10 +163,10 @@ function ShellDialog({
 function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
   return (
     <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
-      <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11 max-sm:w-full">
+      <Button type="button" variant="outline" onClick={onCancel} className="max-sm:w-full">
         {CANCEL_LABEL}
       </Button>
-      <SubmitButton pendingLabel={pending} className="max-sm:h-11 max-sm:w-full">
+      <SubmitButton pendingLabel={pending} className="max-sm:w-full">
         {submit}
       </SubmitButton>
     </DialogFooter>
@@ -169,7 +174,7 @@ function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: s
 }
 
 const PRICE_ERRORS: ApiErrorOptions<ReferencePriceFormInput> = {
-  codes: { not_a_shareholder: "alert", product_not_grain: "alert", not_found: "alert", network: "alert" },
+  codes: { not_a_shareholder: "alert", product_not_grain: "alert", not_found: "alert", ...REGISTER_KEY_ERRORS },
   fields: { price_per_sack: "price" },
 };
 
@@ -217,6 +222,9 @@ function ReferencePriceForm({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { renew: renewKey } = useRegisterKey(REFERENCE_PRICE_PATH, referencePriceForm(partnerId, line.product_id));
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const current = line.reference_price;
   const form = useForm<ReferencePriceFormInput, unknown, ReferencePriceFormValues>({
     resolver: zodResolver(referencePriceSchema),
@@ -226,9 +234,17 @@ function ReferencePriceForm({
   const price = useWatch({ control: form.control, name: "price" });
 
   const onSubmit = async (values: ReferencePriceFormValues) => {
+    let alreadySaved: boolean;
     try {
-      await save.mutateAsync({ partner_id: partnerId, product_id: line.product_id, price_per_sack: values.price_per_sack });
+      ({ alreadySaved } = await save.mutateAsync({
+        answerLost: answerLost.current,
+        partner_id: partnerId,
+        product_id: line.product_id,
+        price_per_sack: values.price_per_sack,
+      }));
     } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && (error.code === "not_a_shareholder" || error.status === 404)) {
         void queryClient.invalidateQueries({ queryKey: shareholderKeys.all });
       }
@@ -237,12 +253,18 @@ function ReferencePriceForm({
       }
       throw error;
     }
-    notify.success(SHAREHOLDER_DIALOG_TEXTS.priceSaved);
+    outcome.saved(alreadySaved, SHAREHOLDER_DIALOG_TEXTS.priceSaved);
     onClose();
   };
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={PRICE_ERRORS} warnOnLeave={false} className="gap-4">
+      <EarlierRecordActions
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       <FormField
         control={form.control}
         name="price"
@@ -536,13 +558,13 @@ function UnmarkBillForm({
         )}
       />
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11 max-sm:w-full">
+        <Button type="button" variant="outline" onClick={onClose} className="max-sm:w-full">
           {CANCEL_LABEL}
         </Button>
         <SubmitButton
           variant="destructive"
           pendingLabel={SHAREHOLDER_DIALOG_TEXTS.unmarking}
-          className="max-sm:h-11 max-sm:w-full"
+          className="max-sm:w-full"
         >
           {SHAREHOLDER_DIALOG_TEXTS.unmark}
         </SubmitButton>

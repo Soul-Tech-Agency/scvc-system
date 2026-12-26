@@ -11,6 +11,25 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
+const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
+    "finance_account_register",
+    "finance_account_update",
+    "finance_card_label_register",
+    "finance_card_label_update",
+    "finance_card_register",
+    "finance_card_update",
+];
+/// Turned on together with the screens of credit cards (slice 5).
+pub const CREDIT_CARDS_OFFERED: bool = false;
+pub const CREDIT_CARD_UNAVAILABLE: &str =
+    "O cartão de crédito ainda não está disponível no sistema.";
+const CARD_NUMBER_REFUSED: &str =
+    "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
+const CARD_NAME_REFUSED: &str =
+    "O nome parece ter um número de cartão. Use só um apelido, como Cartão do João.";
+const ACCOUNT_NAME_REFUSED: &str = "Este nome parece ter um número de cartão. Se for agência e conta, separe com letras: Ag 1234 CC 12345-6.";
+const BRAND_WITH_DIGITS: &str = "A bandeira não pode ter números.";
+const INVALID_LAST_DIGITS: &str = "Informe os 4 últimos dígitos do cartão.";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
@@ -19,6 +38,10 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
+const TRANSACTION_REGISTER: &str = "finance_transaction_register";
+const TITLE_REGISTER: &str = "finance_title_register";
+const INPUT_PURCHASE_REGISTER: &str = "finance_input_purchase_register";
 const SERVICE_STATEMENT_REGISTER: &str = "finance_service_statement_register";
 pub const SHORTFALL_CHARGE_APPROVE: &str = "finance_waiver_shortfall_charge_approve";
 pub const SHORTFALL_CHARGE_DISMISS: &str = "finance_waiver_shortfall_charge_dismiss";
@@ -174,8 +197,130 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
 
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
-    (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
-        .then_some(NO_PRODUCTION)
+    if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
+        return Some(NO_PRODUCTION);
+    }
+    let of_credit = operation_id == "finance_card_label_register"
+        || (operation_id == "finance_card_register" && body["kind"] == "credit");
+    if of_credit && !CREDIT_CARDS_OFFERED {
+        return Some(CREDIT_CARD_UNAVAILABLE);
+    }
+    if !NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id) {
+        return None;
+    }
+    let typed = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
+    if holds_card_number(&typed("name")) {
+        return Some(if operation_id.starts_with("finance_card_") {
+            CARD_NAME_REFUSED
+        } else {
+            ACCOUNT_NAME_REFUSED
+        });
+    }
+    if typed("brand").chars().any(char::is_numeric) {
+        return Some(BRAND_WITH_DIGITS);
+    }
+    refused_last_digits(&body["last_digits"])
+}
+
+/// The API's `LastDigits`: exactly 4 digits.
+fn refused_last_digits(value: &Value) -> Option<&'static str> {
+    if value.is_null() {
+        return None;
+    }
+    let typed = value.as_str().map(str::trim).unwrap_or_default();
+    let digits = typed.chars().filter_map(digit_of).count();
+    match digits {
+        4 if typed.len() == 4 => None,
+        5.. => Some(CARD_NUMBER_REFUSED),
+        _ => Some(INVALID_LAST_DIGITS),
+    }
+}
+
+/// The saved value of a field of the body. A payment answers its card as an object.
+pub fn saved_value(record: &Map<String, Value>, key: &str) -> Value {
+    match (record.get(key), key) {
+        (Some(value), _) => value.clone(),
+        (None, "card_id") => record
+            .get("card")
+            .map_or(Value::Null, |card| card["id"].clone()),
+        (None, _) => Value::Null,
+    }
+}
+
+/// The same rule as `finance`'s `card_number` (ADR 0053 D2), so the number reaches no preview.
+fn passes_check_digit(digits: &[u32]) -> bool {
+    digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(index, digit)| match index % 2 {
+            0 => *digit,
+            _ => digit * 2 / 10 + digit * 2 % 10,
+        })
+        .sum::<u32>()
+        .is_multiple_of(10)
+}
+
+fn digit_of(character: char) -> Option<u32> {
+    match character {
+        '\u{ff10}'..='\u{ff19}' => Some(u32::from(character) - 0xff10),
+        _ => character.to_digit(10),
+    }
+}
+
+fn joins_digits(character: char) -> bool {
+    character.is_whitespace()
+        || matches!(
+            character,
+            '-' | '.' | '_' | '\u{2010}'..='\u{2015}' | '\u{2212}'
+        )
+}
+
+/// Whether a run of digits holds 13 to 19 digits that pass the card check digit: neighbouring
+/// groups taken whole, the 16 digits that start at a group, 16 digits of a block of 17 to 19, or 13
+/// to 19 of a longer block. Spaces, dashes, dots and underscores join groups, invisible characters
+/// are ignored, and anything else, a slash included, ends the run.
+fn holds_card_number(text: &str) -> bool {
+    let text = text.replace(
+        [
+            '\u{ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}',
+        ],
+        "",
+    );
+    text.split(|character: char| digit_of(character).is_none() && !joins_digits(character))
+        .any(|run| {
+            let groups: Vec<Vec<u32>> = run
+                .split(joins_digits)
+                .map(|group| group.chars().filter_map(digit_of).collect::<Vec<u32>>())
+                .filter(|group| !group.is_empty())
+                .collect();
+            let in_a_block = groups.iter().any(|group| {
+                let sizes = match group.len() {
+                    17..=19 => 16..=16,
+                    20.. => 13..=19,
+                    _ => return false,
+                };
+                sizes
+                    .into_iter()
+                    .any(|size| group.windows(size).any(passes_check_digit))
+            });
+            in_a_block
+                || (0..groups.len()).any(|first| {
+                    let digits = groups[first..].concat();
+                    digits.get(..16).is_some_and(passes_check_digit)
+                })
+                || (0..groups.len()).any(|first| {
+                    let mut digits = Vec::new();
+                    groups[first..]
+                        .iter()
+                        .map_while(|group| {
+                            digits.extend(group);
+                            (digits.len() <= 19)
+                                .then(|| digits.len() >= 13 && passes_check_digit(&digits))
+                        })
+                        .any(|found| found)
+                })
+        })
 }
 
 /// Whether the generic preview reads the record the write starts from. An
@@ -354,6 +499,30 @@ pub fn shown_name(value: &Value) -> Option<String> {
         .as_str()
         .map(|_| clean(value))
         .filter(|name| !name.trim().is_empty())
+}
+
+/// The task of a new purchase request: number and title, the number alone
+/// without a readable title, or the id when the task cannot be read.
+fn task_line(task: Option<&Value>, id: &str) -> String {
+    let number = task.and_then(|task| task["number"].as_i64());
+    let title = task.and_then(|task| shown_name(&task["title"]));
+    match (number, title) {
+        (Some(number), Some(title)) => format!("Da tarefa nº {number}: {title}"),
+        (Some(number), None) => format!("Da tarefa nº {number}"),
+        (None, _) => format!("Da tarefa {}", crate::stock::unknown_name(id)),
+    }
+}
+
+/// The purchase request a new expense names: number and item, the number alone
+/// without a readable item, or the id when the request cannot be read.
+fn purchase_request_line(request: Option<&Value>, id: &str) -> String {
+    let number = request.and_then(|request| shown_name(&request["number"]));
+    let item = request.and_then(|request| shown_name(&request["item"]));
+    match (number, item) {
+        (Some(number), Some(item)) => format!("Do pedido de compra nº {number}: {item}"),
+        (Some(number), None) => format!("Do pedido de compra nº {number}"),
+        (None, _) => format!("Do pedido de compra {}", crate::stock::unknown_name(id)),
+    }
 }
 
 fn uuid(value: &Value) -> Option<Uuid> {
@@ -900,6 +1069,28 @@ impl Assistant {
             PURCHASE_REGISTER => Ok(self
                 .purchase_balance(identity, employees, body, batch)
                 .await),
+            REQUEST_REGISTER => {
+                self.request_task(identity, employees, &body["task_id"], batch)
+                    .await
+            }
+            TITLE_REGISTER | INPUT_PURCHASE_REGISTER => {
+                let mut enriched = self
+                    .expense_request(identity, employees, &body["purchase_request_id"], batch)
+                    .await?;
+                enriched.lines.extend(
+                    self.paid_card_line(identity, employees, batch, &body["paid_from"])
+                        .await?,
+                );
+                Ok(enriched)
+            }
+            TRANSACTION_REGISTER => Ok(Enriched {
+                lines: self
+                    .paid_card_line(identity, employees, batch, body)
+                    .await?
+                    .into_iter()
+                    .collect(),
+                ..Enriched::default()
+            }),
             MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             SERVICE_STATEMENT_REGISTER => self.statement_register(identity, employees, body).await,
             SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => {
@@ -927,6 +1118,70 @@ impl Assistant {
             }
             _ => Ok(Enriched::default()),
         }
+    }
+
+    /// The task a purchase request is born in, read once per batch.
+    async fn request_task(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        task: &Value,
+        batch: &mut Batch,
+    ) -> Result<Enriched, ToolFailure> {
+        if task.is_null() {
+            return Ok(Enriched::default());
+        }
+        let path = record_path("tasks", task)?;
+        let line = match batch.task_lines.get(&path) {
+            Some(line) => line.clone(),
+            None => {
+                let mut read = self.state.api.get_json(identity, &path).await.ok();
+                let task = read.as_mut().and_then(|body| {
+                    privacy::filter_employees("tasks_task_get", body, employees).ok()?;
+                    Some(&body["data"])
+                });
+                let line = task_line(task, path.trim_start_matches("/tasks/"));
+                batch.task_lines.insert(path, line.clone());
+                line
+            }
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            ..Enriched::default()
+        })
+    }
+
+    /// The purchase request a new expense names, read once per batch.
+    pub(crate) async fn expense_request(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        request: &Value,
+        batch: &mut Batch,
+    ) -> Result<Enriched, ToolFailure> {
+        if request.is_null() {
+            return Ok(Enriched::default());
+        }
+        let path = record_path("purchase-requests", request)?;
+        let line = match batch.purchase_request_lines.get(&path) {
+            Some(line) => line.clone(),
+            None => {
+                let mut read = self.state.api.get_json(identity, &path).await.ok();
+                let request = read.as_mut().and_then(|body| {
+                    privacy::filter_employees("procurement_purchase_request_get", body, employees)
+                        .ok()?;
+                    Some(&body["data"])
+                });
+                let line =
+                    purchase_request_line(request, path.trim_start_matches("/purchase-requests/"));
+                batch.purchase_request_lines.insert(path, line.clone());
+                line
+            }
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            ..Enriched::default()
+        })
     }
 
     /// AC-3b: the balance the purchase leaves the producer with, in the
@@ -1337,6 +1592,119 @@ impl Assistant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_card_number_is_refused_before_the_preview() {
+        for (operation, name_refusal) in [
+            ("finance_account_register", ACCOUNT_NAME_REFUSED),
+            ("finance_account_update", ACCOUNT_NAME_REFUSED),
+            ("finance_card_register", CARD_NAME_REFUSED),
+            ("finance_card_update", CARD_NAME_REFUSED),
+        ] {
+            for (field, refusal) in [
+                ("name", name_refusal),
+                ("brand", BRAND_WITH_DIGITS),
+                ("last_digits", CARD_NUMBER_REFUSED),
+            ] {
+                let body = json!({ (field): "4111 1111-1111 1111" });
+                assert_eq!(refused_early(operation, &body), Some(refusal));
+            }
+            assert_eq!(
+                refused_early(
+                    operation,
+                    &json!({ "name": "Cartão", "last_digits": "1111" })
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            refused_early(TRANSACTION_UPDATE, &json!({ "name": "4111111111111111" })),
+            None
+        );
+    }
+
+    #[test]
+    fn a_credit_card_and_someone_elses_card_wait_for_the_screens() {
+        for (operation, kind, refusal) in [
+            (
+                "finance_card_register",
+                "credit",
+                Some(CREDIT_CARD_UNAVAILABLE),
+            ),
+            ("finance_card_register", "debit", None),
+            (
+                "finance_card_label_register",
+                "",
+                Some(CREDIT_CARD_UNAVAILABLE),
+            ),
+        ] {
+            let body = json!({ "kind": kind, "name": "Cartão" });
+            assert_eq!(
+                refused_early(operation, &body),
+                refusal,
+                "{operation} {kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_number_is_found_as_the_api_finds_it() {
+        for text in [
+            "4111111111111111",
+            "4111\u{a0}1111\u{2013}1111 1111",
+            "4111.1111.1111.1111",
+            "4111_1111_1111_1111",
+            "４１１１ １１１１ １１１１ １１１１",
+            "4111 1111 1111 1111 12/28",
+            "4111 1111 1111 1111 1228",
+            "4111 1111 1111 1111 123",
+            "Cartão 1 - 4111 1111 1111 1111",
+            "2026 4111 1111 1111 1111",
+            "000041111111111111110000",
+            "4111111111111111123",
+            "14111111111111111",
+            "4111 1111 1111 11111228",
+            "41111111 11111111228",
+            "4111\u{200b}1111\u{ad}1111\u{2060}1111",
+            "4111\u{200c}1111\u{200d}1111\u{feff}1111",
+        ] {
+            assert!(holds_card_number(text), "{text}");
+        }
+        for text in [
+            "Cartão Exemplo",
+            "4111 1111 1111 1112",
+            "3782822463100051",
+            "12345678901234567",
+            "11.222.333/0001-81",
+            "(11) 90000-0000",
+            "+55 11 90000-0000",
+            "Ag. 0001 Conta 00012345-6",
+        ] {
+            assert!(!holds_card_number(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn last_digits_are_exactly_four_before_the_preview() {
+        let refusal =
+            |value: Value| refused_early("finance_card_update", &json!({ "last_digits": value }));
+
+        for value in [json!("0042"), json!(" 0042 "), Value::Null] {
+            assert_eq!(refusal(value), None);
+        }
+        for value in [
+            json!(""),
+            json!("42"),
+            json!("12a4"),
+            json!(42),
+            json!("１２３４"),
+        ] {
+            assert_eq!(refusal(value.clone()), Some(INVALID_LAST_DIGITS), "{value}");
+        }
+        for value in ["12345", "4111 1111 1111 1112"] {
+            assert_eq!(refusal(json!(value)), Some(CARD_NUMBER_REFUSED), "{value}");
+        }
+    }
 
     #[test]
     fn the_shareholder_switch_is_shown_in_words_only_when_sent() {

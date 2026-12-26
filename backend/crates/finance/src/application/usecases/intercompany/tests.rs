@@ -140,6 +140,7 @@ impl Kit {
 
     fn request(&self, title_id: Uuid, account_id: Uuid) -> RegisterIntercompanyPaymentRequest {
         RegisterIntercompanyPaymentRequest {
+            retry: None,
             title_id,
             installment_number: 1,
             account_id,
@@ -162,6 +163,7 @@ impl Kit {
         RegisterIntercompanyPaymentUseCase::new(self.sharing.clone())
             .handle(actor, request)
             .await
+            .map(|response| response.data)
     }
 }
 
@@ -501,6 +503,52 @@ async fn every_earlier_refusal_answers_before_the_closed_period() {
     assert_eq!(rule_code(&missing), "404");
     assert!(period_closed(&stale).is_none(), "{stale:?}");
     assert_eq!(rule_code(&unshared), "account_not_offered");
+}
+
+#[tokio::test]
+async fn a_payment_made_before_a_reimbursement_mark_is_not_reversed_by_either_side() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let in_part = RegisterIntercompanyPaymentRequest {
+        amount: 400,
+        ..kit.request(title.id(), kit.card)
+    };
+    let view = kit
+        .register(&kit.owner_in(kit.grain), in_part)
+        .await
+        .unwrap();
+    kit.store.seed(|state| {
+        state
+            .titles
+            .iter_mut()
+            .find(|stored| stored.id() == title.id())
+            .unwrap()
+            .reimburse(1, Uuid::now_v7(), date("2026-11-11"))
+            .unwrap();
+    });
+
+    for (company, side) in [
+        (kit.grain, "na sua empresa"),
+        (kit.farm, "na outra empresa"),
+    ] {
+        let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+            .handle(
+                &kit.owner_in(company),
+                RemoveIntercompanyPaymentRequest { id: view.id },
+            )
+            .await;
+        assert_eq!(rule_code(&refused), "installment_marked_for_reimbursement");
+        let Err(UseCaseError::Domain(DomainError::Rule { message, .. })) = refused else {
+            panic!("refused by another rule");
+        };
+        assert_eq!(
+            message,
+            format!(
+                "Esta parcela está marcada para reembolso {side}. Desfaça a marca antes de estornar."
+            )
+        );
+    }
+    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
 }
 
 #[tokio::test]

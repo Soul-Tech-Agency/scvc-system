@@ -24,7 +24,10 @@ import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePe
 import { cn } from "@/lib/utils";
 
 import type { TitleListParams } from "../api/keys";
-import { useOverdueTitles, useTitles, type Title } from "../api/titles";
+import { printedTotal, type CardBill } from "../api/card-bills";
+import { listsCardBills, useOverdueTitles, useTitleRows, type Title, type TitleRow } from "../api/titles";
+import { billTitle } from "../lib/card-bill-texts";
+import { CARD_TEXTS } from "../lib/card-texts";
 import {
   REMOVED_CATEGORY_LABEL,
   payeeLabel,
@@ -37,11 +40,14 @@ import {
 import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { cardBillPath, historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { peopleToReimburse } from "../lib/paid-by-other";
+import { toReimburseText } from "../lib/paid-by-other-texts";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
 import { CategorySelect } from "./category-select";
+import { CardBillStateBadge } from "./card-bill-parts";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
@@ -111,6 +117,8 @@ export const TITLES_COMMON_TEXTS = {
     "Nenhuma conta corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   hasSettlements: "Estorne as baixas antes.",
   periodLabel: "Vencimento",
+  noPayeeNote: "Contas sem favorecido não aparecem quando você escolhe um parceiro.",
+  noPayeeOrBillNote: "Contas sem favorecido e faturas de cartão não aparecem quando você escolhe um parceiro.",
   periodHelp: "Mostra as contas com alguma parcela que vence no período.",
 };
 
@@ -156,6 +164,56 @@ type FilterValues = {
 
 function nextInstallment(title: Title) {
   return title.installments.find((installment) => installment.open > 0) ?? null;
+}
+
+const totalOf = ({ bill, title }: TitleRow) => (bill ? printedTotal(bill) : title?.amount);
+
+function rowContent(row: TitleRow, ofTitle: (title: Title) => ReactNode, ofBill: (bill: CardBill) => ReactNode) {
+  if (row.bill) return ofBill(row.bill);
+  return row.title ? ofTitle(row.title) : null;
+}
+
+function billActions(bill: CardBill): RowAction[] {
+  return [{ kind: "link", label: "Ver fatura", href: cardBillPath(bill.id) }];
+}
+
+const billMenuLabel = (bill: CardBill) => `Ações da ${billTitle(bill.card_name, bill.due_on)}`;
+
+function BillLink({ bill, className }: { bill: CardBill; className?: string }) {
+  return (
+    <TextLink href={cardBillPath(bill.id)} className={cn("wrap-anywhere", className)}>
+      {billTitle(bill.card_name, bill.due_on)}
+    </TextLink>
+  );
+}
+
+function BillDue({ bill }: { bill: CardBill }) {
+  return (
+    <span className={cn(bill.state === "overdue" && "text-destructive")}>
+      <DateTime value={bill.due_on} format="date" />
+    </span>
+  );
+}
+
+function BillMobileRow({ bill }: { bill: CardBill }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-start justify-between gap-3">
+        <BillLink bill={bill} className="min-h-11 min-w-0 pt-2.5" />
+        <RowActions label={billMenuLabel(bill)} actions={billActions(bill)} />
+      </div>
+      <span className="text-sm text-muted-foreground">{CARD_TEXTS.credit}</span>
+      <span className="text-sm">
+        {"Em aberto "}
+        <Money value={bill.open_amount} />
+      </span>
+      <span className="text-sm text-muted-foreground">
+        {"de "}
+        <Money value={printedTotal(bill)} />
+      </span>
+      <CardBillStateBadge state={bill.state} />
+    </div>
+  );
 }
 
 function DueCell({ title }: { title: Title }) {
@@ -245,6 +303,7 @@ function useTitleActions(kind: TitleKind) {
 
 function SecondLine({ title }: { title: Title }) {
   const company = counterpartCompanyOf(title);
+  const reimbursed = peopleToReimburse(title);
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
       {company ? (
@@ -256,6 +315,7 @@ function SecondLine({ title }: { title: Title }) {
       ) : (
         `${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`
       )}
+      {reimbursed.map((person) => ` · ${toReimburseText(person)}`)}
       {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );
@@ -271,7 +331,7 @@ function OriginLine({ title }: { title: Title }) {
   );
 }
 
-function TitlesList({ kind }: { kind: TitleKind }) {
+function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Title) => void }) {
   const texts = TITLES_TEXTS[kind];
   const kindTexts = TITLE_KIND_TEXTS[kind];
   const notChargedListTexts = NOT_CHARGED_LIST_TEXTS[kind];
@@ -302,12 +362,12 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     ...documentFilterParams(filters),
     ...(notChargedOnly ? { not_charged: true } : {}),
   };
-  const titles = useTitles(params);
+  const titles = useTitleRows(params);
   const overdue = useOverdueTitles(kind);
   const periodChanged = period.value.preset !== DEFAULT_TITLE_PERIOD;
   const isFiltered = activeKeys.length > 0 || periodChanged;
   const rows = titles.data?.data;
-  const anyTitles = useTitles(
+  const anyTitles = useTitleRows(
     { kind, page: 1, per_page: 1 },
     { enabled: !isFiltered && rows !== undefined && rows.length === 0 },
   );
@@ -315,7 +375,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const categoryChipName = useCategoryChipName(filters.categoria);
   const plantingChipName = usePlantingChipName(plantingFilter);
   const actionsFor = useTitleActions(kind);
-  const [settling, setSettling] = useState<Title | null>(null);
   const [removing, setRemoving] = useState<Title | null>(null);
   const [notCharging, setNotCharging] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -348,7 +407,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const menuLabel = (title: Title) => `Ações da conta ${title.description}`;
   const actions = (title: Title) =>
     actionsFor(title, {
-      settle: () => setSettling(title),
+      settle: () => onSettle(title),
       notCharge: () => setNotCharging(title.id),
       remove: () => {
         setRemoved(false);
@@ -357,53 +416,75 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       },
     });
 
-  const helper = createDataTableColumnHelper<Title>();
+  const helper = createDataTableColumnHelper<TitleRow>();
   const columns = helper.columns([
     helper.display({
       id: "title",
       header: "Conta",
       meta: { className: "whitespace-normal wrap-anywhere" },
-      cell: (info) => (
-        <span className="flex flex-col">
-          <TextLink href={titleHref(info.row.original.id, kind)} className="wrap-anywhere">
-            {info.row.original.description}
-          </TextLink>
-          <SecondLine title={info.row.original} />
-          {notChargedOnly ? (
-            <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
-              {notChargedListTexts.line(listNotChargedAmount(info.row.original))}
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => (
+            <span className="flex flex-col">
+              <TextLink href={titleHref(title.id, kind)} className="wrap-anywhere">
+                {title.description}
+              </TextLink>
+              <SecondLine title={title} />
+              {notChargedOnly ? (
+                <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
+                  {notChargedListTexts.line(listNotChargedAmount(title))}
+                </span>
+              ) : null}
+              <span className="xl:hidden">
+                <OriginLine title={title} />
+              </span>
             </span>
-          ) : null}
-          <span className="xl:hidden">
-            <OriginLine title={info.row.original} />
-          </span>
-        </span>
-      ),
+          ),
+          (bill) => (
+            <span className="flex flex-col">
+              <BillLink bill={bill} />
+              <span className="text-sm text-muted-foreground">{CARD_TEXTS.credit}</span>
+            </span>
+          ),
+        ),
     }),
     helper.display({
       id: "due",
       header: "Vencimento",
       meta: { align: "right" },
-      cell: (info) => <DueCell title={info.row.original} />,
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => <DueCell title={title} />,
+          (bill) => <BillDue bill={bill} />,
+        ),
     }),
     helper.display({
       id: "amount",
       header: "Total",
-      meta: { align: "right" },
-      cell: (info) => (
-        <span className="flex flex-col items-end">
-          <Money value={info.row.original.amount} />
-          <span className="text-sm text-muted-foreground lg:hidden">
-            <Money value={info.row.original.open_amount} />
-          </span>
-        </span>
-      ),
+      meta: { align: "right", className: "max-[90rem]:hidden" },
+      cell: (info) => <Money value={totalOf(info.row.original)} />,
     }),
     helper.display({
       id: "open",
       header: "Em aberto",
-      meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={info.row.original.open_amount} />,
+      meta: { align: "right" },
+      cell: ({ row: { original } }) => {
+        const open = (original.bill ?? original.title)?.open_amount;
+        const total = totalOf(original);
+        return (
+          <span className="flex flex-col items-end">
+            <Money value={open} />
+            {total === open ? null : (
+              <span className="text-sm text-muted-foreground min-[90rem]:hidden">
+                {"de "}
+                <Money value={total} />
+              </span>
+            )}
+          </span>
+        );
+      },
     }),
     ...(notChargedOnly
       ? [
@@ -411,39 +492,64 @@ function TitlesList({ kind }: { kind: TitleKind }) {
             id: "not_charged",
             header: notChargedListTexts.column,
             meta: { align: "right", className: "max-xl:hidden" },
-            cell: (info) => <Money value={listNotChargedAmount(info.row.original)} />,
+            cell: (info) =>
+              rowContent(
+                info.row.original,
+                (title) => <Money value={listNotChargedAmount(title)} />,
+                () => <EmptyValue />,
+              ),
           }),
         ]
       : []),
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => (
-        <TitleBadges
-          kind={kind}
-          status={info.row.original.status}
-          overdue={info.row.original.overdue}
-          reverted={info.row.original.origin_status === "reverted"}
-          notChargedAmount={listNotChargedAmount(info.row.original)}
-        />
-      ),
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => (
+            <TitleBadges
+              kind={kind}
+              status={title.status}
+              overdue={title.overdue}
+              reverted={title.origin_status === "reverted"}
+              notChargedAmount={listNotChargedAmount(title)}
+            />
+          ),
+          (bill) => <CardBillStateBadge state={bill.state} />,
+        ),
     }),
     helper.display({
       id: "documents",
       header: "Documentos",
-      cell: (info) => <TitleDocumentMarkers info={documentInfoOf(info.row.original)} />,
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => <TitleDocumentMarkers info={documentInfoOf(title)} />,
+          () => <EmptyValue />,
+        ),
     }),
     helper.display({
       id: "origin",
       header: "Origem",
       meta: { className: "max-xl:hidden" },
-      cell: (info) => <TitleOrigin title={info.row.original} />,
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => <TitleOrigin title={title} />,
+          () => <EmptyValue />,
+        ),
     }),
     helper.display({
       id: "actions",
       header: "Ações",
       meta: { align: "right", hiddenHeader: true },
-      cell: (info) => <RowActions label={menuLabel(info.row.original)} actions={actions(info.row.original)} />,
+      cell: (info) =>
+        rowContent(
+          info.row.original,
+          (title) => <RowActions label={menuLabel(title)} actions={actions(title)} />,
+          (bill) => <RowActions label={billMenuLabel(bill)} actions={billActions(bill)} />,
+        ),
     }),
   ]);
 
@@ -600,7 +706,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
             />
             {draft.parceiro && kind === "payable" ? (
               <p id={PARTNER_FILTER_NOTE_ID} className="mt-1 text-sm text-muted-foreground">
-                Contas sem favorecido não aparecem quando você escolhe um parceiro.
+                {listsCardBills(kind) ? TITLES_COMMON_TEXTS.noPayeeOrBillNote : TITLES_COMMON_TEXTS.noPayeeNote}
               </p>
             ) : null}
           </FilterField>
@@ -701,12 +807,12 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       ) : (
         <div className="mb-2" />
       )}
-      <DataTable<Title>
+      <DataTable<TitleRow>
         caption={texts.caption}
         columns={columns}
         data={stripReady ? rows : undefined}
         total={total}
-        getRowId={(title) => title.id}
+        getRowId={(row) => (row.bill ?? row.title)?.id ?? row.type}
         isPending={titles.isPending || !stripReady}
         isFetching={titles.isFetching}
         error={titles.error}
@@ -718,7 +824,9 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           onPageChange: pagination.setPage,
           onPerPageChange: pagination.setPerPage,
         }}
-        mobileRow={(title) => {
+        mobileRow={({ title, bill }) => {
+          if (bill) return <BillMobileRow bill={bill} />;
+          if (!title) return null;
           const next = nextInstallment(title);
           return (
             <div className="flex flex-col gap-1">
@@ -759,13 +867,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
           );
         }}
       />
-      <SettlementDialog
-        open={settling !== null}
-        onOpenChange={(open) => {
-          if (!open) setSettling(null);
-        }}
-        title={settling}
-      />
       <NotChargedDialog
         titleId={notCharging}
         onOpenChange={(open) => {
@@ -793,5 +894,17 @@ function TitlesList({ kind }: { kind: TitleKind }) {
 
 export function TitlesPage({ kind }: { kind: TitleKind }) {
   const canRead = useCan("title:read");
-  return canRead ? <TitlesList kind={kind} /> : <ForbiddenState />;
+  const [settling, setSettling] = useState<Title | null>(null);
+  return (
+    <>
+      {canRead ? <TitlesList kind={kind} onSettle={setSettling} /> : <ForbiddenState />}
+      <SettlementDialog
+        open={settling !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettling(null);
+        }}
+        title={settling}
+      />
+    </>
+  );
 }

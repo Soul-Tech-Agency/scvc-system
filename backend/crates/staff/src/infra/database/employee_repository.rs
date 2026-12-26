@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
@@ -5,6 +7,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::termination_repository::access_kept;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
@@ -207,6 +210,27 @@ impl EmployeeRepository for PgEmployeeRepository {
         .transpose()
     }
 
+    async fn find_upcoming_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        sqlx::query_as::<_, EmployeeRow>(concat!(
+            select_employees!(),
+            " WHERE company_id = $1 AND user_id = $2 AND deleted_at IS NULL AND admitted_on > $3
+              ORDER BY admitted_on, id
+              LIMIT 1"
+        ))
+        .bind(company_id)
+        .bind(user_id)
+        .bind(today)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(EmployeeRow::into_employee)
+        .transpose()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -292,6 +316,25 @@ impl EmployeeRepository for PgEmployeeRepository {
         .bind(except)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn keeping_access(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+        today: NaiveDate,
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let found: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT e.id FROM staff.employees e
+             WHERE e.company_id = $2 AND e.id = ANY($3) AND e.terminated_on IS NOT NULL AND ",
+            access_kept!()
+        ))
+        .bind(today)
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(found.into_iter().collect())
     }
 
     #[cfg(test)]
@@ -402,7 +445,8 @@ pub(super) async fn insert_employee(
     Ok(())
 }
 
-/// The `UPDATE` with the version read; it also takes the employee row's lock.
+/// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
+/// `terminated_on` clears `termination_published_at`, so the date in force is published again.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
@@ -410,7 +454,9 @@ pub(super) async fn update_employee(
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-             deleted_at = $8, version = version + 1
+             deleted_at = $8, version = version + 1,
+             termination_published_at = CASE WHEN terminated_on IS NOT DISTINCT FROM $6
+                                             THEN termination_published_at END
          WHERE id = $1 AND company_id = $2 AND version = $9",
     )
     .bind(employee.id())

@@ -271,7 +271,7 @@ test.describe("Um ticket at every width", () => {
     expect(menu.height).toBeGreaterThanOrEqual(43.5);
   });
 
-  test("shows a dialog full width with 16 px margins and a stacked footer, the confirm on top, on a phone", async ({ page }) => {
+  test("shows a dialog from edge to edge with a stacked footer, the confirm on top, on a phone", async ({ page }) => {
     await openAs(page, `/balanca/tickets/${rejected.id}`);
 
     await page.getByRole("button", { name: "Relançar no estoque" }).click();
@@ -281,8 +281,8 @@ test.describe("Um ticket at every width", () => {
     const confirm = await box(dialog.getByRole("button", { name: "Relançar no estoque" }));
     const cancel = await box(dialog.getByRole("button", { name: "Cancelar" }));
     if (isPhone(page)) {
-      expect(frame.x).toBeGreaterThanOrEqual(15);
-      expect(widthOf(page) - (frame.x + frame.width)).toBeGreaterThanOrEqual(15);
+      expect(Math.abs(frame.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(widthOf(page) - frame.width)).toBeLessThanOrEqual(1);
       expect(confirm.y).toBeLessThan(cancel.y);
       expect(confirm.height).toBeGreaterThanOrEqual(43.5);
     } else {
@@ -473,8 +473,8 @@ test.describe("Códigos da balança at every width", () => {
     await expect(dialog).toBeVisible();
     const frame = await box(dialog);
     if (isPhone(page)) {
-      expect(frame.x).toBeGreaterThanOrEqual(15);
-      expect(widthOf(page) - (frame.x + frame.width)).toBeGreaterThanOrEqual(15);
+      expect(Math.abs(frame.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(widthOf(page) - frame.width)).toBeLessThanOrEqual(1);
       const confirm = await box(dialog.getByRole("button", { name: "Vincular" }));
       const cancel = await box(dialog.getByRole("button", { name: "Cancelar" }));
       expect(confirm.y).toBeLessThan(cancel.y);

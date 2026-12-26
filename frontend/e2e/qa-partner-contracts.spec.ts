@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { someSettings } from "@/features/finance/test/factories";
-import { aHarvestPosition, aProductPosition, POSITION_HARVEST_ID } from "@/features/finance/test/employee-payments";
 import {
   BUYER_ID,
   HARVEST_ID,
@@ -212,43 +211,3 @@ test.describe("QA ADR 0019 S2: new form", () => {
   });
 });
 
-test.describe("QA ADR 0019 S2: harvest position section (AC-26..AC-28)", () => {
-  const position = (withSection: boolean) =>
-    ({
-      ...aHarvestPosition({ products: [aProductPosition()] }),
-      ...(withSection
-        ? {
-            partner_contracts: [
-              {
-                product_id: PRODUCT_ID,
-                product_name: "Soja",
-                contracts: [{ id: PARTNER_CONTRACT_ID, number: "004/2026", label: "Contrato de sócio", status: "open", seller_id: SELLER_ID, seller_name: "Marco", buyer_id: BUYER_ID, buyer_name: "Trading Y", quantity: 5000 * SACK, delivered: 1200 * SACK, to_deliver: 3800 * SACK, price_per_sack: 12_100 }],
-                totals: { quantity: 5000 * SACK, delivered: 1200 * SACK, to_deliver: 3800 * SACK },
-              },
-            ],
-          }
-        : {}),
-    });
-  const handlers = (withSection: boolean): Handlers =>
-    api({
-      "GET /harvests": () => ({ status: 200, body: pageOf([aHarvest({ id: POSITION_HARVEST_ID, name: "Soja 2025/26" })], 100) }),
-      "GET /finance/reports/harvest-position": () => ({ status: 200, body: { data: position(withSection) } }),
-      "GET /finance/reports/receiving-capacity": () => ({ status: 200, body: { data: null } }),
-    });
-
-  test("shows the separate section with the sentence, and passes axe", { tag: "@visual" }, async ({ page }) => {
-    await open(page, `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`, handlers(true));
-    await expect(page.getByRole("heading", { level: 2, name: "Contratos de sócios" })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Estes contratos são dos sócios e não entram nas vendas nem no resultado da empresa.")).toBeVisible();
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    expect(await wcagViolations(page)).toEqual([]);
-  });
-
-  test("is absent, with no title or count, when the API omits it (AC-27)", async ({ page }) => {
-    await open(page, `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`, handlers(false));
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-    await expect(page.getByText("Contratos de sócios")).toHaveCount(0);
-    // control: overflow of the page WITHOUT the new section (attributes any overflow to S2 or to the existing page)
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-  });
-});

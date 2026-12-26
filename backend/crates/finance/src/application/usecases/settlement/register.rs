@@ -1,15 +1,19 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, settlement_json};
+use super::{card_race, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
+};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -19,15 +23,37 @@ pub struct RegisterSettlementRequest {
     pub version: Option<i64>,
     pub installment_number: i16,
     pub account_id: Uuid,
+    pub card_id: Option<Uuid>,
+    /// On a credit card only: how many bills a payment falls in, one when absent. A receipt enters
+    /// one bill whole.
+    pub installments: Option<i16>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
     pub settled_on: NaiveDate,
+    pub retry: Option<RequestKey>,
+}
+
+impl RegisterSettlementRequest {
+    fn draft(&self, company_id: Uuid) -> SettlementDraft {
+        SettlementDraft {
+            company_id,
+            title_id: self.title_id,
+            installment_number: self.installment_number,
+            account_id: self.account_id,
+            amount: self.amount,
+            interest: self.interest,
+            discount: self.discount,
+            settled_on: self.settled_on,
+        }
+    }
 }
 
 pub struct RegisterSettlementResponse {
     pub data: Settlement,
     pub labels: Labels,
+    /// The settlement an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterSettlementUseCase {
@@ -49,6 +75,49 @@ impl RegisterSettlementUseCase {
         request: RegisterSettlementRequest,
     ) -> Result<RegisterSettlementResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let saved = self
+                    .repositories
+                    .settlements
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if actor.has("settlement:read") {
+                    return self.respond(actor, saved, true).await;
+                }
+                let registered = saved.as_registered(request.draft(actor.company_id()))?;
+                let mut response = self.respond(actor, registered, true).await?;
+                let card = match request.card_id {
+                    Some(card_id) => {
+                        self.repositories
+                            .cards
+                            .label(actor.company_id(), card_id)
+                            .await?
+                    }
+                    None => None,
+                };
+                response.labels.set_settlement_card(id, card);
+                Ok(response)
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterSettlementRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterSettlementResponse, UseCaseError> {
         capped_money("amount", request.amount)?;
         capped_money("interest", request.interest)?;
         capped_money("discount", request.discount)?;
@@ -66,16 +135,19 @@ impl RegisterSettlementUseCase {
             .find(actor.company_id(), request.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
-        let settlement = Settlement::new(SettlementDraft {
-            company_id: actor.company_id(),
-            title_id: title.id(),
-            installment_number: request.installment_number,
-            account_id: account.id(),
-            amount: request.amount,
-            interest: request.interest,
-            discount: request.discount,
-            settled_on: request.settled_on,
-        })?;
+        let card = UsedCard::find(
+            &self.repositories,
+            actor.company_id(),
+            CardUse {
+                card_id: request.card_id,
+                installments: request.installments,
+                account_id: account.id(),
+                direction: title.kind().direction(),
+                on: request.settled_on,
+            },
+        )
+        .await?;
+        let settlement = Settlement::new(request.draft(actor.company_id()))?;
         account.check_date(request.settled_on, "settled_on")?;
         title.settle(request.installment_number, request.amount)?;
         let transaction = Transaction::new(TransactionDraft {
@@ -88,23 +160,40 @@ impl RegisterSettlementUseCase {
             origin: TransactionOrigin::Settlement(settlement.id()),
         })?;
 
+        let mut after = json!({
+            "settlement": settlement_json(&settlement),
+            "transaction_id": transaction.id(),
+        });
+        let mut changes = Changes::default();
+        if let Some(card) = card {
+            with_card(&mut after, card.enter(&transaction, &mut changes)?);
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.settlement.register",
             "settlement",
             settlement.id(),
         )
-        .after(json!({
-            "settlement": settlement_json(&settlement),
-            "transaction_id": transaction.id(),
-        }))
+        .after(after)
         .subject_ids(title.partner_id());
-        let mut changes = Changes::audited(action);
+        changes.actions.push(action);
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(card_race)?;
 
+        self.respond(actor, settlement, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        settlement: Settlement,
+        replayed: bool,
+    ) -> Result<RegisterSettlementResponse, UseCaseError> {
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -115,6 +204,7 @@ impl RegisterSettlementUseCase {
         Ok(RegisterSettlementResponse {
             data: settlement,
             labels,
+            replayed,
         })
     }
 }
@@ -131,6 +221,9 @@ mod tests {
 
     fn request(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
         RegisterSettlementRequest {
+            card_id: None,
+            installments: None,
+            retry: None,
             title_id,
             version: None,
             installment_number: 1,
@@ -222,7 +315,7 @@ mod tests {
             assert!(state.actions[0].subject_ids.is_empty());
         }
 
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {

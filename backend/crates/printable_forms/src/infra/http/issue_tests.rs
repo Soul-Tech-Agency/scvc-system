@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use shared_kernel::events::{CompanyPurged, EventEnvelope};
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
-use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, UseCaseError};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -272,6 +272,7 @@ impl World {
                         c0,
                         true,
                         granted(&[ISSUE, READ, CONTRACT_READ, PARTNER_READ]),
+                        AssistantReach::Member,
                         connection,
                     ),
                 )
@@ -637,8 +638,8 @@ async fn a_repeated_request_id_answers_the_first_document_and_takes_no_number(po
     let different = world
         .issue_with(As::IssuerAll, request, template, Some(uuid(5)), json!({}))
         .await;
-    assert_eq!(different.status, StatusCode::OK);
-    assert_eq!(different.data()["id"], first.data()["id"]);
+    assert_eq!(different.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(different.code(), "idempotency_key_reused");
     assert_eq!(world.rows().await, 1);
     assert_eq!(world.counter(template).await, Some(1));
     assert_eq!(world.pdfs.inner.keys().len(), 1);
@@ -1552,8 +1553,11 @@ async fn the_purge_deletes_the_pdfs_then_the_rows_once_and_only_of_that_company(
 async fn the_issue_audit_carries_the_printed_partner_and_never_the_values(pool: PgPool) {
     let world = world(pool).await;
     let ficha = world.template("Ficha", ficha_definition()).await;
+    let mut values = ficha_values();
+    values["f_qtdsacas"] = json!("7351926.5");
+    values["f_precosca"] = json!(739_158_264);
     let issued = world
-        .issue(As::IssuerPartner, ficha, Some(uuid(1)), ficha_values())
+        .issue(As::IssuerPartner, ficha, Some(uuid(1)), values)
         .await;
     assert_eq!(issued.status, StatusCode::CREATED);
     let payloads: Vec<Value> =
@@ -1571,7 +1575,15 @@ async fn the_issue_audit_carries_the_printed_partner_and_never_the_values(pool: 
     assert_eq!(body["after"]["data_source"], "partner");
     assert_eq!(body["personal_fields"], json!(["/template_name"]));
     let text = event.to_string();
-    for secret in ["Soja", "350", "118", "529.982", "987654321"] {
+    for secret in [
+        "Soja",
+        "7351926",
+        "7.351.926",
+        "7391582",
+        "7.391.582",
+        "529.982",
+        "987654321",
+    ] {
         assert!(!text.contains(secret), "{secret} in the audit");
     }
     let _ = agro_boa_safra;

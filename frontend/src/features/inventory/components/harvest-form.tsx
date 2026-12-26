@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -39,6 +40,7 @@ import { CROPS, cropLabel } from "@/lib/product-categories";
 import { harvestQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
+import { useHarvestClosingEntry } from "../api/harvest-closings";
 import { useHarvest, useRegisterHarvest, useUpdateHarvest } from "../api/harvests";
 import { HARVEST_SEASON_TEXTS, harvestSeasonText, optionCountText } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
@@ -55,6 +57,7 @@ import {
   type HarvestUpdateValues,
 } from "../schemas/harvest-schema";
 import { BlocksSkeleton, ConflictAlert, ReadOnlyNotice, TitleSkeleton } from "./detail-parts";
+import { HARVEST_CLOSING_ENTRY_TEXTS, HarvestClosingNotice } from "./harvest-closing-notice";
 import { RadioField } from "@/components/shared/radio-field";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 
@@ -403,7 +406,7 @@ function HarvestReadOnly({ harvest }: { harvest: Harvest }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(LIST_PATH)}
         >
           Voltar
@@ -416,6 +419,7 @@ function HarvestReadOnly({ harvest }: { harvest: Harvest }) {
 function HarvestEdit({ id }: { id: string }) {
   const router = useRouter();
   const harvest = useHarvest(id);
+  const { closing, reopened, closeHref } = useHarvestClosingEntry(id);
   const canUpdate = useCan("harvest:update");
   const canDelete = useCan("harvest:delete");
   const [confirming, setConfirming] = useState(false);
@@ -455,14 +459,22 @@ function HarvestEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               Remover safra
             </Button>
           ) : null
         }
+        primaryAction={
+          closeHref ? (
+            <Button asChild variant="outline" className="max-sm:w-full">
+              <Link href={closeHref}>{HARVEST_CLOSING_ENTRY_TEXTS.close}</Link>
+            </Button>
+          ) : undefined
+        }
       />
+      <HarvestClosingNotice closing={closing} reopened={reopened} />
       {canUpdate ? <HarvestUpdateForm harvest={data} /> : <HarvestReadOnly harvest={data} />}
       <RemoveHarvestDialog
         target={data}

@@ -262,7 +262,7 @@ All in one table so they can be approved at once. The ones marked **API** come f
 | T44 | button of a failed or refused row | Remover da lista |
 | T45 | name of the row's cancel button | Cancelar envio de {arquivo} |
 | T46 | name of the row's continue button | Tentar de novo o envio de {arquivo} |
-| T47 | name of the row's from-zero button | Enviar de novo o envio de {arquivo} |
+| T47 | name of the row's from-zero button | Enviar {arquivo} de novo |
 
 T42 changes ADR 0029 D8's proposed wording ("…selecione o arquivo de novo para continuar de onde parou"): a single request cannot continue where it stopped, so promising it would be false. It is a failed-upload message in the voice of the others, shown at the place each of those screens already shows its network error; those screens' own specs are not edited here (request to `frontend-dev`: one shared string).
 

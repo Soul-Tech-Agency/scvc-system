@@ -9,14 +9,16 @@ use axum::response::{IntoResponse, Response};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiPath, ErrorBody};
+use shared_kernel::storage::OriginalName;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::PayrollState;
-use super::common::read_form;
+use super::common::{bad_request, read_parts};
 use super::run::RunDocumentData;
 use crate::application::usecases::document::attach::AttachRunDocumentRequest;
+use crate::application::usecases::document::attach_staged::AttachStagedRunDocumentRequest;
 use crate::application::usecases::document::detach::DetachRunDocumentRequest;
 use crate::application::usecases::document::get_file::GetDocumentFileRequest;
 use crate::application::usecases::{PAYROLL_CREATE, require_write};
@@ -24,8 +26,12 @@ use crate::application::usecases::{PAYROLL_CREATE, require_write};
 #[derive(ToSchema)]
 #[allow(dead_code)]
 pub struct AttachDocumentForm {
-    #[schema(value_type = String, format = Binary)]
-    file: Vec<u8>,
+    #[schema(value_type = Option<String>, format = Binary)]
+    file: Option<Vec<u8>>,
+    #[schema(value_type = Option<String>, format = Uuid)]
+    upload_id: Option<String>,
+    #[schema(max_length = 255, example = "relatorio.pdf")]
+    file_name: Option<String>,
     #[schema(value_type = Option<String>, format = Date, example = "2026-10-31")]
     document_date: Option<String>,
 }
@@ -48,6 +54,22 @@ pub struct DocumentPath {
     document_id: Uuid,
 }
 
+fn invalid(field: &'static str, message: &str) -> Response {
+    UseCaseError::from(DomainError::Invalid {
+        field,
+        message: message.to_string(),
+    })
+    .into_response()
+}
+
+fn attach_status(already_attached: bool) -> StatusCode {
+    if already_attached {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/payroll/runs/{id}/documents",
@@ -57,12 +79,15 @@ pub struct DocumentPath {
     params(IdPath),
     request_body(content = AttachDocumentForm, content_type = "multipart/form-data"),
     responses(
+        (status = 200, description = "The run already has the same bytes, sent as `file` or in parts: the document already attached, nothing stored again", body = RunDocumentBody),
         (status = 201, description = "The accountant's PDF, stored and attached to the run (kept 5 years)", body = RunDocumentBody),
         (status = 400, description = "Malformed form (`bad_request`)", body = ErrorBody),
-        (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such run in the company (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:create` or `payroll:read`, or `upload_id` outside a user session (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such run in the company, or no such upload of the caller (`not_found`, field `upload_id`)", body = ErrorBody),
+        (status = 409, description = "The upload isn't finished (`upload_incomplete`) or is being attached (`upload_in_use`)", body = ErrorBody),
+        (status = 410, description = "The upload ended (`upload_expired`)", body = ErrorBody),
         (status = 413, description = "Over the upload limit (`payload_too_large`)", body = ErrorBody),
-        (status = 422, description = "Not a PDF, empty or over 20 MB (`invalid`, field `file`)", body = ErrorBody),
+        (status = 422, description = "Not a PDF, empty, over 20 MB, or not exactly one of `file` and `upload_id` (`invalid`, field `file`); an upload of another record (`invalid`, field `upload_id`); a `file_name` with nothing left of it (`invalid`, field `file_name`); staged bytes that don't match (`upload_corrupt`)", body = ErrorBody),
     )
 )]
 pub async fn attach(
@@ -74,37 +99,70 @@ pub async fn attach(
     // Checked before the body is read, so no PDF is buffered for a caller who gets 403
     // (QA Security PA-1, L-2); the use case checks again.
     require_write(&actor, PAYROLL_CREATE).map_err(IntoResponse::into_response)?;
-    let form = read_form(multipart, &["document_date"]).await?;
+    let form = read_parts(multipart, &["document_date", "upload_id", "file_name"]).await?;
     let document_date = form
         .fields
         .get("document_date")
         .map(|value| {
-            value.trim().parse::<NaiveDate>().map_err(|_| {
-                UseCaseError::from(DomainError::Invalid {
-                    field: "document_date",
-                    message: "Data do documento inválida.".to_string(),
-                })
-                .into_response()
-            })
+            value
+                .trim()
+                .parse::<NaiveDate>()
+                .map_err(|_| invalid("document_date", "Data do documento inválida."))
         })
         .transpose()?;
-    let response = usecases
-        .attach_document
-        .handle(
-            &actor,
-            AttachRunDocumentRequest {
-                run_id: path.id,
-                document_date,
-                bytes: form.file,
-            },
-        )
-        .await
-        .map_err(IntoResponse::into_response)?;
-    let (link, document) = &response.data;
+    let (status, (link, document)) = match (form.file, form.fields.get("upload_id")) {
+        (Some(bytes), None) => {
+            if form.fields.contains_key("file_name") {
+                return Err(bad_request());
+            }
+            let response = usecases
+                .attach_document
+                .handle(
+                    &actor,
+                    AttachRunDocumentRequest {
+                        run_id: path.id,
+                        document_date,
+                        bytes,
+                    },
+                )
+                .await
+                .map_err(IntoResponse::into_response)?;
+            (attach_status(response.already_attached), response.data)
+        }
+        (None, Some(upload_id)) => {
+            if form
+                .fields
+                .get("file_name")
+                .is_some_and(|name| OriginalName::new(name).is_none())
+            {
+                return Err(invalid(
+                    "file_name",
+                    "Não foi possível enviar o arquivo. Selecione o arquivo de novo.",
+                ));
+            }
+            let upload_id = upload_id.trim().parse::<Uuid>().map_err(|_| {
+                invalid("upload_id", "Envio inválido. Selecione o arquivo de novo.")
+            })?;
+            let response = usecases
+                .attach_staged_document
+                .handle(
+                    &actor,
+                    AttachStagedRunDocumentRequest {
+                        run_id: path.id,
+                        document_date,
+                        upload_id,
+                    },
+                )
+                .await
+                .map_err(IntoResponse::into_response)?;
+            (attach_status(response.already_attached), response.data)
+        }
+        _ => return Err(invalid("file", "Envie um arquivo.")),
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(RunDocumentBody {
-            data: RunDocumentData::new(link, document),
+            data: RunDocumentData::new(&link, &document),
         }),
     )
         .into_response())

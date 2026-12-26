@@ -232,7 +232,6 @@ export function SignedCopiesSection({
       variant="outline"
       disabled={full}
       onClick={() => setAdding(true)}
-      className="max-md:h-11"
     >
       <Plus aria-hidden="true" />
       {SIGNED_COPIES_TEXTS.add}
@@ -275,7 +274,7 @@ export function SignedCopiesSection({
           headingLevel={3}
         />
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y surface">
           {attachments.map((attachment) =>
             attachment.removed_at !== null ? (
               <RemovedLine key={attachment.id} attachment={attachment} />
@@ -331,7 +330,7 @@ export function SignedCopiesSection({
         onClose={() => setViewing(null)}
         onCloseAutoFocus={(event) => {
           const target = opener.current;
-          if (!target) return;
+          if (!target?.isConnected) return;
           event.preventDefault();
           target.focus();
         }}

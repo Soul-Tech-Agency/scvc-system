@@ -241,7 +241,7 @@ export function RunEmployeesTab({
       </ScrollTable>
       <ul aria-label={RUN_EMPLOYEES_TEXTS.caption(month)} className="flex flex-col gap-3 md:hidden">
         {sorted.map((employee) => (
-          <li key={employee.id} className="flex flex-col gap-1 rounded-lg border p-3">
+          <li key={employee.id} className="flex flex-col gap-1 surface p-3">
             <Button
               type="button"
               variant="link"

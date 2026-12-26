@@ -216,7 +216,7 @@ function FlagList({ flags }: { flags: readonly StatementFlag[] }) {
         {`${STATEMENT_FORM_TEXTS.outTitle} (${flags.length})`}
       </h3>
       <p className="text-sm text-muted-foreground">{STATEMENT_FORM_TEXTS.outLine}</p>
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col divide-y surface">
         {flags.map((flag) => {
           const text = FLAG_TEXTS[flag.code] ?? { badge: flag.code, text: "", variant: "outline" as const, icon: CircleAlert };
           const code = flag.scale_code;
@@ -314,7 +314,7 @@ function TicketPicker({
       ) : links.error ? (
         <ErrorAlert message={errorMessage(links.error)} onRetry={() => void links.refetch()} />
       ) : (
-        <ul className="divide-y rounded-lg border" aria-busy={links.isFetching}>
+        <ul className="divide-y surface" aria-busy={links.isFetching}>
           <li className="flex items-center gap-3 p-3">
             <Checkbox
               aria-label={STATEMENT_FORM_TEXTS.selectPage}
@@ -565,7 +565,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
     else if (confirmError.kind === "ticket") {
       body = (
         <>
-          <p>{`Nada foi cobrado. ${confirmError.code ? `O ticket ${confirmError.code}` : "Um ticket da prévia"}: ${confirmError.message}`}</p>
+          <p>{`${confirmError.code ? `O ticket ${confirmError.code}` : "Um ticket da prévia"}: ${confirmError.message} Confira as medições do contrato e refaça a prévia.`}</p>
           {redoButton}
         </>
       );
@@ -663,7 +663,7 @@ function StatementForm({ contract }: { contract: ServiceContract }) {
           pending={previewMutation.isPending}
           pendingLabel={takenOut.size > 0 && preview ? STATEMENT_FORM_TEXTS.recalculating : STATEMENT_FORM_TEXTS.calculating}
           onClick={() => void calculate(validateChoice(), { recalculation: preview !== null })}
-          className="self-start max-md:h-11 max-md:w-full"
+          className="self-start max-md:w-full"
         >
           {STATEMENT_FORM_TEXTS.calculate}
         </PendingButton>

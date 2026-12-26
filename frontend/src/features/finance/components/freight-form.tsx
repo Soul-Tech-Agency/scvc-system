@@ -6,12 +6,13 @@ import { CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
@@ -20,6 +21,7 @@ import { DateTime, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { OperationInvoices } from "@/components/shared/operation-invoices";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -29,19 +31,24 @@ import { Button } from "@/components/ui/button";
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useInitialFocus } from "@/lib/use-initial-focus";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import {
+  REGISTER_FREIGHT_PATH,
   freightQueryOptions,
   useFreight,
   useRegisterFreight,
@@ -131,6 +138,7 @@ const API_ERRORS: ApiErrorOptions<FreightFormInput> = {
     conflict: "none",
     title_has_settlements: "none",
     freight_payer_fixed: "none",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     carrier_id: "carrier",
@@ -260,14 +268,14 @@ function MeasureInput({
 }) {
   return (
     <InputGroup className="md:max-w-60">
-      <InputGroupInput
+      <NumberTextInput
         {...props}
-        type="text"
         inputMode="decimal"
-        autoComplete="off"
         value={value}
-        onChange={(event) => onChange(sanitizeMeasure(event.target.value))}
+        sanitize={sanitizeMeasure}
+        onChange={onChange}
         className="text-right tabular-nums max-md:h-11"
+        grouped
       />
       <InputGroupAddon align="inline-end">
         <InputGroupText>{unit}</InputGroupText>
@@ -300,7 +308,7 @@ function useTicketAccess() {
 }
 
 function FreightFormBody({ mode }: { mode: Mode }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const valueId = useId();
   const editing = mode.kind === "edit";
@@ -315,9 +323,14 @@ function FreightFormBody({ mode }: { mode: Mode }) {
     defaultValues: defaultsOf(mode),
   });
   const register = useRegisterFreight();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_FREIGHT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const update = useUpdateFreight(current?.id ?? "");
   const access = useTicketAccess();
   const canReadPartners = useCan("partner:read");
+  const canReadFreights = useCan("freight:read");
+  const leavePath = canReadFreights ? OPERATION_PATHS.freights : "/";
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
     ...ticketQueryOptions(current?.ticket_id ?? ""),
@@ -352,14 +365,10 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const shownPayment = useRef(companyPays === true);
   const blockers = canReadPartners || paymentLocked ? [] : [PARTNERS_NO_PERMISSION];
 
-  useEffect(() => {
-    if (editing) return;
-    if (mode.kind === "create" && !mode.ticket && access.merchant && access.canRead) {
-      codeInput.current?.focus();
-      return;
-    }
-    form.setFocus("carrier");
-  }, [editing, mode, access.merchant, access.canRead, form]);
+  useInitialFocus(!editing, () => {
+    if (mode.kind === "create" && !mode.ticket && access.merchant && access.canRead) codeInput.current?.focus();
+    else form.setFocus("carrier");
+  });
 
   const announcePayment = (next: boolean | null) => {
     if (next === true && !shownPayment.current) setAnnouncement(FREIGHT_FORM_TEXTS.paymentShown);
@@ -423,15 +432,24 @@ function FreightFormBody({ mode }: { mode: Mode }) {
       router.push(OPERATION_PATHS.freights);
       return;
     }
+    let alreadySaved: boolean;
     try {
-      await register.mutateAsync(registerBody(valid));
+      ({ alreadySaved } = await register.mutateAsync({ ...registerBody(valid), answerLost: answerLost.current }));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       handleError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
-    notify.success(FREIGHT_FORM_TEXTS.done);
+    outcome.saved(alreadySaved, FREIGHT_FORM_TEXTS.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(leavePath);
+      return;
+    }
     const back = mode.kind === "create" && mode.fromTicket && valid.ticket ? ticketPath(valid.ticket) : null;
-    router.push(back ?? OPERATION_PATHS.freights);
+    router.push(back ?? leavePath);
   };
 
   const paymentBlock = companyPays ? (
@@ -606,6 +624,14 @@ function FreightFormBody({ mode }: { mode: Mode }) {
           </Alert>
         )
       ) : null}
+      <EarlierRecordActions
+        href={canReadFreights ? OPERATION_PATHS.freights : undefined}
+        label="Ver fretes"
+        onRegisterAsNew={() => {
+          renewKey();
+          answerLost.current = false;
+        }}
+      />
       <InfoNotice messages={blockers} />
       {paymentLocked && current ? (
         <Alert variant="info" role="status">
@@ -730,7 +756,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
         <FormActions
           submitLabel={editing ? "Salvar" : FREIGHT_FORM_TEXTS.submit}
           pendingLabel={editing ? "Salvando…" : "Registrando…"}
-          onCancel={() => router.push(OPERATION_PATHS.freights)}
+          onCancel={() => router.push(leavePath)}
           submitDisabled={blockers.length > 0}
         />
         {editing && current?.company_pays && !paymentLocked ? (
@@ -780,7 +806,7 @@ function FreightReadOnly({ freight }: { freight: Freight }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(OPERATION_PATHS.freights)}
         >
           Voltar
@@ -837,7 +863,7 @@ function FreightEdit({ id }: { id: string }) {
               <Button
                 type="button"
                 variant="outline"
-                className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+                className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
                 onClick={() => setConfirming(true)}
               >
                 {FREIGHT_FORM_TEXTS.remove}
@@ -860,6 +886,7 @@ function FreightEdit({ id }: { id: string }) {
 }
 
 function FreightCreate() {
+  const canReadFreights = useCan("freight:read");
   const [url] = useQueryStates({ ticket: parseAsString });
   const access = useTicketAccess();
   const prefill = useQuery({
@@ -872,7 +899,12 @@ function FreightCreate() {
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={FREIGHT_FORM_TEXTS.newTitle}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={FREIGHT_FORM_TEXTS.newTitle} />}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={canReadFreights ? TRAIL : [{ label: FREIGHT_FORM_TEXTS.list }]}
+            current={FREIGHT_FORM_TEXTS.newTitle}
+          />
+        }
       />
       {loading ? (
         <div className="flex flex-col gap-4">
@@ -890,7 +922,8 @@ function FreightCreate() {
 
 export function FreightCreatePage() {
   const canCreate = useCan("freight:create");
-  return canCreate ? <FreightCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <FreightCreate key={companyId} /> : <ForbiddenState />;
 }
 
 export function FreightEditPage({ id }: { id: string }) {

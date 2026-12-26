@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
 
@@ -20,6 +20,21 @@ function matches(pattern: string, path: string): string[] | null {
   return params;
 }
 
+function payablesFrom(titles: Handler | undefined): Handlers {
+  if (!titles) return {};
+  return {
+    "GET /payables": async (request, params) => {
+      const url = new URL(request.url());
+      url.searchParams.set("kind", "payable");
+      const asked: Request = Object.create(request, { url: { value: () => url.toString() } });
+      const reply = await titles(asked, params);
+      const body = reply.body as { data?: unknown } | undefined;
+      if (!Array.isArray(body?.data)) return reply;
+      return { ...reply, body: { ...body, data: body.data.map((title) => ({ type: "title", title, bill: null })) } };
+    },
+  };
+}
+
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
   const calls: string[] = [];
   await page.route(`${API_URL}/**`, async (route) => {
@@ -28,8 +43,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const cors = {
       "access-control-allow-origin": origin,
       "access-control-allow-credentials": "true",
-      "access-control-allow-headers": "content-type, x-company-id",
-      "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+      "access-control-allow-headers": "content-type, x-company-id, idempotency-key, part-sha256",
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: cors });
@@ -38,7 +53,7 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
     let reply: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
-    for (const [key, handler] of Object.entries(handlers)) {
+    for (const [key, handler] of Object.entries({ ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {
@@ -77,6 +92,7 @@ export function signedIn({
       ended
         ? { status: 401, body: errorBody("unauthenticated", "Sua sessão terminou. Entre de novo para continuar.") }
         : { status: 200, body: { data: user } },
+    "GET /cards": () => ({ status: 200, body: pageOf([]) }),
     "GET /companies": (request) =>
       new URL(request.url()).searchParams.get("removed") === "true"
         ? { status: 200, body: pageOf([]) }
@@ -86,6 +102,10 @@ export function signedIn({
     "GET /dashboard/catalog": () => ({
       status: 200,
       body: { data: { metrics: [], accounts: [], products: [], harvests: [] } },
+    }),
+    "POST /dashboard/suggestions": () => ({
+      status: 200,
+      body: { data: { version: 0, cards: [] }, meta: { truncated: false } },
     }),
     "GET /company": (request) => {
       const company = companies.find((item) => item.id === request.headers()["x-company-id"]);
@@ -113,6 +133,16 @@ export const signedOut: Handlers = {
 
 export async function storeActiveCompany(page: Page, companyId: string): Promise<void> {
   await page.addInitScript((id) => window.localStorage.setItem("active_company_id", id), companyId);
+  if (page.url() !== "about:blank") {
+    await page.evaluate((id) => window.sessionStorage.setItem("active_company_id", id), companyId);
+  }
+}
+
+export async function dialogOverflow(dialog: Locator): Promise<number> {
+  return dialog.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return Math.max(element.scrollWidth - element.clientWidth, -left, right - document.documentElement.clientWidth);
+  });
 }
 
 export async function horizontalOverflow(page: Page): Promise<number> {

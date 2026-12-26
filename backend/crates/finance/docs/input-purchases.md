@@ -40,9 +40,13 @@ A purchase of supplies (see Input purchases).
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `input_purchase:create` | see InputPurchase and Input purchases; the request has either the payable's installments, whose total must equal the items' total (`DomainError::Rule` with code `installments_total_mismatch`), or `paid_from` (`account_id` and `settled_on`) for a purchase already paid: then the payable has one installment, due and settled on that date |
+| register | owner or `input_purchase:create` | see InputPurchase and Input purchases; the request has either the payable's installments, whose total must equal the items' total (`DomainError::Rule` with code `installments_total_mismatch`), or `paid_from` (`account_id`, `settled_on`, and with a card `card_id` and `installments`, `docs/card-bills.md`) for a purchase already paid: then the payable has one installment, due and settled on that date; with an `Idempotency-Key`, the same request again answers the purchase it saved (see Retries of a register) |
 | get / list | owner or `input_purchase:read` | filters: `supplier_id`, `product_id`, status, a period by `purchased_on` |
 | update / remove / purge | — | not exposed: a purchase typed wrong is reversed in `inventory` (see Input purchases); its payable's installments and category change through title `update` |
+
+## Retries of a register
+
+`POST /input-purchases` takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again, with no other payable, settlement or `InputPurchaseRegistered`, so the stock enters once. The answer has `barter_contract_id` always `null`; a caller with `input_purchase:read` gets the payable's fields as they are now, and one without it gets them `null`. A purchase canceled or reversed since answers `idempotency_record_removed`.
 
 ## Errors
 

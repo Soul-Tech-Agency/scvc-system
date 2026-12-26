@@ -2,12 +2,16 @@ use async_trait::async_trait;
 use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::CLAIMED;
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
+use crate::application::repositories::traits::paid_by_other_repository::{
+    LABEL_GONE, LABEL_NAME_KEY,
+};
 use crate::application::repositories::traits::service_contract_repository::{
     CONTRACT_VERSION, LINKS_CHANGED, NUMBER_KEY, NUMBER_SEQUENCE, ServiceChanges,
     WAIVER_LEVELING_CHANGED,
@@ -17,7 +21,9 @@ use crate::application::repositories::traits::shareholder_repository::{
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
+    PURCHASE_REQUEST_HAS_EXPENSE, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored,
+    TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -27,6 +33,7 @@ use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -686,7 +693,7 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
     }
     touches.sort_by_key(|touch| (touch.month, touch.account_id));
     for touch in &touches {
-        if let Some(account_id) = touch.account_id
+        if let Some(account_id) = touch.closable_account()
             && state.period_closes.iter().any(|close| {
                 close.company_id == touch.company_id
                     && close.account_id == account_id
@@ -701,7 +708,16 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
     }
     if let Some(month) = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| touch.is_month_key())
+        .filter(|touch| {
+            touch.account_id.is_none_or(|account_id| {
+                state.accounts.iter().any(|account| {
+                    account.id() == account_id
+                        && account.company_id() == touch.company_id
+                        && (account.is_removed() || account.restored_at().is_some())
+                })
+            })
+        })
         .filter(|touch| {
             state
                 .month_closes
@@ -728,6 +744,70 @@ fn closed_period(state: &State, changes: &Changes) -> Option<ClosedPeriod> {
         .map(|month| ClosedPeriod::Month { month })
 }
 
+fn check_cards(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    let refused = |code: &str| Err(RepositoryError::Conflict(code.to_string()));
+    for card in changes.cards.iter().map(Stored::entity) {
+        if card.is_removed() {
+            continue;
+        }
+        if !state.accounts.iter().any(|account| {
+            account.id() == card.bank_account_id()
+                && account.company_id() == card.company_id()
+                && account.kind() == AccountKind::Bank
+                && !account.is_removed()
+        }) {
+            return refused(CARD_ACCOUNT_GONE);
+        }
+        if state.accounts.iter().any(|account| {
+            account.company_id() == card.company_id()
+                && account.name() == card.name()
+                && !account.is_removed()
+        }) {
+            return refused(ACCOUNT_NAME_IN_USE);
+        }
+    }
+    for mark in &changes.card_marks {
+        let Some(card_id) = mark.card_id else {
+            continue;
+        };
+        match state.cards.iter().find(|card| {
+            card.id() == card_id && card.company_id() == mark.company_id && !card.is_removed()
+        }) {
+            None => return refused(CARD_GONE),
+            Some(card) if card.bank_account_id() != mark.account_id => {
+                return refused(CARD_ACCOUNT_CHANGED);
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_labels(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for label in changes.paid_by_other.labels.iter().map(Stored::entity) {
+        if !label.is_removed()
+            && state.person_card_labels.iter().any(|stored| {
+                stored.id() != label.id()
+                    && stored.company_id() == label.company_id()
+                    && stored.name() == label.name()
+                    && !stored.is_removed()
+            })
+        {
+            return Err(RepositoryError::Conflict(LABEL_NAME_KEY.to_string()));
+        }
+    }
+    for used in &changes.paid_by_other.used {
+        if !state.person_card_labels.iter().any(|label| {
+            label.id() == used.label_id
+                && label.company_id() == used.company_id
+                && !label.is_removed()
+        }) {
+            return Err(RepositoryError::Conflict(LABEL_GONE.to_string()));
+        }
+    }
+    Ok(())
+}
+
 fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     let Some(closed) = closed_period(state, changes) else {
         return Ok(());
@@ -742,13 +822,43 @@ fn check_periods(state: &State, changes: &Changes) -> Result<(), RepositoryError
             .map(|account| account.name().to_string()),
         ClosedPeriod::Month { .. } => None,
     };
-    Err(refusal_of(closed, name.as_deref()))
+    Err(refusal_of(closed, name.as_deref(), false))
+}
+
+fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for (company_id, request_id) in changes.named_purchase_requests() {
+        let titled = state.titles.iter().any(|title| {
+            title.company_id() == company_id
+                && title.purchase_request_id() == Some(request_id)
+                && !title.is_removed()
+        });
+        if titled
+            || state
+                .input_purchases
+                .iter()
+                .any(|purchase| purchase.is_live_expense_of(company_id, request_id))
+        {
+            return Err(RepositoryError::Conflict(
+                PURCHASE_REQUEST_HAS_EXPENSE.to_string(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    check_purchase_requests(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
+    check_cards(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
+    check_versions!(state.cards, &changes.cards, "cards");
+    check_versions!(
+        state.person_card_labels,
+        &changes.paid_by_other.labels,
+        "card_labels"
+    );
+    check_labels(state, changes)?;
     check_versions!(state.titles, &changes.titles, "titles");
     check_versions!(state.transactions, &changes.transactions, "transactions");
     for change in &changes.transactions {
@@ -1075,6 +1185,12 @@ fn settled_salary_events(
 impl UnitOfWork for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
         let mut state = self.state();
+        if let Some((attempt, _)) = &changes.idempotency
+            && super::write_idempotency_repository::stored(&state.write_idempotency, attempt)
+                .is_some()
+        {
+            return Err(RepositoryError::Conflict(CLAIMED.to_string()));
+        }
         if let Some(inbox) = &changes.inbox
             && state
                 .inbox
@@ -1112,6 +1228,9 @@ impl UnitOfWork for FakeFinance {
             || !changes.contract_qualities.is_empty()
             || !changes.accounts.is_empty()
             || !changes.purged_accounts.is_empty()
+            || !changes.cards.is_empty()
+            || !changes.card_marks.is_empty()
+            || !changes.paid_by_other.labels.is_empty()
             || !changes.transactions.is_empty()
             || !changes.categories.is_empty()
             || !changes.titles.is_empty()
@@ -1153,6 +1272,7 @@ impl UnitOfWork for FakeFinance {
         let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
+            idempotency,
             periods: _,
             sharing_links,
             account_offers,
@@ -1160,6 +1280,10 @@ impl UnitOfWork for FakeFinance {
             intercompany_payments,
             accounts,
             purged_accounts,
+            cards,
+            card_marks,
+            credit: _,
+            paid_by_other,
             transactions,
             categories,
             titles,
@@ -1209,6 +1333,7 @@ impl UnitOfWork for FakeFinance {
             inbox,
             salary_month: _,
         } = changes;
+        state.write_idempotency.extend(idempotency);
 
         state
             .shareholder_prices
@@ -1302,6 +1427,17 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        apply_versioned!(state.cards, cards);
+        for mark in card_marks {
+            state
+                .card_marks
+                .retain(|stored| stored.transaction_id != mark.transaction_id);
+            if mark.card_id.is_some() {
+                state.card_marks.push(mark);
+            }
+        }
+        apply_versioned!(state.person_card_labels, paid_by_other.labels);
+        state.label_uses.extend(paid_by_other.used);
         apply_versioned!(state.transactions, transactions);
         apply_plain!(state.categories, categories);
         apply_versioned!(state.titles, titles);

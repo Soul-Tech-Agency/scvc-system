@@ -10,8 +10,8 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { Title } from "../api/titles";
-import { aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts } from "../test/helpers";
+import { aDebitCard, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { renderPage, serveAccounts, serveCards } from "../test/helpers";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -20,6 +20,8 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 
 function Opener({ title, onSettled }: { title: Title; onSettled?: () => void }) {
@@ -39,7 +41,7 @@ async function open(title: Title = aTitle(), onSettled?: () => void) {
   await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
   const dialog = await screen.findByRole("dialog", { name: `Dar baixa em ${title.description}` });
   await waitFor(() =>
-    expect(within(dialog).getByRole("combobox", { name: /Pagar com a conta|Receber na conta/ })).toHaveTextContent(
+    expect(within(dialog).getByRole("combobox", { name: /Pagar com|Receber na conta/ })).toHaveTextContent(
       "Sicredi Principal",
     ),
   );
@@ -51,7 +53,7 @@ function give(dialog: HTMLElement) {
 }
 
 describe("SettlementDialog: API failures", () => {
-  it("shows a network failure in an Alert inside the dialog and keeps the values", async () => {
+  it("shows a lost answer in an Alert inside the dialog and keeps the values", async () => {
     serveAccounts([anAccount()]);
     server.use(http.post("/settlements", () => HttpResponse.error()));
     const dialog = await open();
@@ -61,20 +63,19 @@ describe("SettlementDialog: API failures", () => {
     await give(dialog);
 
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(NETWORK);
+    expect(alert).toHaveTextContent(LOST);
     expect(value).toHaveValue("1.000,00");
     expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("shows a 500 in a toast over the open dialog", async () => {
+  it("shows a 500 as a lost answer inside the open dialog", async () => {
     serveAccounts([anAccount()]);
     server.use(http.post("/settlements", ({ response }) => response(500).json(errorBody("internal", INTERNAL))));
-    const error = vi.spyOn(notify, "error");
     const dialog = await open();
     await give(dialog);
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
   });
@@ -93,9 +94,10 @@ describe("SettlementDialog: API failures", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("closes the dialog with a toast when the conta or the account is gone", async () => {
+  it("closes the dialog with a toast when the conta is gone", async () => {
     serveAccounts([anAccount()]);
     server.use(
+      http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
       http.post("/settlements", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
     );
     const error = vi.spyOn(notify, "error");
@@ -104,6 +106,37 @@ describe("SettlementDialog: API failures", () => {
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("Registro não encontrado."));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("stays open and asks for another choice when the card chosen was removed", async () => {
+    const kept = aDebitCard({ id: "other-card", name: "Cartão do posto" });
+    serveAccounts([anAccount()]);
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(200).json({ data: aTitle() })),
+      http.post("/settlements", ({ response }) => {
+        serveCards([kept]);
+        return response(404).json(errorBody("not_found", "Registro não encontrado."));
+      }),
+    );
+    serveCards([aDebitCard(), kept]);
+    const error = vi.spyOn(notify, "error");
+    renderPage(<Opener title={aTitle()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    const dialog = await screen.findByRole("dialog");
+    const payer = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await userEvent.click(payer);
+    await userEvent.click(await screen.findByRole("option", { name: /^Cartão da oficina/ }));
+    await give(dialog);
+
+    await waitFor(() =>
+      expect(payer).toHaveAccessibleDescription(expect.stringContaining("Esta conta não está disponível para esta companhia.")),
+    );
+    await waitFor(() => expect(payer).toHaveFocus());
+    expect(payer).not.toHaveTextContent("Cartão da oficina");
+    expect(error).not.toHaveBeenCalled();
+    await userEvent.click(payer);
+    expect(await screen.findByRole("option", { name: /^Cartão do posto/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("option", { name: /^Cartão da oficina/ })).not.toBeInTheDocument());
   });
 
   it("puts the API's date refusal under the date", async () => {
@@ -132,7 +165,7 @@ describe("SettlementDialog: API failures", () => {
     await give(dialog);
 
     await waitFor(() =>
-      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveAccessibleDescription(
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveAccessibleDescription(
         "A conta foi removida.",
       ),
     );
@@ -225,7 +258,7 @@ describe("SettlementDialog: closing and the keyboard", () => {
     renderPage(<Opener title={aTitle()} />);
     await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveFocus());
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveFocus());
     await give(dialog);
 
     expect(await within(dialog).findByText("Escolha a conta.")).toBeInTheDocument();

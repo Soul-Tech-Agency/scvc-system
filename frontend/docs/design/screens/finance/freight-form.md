@@ -106,7 +106,7 @@ The freight has no detail page, so in edit mode, under the form and the buttons,
 | Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the list | `PATCH /freights/{id}` (`finance_freight_update`): any of `carrier_id`, `terms`, `company_pays`, `payment`, `informed_value`; `null` clears `payment` or `informed_value`; the ticket never changes; an unknown field is a 400 |
 | Buscar (ticket) | looks the ticket up by its code | `GET /tickets?scale_code={código}` (weighing, ticket list) |
 | Remover frete (edit) | the `simple` `ConfirmDialog` of `freights.md`; success: toast "Frete removido." and back to the list | `DELETE /freights/{id}` |
-| Cancelar | back to the list; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to the list; with unsaved changes, asks "Descartar as alterações?"; a new one without `freight:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The register body is `ticket_id`, `carrier_id` (required without a ticket; defaults to the ticket's), `terms`, `company_pays` (required without a ticket), `payment` (`method`, `rate`, `measure` as a decimal string, `due_on`) only when the company pays, and `informed_value` only when it does not; a payment when the company does not pay is a 422 `invalid`.
 
@@ -126,8 +126,18 @@ The register body is `ticket_id`, `carrier_id` (required without a ticket; defau
 | A conta with a baixa | the carrier and the payment block as `LabeledValue`s and the `Alert` above; the rest of the form works |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "os tickets"); a required one keeps the button disabled with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
-| Success | the toasts above |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver fretes", in another tab (only with `freight:read`), and the button "Registrar outro"; what was typed stays |
+| Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Success | the toasts above; a member without `freight:read` who didn't come from a ticket goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- Only for a new freight, not for an edit. The pending key is of the path `/freights`, with and without a ticket.
+- After a lost answer or an earlier record the freights and the contas a pagar are read again. The ticket, the carrier and the tons already in the form stay.
 
 ## Responsive
 
@@ -138,6 +148,7 @@ The register body is `ticket_id`, `carrier_id` (required without a ticket; defau
 - The terms and who pays are `fieldset`s with legends and real radios; the meaning of CIF and FOB is visible text, not only a tooltip. When the terms change, the sentence of who pays is `role="status"` and updates politely; when "Quem paga" decides whether the payment block shows, the change is announced ("Campos do pagamento mostrados").
 - "Valor do frete" is plain text tied to its fields by `aria-describedby`, updated at most once per second.
 - The ticket lookup reports its result politely, in a hidden `role="status"` paragraph ("Ticket 48213 encontrado.", "Nenhum ticket com este código."); a failed lookup is a toast with the API's message. The not-found text is also the field's error, tied by `aria-describedby`.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

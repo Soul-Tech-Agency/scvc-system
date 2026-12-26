@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 76] = [
+const PURGE_ORDER: [&str; 91] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -30,7 +30,10 @@ const PURGE_ORDER: [&str; 76] = [
     "SELECT id FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1
      ORDER BY id FOR UPDATE",
     "DELETE FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1",
+    // ADR 0053 D4: the company's credit cards, by id, before the first row that hangs on them.
+    "SELECT card_id FROM finance.credit_cards WHERE company_id = $1 ORDER BY card_id FOR UPDATE",
     // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
+    "DELETE FROM finance.write_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_links WHERE company_id = $1",
     "DELETE FROM finance.document_invoices WHERE company_id = $1",
@@ -48,7 +51,9 @@ const PURGE_ORDER: [&str; 76] = [
      WHERE p.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closings WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
+    "DELETE FROM finance.offset_card_labels WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
+    "DELETE FROM finance.card_labels WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
     "DELETE FROM finance.statement_auto_exclusions WHERE company_id = $1",
     "DELETE FROM finance.statement_match_transactions WHERE company_id = $1",
@@ -60,12 +65,22 @@ const PURGE_ORDER: [&str; 76] = [
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
+    "DELETE FROM finance.transaction_cards WHERE company_id = $1",
+    "DELETE FROM finance.expense_refunds WHERE company_id = $1",
+    "DELETE FROM finance.card_bill_payments WHERE company_id = $1",
+    "DELETE FROM finance.card_carries WHERE company_id = $1",
+    "DELETE FROM finance.card_installments WHERE company_id = $1",
+    "DELETE FROM finance.card_entries WHERE company_id = $1",
+    "DELETE FROM finance.card_bills WHERE company_id = $1",
+    "DELETE FROM finance.credit_card_terms WHERE company_id = $1",
+    "DELETE FROM finance.credit_cards WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
     "DELETE FROM finance.shareholder_bill_marks WHERE company_id = $1",
+    "DELETE FROM finance.title_reimbursements WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
@@ -104,6 +119,7 @@ const PURGE_ORDER: [&str; 76] = [
     "DELETE FROM finance.board_prices WHERE company_id = $1",
     "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
+    "DELETE FROM finance.cards WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
     "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
@@ -256,7 +272,38 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let cards: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.credit_cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_bills WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_entries WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_bill_payments WHERE company_id = $1),
+               (SELECT count(*) FROM finance.expense_refunds WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_labels WHERE company_id = $1),
+               (SELECT count(*) FROM finance.title_reimbursements WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let write_idempotency: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.write_idempotency WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyFinanceCounts {
+            cards: cards.0,
+            transaction_cards: cards.1,
+            credit_cards: cards.2,
+            card_bills: cards.3,
+            card_entries: cards.4,
+            card_bill_payments: cards.5,
+            expense_refunds: cards.6,
+            card_labels: cards.7,
+            title_reimbursements: cards.8,
+            write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,
             service_contracts: service.0,

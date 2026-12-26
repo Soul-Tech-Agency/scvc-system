@@ -4,9 +4,13 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
-use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
+use super::{
+    BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, check_without_card, has_card,
+    name_in_use,
+};
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::account_of_card;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, conflict};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -52,6 +56,9 @@ impl UpdateAccountUseCase {
             .view(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
+        if view.has_bills {
+            return Err(account_of_card());
+        }
         let mut account = view.account.clone();
 
         if let Some(name) = &request.name {
@@ -111,6 +118,9 @@ impl UpdateAccountUseCase {
                 .check_opening_before(&view.account, first_transaction_on)
                 .map_err(|error| UseCaseError::from(error).on_field("opening_on"))?;
         }
+        if account.kind() != view.account.kind() {
+            check_without_card(&self.repositories, actor.company_id(), account.id(), false).await?;
+        }
         if account == view.account {
             return Ok(UpdateAccountResponse {
                 data: view,
@@ -148,16 +158,25 @@ impl UpdateAccountUseCase {
                         .unwrap_or(month);
                     return Err(period_lock::opening_account_closed(account.id(), last));
                 }
-                other => other?,
+                other => other.map_err(name_in_use)?,
             };
         } else {
-            period_lock::commit(&self.repositories, changes).await?;
+            if let Err(error) = period_lock::commit(&self.repositories, changes).await {
+                return Err(has_card(
+                    &self.repositories,
+                    actor.company_id(),
+                    account.id(),
+                    name_in_use(error),
+                )
+                .await);
+            }
         }
 
         Ok(UpdateAccountResponse {
             data: AccountView {
                 balance: view.balance - view.account.opening_balance() + account.opening_balance(),
                 has_transactions: view.has_transactions,
+                has_bills: view.has_bills,
                 close: AccountCloseView {
                     statement_mode: StatementMode::of(account.kind(), view.close.setting),
                     ..view.close.clone()

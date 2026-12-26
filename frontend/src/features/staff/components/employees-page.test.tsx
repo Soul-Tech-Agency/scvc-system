@@ -1,6 +1,6 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
@@ -9,8 +9,9 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import type { Employee } from "../api/employees";
 import { anEmployee } from "../test/factories";
-import { renderPage, serveEmployees } from "../test/helpers";
+import { jsonOf, renderPage, serveEmployees } from "../test/helpers";
 import { EmployeesPage } from "./employees-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -136,5 +137,105 @@ describe("EmployeesPage", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(await screen.findByText("Nenhum funcionário cadastrado")).toBeInTheDocument();
+  });
+
+  describe("terminating from the list", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const member = { user_is_member: true, user_is_owner: false, user_member_since: "2024-03-01" };
+    const linkedJose = { ...jose, ...member };
+    const linkedMaria = { ...maria, ...member, user_id: "u2", user_phone: "+5514977776666" };
+
+    function start(initial: Employee[], situation = "all") {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-16T15:00:00Z") });
+      const state = { rows: initial };
+      const served = serveEmployees((query) =>
+        state.rows.filter((row) => query.get("status") === "all" || row.status === query.get("status")),
+      );
+      server.use(
+        http.post("/employees/{id}/terminate", async ({ params, request, response }) => {
+          const terminated_on = String((await jsonOf(request)).terminated_on);
+          const status = terminated_on < "2026-10-16" ? ("terminated" as const) : ("active" as const);
+          state.rows = state.rows.map((row) => (row.id === params.id ? { ...row, terminated_on, status } : row));
+          return response(200).json({ data: state.rows.find((row) => row.id === params.id)! });
+        }),
+      );
+      const view = renderPage(<EmployeesPage />, { searchParams: `?situacao=${situation}` });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const terminate = async (name: string, lastDay: string) => {
+        await user.click(await screen.findByRole("button", { name: `Ações de ${name}` }));
+        await user.click(screen.getByRole("menuitem", { name: "Desligar" }));
+        const dialog = await screen.findByRole("dialog", { name: `Desligar ${name}` });
+        const date = within(dialog).getByLabelText("Último dia de trabalho");
+        await user.clear(date);
+        await user.type(date, `${lastDay}{Enter}`);
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      };
+      const endAccess = () => {
+        state.rows = state.rows.map((row) =>
+          row.status === "terminated" ? { ...row, user_is_member: false, user_member_since: null } : row,
+        );
+      };
+      return { served, view, terminate, endAccess };
+    }
+
+    const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+    const row = (name: string) => screen.getByRole("link", { name }).closest("tr")!;
+
+    it("in Todos, with a past date, reads the list once more after five seconds and shows the access ended", async () => {
+      const { served, terminate, endAccess } = start([linkedJose]);
+      await terminate("José da Silva", "15102026");
+      expect(row("José da Silva")).toHaveTextContent("Desligado em 15/10/2026");
+      expect(row("José da Silva")).toHaveTextContent("(14) 99999-9999");
+      const reads = served.queries.length;
+      endAccess();
+      await pass(3_000);
+      expect(served.queries).toHaveLength(reads);
+      await pass(2_000);
+      await waitFor(() => expect(row("José da Silva")).toHaveTextContent("Conta fora da companhia"));
+      await pass(30_000);
+      expect(served.queries).toHaveLength(reads + 1);
+    });
+
+    it("reads only once when the person is still a member", async () => {
+      const { served, terminate } = start([linkedJose]);
+      await terminate("José da Silva", "15102026");
+      const reads = served.queries.length;
+      await pass(40_000);
+      expect(served.queries).toHaveLength(reads + 1);
+      expect(row("José da Silva")).toHaveTextContent("(14) 99999-9999");
+    });
+
+    it("covers two terminations in a row", async () => {
+      const { terminate, endAccess } = start([linkedJose, linkedMaria]);
+      await terminate("José da Silva", "15102026");
+      await terminate("Maria Souza", "15102026");
+      endAccess();
+      await pass(6_000);
+      await waitFor(() => expect(row("Maria Souza")).toHaveTextContent("Conta fora da companhia"));
+      expect(row("José da Silva")).toHaveTextContent("Conta fora da companhia");
+    });
+
+    it.each([
+      ["an owner", "15102026", { user_is_owner: true }, "all"],
+      ["a member added after the last day", "15102026", { user_member_since: "2026-10-16" }, "all"],
+      ["a termination today", "16102026", {}, "all"],
+      ["someone who left the filtered list", "15102026", {}, "active"],
+    ])("does not read again for %s", async (_, lastDay, overrides, situation) => {
+      const { served, terminate } = start([{ ...linkedJose, ...overrides }, linkedMaria], situation);
+      await terminate("José da Silva", lastDay);
+      const reads = served.queries.length;
+      await pass(10_000);
+      expect(served.queries).toHaveLength(reads);
+    });
+
+    it("does not read again once the page is closed", async () => {
+      const { served, view, terminate } = start([linkedJose]);
+      await terminate("José da Silva", "15102026");
+      const reads = served.queries.length;
+      view.unmount();
+      await pass(10_000);
+      expect(served.queries).toHaveLength(reads);
+    });
   });
 });

@@ -1,20 +1,27 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseRequestExpenseChanged};
 use shared_kernel::period_lock::share_periods;
-use shared_kernel::{RepositoryError, inbox, outbox};
+use shared_kernel::{RepositoryError, idempotency, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
+use super::card_repository::{
+    check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
+};
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
+use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::{
     insert_payment, lock_offer_use, lock_reversals, mark_reversed,
 };
 use super::monthly_withholding_repository::MonthRow;
+use super::paid_by_other_repository::{
+    purge_reimbursements, write_labels, write_reimbursements, write_uses,
+};
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
@@ -26,11 +33,12 @@ use super::sharing_repository::{
 use super::shortfall_charges;
 use super::title_repository::{TitleRow, assemble};
 use super::withholding_tax_repository::lock_tax;
-use super::{INBOX, conflict, corrupt, write_error};
+use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, PERIOD_CLOSED, RecalculatedTax, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
-    closed_period_of, period_closed_conflict,
+    Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
+    RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
+    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, closed_period_of,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -59,7 +67,7 @@ use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
-use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -212,8 +220,8 @@ async fn write_account(
             sqlx::query(
                 "INSERT INTO finance.accounts
                    (id, company_id, name, kind, opening_balance, opening_on, version, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    deleted_at, restored_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(account.id())
             .bind(account.company_id())
@@ -224,6 +232,7 @@ async fn write_account(
             .bind(account.version())
             .bind(account.created_at())
             .bind(account.deleted_at())
+            .bind(account.restored_at())
             .execute(&mut *conn)
             .await?;
             write_bank(conn, account).await
@@ -242,6 +251,9 @@ async fn write_account(
             };
             if version != account.version() {
                 return Err(conflict("accounts"));
+            }
+            if account.is_removed() || kind != account.kind().as_str() {
+                check_account_without_card(conn, account.company_id(), account.id()).await?;
             }
             if opening_balance != account.opening_balance() || opening_on != account.opening_on() {
                 let closed: Option<NaiveDate> = sqlx::query_scalar(
@@ -300,7 +312,7 @@ async fn write_account(
             sqlx::query(
                 "UPDATE finance.accounts
                  SET name = $3, kind = $4, opening_balance = $5, opening_on = $6, deleted_at = $7,
-                     version = version + 1
+                     restored_at = $8, version = version + 1
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(account.id())
@@ -310,6 +322,7 @@ async fn write_account(
             .bind(account.opening_balance())
             .bind(account.opening_on())
             .bind(account.deleted_at())
+            .bind(account.restored_at())
             .execute(&mut *conn)
             .await?;
             write_bank(conn, account).await
@@ -466,17 +479,23 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
         touches.extend(
             saved
                 .into_iter()
-                .map(|(_, company_id, account_id, occurred_on)| {
-                    PeriodTouch::account(company_id, account_id, occurred_on)
+                .map(|(id, company_id, account_id, occurred_on)| {
+                    changes.credit.transaction_touch(
+                        id,
+                        PeriodTouch::account(company_id, account_id, occurred_on),
+                    )
                 }),
         );
     }
     touches.extend(changes.transactions.iter().map(|change| {
         let transaction = change.entity();
-        PeriodTouch::account(
-            transaction.company_id(),
-            transaction.account_id(),
-            transaction.occurred_on(),
+        changes.credit.transaction_touch(
+            transaction.id(),
+            PeriodTouch::account(
+                transaction.company_id(),
+                transaction.account_id(),
+                transaction.occurred_on(),
+            ),
         )
     }));
     if touches.is_empty() {
@@ -498,16 +517,18 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     share_company_keys(conn, &horizons).await?;
     let guarded: Vec<&PeriodTouch> = touches
         .iter()
-        .filter(|touch| touch.account_id.is_some())
+        .filter(|touch| touch.account_id.is_some() && touch.check != PeriodCheck::KeyOnly)
         .collect();
     if !guarded.is_empty() {
         let closed: Option<(Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT n.account_id, n.month
-             FROM UNNEST($1::uuid[], $2::uuid[], $3::date[]) AS n (company_id, account_id, month)
+             FROM UNNEST($1::uuid[], $2::uuid[], $3::date[], $4::bool[])
+               AS n (company_id, account_id, month, by_bill)
              WHERE EXISTS (
                SELECT 1 FROM finance.account_period_closes c
                WHERE c.company_id = n.company_id AND c.account_id = n.account_id
-                 AND c.month >= n.month AND c.reopened_at IS NULL)
+                 AND c.month >= n.month AND c.reopened_at IS NULL
+                 AND (NOT n.by_bill OR c.compared_source = 'bill'))
              ORDER BY n.month, n.account_id
              LIMIT 1",
         )
@@ -524,6 +545,12 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
                 .collect::<Vec<_>>(),
         )
         .bind(guarded.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .bind(
+            guarded
+                .iter()
+                .map(|touch| touch.billed_account().is_some())
+                .collect::<Vec<_>>(),
+        )
         .fetch_optional(&mut *conn)
         .await?;
         if let Some((account_id, month)) = closed {
@@ -535,14 +562,18 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
     }
     let months: Vec<&PeriodTouch> = touches
         .iter()
-        .filter(|touch| touch.account_id.is_none() && touch.is_month_key())
+        .filter(|touch| touch.is_month_key())
         .collect();
     if !months.is_empty() {
         let closed: Option<NaiveDate> = sqlx::query_scalar(
             "SELECT min(c.month)
-             FROM UNNEST($1::uuid[], $2::date[]) AS n (company_id, month)
+             FROM UNNEST($1::uuid[], $2::date[], $3::uuid[]) AS n (company_id, month, account_id)
              JOIN finance.month_closes c
-               ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL",
+               ON c.company_id = n.company_id AND c.month = n.month AND c.reopened_at IS NULL
+             WHERE n.account_id IS NULL OR EXISTS (
+               SELECT 1 FROM finance.accounts a
+               WHERE a.id = n.account_id AND a.company_id = n.company_id
+                 AND (a.deleted_at IS NOT NULL OR a.restored_at IS NOT NULL))",
         )
         .bind(
             months
@@ -551,6 +582,12 @@ async fn lock_periods(conn: &mut PgConnection, changes: &Changes) -> Result<(), 
                 .collect::<Vec<_>>(),
         )
         .bind(months.iter().map(|touch| touch.month).collect::<Vec<_>>())
+        .bind(
+            months
+                .iter()
+                .map(|touch| touch.account_id)
+                .collect::<Vec<_>>(),
+        )
         .fetch_one(&mut *conn)
         .await?;
         if let Some(month) = closed {
@@ -596,9 +633,10 @@ pub(crate) async fn answered(
     let Some(closed) = closed_period_of(&error) else {
         return error;
     };
-    let name = match closed {
-        ClosedPeriod::Account { account_id, .. } => sqlx::query_scalar::<_, String>(
-            "SELECT name FROM finance.accounts WHERE id = $1 AND company_id = ANY($2)",
+    let account = match closed {
+        ClosedPeriod::Account { account_id, .. } => sqlx::query_as::<_, (String, bool)>(
+            "SELECT a.name, EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = a.id)
+             FROM finance.accounts a WHERE a.id = $1 AND a.company_id = ANY($2)",
         )
         .bind(account_id)
         .bind(companies)
@@ -608,7 +646,8 @@ pub(crate) async fn answered(
         .flatten(),
         ClosedPeriod::Month { .. } => None,
     };
-    refusal_of(closed, name.as_deref())
+    let (name, has_bills) = account.unzip();
+    refusal_of(closed, name.as_deref(), has_bills.unwrap_or_default())
 }
 
 async fn lock_changed_transactions(
@@ -804,8 +843,9 @@ pub(super) async fn write_title(
             sqlx::query(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
-                    version, created_at, deleted_at, planting_id, fiscal_invoice_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    version, created_at, deleted_at, planting_id, fiscal_invoice_id,
+                    purchase_request_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -820,6 +860,7 @@ pub(super) async fn write_title(
             .bind(title.deleted_at())
             .bind(title.planting_id())
             .bind(title.fiscal_invoice_id())
+            .bind(title.purchase_request_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -878,11 +919,29 @@ async fn purge_title(
     )
     .await?;
     super::shareholder_repository::purge_title_marks(conn, title, audited_marks).await?;
+    purge_reimbursements(conn, title).await?;
     if super::settlement_repository::has_offset_history(conn, title.company_id(), title.id())
         .await?
     {
         return Err(RepositoryError::Conflict(
             TITLE_HAS_OFFSET_HISTORY.to_string(),
+        ));
+    }
+    let payroll_on_a_card: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM finance.payroll_titles p
+           JOIN finance.settlements s ON s.title_id = p.title_id AND s.company_id = p.company_id
+           JOIN finance.transactions x ON x.origin = 'settlement' AND x.origin_id = s.id
+           JOIN finance.card_entries e ON e.transaction_id = x.id
+           WHERE p.company_id = $1 AND p.title_id = $2)",
+    )
+    .bind(title.company_id())
+    .bind(title.id())
+    .fetch_one(&mut *conn)
+    .await?;
+    if payroll_on_a_card {
+        return Err(RepositoryError::Conflict(
+            TITLE_HAS_CARD_HISTORY.to_string(),
         ));
     }
     // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE
@@ -1683,8 +1742,8 @@ pub(super) async fn apply_months(
         let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
-                    t.deleted_at
+                    t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                    t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at
              FROM finance.titles t
              WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
                AND t.deleted_at IS NULL
@@ -2272,8 +2331,8 @@ async fn write_input_purchase(
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
-                    version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    version, created_at, purchase_request_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2284,6 +2343,7 @@ async fn write_input_purchase(
             .bind(purchase.status().as_str())
             .bind(purchase.version())
             .bind(purchase.created_at())
+            .bind(purchase.purchase_request_id())
             .execute(&mut *conn)
             .await?;
             let items = purchase.items();
@@ -2559,6 +2619,8 @@ const DEADLOCK_DETECTED: &str = "40P01";
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 const SERIALIZATION_FAILURE: &str = "40001";
 const PERIOD_CLOSED_STATE: &str = "SC001";
+const CARD_MISMATCH_STATE: &str = "SC003";
+const CARD_CREDIT_DETAIL: &str = "card_credit:";
 
 fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
     let RepositoryError::Unexpected(source) = &error else {
@@ -2572,7 +2634,7 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
         Some(DEADLOCK_DETECTED | LOCK_NOT_AVAILABLE | SERIALIZATION_FAILURE) => {
             conflict("contention")
         }
-        Some(PERIOD_CLOSED_STATE) => {
+        Some(state @ (PERIOD_CLOSED_STATE | CARD_MISMATCH_STATE)) => {
             let detail = source
                 .downcast_ref::<sqlx::Error>()
                 .and_then(|error| error.as_database_error())
@@ -2580,6 +2642,10 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
                 .and_then(PgDatabaseError::detail)
                 .unwrap_or_default()
                 .to_string();
+            if state == CARD_MISMATCH_STATE || detail.starts_with(CARD_CREDIT_DETAIL) {
+                tracing::error!(state, detail, "a card guard refused a commit");
+                return conflict("card_guard");
+            }
             RepositoryError::Conflict(format!("{PERIOD_CLOSED}:{detail}"))
         }
         _ => error,
@@ -2600,15 +2666,26 @@ fn touched_in_order(contracts: &[Contract]) -> Result<Vec<&Contract>, Repository
 }
 
 impl PgUnitOfWork {
-    async fn apply(&self, changes: Changes) -> Result<bool, RepositoryError> {
+    async fn apply(&self, mut changes: Changes) -> Result<bool, RepositoryError> {
         changes.check_salary_month_disjoint()?;
         let mut tx = self.pool.begin().await?;
+        if let Some((attempt, record_id)) = &changes.idempotency {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *record_id).await?;
+        }
         lock_periods(&mut tx, &changes).await?;
         if let Some(entry) = &changes.inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
             return Ok(false);
         }
+        lock_purchase_requests(&mut tx, &mut changes).await?;
+        lock_names(&mut tx, &changes).await?;
+        lock_credit_cards(&mut tx, &changes.credit.locks).await?;
+        lock_payment_cards(&mut tx, &changes.card_marks).await?;
+        for change in &changes.cards {
+            write_card(&mut tx, change).await?;
+        }
+        write_labels(&mut tx, &changes.paid_by_other).await?;
         lock_waiver_targets(&mut tx, &changes).await?;
         if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
             sqlx::query("SET LOCAL lock_timeout = '10s'")
@@ -2664,6 +2741,7 @@ impl PgUnitOfWork {
         for change in &changes.accounts {
             write_account(&mut tx, change).await?;
         }
+        write_credit_cards(&mut tx, &changes.credit).await?;
         for entry in &changes.board_prices {
             insert_board_price(&mut tx, entry).await?;
         }
@@ -2778,6 +2856,8 @@ impl PgUnitOfWork {
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;
         }
+        write_uses(&mut tx, &changes.paid_by_other.used).await?;
+        write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
         for change in &changes.intercompany_payments {
             if let Stored::New(payment) = change {
                 insert_payment(&mut tx, payment).await?;
@@ -2791,6 +2871,10 @@ impl PgUnitOfWork {
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }
+        for mark in &changes.card_marks {
+            write_mark(&mut tx, mark).await?;
+        }
+        write_card_entries(&mut tx, &changes.credit).await?;
         for change in &changes.intercompany_payments {
             if let Stored::Changed(payment) = change {
                 mark_reversed(&mut tx, payment).await?;
@@ -2815,6 +2899,58 @@ impl PgUnitOfWork {
         tx.commit().await?;
         Ok(true)
     }
+}
+
+/// The advisory lock key of the expenses of one purchase request.
+pub(crate) fn purchase_request_key(company_id: Uuid, purchase_request_id: Uuid) -> String {
+    format!("finance.purchase_request:{company_id}:{purchase_request_id}")
+}
+
+/// One live expense per purchase request, over both tables: the check is its own statement, after
+/// the lock, so it sees what the previous holder committed.
+async fn lock_purchase_requests(
+    conn: &mut PgConnection,
+    changes: &mut Changes,
+) -> Result<(), RepositoryError> {
+    let requests = changes.named_purchase_requests();
+    if requests.is_empty() {
+        return Ok(());
+    }
+    for (company_id, request_id) in requests {
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(purchase_request_key(company_id, request_id))
+            .execute(&mut *conn)
+            .await?;
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                      SELECT 1 FROM finance.input_purchases
+                      WHERE company_id = $1 AND purchase_request_id = $2
+                        AND status IN ('registered', 'reverted'))
+                 OR EXISTS (
+                      SELECT 1 FROM finance.titles
+                      WHERE company_id = $1 AND purchase_request_id = $2
+                        AND deleted_at IS NULL)",
+        )
+        .bind(company_id)
+        .bind(request_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if taken {
+            return Err(RepositoryError::Conflict(
+                PURCHASE_REQUEST_HAS_EXPENSE.to_string(),
+            ));
+        }
+    }
+    let checked_at = Utc::now();
+    for event in &mut changes.events {
+        if event.event_type == PurchaseRequestExpenseChanged::TYPE {
+            event.occurred_at = checked_at;
+        }
+    }
+    Ok(())
 }
 
 /// The advisory lock key of one employee's reference month (ADR 0015 Delta A.1, K1).

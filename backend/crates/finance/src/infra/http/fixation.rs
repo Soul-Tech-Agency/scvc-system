@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -107,28 +107,31 @@ pub struct FixationListQuery {
     operation_id = "finance_fixation_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per fixation, sent again with every retry of the same request. For 7 days, the same key and body answer the fixation the first request saved, and save nothing")),
     request_body = RegisterFixationBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the fixation the first request saved, as it is now; for a caller without `fixation:read`, `used_quantity` is 0 and the receivable's fields are `null`; nothing is saved", body = FixationBody),
         (status = 201, description = "The fixation of a sale contract a fixar, at the buyer's price; it prices the contract's sales waiting for a price, oldest first, and its receivable is generated with their value, due by the contract's payment modality", body = FixationBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `fixation:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract or a sale changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future", body = ErrorBody),
+        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterFixationBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterFixationBody>,
 ) -> Result<(StatusCode, Json<FixationBody>), UseCaseError> {
     let response =
         RegisterFixationUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterFixationRequest {
+                    retry,
                     contract_id: body.contract_id,
                     quantity: body.quantity,
                     price_per_sack: body.price_per_sack,
@@ -136,8 +139,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(FixationBody {
             data: FixationData::new(&response.data, &response.labels),
         }),

@@ -5,67 +5,58 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
-import { PendingButton } from "@/components/shared/pending-button";
 import { Button } from "@/components/ui/button";
 
-import { useCatalog } from "../api/dashboard";
 import { NEW_CARD_PATH } from "../lib/paths";
-import { ADD_CARD, CATALOG_FAILED, EMPTY, NOTHING_TO_READ, SUGGESTIONS } from "../lib/texts";
+import { ADD_CARD, NOTHING_TO_READ, PANEL, READY } from "../lib/texts";
+import { DashboardGridSkeleton } from "./dashboard-grid";
 
-export function EmptyPanel({ suggesting, onSuggest }: { suggesting: boolean; onSuggest: () => void }) {
-  const catalog = useCatalog();
+export type EmptyPanelState = "no_permission" | "preparing" | "failed" | "no_values" | "removed";
 
-  if (catalog.data?.metrics.length === 0) {
+function AddCard() {
+  return (
+    <Button asChild variant="outline">
+      <Link href={NEW_CARD_PATH}>{ADD_CARD}</Link>
+    </Button>
+  );
+}
+
+export function EmptyPanel({ state, onPrepare }: { state: EmptyPanelState; onPrepare: () => void }) {
+  if (state === "no_permission") {
+    return <EmptyState icon={Lock} {...NOTHING_TO_READ} headingLevel={3} className="surface" />;
+  }
+  if (state === "preparing") {
     return (
-      <EmptyState
-        icon={Lock}
-        title={NOTHING_TO_READ.title}
-        description={NOTHING_TO_READ.description}
-        headingLevel={3}
-        className="border"
-      />
+      <div aria-hidden="true" className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">{READY.pending}</p>
+        <DashboardGridSkeleton />
+      </div>
     );
   }
-
-  const blocked = suggesting || !catalog.data;
+  if (state === "failed") {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <ErrorAlert message={READY.failed} onRetry={onPrepare} />
+        <AddCard />
+      </div>
+    );
+  }
   return (
-    <div className="flex flex-col gap-4" aria-busy={suggesting || undefined}>
-      {catalog.isError ? (
-        <ErrorAlert message={CATALOG_FAILED} onRetry={() => void catalog.refetch()} />
-      ) : null}
-      <EmptyState
-        icon={LayoutDashboard}
-        title={EMPTY.title}
-        description={EMPTY.description}
-        headingLevel={3}
-        className="border"
-        action={
-          <>
-            <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
-              <PendingButton
-                type="button"
-                className="max-md:h-11"
-                pending={suggesting}
-                pendingLabel={SUGGESTIONS.pending}
-                disabled={blocked}
-                onClick={onSuggest}
-              >
-                {EMPTY.suggest}
-              </PendingButton>
-              {blocked ? (
-                <Button type="button" variant="outline" className="max-md:h-11" disabled>
-                  {ADD_CARD}
-                </Button>
-              ) : (
-                <Button asChild variant="outline" className="max-md:h-11">
-                  <Link href={NEW_CARD_PATH}>{ADD_CARD}</Link>
-                </Button>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">{EMPTY.help}</p>
-          </>
-        }
-      />
-    </div>
+    <EmptyState
+      icon={LayoutDashboard}
+      {...(state === "removed" ? READY.removed : READY.noValues)}
+      headingLevel={3}
+      className="surface"
+      action={
+        <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
+          {state === "removed" ? (
+            <Button type="button" onClick={onPrepare}>
+              {PANEL.restore}
+            </Button>
+          ) : null}
+          <AddCard />
+        </div>
+      }
+    />
   );
 }

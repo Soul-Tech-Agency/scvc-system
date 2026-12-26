@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { MY_TASKS_PAGE_SIZE, useMyTasks, type Task } from "../api/tasks";
 import { NEW_TASK_PATH, taskHref } from "../lib/labels";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
-import { TaskStatusDialogs, type StatusAction } from "./task-status-dialogs";
+import { TaskStatusDialogs, type RenderPurchaseNotice, type StatusAction } from "./task-status-dialogs";
 import { WorkItemCard } from "./work-item-card";
 
 export const MY_TASKS_TEXTS = {
@@ -79,7 +79,7 @@ function CardsSkeleton() {
   );
 }
 
-export function MyTasksPage() {
+export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurchaseNotice } = {}) {
   const canCreate = useCan("task:create");
   const pagination = usePaginationParams();
   const tasks = useMyTasks(pagination.page);
@@ -113,7 +113,7 @@ export function MyTasksPage() {
   };
 
   const register = canCreate ? (
-    <Button asChild variant="outline" className="max-sm:h-11">
+    <Button asChild variant="outline">
       <Link href={NEW_TASK_PATH}>{MY_TASKS_TEXTS.register}</Link>
     </Button>
   ) : null;
@@ -195,6 +195,7 @@ export function MyTasksPage() {
       ) : null}
       <TaskStatusDialogs
         task={target}
+        purchaseNotice={target ? renderPurchaseNotice?.(target) : null}
         dialog={dialog}
         onClose={() => setDialog(null)}
         onChanged={changed}

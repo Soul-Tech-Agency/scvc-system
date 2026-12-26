@@ -55,7 +55,7 @@ Regions: header (title, state badge, statement line, actions); the three figures
 | Pane | Columns | Notes |
 |---|---|---|
 | No extrato, falta no sistema | checkbox, Data, Descrição (the memo, truncated, full in `title`), Valor (signed `Money`, right) | slice 4 adds the row action "Lançar" (opens the new-lançamento form prefilled); not drawn in slice 1 |
-| No sistema, falta no extrato | checkbox, Data, Descrição (partner or counterpart account, and the origin under it: "Baixa de conta a pagar", "Transferência para {conta}", "Manual · {categoria}", "Pagamento entre companhias"), Valor, a link icon button named "Abrir lançamento de {data}, {valor}": a manual row goes to the lançamento's edit page; a baixa goes to its título; a transfer goes to the statement of the other account (`counterpart_account_id`, also when that account was removed) for the same month; a "Pagamento entre companhias" row has no link (`counterpart_account_id` is null; ADR 0045 R7.1) | the same origin lines as `transactions.md` |
+| No sistema, falta no extrato | checkbox, Data, Descrição (partner or counterpart account, and the origin under it: "Baixa de conta a pagar", "Transferência para {conta}", "Manual · {categoria}", "Pagamento entre companhias", "Pagamento de fatura", "Reembolso no cartão"), Valor, a link icon button named "Abrir lançamento de {data}, {valor}": a manual row goes to the lançamento's edit page; a baixa goes to its título; a transfer goes to the statement of the other account (`counterpart_account_id`, also when that account was removed) for the same month; the two of a credit card have no link; a "Pagamento entre companhias" row has no link (`counterpart_account_id` is null; ADR 0045 R7.1) | the same origin lines as `transactions.md` |
 
 Entrada/saída: signed values with the minus sign; no red or green (as `transactions.md`). Rows with 2 or more automatic candidates, or with one candidate that another line also wants, carry `Sugestão: {n} lançamentos` (singular: "Sugestão: 1 lançamento"; approved by the Maestro under the user's delegation of 2026-12-19) (`Lightbulb` icon) and a "Ver" button: it selects the line and its candidates and scrolls the right pane to the first one. A line shows at most 10 suggestions; when the API says `suggestions_truncated` the row reads "Mais de 10 sugestões" instead of the count, and "Ver" selects the first 10 only; the rest are matched by choosing the rows by hand. Order: date ascending, then amount.
 
@@ -166,6 +166,17 @@ After "Conciliar", the selection clears, the rows move to Conciliados, the figur
 - 768 to 1023 px: panes stacked, left first.
 - Below 768 px (360 px tested): the figures stack; `ToggleGroup` with three views and counts: "No extrato (2)", "No sistema (1)", "Conciliados (125)", URL `lista`; default is the first with items among the two "falta" views. The selection persists across views, so a line chosen in one view and a transaction in the other can be matched; the sticky bar (44 px buttons, full width "Conciliar") shows the sums. Rows are list items with the checkbox at the left (44 px target), description, date, and value at the right.
 - The upload and close dialogs are full width with the footer stacked.
+
+## Cartão com faturas
+
+A credit card's account (`has_bills`) closes by its printed bill, not by a balance. In place of the counted balance the page has the section "A fatura impressa":
+
+- **The owner** types "Total da fatura que fechou em {mm/aaaa}" (`MoneyInput`, helper "Digite o total impresso na fatura do banco."), and marks "A fatura veio com crédito a favor da companhia (total negativo)" when the printed total is negative. The system's total is not shown before: neither on the page nor in the reason of the disabled button, which is only "Informe o total da fatura.".
+- With a credit from the bill before: "Crédito da fatura anterior: {valor}".
+- What the printed bill doesn't show, from `GET /accounts/{id}/bill-to-close/{month}`: the notice "Estes lançamentos de {dd/mm} a {dd/mm} não estão na fatura impressa. Eles vão para a fatura que vence em {dd/mm/aaaa}. Confira se falta algum: depois de fechar, incluir outro exige reabrir o mês.", with each entry and the total; or "Nenhum lançamento de {dd/mm} a {dd/mm}. Se houve compra nesses dias, lance antes de fechar.". It never blocks.
+- The dialog's summary is "Total impresso na fatura: {valor}.". A different total answers 422 `counted_balance_differs`, shown in the dialog with the API's message.
+- A member who is not an owner reads "Falta o dono informar o total da fatura.". A closed month shows the total it was closed with.
+- A card without bills keeps "Saldo contado".
 
 ## Accessibility
 

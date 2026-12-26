@@ -101,7 +101,8 @@ const multi = aConnection({
 function serve({
   own = [mine],
   company = [ownerMine, beto],
-}: { own?: AssistantConnection[]; company?: AssistantConnection[] } = {}) {
+  connector_url,
+}: { own?: AssistantConnection[]; company?: AssistantConnection[]; connector_url?: string | null } = {}) {
   const views: string[] = [];
   const removed: string[] = [];
   const removedRows: string[] = [];
@@ -109,13 +110,13 @@ function serve({
     http.get("/me", ({ response }) => response(200).json({ data: ME })),
     http.get("/members", ({ response }) =>
       response(200).json(
-        pageOf([aMember({ user_id: ME.id, name: "Luan" }), aMember({ user_id: BETO_ID, name: "Beto Lima" })]),
+        pageOf([aMember({ user_id: ME.id, name: "Lauro" }), aMember({ user_id: BETO_ID, name: "Beto Lima" })]),
       ),
     ),
     http.get("/assistant-connections", ({ request, response }) => {
       const view = new URL(request.url).searchParams.get("view") ?? "own";
       views.push(view);
-      return response(200).json(pageOf(view === "company" ? company : own));
+      return response(200).json({ ...pageOf(view === "company" ? company : own), connector_url });
     }),
     http.delete("/assistant-connections/{id}", ({ params, response }) => {
       removed.push(params.id);
@@ -395,6 +396,25 @@ describe("AssistantConnectionsPage", { timeout: 30_000 }, () => {
     expect(await screen.findByText("Nenhum assistente conectado")).toBeInTheDocument();
     expect(screen.getByText("Para conectar, abra o Claude, adicione o SCVC Sistemas e escolha as companhias.")).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("shows the connector's address with a copy button in the empty state", async () => {
+    serve({ own: [], connector_url: "https://mcp.example.com/mcp" });
+    renderPage({ membership: restrictedTo() });
+    expect(await screen.findByText("https://mcp.example.com/mcp")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copiar endereço do conector" })).toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it.each([
+    ["the server gives none", { connector_url: null, assistantEnabled: true }],
+    ["the assistant is off", { connector_url: "https://mcp.example.com/mcp", assistantEnabled: false }],
+  ])("shows no address when %s", async (_case, { connector_url, assistantEnabled }) => {
+    serve({ own: [], connector_url });
+    renderPage({ membership: restrictedTo(), assistantEnabled });
+    expect((await screen.findAllByText(/^Nenhum assistente conectado/))[0]).toBeInTheDocument();
+    expect(screen.queryByText("https://mcp.example.com/mcp")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copiar/ })).not.toBeInTheDocument();
   });
 
   it("warns that the assistant is off, with the owner's link to enable it", async () => {

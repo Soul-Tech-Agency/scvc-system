@@ -20,6 +20,8 @@ vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NETWORK = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST =
+  "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const INTERNAL = "Erro interno. Tente novamente.";
 const alfa = aPartner({ id: CARRIER_ID, name: "Transp. Alfa", types: ["carrier"] });
 
@@ -309,25 +311,23 @@ describe("FreightCreatePage: API failures", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar frete" }));
   }
 
-  it("shows a network failure in a toast and keeps what was typed", async () => {
+  it("shows a lost answer in an alert and keeps what was typed", async () => {
     setup();
     server.use(http.post("/freights", () => HttpResponse.error()));
-    const error = vi.spyOn(notify, "error");
     await fillAndSubmit();
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Valor do frete" })).toHaveValue("1.500,00");
     expect(screen.getByRole("textbox", { name: "Vencimento da conta a pagar" })).toHaveValue("20/11/2026");
     expect(screen.getByRole("button", { name: "Registrar frete" })).toBeEnabled();
   });
 
-  it("shows a 500 in a toast and keeps the form", async () => {
+  it("shows a 500 as a lost answer and keeps the form", async () => {
     setup();
     server.use(http.post("/freights", ({ response }) => response(500).json(errorBody("internal", INTERNAL))));
-    const error = vi.spyOn(notify, "error");
     await fillAndSubmit();
 
-    await waitFor(() => expect(error).toHaveBeenCalledWith(INTERNAL));
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Valor do frete" })).toHaveValue("1.500,00");
   });
 
@@ -474,6 +474,31 @@ describe("FreightEditPage: the states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ terms: "fob" }]));
+  });
+
+  it("stays where the member went when a save ends after the form was left", async () => {
+    setup();
+    serveFreight(() => aFreight({ ticket_id: null, ticket_scale_code: null }));
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const sent = vi.fn();
+    server.use(
+      http.patch("/freights/{id}", async ({ response }) => {
+        sent();
+        await waiting;
+        return response(200).json({ data: aFreight() });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    success.mockClear();
+    const { unmount } = renderPage(<FreightEditPage id={FREIGHT_ID} />);
+    await userEvent.click(await screen.findByRole("radio", { name: /^FOB/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    unmount();
+    answer();
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("shows the API's refusal for a baixa with a link to the conta", async () => {

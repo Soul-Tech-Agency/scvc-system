@@ -37,7 +37,7 @@ Create, opened from a sale contract:
 
 Change the quantity (opened from a link's menu): the title is "Alterar a quantidade da ligação"; the contract field is replaced by two `LabeledValue`s ("Contrato de venda: 004/2026 · Empresa B", "Contrato de compra: 011/2026 · Produtor A"; without a number, the partner's name alone, `contract.md`, "How a contract is named"); the button is "Salvar".
 
-`sm:max-w-lg`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-lg`. Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 
@@ -54,7 +54,7 @@ The dialog takes the contract it was opened from (its id, `kind`, `number`, `par
 
 - **What is free** is `uncovered` of each contract; in edit mode the limit includes the link's own current quantity (changing 500 to 700 needs 200 free, not 700).
 - **Under the contract field,** once one is chosen: "Livre no contrato de compra: 500,00 sc."
-- **"Usar o máximo"** fills the quantity with the smaller limit. Autofocus: the contract field, or the quantity when the contract came with the dialog or there is one candidate.
+- **"Usar o máximo"** fills the quantity with the smaller limit. Autofocus: the contract field, or the quantity when the contract came with the dialog or there is one candidate. The filled quantity is selected, on the first click or tap too, so what is typed replaces it.
 - **The margin line** (an `Alert`, info, `role="status"`): when both contracts have a **fixed price**, "Margem prevista: {venda − compra} por saca, {valor} no total." with the total computed as `valueOf(quantity, difference)` (7.1; a negative result shows the minus sign and `text-destructive`). While the quantity is empty or zero the line has no total: "Margem prevista: R$ 5,00 por saca." With a price a fixar on either side: "A margem aparece quando os dois lados tiverem preço." The line is a preview; the contract's page shows the API's margin (AC-12, AC-15).
 - **The reminder** that follows is always shown: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas." (AC-16).
 - **No candidate:** the field shows "Nenhum contrato aberto de {produto} na safra {safra} com quantidade livre." (when the product's or the safra's name is not known, "deste produto" or "nesta safra" takes its place: "Nenhum contrato aberto deste produto na safra Soja 2025/26 com quantidade livre.") with, for a member who may create contracts, the link "Cadastrar contrato" (opens `/comercial/contratos/novo?tipo=…&produto=…&safra=…` in the same tab, as the pickers do), and the confirm button stays disabled.

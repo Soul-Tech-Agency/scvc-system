@@ -22,8 +22,9 @@ use crate::enterprise::entities::shareholder_reference_price::{
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
-const TITLE_LINES: &str = "WITH lines AS (
-   SELECT t.id, t.partner_id, t.kind, t.description, t.origin, t.origin_id,
+pub(super) const TITLE_LINES: &str = "WITH lines AS (
+   SELECT t.id, COALESCE(r.partner_id, t.partner_id) AS partner_id,
+          t.partner_id AS store_id, t.kind, t.description, t.origin, t.origin_id,
           c.name AS category_name,
           SUM(i.amount::numeric) AS amount,
           SUM(i.settled::numeric) AS settled_amount,
@@ -31,12 +32,20 @@ const TITLE_LINES: &str = "WITH lines AS (
           MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on
    FROM finance.titles t
    JOIN finance.installments i ON i.title_id = t.id
+   LEFT JOIN finance.title_reimbursements r
+     ON r.title_id = i.title_id AND r.installment_number = i.number AND r.undone_at IS NULL
    LEFT JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
-   WHERE t.company_id = $1 AND t.partner_id = ANY($2) AND t.deleted_at IS NULL
+   WHERE t.company_id = $1 AND t.deleted_at IS NULL
+     AND t.id IN (
+            SELECT id FROM finance.titles WHERE partner_id = ANY($2)
+            UNION ALL
+            SELECT title_id FROM finance.title_reimbursements
+            WHERE company_id = $1 AND partner_id = ANY($2) AND undone_at IS NULL)
+     AND COALESCE(r.partner_id, t.partner_id) = ANY($2)
      AND ((t.kind = 'payable' AND t.origin <> 'employee_payment')
        OR (t.kind = 'receivable'
            AND t.origin NOT IN ('withdrawal', 'service_statement', 'waiver_shortfall_charge')))
-   GROUP BY t.id, c.name
+   GROUP BY t.id, r.partner_id, c.name
    HAVING SUM(i.amount - i.settled) > 0
  )";
 
@@ -44,7 +53,10 @@ const PAID_BILLS: &str = "WITH bills AS (
    SELECT m.id AS mark_id, m.title_id, m.partner_id, t.partner_id AS payee_id, t.description,
           m.marked_by, m.marked_at,
           MAX(s.settled_on) AS last_settled_on,
-          COALESCE(SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric), 0)
+          COALESCE(SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric
+            - COALESCE((SELECT SUM(r.amount) FROM finance.expense_refunds r
+                        WHERE r.company_id = $1 AND r.origin = 'settlement' AND r.origin_id = s.id
+                          AND r.reversed_at IS NULL), 0)), 0)
             AS paid_amount
    FROM finance.shareholder_bill_marks m
    JOIN finance.titles t ON t.id = m.title_id AND t.company_id = m.company_id
@@ -206,7 +218,8 @@ async fn title_lines(
                  WHERE pw.purchase_id = p.id AND pw.status = 'withheld') AS withheld
          FROM ranked r
          LEFT JOIN finance.purchases p
-           ON r.origin = 'purchase' AND p.id = r.origin_id AND p.company_id = $1
+           ON r.origin = 'purchase' AND r.partner_id = r.store_id
+              AND p.id = r.origin_id AND p.company_id = $1
          WHERE r.position <= $3
          ORDER BY r.partner_id, r.kind, r.position"
     );
@@ -391,6 +404,21 @@ impl ShareholderRepository for PgShareholderRepository {
             lines,
             prices,
         })
+    }
+
+    async fn price(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        let query = format!("{SELECT_PRICES} WHERE company_id = $1 AND id = $2");
+        sqlx::query_as::<_, PriceRow>(sqlx::AssertSqlSafe(query))
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(price_of)
+            .transpose()
     }
 
     async fn current_price(

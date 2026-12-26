@@ -11,9 +11,9 @@ use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::formula::{MetricLeaf, invalid};
 use crate::enterprise::value_objects::unit::Unit;
 
-pub fn product_ids(cards: &[Card]) -> Vec<Uuid> {
+pub fn product_ids<'a>(cards: impl IntoIterator<Item = &'a Card>) -> Vec<Uuid> {
     let mut ids: Vec<Uuid> = cards
-        .iter()
+        .into_iter()
         .flat_map(|card| card.formula().metrics())
         .filter_map(|leaf| leaf.params().product_id)
         .collect();
@@ -22,6 +22,7 @@ pub fn product_ids(cards: &[Card]) -> Vec<Uuid> {
     ids
 }
 
+/// The rules of the card's own formula; `reference_rules` has those of the cards it uses.
 pub fn check(
     actor: &Actor,
     card: &Card,
@@ -36,7 +37,10 @@ pub fn check(
             check_harvest(actor, leaf, product, single, field)?;
         }
     }
-    check_percent(card, &leaves, field, products)
+    if card.uses_cards() {
+        return Ok(());
+    }
+    check_percent(card, field, products)
 }
 
 fn check_harvest(
@@ -70,13 +74,14 @@ fn check_harvest(
     Ok(())
 }
 
-fn check_percent(
+pub fn check_percent(
     card: &Card,
-    leaves: &[MetricLeaf],
     field: CardField,
     products: &HashMap<Uuid, Product>,
 ) -> Result<(), DomainError> {
-    let every_unit_is_known = leaves
+    let every_unit_is_known = card
+        .formula()
+        .metrics()
         .iter()
         .all(|leaf| leaf_unit(leaf, products).is_some());
     if card.format() != CardFormat::Percent || !every_unit_is_known {

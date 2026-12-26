@@ -8,6 +8,7 @@ use super::{PERSONAL_FIELDS, company_document, profile_json};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::repositories::traits::fiscal_profile_repository::{
     COUNTER_LOCKED_CONFLICT, CounterChanges, CounterLocks, FiscalProfileRepository,
+    NUMBER_BELOW_HIGHEST_CONFLICT,
 };
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::{invalid, rule};
@@ -68,6 +69,32 @@ fn counter_locked() -> UseCaseError {
     )
 }
 
+fn grouped(number: i64) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push('.');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+fn number_below_highest(environment: NfeEnvironment, highest: i64) -> UseCaseError {
+    let (field, name) = match environment {
+        NfeEnvironment::Homologation => ("last_homologation_number", "homologação"),
+        NfeEnvironment::Production => ("last_production_number", "produção"),
+    };
+    invalid(
+        field,
+        &format!(
+            "Este sistema já tem a nota nº {} nesta série em {name}. Informe um número igual ou maior.",
+            grouped(highest)
+        ),
+    )
+}
+
 fn kept(series_changed: bool, counter: Option<i64>) -> Option<i64> {
     counter.filter(|_| !series_changed)
 }
@@ -116,6 +143,41 @@ impl UpdateProfileUseCase {
             invoice_repository,
             companies,
         }
+    }
+
+    async fn above_every_note(
+        &self,
+        actor: &Actor,
+        data: &ProfileData,
+        changes: CounterChanges,
+    ) -> Result<(), UseCaseError> {
+        let Some(series) = data.series else {
+            return Ok(());
+        };
+        for (environment, changed, next) in [
+            (
+                NfeEnvironment::Homologation,
+                changes.homologation,
+                data.next_number,
+            ),
+            (
+                NfeEnvironment::Production,
+                changes.production,
+                data.next_production_number,
+            ),
+        ] {
+            let Some(next) = next.filter(|_| changed) else {
+                continue;
+            };
+            let highest = self
+                .invoice_repository
+                .highest_issued_number(actor.company_id(), environment, series)
+                .await?;
+            if let Some(highest) = highest.filter(|highest| next <= *highest) {
+                return Err(number_below_highest(environment, highest));
+            }
+        }
+        Ok(())
     }
 
     pub async fn handle(
@@ -180,8 +242,10 @@ impl UpdateProfileUseCase {
                 .or(kept(series_changed, current.next_production_number)),
         };
         let changes = CounterChanges {
-            homologation: data.next_number != current.next_number,
-            production: data.next_production_number != current.next_production_number,
+            homologation: data.next_number != current.next_number
+                || (series_changed && data.next_number.is_some()),
+            production: data.next_production_number != current.next_production_number
+                || (series_changed && data.next_production_number.is_some()),
         };
         if let (false, Some(series)) = (series_changed, current.series) {
             for (environment, changed, stored) in [
@@ -207,7 +271,8 @@ impl UpdateProfileUseCase {
                 }
             }
         }
-        profile.change(data)?;
+        self.above_every_note(actor, &data, changes).await?;
+        profile.change(data.clone())?;
 
         let after = profile_json(&profile);
         if before == after {
@@ -236,6 +301,10 @@ impl UpdateProfileUseCase {
         {
             Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT => {
                 return Err(counter_locked());
+            }
+            Err(RepositoryError::Conflict(name)) if name == NUMBER_BELOW_HIGHEST_CONFLICT => {
+                self.above_every_note(actor, &data, changes).await?;
+                return Err(RepositoryError::Conflict(name).into());
             }
             other => other?,
         }
@@ -994,7 +1063,117 @@ mod tests {
         assert_eq!(updated.next_number(), Some(6));
     }
 
-    struct LockedAtSave(Arc<FakeFiscalProfileRepository>);
+    #[tokio::test]
+    async fn a_last_number_below_a_note_of_the_series_is_refused_and_saves_nothing() {
+        let company_id = Uuid::now_v7();
+        let note = |number, series, environment| {
+            Invoice::issued(IssuedDraft {
+                number,
+                series,
+                environment,
+                ..draft(company_id)
+            })
+            .unwrap()
+        };
+        let stored = profile(company_id);
+        let setup = setup(
+            vec![stored.clone()],
+            vec![
+                note(9, 2, NfeEnvironment::Homologation),
+                note(1234, 2, NfeEnvironment::Homologation),
+                note(7, 2, NfeEnvironment::Production),
+                note(5000, 3, NfeEnvironment::Production),
+                Invoice::issued(IssuedDraft {
+                    number: 6000,
+                    series: 2,
+                    ..draft(Uuid::now_v7())
+                })
+                .unwrap(),
+            ],
+            company_id,
+        );
+        let change = |homologation, production| UpdateProfileRequest {
+            series: Some(2),
+            last_homologation_number: homologation,
+            last_production_number: production,
+            ..UpdateProfileRequest::default()
+        };
+
+        for (request, wanted_field, wanted) in [
+            (
+                change(Some(0), None),
+                "last_homologation_number",
+                "Este sistema já tem a nota nº 1.234 nesta série em homologação. Informe um número igual ou maior.",
+            ),
+            (
+                change(Some(1233), Some(7)),
+                "last_homologation_number",
+                "Este sistema já tem a nota nº 1.234 nesta série em homologação. Informe um número igual ou maior.",
+            ),
+            (
+                change(Some(1234), Some(6)),
+                "last_production_number",
+                "Este sistema já tem a nota nº 7 nesta série em produção. Informe um número igual ou maior.",
+            ),
+        ] {
+            match setup.usecase.handle(&owner(company_id), request).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!((field, message.as_str()), (wanted_field, wanted));
+                }
+                other => panic!("expected invalid, got {:?}", other.err()),
+            }
+        }
+        assert_eq!(setup.profiles.stored(company_id), Some(stored));
+        assert!(setup.profiles.actions().is_empty());
+
+        let updated = setup
+            .usecase
+            .handle(&owner(company_id), change(Some(1234), Some(7)))
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(
+            (updated.next_number(), updated.next_production_number()),
+            (Some(1235), Some(8))
+        );
+    }
+
+    #[tokio::test]
+    async fn other_fields_are_saved_without_comparing_the_counter() {
+        let company_id = Uuid::now_v7();
+        let setup = setup(
+            vec![profile(company_id)],
+            vec![
+                Invoice::issued(IssuedDraft {
+                    number: 40,
+                    ..draft(company_id)
+                })
+                .unwrap(),
+            ],
+            company_id,
+        );
+
+        let updated = setup
+            .usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    trade_name: Some(Some("Outro nome".to_string())),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.trade_name(), Some("Outro nome"));
+        assert_eq!(updated.next_number(), Some(1));
+    }
+
+    struct LockedAtSave(
+        Arc<FakeFiscalProfileRepository>,
+        Option<(Arc<FakeInvoiceRepository>, Invoice)>,
+    );
 
     #[async_trait::async_trait]
     impl FiscalProfileRepository for LockedAtSave {
@@ -1027,8 +1206,14 @@ mod tests {
             &self,
             _profile: &FiscalProfile,
             _changes: CounterChanges,
-            _action: &ActionPerformed,
+            action: &ActionPerformed,
         ) -> Result<(), RepositoryError> {
+            if let Some((invoices, note)) = &self.1 {
+                invoices.register_issued(note, 7, action).await?;
+                return Err(RepositoryError::Conflict(
+                    NUMBER_BELOW_HIGHEST_CONFLICT.to_string(),
+                ));
+            }
             Err(RepositoryError::Conflict(
                 COUNTER_LOCKED_CONFLICT.to_string(),
             ))
@@ -1046,11 +1231,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_note_committed_after_the_check_is_named_when_the_save_finds_it() {
+        let company_id = Uuid::now_v7();
+        let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![]));
+        let note = Invoice::issued(IssuedDraft {
+            number: 7,
+            series: 2,
+            ..draft(company_id)
+        })
+        .unwrap();
+        let usecase = UpdateProfileUseCase::new(
+            Arc::new(LockedAtSave(
+                profiles.clone(),
+                Some((invoices.clone(), note)),
+            )),
+            invoices,
+            Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
+        );
+
+        let refused = usecase
+            .handle(
+                &owner(company_id),
+                UpdateProfileRequest {
+                    series: Some(2),
+                    last_homologation_number: Some(0),
+                    ..UpdateProfileRequest::default()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "last_homologation_number", message }))
+                if message.contains("nota nº 7 nesta série em homologação")
+        ));
+        assert!(profiles.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_note_committed_after_the_check_locks_the_counter_at_save() {
         let company_id = Uuid::now_v7();
         let profiles = Arc::new(FakeFiscalProfileRepository::with(vec![profile(company_id)]));
         let usecase = UpdateProfileUseCase::new(
-            Arc::new(LockedAtSave(profiles.clone())),
+            Arc::new(LockedAtSave(profiles.clone(), None)),
             Arc::new(FakeInvoiceRepository::with(vec![])),
             Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
         );

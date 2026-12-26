@@ -97,13 +97,13 @@ With "Já foi pago", "Vencimento" is replaced by "Pago com a conta" (`AccountSel
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Funcionário | `PartnerCombobox` fixed to the type `employee`: it lists the people registered as Funcionário, a former employee too (a termination is paid after he leaves). Nothing found: "Nenhum funcionário encontrado." with, for a member with `employee:create`, the link "Cadastrar funcionário" | none | yes | empty; focus per 6.20 | "Escolha o funcionário." · from the API: `partner_not_employee` ("Esta pessoa não está cadastrada como funcionário.") | `employee_id` |
-| Tipo | `Select`: Salário, Diária, Adiantamento (vale), Hora extra, Férias, 13º salário, Rescisão, Prêmio, Outros, in this order. Nine fixed short options read faster in a list than through a search, so it is a `Select` and not a combobox. Under "Adiantamento (vale)": "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada." | none | yes | Diária when the chosen employee is a diarista, Salário otherwise (the proposal is applied when the employee is chosen, only while the clerk has not touched the type, and says "Sugerido: {nome} é diarista." or nothing) | "Escolha o tipo." | `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, `other`) |
+| Tipo | `Select`: Salário, Diária, Adiantamento (vale), Hora extra, Férias, 13º salário, Rescisão, Prêmio, Outros, in this order. Nine fixed short options read faster in a list than through a search, so it is a `Select` and not a combobox. Under "Adiantamento (vale)": "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada." | none | yes | Diária when the chosen employee is a diarista, Salário otherwise (the proposal is applied when the employee is chosen, only while the clerk has not touched the type, and says "Sugerido: {nome} é diarista." or nothing) | "Escolha o tipo." | `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, `other`) The suggestion follows an employee chosen in the open form; a restored draft keeps its Tipo and its month. |
 | Dias pagos | `DaysInput` (local to `features/finance`): a number with a decimal comma and the stepper buttons "−" and "+" that move by half a day (44 px each on a phone); `inputMode="decimal"`; suffix "dias". Shown only for Diária | `0,0` (halves only) | when Diária | empty | "Informe os dias pagos." · "Use dias inteiros ou meios dias, como 4 ou 4,5." · "Use de 0,5 a 31 dias." · from the API: `invalid` on `days` ("Informe os dias pagos, em dias ou meios dias, só para Diária.") | `days` (a decimal string, `"4.5"`; omitted for any other type) |
 | Mês de referência | `MonthInput` (7.5): a masked text and a button that opens a grid of months; helper "O mês a que o pagamento se refere: o salário de setembro pago em 05/10 é de 09/2026." For a Diária: "O mês dos dias pagos. Dias de dois meses são dois pagamentos." | `00/0000` | yes | the current month | "Informe o mês." · "Mês inválido. Use mm/aaaa." | `reference_month` (`yyyy-MM`) |
 | Valor | `MoneyInput` (7.1). For a Diária, the line beside it, in text, shows the value of a day: "R$ 100,00 por dia" (amount divided by the days in integer math, rounded half up to the cent; display only: the API stores no rate) | `R$ 0,00` | yes | empty | "Informe um valor maior que zero." | `amount` (cents) |
 | Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | none | yes | A pagar | none | `due_on` or `paid_from` (one of them) |
 | Vencimento | `DateInput` | `dd/mm/aaaa` | when "A pagar" | today | "Informe o vencimento." · "Data inválida. Use dd/mm/aaaa." | `due_on` (`yyyy-MM-dd`) |
-| Pago com a conta | `AccountSelect` (6.12) | none | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
+| Pago com a conta (with cards: Pago com) | `AccountSelect` (6.12) with the cards, as in `input-purchase-form.md` | none | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
 | Data do pagamento | `DateInput` | `dd/mm/aaaa` | when "Já foi pago" | today | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening | `paid_from.settled_on` |
 | Categoria | `CategorySelect` of despesas (6.12) | none | yes | the company's category named "Salários", when it has one; otherwise empty | "Escolha a categoria." · from the API: `category_kind_mismatch` + "Escolha uma categoria de despesa." | `category_id` |
 | Observações (opcional) | `Textarea`, 2 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` |
@@ -117,7 +117,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Continuar (step 1) | checks the step | none |
 | Registrar pagamento (step 2 submit; Enter) | on 201: toast "Pagamento registrado.", goes to the payment's page | `POST /employee-payments` `{ employee_id, kind, reference_month, amount, days? (only for daily_wage), category_id, notes?, due_on }` or `{ …, paid_from: { account_id, settled_on } }` (`finance_employee_payment_register`) → 201 with the payment and its conta (`title_id`, `title_status`, `open_amount`) |
 | Registrar e adicionar outro | the same call, toast "Pagamento registrado.", keeps what the `another` rule says | `POST /employee-payments` |
-| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20) | none |
+| Cancelar | back to `/financeiro/pagamentos-a-funcionarios`; a dirty form asks "Descartar as alterações?" (6.20); a new one without `employee_payment:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
@@ -130,10 +130,22 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
 | 409 `conflict` | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver pagamentos a funcionários", in another tab (only with `employee_payment:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toast above |
+| Success | the toast above; a member without `employee_payment:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/employee-payments`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty, and otherwise goes to the payment.
+- After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
+- **Automatic salary:** a repeated payment taken as a success says that it was already saved, and goes to the list instead of the payment. When its answer warns that an automatic salary of that month still stands, the warning shows as in a first answer, also after "Registrar e adicionar outro", before "Formulário limpo." Otherwise nothing is said about the automatic salary: the answer doesn't tell whether one was canceled, and the list shows it.
+- **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
 
 ## Responsive
 
@@ -144,6 +156,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 - 6.20 for the steps. The consequence line is `role="status"` and updates politely, at most once per second.
 - After "Registrar e adicionar outro" a polite status says "Pagamento registrado. Formulário limpo. Etapa 1 de 2." and focus follows 6.20.
 - The helper under "Mês de referência" and under the vale is tied to its field by `aria-describedby`.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

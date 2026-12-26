@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { NETWORK_ERROR_MESSAGE, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -116,7 +116,7 @@ export function CertificateDialog({
       if (isApiError(error)) {
         const keepsPassword = error.status === 0;
         if (!keepsPassword) form.setValue("password", "");
-        if (error.status === 0) setAlert({ message: NETWORK_ERROR_MESSAGE, retry: false });
+        if (error.status === 0) setAlert({ message: error.message, retry: false });
         else if (error.status === 404) setAlert({ message: error.message, retry: false });
         else if (error.status === 409) setAlert({ message: error.message, retry: true });
         else if (error.status === 403) {
@@ -226,11 +226,10 @@ export function CertificateDialog({
               variant="outline"
               disabled={send.isPending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {CERTIFICATE_TEXTS.cancel}
             </Button>
-            <SubmitButton pendingLabel={CERTIFICATE_TEXTS.pending} className="max-sm:h-11">
+            <SubmitButton pendingLabel={CERTIFICATE_TEXTS.pending}>
               {replacing ? CERTIFICATE_TEXTS.replace : CERTIFICATE_TEXTS.send}
             </SubmitButton>
           </DialogFooter>

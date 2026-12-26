@@ -4,7 +4,7 @@
 
 Rules: `backend/crates/finance/docs/period-close.md`. Feature: `docs/product/features/period-close.md`, AC-1 to AC-5, AC-11 to AC-14, AC-18, AC-19, AC-20, AC-35 to AC-38. Patterns: 6.4, 6.5, 6.17, 6.28, 7.1, 7.5, 9. Calls are proposed. Texts: approved by the user on 2026-12-15 and 2026-12-16 (voice rules of `voice-tone.md` apply). The statement import is OFX only (decided 2026-12-15): no CSV step, no account-confirmation checkbox.
 
-One shared rule for all: pending button shows `Spinner` and the "-ndo" label, both buttons disabled; a business error (`period_not_reconciled`, `period_close_order`, `period_closed`, `statement_*`) is an `Alert` destructive inside the dialog with the API's message and the form's data stays; network failure: "Sem conexão com o servidor. Confira a internet e tente de novo."; a 403 shows the API's message. On success the dialog closes, a toast (6.28) appears, the page that opened it reads its data again, and focus goes to the page heading (or to the row's button when it still exists). `sm:max-w-lg`; below 640 px full width with 16 px margins, footer stacked with the confirm on top, inputs at 44 px.
+One shared rule for all: pending button shows `Spinner` and the "-ndo" label, both buttons disabled; a business error (`period_not_reconciled`, `period_close_order`, `period_closed`, `statement_*`) is an `Alert` destructive inside the dialog with the API's message and the form's data stays; network failure: "Sem conexão com o servidor. Confira a internet e tente de novo."; a 403 shows the API's message. On success the dialog closes, a toast (6.28) appears, the page that opened it reads its data again, and focus goes to the page heading (or to the row's button when it still exists). `sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners, footer stacked with the confirm on top, inputs at 44 px.
 
 ## 1. StatementUploadDialog: Enviar extrato
 
@@ -46,7 +46,7 @@ Result: toast "Extrato enviado." or "Extrato substituído." and the reconciliati
 
 The file is kept in the dialog after an error ("Trocar arquivo" is the next step).
 
-An account marked "sem extrato" never shows this dialog (AC-35): its button is "Conferir saldo".
+An account marked "sem extrato" never shows this dialog (AC-35): its button is "Conferir saldo". On a credit card with bills the summary is "Total impresso na fatura: {valor}." (`reconciliation.md`).
 
 ## 2. CloseAccountDialog: Fechar a conta no mês
 
@@ -59,7 +59,7 @@ Buttons: "Cancelar" and "Fechar conta"; pending "Fechando…". Success toasts: "
 
 The dialog is opened only when the screen's pre-check passes (the button in the page is disabled with its reason otherwise, `reconciliation.md`); the API's `period_not_reconciled` and `period_close_order` still show as an `Alert` in the dialog ("Ainda há {n} diferenças." (singular: "Ainda há 1 diferença.") · "O saldo do sistema difere do extrato em {valor}." · "Feche {mm/aaaa} desta conta antes." with the link "Ir para {mm/aaaa}"). For an account without statement the counted balance is typed on the page (not here) and sent with the close: `counted_balance_cents`.
 
-Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_cents? }` (`finance_account_period_close`; AC-11, AC-12).
+Call: `POST /accounts/{id}/period-closes` `{ month: "yyyy-MM", counted_balance_cents? }` (`finance_account_period_close`; AC-11, AC-12). Closing or reopening an account or a month carries the company that was active when the dialog opened (`X-Company-Id`).
 
 ## 3. ReopenAccountDialog: Reabrir a conta
 

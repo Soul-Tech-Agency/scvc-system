@@ -11,13 +11,15 @@ use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::document_repository::DocumentRepository;
-use crate::application::usecases::contract_attachment::preview::preview;
+use crate::application::usecases::unsaved_files::{delete_all, delete_unless_saved};
 use crate::enterprise::entities::document::VersionUpload;
 use crate::enterprise::value_objects::document_media::{
     DocumentMedia, photo_has_exif, photo_has_metadata,
 };
+use shared_kernel::photo::preview;
 
 const SNIFF_BYTES: usize = 64;
+const RECORD: &str = "document version";
 
 #[derive(Default)]
 struct Reading {
@@ -220,30 +222,6 @@ pub struct Unsaved {
     settled: bool,
 }
 
-async fn delete_unless_saved(
-    file_storage: &dyn FileStorage,
-    documents: &dyn DocumentRepository,
-    (company_id, version_id): (Uuid, Uuid),
-    keys: &[String],
-) {
-    match documents.version_saved(company_id, version_id).await {
-        Ok(false) => delete_all(file_storage, version_id, keys).await,
-        Ok(true) => {}
-        Err(_) => tracing::warn!(
-            %version_id,
-            "could not tell whether a document version was saved; its objects are kept"
-        ),
-    }
-}
-
-async fn delete_all(file_storage: &dyn FileStorage, version_id: Uuid, keys: &[String]) {
-    for key in keys {
-        if file_storage.delete(key).await.is_err() {
-            tracing::warn!(%version_id, "could not delete a discarded document version's object");
-        }
-    }
-}
-
 impl Unsaved {
     pub fn new(
         file_storage: Arc<dyn FileStorage>,
@@ -271,7 +249,7 @@ impl Unsaved {
             return;
         }
         self.settled = true;
-        delete_all(&*self.file_storage, self.version_id, &self.keys).await;
+        delete_all(&*self.file_storage, RECORD, self.version_id, &self.keys).await;
     }
 
     /// After a save that answered an error, which may still have reached the database: deletes
@@ -280,13 +258,9 @@ impl Unsaved {
         if self.settled {
             return;
         }
-        delete_unless_saved(
-            &*self.file_storage,
-            &*self.documents,
-            (self.company_id, self.version_id),
-            &self.keys,
-        )
-        .await;
+        let id = self.version_id;
+        let saved = self.documents.version_saved(self.company_id, id);
+        delete_unless_saved(&*self.file_storage, saved, RECORD, id, &self.keys).await;
         self.settled = true;
     }
 }
@@ -298,11 +272,12 @@ impl Drop for Unsaved {
         }
         let file_storage = self.file_storage.clone();
         let documents = self.documents.clone();
-        let ids = (self.company_id, self.version_id);
+        let (company_id, id) = (self.company_id, self.version_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                delete_unless_saved(&*file_storage, &*documents, ids, &keys).await;
+                let saved = documents.version_saved(company_id, id);
+                delete_unless_saved(&*file_storage, saved, RECORD, id, &keys).await;
             });
         }
     }

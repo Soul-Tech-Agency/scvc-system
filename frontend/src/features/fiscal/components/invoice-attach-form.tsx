@@ -33,6 +33,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { safeReturnPath } from "@/lib/return-path";
+import { useFormRouter } from "@/lib/use-form-router";
 
 import { invoiceQueryOptions, useAttachInvoice, useUpdateInvoice, type UpdateInvoiceBody } from "../api/invoices";
 import { operationKeys } from "../api/operations";
@@ -103,7 +104,7 @@ const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_
 const HANDLED_CODES = ["conflict", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
 const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
-  codes: Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])),
+  codes: { ...Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])), gateway_error: "toast" },
 };
 
 function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
@@ -311,8 +312,6 @@ function useTopAlert(editing: boolean) {
       void queryClient.invalidateQueries({ queryKey: operationKeys.all });
     } else if (error.code === "invoice_read_from_xml" || error.code === "invoice_issued") {
       setAlert({ message: error.message, search: false, refresh: false });
-    } else if (error.code === "gateway_error") {
-      notify.error(error.message);
     }
   };
   return { alert, setAlert, handle };
@@ -328,7 +327,7 @@ function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => 
 }
 
 function AttachForm({ operation, operationId, returnPath }: { operation: string | null; operationId: string | null; returnPath: string | null }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const attach = useAttachInvoice();
   const filesHelpId = useId();
@@ -532,7 +531,7 @@ function FilesList({ invoice }: { invoice: Invoice }) {
             <span>
               {ATTACH_TEXTS.receivedXml} <span className="text-muted-foreground">(<FileSize bytes={xml.size} />)</span>
             </span>
-            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "xml")} className="max-md:h-11 max-md:w-full">
+            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "xml")} className="max-md:w-full">
               {ATTACH_TEXTS.downloadXml}
             </DownloadButton>
           </li>
@@ -542,7 +541,7 @@ function FilesList({ invoice }: { invoice: Invoice }) {
             <span>
               {ATTACH_TEXTS.receivedPdf} <span className="text-muted-foreground">(<FileSize bytes={pdf.size} />)</span>
             </span>
-            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} className="max-md:h-11 max-md:w-full">
+            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} className="max-md:w-full">
               {ATTACH_TEXTS.downloadPdf}
             </DownloadButton>
           </li>
@@ -565,7 +564,7 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
 }
 
 function EditForm({ invoice }: { invoice: Invoice }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateInvoice(invoice.id);
   const typedAllowed = !hasReceivedXml(invoice);
@@ -655,7 +654,7 @@ function EditReadOnly({ invoice }: { invoice: Invoice }) {
         <LabeledValue label={ATTACH_TEXTS.operation} value={<OperationText target={operationTarget(invoice)} />} />
       </LabeledValueList>
       <div className="flex md:justify-end">
-        <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+        <Button asChild variant="outline" className="max-md:w-full">
           <Link href={invoiceHref(invoice)}>Voltar</Link>
         </Button>
       </div>

@@ -159,7 +159,7 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 | Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), back to `/estoque/movimentos` | `POST /movements` (`inventory_movement_register`) |
 | Registrar e adicionar outro | registers, shows the toast, and keeps the kind, the owner (a transfer's "De" owner), and (for an exit or loss) "Usado na safra"; clears the product, the quantity, the cost, the harvest, and the details ("Data e hora" back to untouched, "Mais detalhes" closed, the unit back to kg); the type of a transfer and the direction of an adjustment are asked again, and a transfer's "Para" goes back to the company's stock; focus on "Produto" | `POST /movements` |
 | Usar tudo | fills the quantity with the available balance | none |
-| Cancelar | back to `/estoque/movimentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/estoque/movimentos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `movement:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **The request** (`RegisterMovementBody`, confirmed in `openapi.json`). The screen builds one movement with `kind` (never `reversal`), `occurred_at` (defaults to now; it cannot be in the future), `reason`, `counterparty_id`, `used_in_harvest_id`, `transfer_purpose` (`correction` or `sale`; a `purchase` only comes from finance), `direction` (`increase` or `decrease`, only for an adjustment), and `lines`: one line, or two for a transfer, the origin first and the destination second. Each line has `product_id`, `owner_id` (`null` is the company's own stock), `harvest_id`, `quantity` (a positive integer in the smallest unit; the kind and `direction` give the sign), `company_id` (only on a destination line in another company), and `cost` (cents, 0 is valid; only on an entry or an increase of a product outside grain). The origin line is always in the active company. `201` answers the movement with its lines, costs, and names (`MovementBody`).
 
@@ -188,10 +188,22 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 | 422 `invalid` | the API's message under the field in `field` (the table above maps `lines.<i>.<campo>`, `transfer_purpose`, `reason`, `occurred_at`); a field not in the form goes to an `Alert` at the top |
 | 403 `forbidden` (for example, no `movement:create` in the destination company) | `Alert` destructive at the top with the API's message |
 | 409 `conflict` | toast with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver movimentos", in another tab (only with `movement:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or partners, harvests); a required picker keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `movement:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/movements`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the movements.
+- **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed movement loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the movement was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again. The repeated answer brings no negative balances, so nothing is said about the partner's balance.
+- When the member leaves before the refusal that would open the dialog, a toast shows the API's message: nothing was saved.
+- After a lost answer or an earlier record the movements, the balances and the harvest costs are read again. "Disponível:" shows the new balance, but the harvests already in the form stay, also the suggested ones, so what goes again is the same movement.
 
 ## Responsive
 
@@ -206,6 +218,7 @@ The farm manager's route: the link "Registrar uso" on a harvest's costs page ope
 - "Disponível", "Custo por L", "Custo estimado", and "Sugerida" are plain text tied to their field with `aria-describedby`; the cost line updates politely, at most once per second.
 - The disabled "Para outra companhia" says why in text, not only in a tooltip.
 - After "Registrar e adicionar outro" focus lands on "Produto" and a polite status says "Saída registrada. Formulário limpo."
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver movimentos" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

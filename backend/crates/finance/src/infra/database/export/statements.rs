@@ -62,6 +62,7 @@ fn compared_source(value: &str) -> Result<&'static str, RepositoryError> {
         "ledger" => Ok("Saldo do extrato"),
         "typed" => Ok("Saldo informado"),
         "counted" => Ok("Saldo contado"),
+        "bill" => Ok("Total da fatura"),
         other => Err(unknown("compared_source", other)),
     }
 }

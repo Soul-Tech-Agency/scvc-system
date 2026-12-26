@@ -4,14 +4,17 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 
 import {
-  categoryReportKeys,
+  cardBillKeys,
+  cardKeys,
   financeAccountKeys,
   inputPurchaseKeys,
   titleKeys,
@@ -37,8 +40,19 @@ export async function fetchInputPurchase(id: string, signal?: AbortSignal): Prom
   return dataOf(result).data;
 }
 
-export async function registerInputPurchase(body: RegisterInputPurchaseBody): Promise<InputPurchase> {
-  return dataOf(await api.POST("/input-purchases", { body })).data;
+export const REGISTER_INPUT_PURCHASE_PATH = "/input-purchases";
+
+export async function registerInputPurchase(
+  body: RegisterInputPurchaseBody,
+  key: string,
+  companyId?: string,
+): Promise<{ purchase: InputPurchase; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_INPUT_PURCHASE_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { purchase: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export function inputPurchaseListQueryOptions(params: InputPurchaseListParams) {
@@ -59,21 +73,31 @@ export function useInputPurchases(params: InputPurchaseListParams) {
   return useQuery({ ...inputPurchaseListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
+function refreshAfterInputPurchase(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
+    queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
+  ]);
+}
+
 export function useRegisterInputPurchase() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_INPUT_PURCHASE_PATH);
   return useMutation({
-    mutationFn: registerInputPurchase,
-    onSuccess: (purchase) => {
-      queryClient.setQueryData(inputPurchaseKeys.detail(purchase.id), purchase);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
-        queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
-        queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
-        queryClient.invalidateQueries({ queryKey: movementKeys.all }),
-      ]);
+    mutationFn: ({ answerLost, ...body }: RegisterInputPurchaseBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerInputPurchase(body, key, companyId), answerLost)),
+    onSuccess: ({ purchase, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(inputPurchaseKeys.detail(purchase.id), purchase);
+      return refreshAfterInputPurchase(queryClient);
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterInputPurchase(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }

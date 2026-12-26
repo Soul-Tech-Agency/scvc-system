@@ -21,6 +21,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
@@ -91,6 +92,7 @@ impl Env {
                 finance: self.directories.clone(),
                 storage: self.storage.clone(),
             },
+            Arc::new(NoStagedUploads),
             Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
         )))
     }
@@ -281,7 +283,7 @@ pub(super) async fn rubric_id(router: &Router, company: Uuid, code: &str) -> (Uu
 }
 
 /// A one-employee run through POST /payroll/runs.
-async fn post_run(
+pub(super) async fn post_run(
     env: &Env,
     router: &Router,
     competence: &str,
@@ -1372,7 +1374,12 @@ async fn qa_p2_run_documents_attach_download_detach_and_refused_types(pool: PgPo
     let dated = send(
         &router,
         Some(full(env.a)),
-        multipart(&uri, &[("document_date", "2026-10-15")], "b.pdf", &pdf),
+        multipart(
+            &uri,
+            &[("document_date", "2026-10-15")],
+            "b.pdf",
+            &[pdf.as_slice(), b"%dated"].concat(),
+        ),
     )
     .await;
     assert_eq!(dated.status, StatusCode::CREATED);
@@ -2673,7 +2680,8 @@ async fn qa_p2_document_date_bounds(pool: PgPool) {
         .date_naive();
     let attach = |date: String| {
         let router = router.clone();
-        let (uri, pdf, actor) = (uri.clone(), pdf.clone(), full(env.a));
+        let pdf = [pdf.as_slice(), date.as_bytes()].concat();
+        let (uri, actor) = (uri.clone(), full(env.a));
         async move {
             send(
                 &router,

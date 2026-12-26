@@ -135,6 +135,7 @@ test.describe(`Comercial with ${STRESS.name}`, () => {
     await dialog.getByRole("combobox", { name: "Contrato" }).click();
     await page.getByRole("option").first().click();
     await expectReachable(page, dialog);
+    expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
   });
 

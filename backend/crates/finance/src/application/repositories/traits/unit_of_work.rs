@@ -1,14 +1,18 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::Attempt;
 use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::credit_card_repository::CreditChanges;
+use crate::application::repositories::traits::paid_by_other_repository::PaidByOtherChanges;
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -91,6 +95,15 @@ pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
 /// settlements, live or reversed, belongs to a non-barter offset.
 pub const TITLE_HAS_OFFSET_HISTORY: &str = "finance.title_has_offset_history";
 
+/// ADR 0053 D5: a payroll title's purge refused under the title lock because a card's bill had a
+/// purchase of it, reversed or not: the purchase is what keeps the bill's lines and documents
+/// restricted.
+pub const TITLE_HAS_CARD_HISTORY: &str = "finance.title_has_card_history";
+
+/// The conflict a commit answers when, under the lock of the purchase request a new expense names,
+/// another live expense already names it.
+pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_expense";
+
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
 /// it into `RepositoryError::PeriodClosed` before answering.
@@ -140,6 +153,27 @@ pub fn closed_period_of(error: &RepositoryError) -> Option<ClosedPeriod> {
         RepositoryError::PeriodClosed { month, .. } => Some(ClosedPeriod::Month { month: *month }),
         RepositoryError::Unexpected(_) => None,
     }
+}
+
+/// ADR 0053 D2: another account or card of the company took the name before this commit.
+pub const ACCOUNT_NAME_IN_USE: &str = "finance.account_name_in_use";
+/// ADR 0053 D2: a card not removed debits the account being removed or changed to another kind.
+pub const ACCOUNT_HAS_CARD: &str = "finance.account_has_card";
+/// ADR 0053 D3: the payment's card was removed before this commit.
+pub const CARD_GONE: &str = "finance.cards.gone";
+/// ADR 0053 D3: the payment's card debits another account since the use case read it.
+pub const CARD_ACCOUNT_CHANGED: &str = "finance.cards.account_changed";
+/// ADR 0053 D2: the bank account of the card being written is gone or no longer a bank's.
+pub const CARD_ACCOUNT_GONE: &str = "finance.cards.account_gone";
+
+/// ADR 0053 D3: the card a payment's transaction is marked with, or `None` to clear the mark. The
+/// mark keeps the account it was made for, which is the transaction's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardMark {
+    pub transaction_id: Uuid,
+    pub company_id: Uuid,
+    pub account_id: Uuid,
+    pub card_id: Option<Uuid>,
 }
 
 /// What a use case that creates a Salário payment saw of that employee's reference month. The
@@ -201,6 +235,8 @@ pub struct SettingsChange {
 
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
+    /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
+    pub idempotency: Option<(Attempt, Uuid)>,
     /// ADR 0045 D3: the months this commit touches besides its transaction rows, whose old and
     /// new months the unit of work adds itself. Locked first (step -1) and checked under the lock.
     pub periods: Vec<PeriodTouch>,
@@ -218,6 +254,14 @@ pub struct Changes {
     pub intercompany_payments: Vec<Stored<IntercompanyPayment>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
+    /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
+    pub cards: Vec<Stored<Card>>,
+    /// Written after the transactions; their cards are locked `FOR SHARE` at the same step.
+    pub card_marks: Vec<CardMark>,
+    /// ADR 0053 D4: the credit cards' rows, locked at the same step.
+    pub credit: CreditChanges,
+    /// ADR 0053 D9: the labels of other people's cards and what is owed to who paid.
+    pub paid_by_other: PaidByOtherChanges,
     pub transactions: Vec<Stored<Transaction>>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
@@ -321,6 +365,29 @@ impl Changes {
         ))
     }
 
+    /// The (company, purchase request) pairs the new input purchases and titles name, sorted: the
+    /// unit of work locks each one and refuses the commit (`PURCHASE_REQUEST_HAS_EXPENSE`) when a
+    /// live expense already names it.
+    pub fn named_purchase_requests(&self) -> Vec<(Uuid, Uuid)> {
+        let purchases = self
+            .input_purchases
+            .iter()
+            .filter_map(|change| match change {
+                Stored::New(purchase) => {
+                    Some((purchase.company_id(), purchase.purchase_request_id()?))
+                }
+                Stored::Changed(_) => None,
+            });
+        let titles = self.titles.iter().filter_map(|change| match change {
+            Stored::New(title) => Some((title.company_id(), title.purchase_request_id()?)),
+            Stored::Changed(_) => None,
+        });
+        let mut named: Vec<(Uuid, Uuid)> = purchases.chain(titles).collect();
+        named.sort();
+        named.dedup();
+        named
+    }
+
     /// The companies whose rows this commit writes or whose periods it touches, sorted.
     pub fn companies(&self) -> Vec<Uuid> {
         let mut companies: Vec<Uuid> = self
@@ -332,6 +399,7 @@ impl Changes {
                     .iter()
                     .map(|change| change.entity().company_id()),
             )
+            .chain(self.cards.iter().map(|change| change.entity().company_id()))
             .chain(self.periods.iter().map(|touch| touch.company_id))
             .chain(
                 self.titles

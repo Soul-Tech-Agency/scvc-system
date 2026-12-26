@@ -3,12 +3,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, present};
+use super::common::{FinanceState, PaymentCardData, present};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
@@ -32,6 +32,11 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTransactionBody {
     account_id: Uuid,
+    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    card_id: Option<Uuid>,
+    /// On a credit card only: in how many bills it falls, one when absent
+    #[schema(minimum = 1, maximum = 99, example = 3)]
+    installments: Option<i16>,
     #[schema(example = "out")]
     direction: String,
     #[schema(example = 32_000)]
@@ -91,12 +96,15 @@ pub struct TransactionData {
     /// The account's name, also when the account was removed; `null` only when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
+    /// The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one
+    #[schema(required = true)]
+    card: Option<PaymentCardData>,
     #[schema(example = "out")]
     direction: String,
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
-    /// `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
+    /// `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -112,7 +120,7 @@ pub struct TransactionData {
     intercompany: Option<TransactionIntercompanyData>,
     #[schema(required = true)]
     counterpart_account_id: Option<Uuid>,
-    /// The other side's account name on a transfer side, also when that account was removed
+    /// The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed
     #[schema(required = true)]
     counterpart_account_name: Option<String>,
     #[schema(required = true, example = 68_000)]
@@ -135,6 +143,7 @@ impl TransactionData {
             id: transaction.id(),
             account_id: transaction.account_id(),
             account_name: None,
+            card: None,
             direction: transaction.direction().as_str().to_string(),
             amount: transaction.amount(),
             occurred_on: transaction.occurred_on(),
@@ -161,6 +170,9 @@ impl TransactionData {
             account_name: labels
                 .account(entry.transaction.account_id())
                 .map(str::to_string),
+            card: labels
+                .transaction_card(entry.transaction.id())
+                .map(PaymentCardData::from),
             category_id: entry.category_id,
             category_name: entry
                 .category_id
@@ -194,14 +206,14 @@ impl TransactionData {
 
     pub fn transfer_side(
         transaction: &Transaction,
-        account_name: &str,
+        account_name: Option<&str>,
         counterpart_account_id: Uuid,
-        counterpart_account_name: &str,
+        counterpart_account_name: Option<&str>,
     ) -> Self {
         Self {
-            account_name: Some(account_name.to_string()),
+            account_name: account_name.map(str::to_string),
             counterpart_account_id: Some(counterpart_account_id),
-            counterpart_account_name: Some(counterpart_account_name.to_string()),
+            counterpart_account_name: counterpart_account_name.map(str::to_string),
             ..Self::base(transaction)
         }
     }
@@ -262,29 +274,34 @@ pub struct TransactionListQuery {
     operation_id = "finance_transaction_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per transaction, sent again with every retry of the same request. For 7 days, the same key and body answer the transaction the first request saved, and save nothing")),
     request_body = RegisterTransactionBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the transaction the first request saved, as it is now with `transaction:read`; without it, as it was registered and with `balance_after` `null`; nothing is saved", body = TransactionBody),
         (status = 201, description = "The manual transaction, with the account's balance after it", body = TransactionBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); `card_id` on an `in` (`invalid`, with `field`); An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterTransactionBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTransactionBody>,
 ) -> Result<(StatusCode, Json<TransactionBody>), UseCaseError> {
     let response =
         RegisterTransactionUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterTransactionRequest {
+                    retry,
                     account_id: body.account_id,
+                    card_id: body.card_id,
+                    installments: body.installments,
                     direction: body.direction,
                     amount: body.amount,
                     occurred_on: body.occurred_on,
@@ -294,10 +311,18 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TransactionBody {
-            data: TransactionData::new(&response.data, &response.labels),
+            data: TransactionData {
+                balance_after: (!response.hides_balance).then_some(response.data.balance_after),
+                ..TransactionData::new(&response.data, &response.labels)
+            },
         }),
     ))
 }

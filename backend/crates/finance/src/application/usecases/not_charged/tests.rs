@@ -953,7 +953,7 @@ async fn deleting_a_not_charged_settlement_is_refused() {
     let commits = kit.store.commits();
 
     assert_code(
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&owner, RemoveSettlementRequest { id: settlement_id })
             .await
             .map(|_| ()),
@@ -1281,6 +1281,7 @@ async fn editing_a_not_charged_settlement_is_refused_with_its_own_text() {
         .handle(
             &owner,
             UpdateSettlementRequest {
+                card_id: None,
                 id: settlement_id,
                 version: None,
                 account_id: None,
@@ -1627,7 +1628,7 @@ async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_nothing_i
     };
     let before = snapshot(&kit);
 
-    let result = PurgeTitleUseCase::new(kit.repositories.clone())
+    let result = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&owner, PurgeTitleRequest { id: title.id() })
         .await;
 
@@ -1665,7 +1666,7 @@ async fn purging_a_title_whose_creditor_forgiveness_was_reversed_is_refused() {
     .await
     .unwrap();
 
-    let result = PurgeTitleUseCase::new(kit.repositories.clone())
+    let result = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&owner, PurgeTitleRequest { id: title.id() })
         .await;
 
@@ -1691,7 +1692,7 @@ async fn a_title_whose_not_charged_was_reversed_can_still_be_removed() {
     .await
     .unwrap();
 
-    RemoveTitleUseCase::new(kit.repositories.clone())
+    RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&owner, RemoveTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -1796,7 +1797,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         state.settlements.push(settlement.clone());
     });
 
-    PurgeTitleUseCase::new(kit.repositories.clone())
+    PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -1808,4 +1809,34 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
             .iter()
             .all(|stored| stored.id() != title.id())
     );
+}
+
+#[tokio::test]
+async fn what_was_not_charged_before_a_reimbursement_mark_is_not_reversed() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let title = title_with(&kit, TitleKind::Payable, TitleOrigin::Manual, &[5_000]);
+    let mut saved = preview_and_register(&kit, &owner, &title, 2_000).await;
+    saved
+        .reimburse(1, kit.buyer, "2026-01-10".parse().unwrap())
+        .unwrap();
+    kit.store_title(&saved);
+
+    let refused = reverse(
+        &kit,
+        &owner,
+        offsets(&kit)[0].id(),
+        "Lançado por engano.",
+        saved.version(),
+    )
+    .await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "installment_marked_for_reimbursement",
+            ..
+        }))
+    ));
+    assert!(offsets(&kit)[0].deleted_at().is_none());
 }

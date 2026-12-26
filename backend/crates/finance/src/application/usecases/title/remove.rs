@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::Repositories;
+use crate::application::usecases::paid_by_other::check_removable;
+use crate::application::usecases::purchase_request_expense::title_changed;
+use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::title::Title;
 
 pub struct RemoveTitleRequest {
@@ -17,11 +19,15 @@ pub struct RemoveTitleResponse {
 
 pub struct RemoveTitleUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl RemoveTitleUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -37,13 +43,7 @@ impl RemoveTitleUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
-        crate::application::usecases::not_charged::origin_guard::checked(
-            &self.repositories,
-            actor.company_id(),
-            &[stored.id()],
-            stored.check_removable(),
-        )
-        .await?;
+        check_removable(&self.repositories, &self.ports, actor, &stored).await?;
         let mut title = stored.clone();
         title.remove();
 
@@ -54,6 +54,7 @@ impl RemoveTitleUseCase {
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title.clone()));
+        changes.events.extend(title_changed(actor, &title, false));
         self.repositories.unit_of_work.commit(changes).await?;
 
         Ok(RemoveTitleResponse { data: title })
@@ -73,7 +74,7 @@ mod tests {
         let kit = Kit::new();
         let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
 
-        let removed = RemoveTitleUseCase::new(kit.repositories.clone())
+        let removed = RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["title:delete"]),
                 RemoveTitleRequest { id: title.id() },
@@ -94,7 +95,7 @@ mod tests {
         kit.store_title(&title);
 
         assert!(matches!(
-            RemoveTitleUseCase::new(kit.repositories.clone())
+            RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
@@ -109,7 +110,7 @@ mod tests {
         let kit = Kit::new();
 
         assert!(matches!(
-            RemoveTitleUseCase::new(kit.repositories.clone())
+            RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(
                     &kit.member(&["title:update"]),
                     RemoveTitleRequest { id: Uuid::now_v7() }
@@ -124,7 +125,7 @@ mod tests {
         let kit = Kit::new();
         let title = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
 
-        RemoveTitleUseCase::new(kit.repositories.clone())
+        RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
             .await
             .unwrap();

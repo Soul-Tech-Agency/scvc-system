@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
@@ -80,7 +81,28 @@ impl UpdateTransactionUseCase {
             TransactionOrigin::Intercompany(_) => {
                 return Err(transaction_from_payment());
             }
-            TransactionOrigin::Manual(_) => self.manual(actor, &request, stored).await?,
+            TransactionOrigin::CardBill(_) => return Err(transaction_of_bill()),
+            TransactionOrigin::CardRefund(_) => return Err(transaction_on_card()),
+            TransactionOrigin::Manual(_) => {
+                if self
+                    .repositories
+                    .credit_cards
+                    .is_interest(actor.company_id(), stored.id())
+                    .await?
+                {
+                    return Err(transaction_of_bill());
+                }
+                if self
+                    .repositories
+                    .credit_cards
+                    .entry_of(actor.company_id(), stored.id())
+                    .await?
+                    .is_some()
+                {
+                    return Err(transaction_on_card());
+                }
+                self.manual(actor, &request, stored).await?
+            }
             TransactionOrigin::Transfer(transfer_id) => {
                 self.transfer(actor, &request, transfer_id).await?
             }
@@ -412,6 +434,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: from.id(),
                     to_account_id: to.id(),
                     amount: 500_000,

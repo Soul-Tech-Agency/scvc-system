@@ -45,6 +45,7 @@ struct AccountRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    restored_at: Option<DateTime<Utc>>,
     bank_code: Option<String>,
     branch: Option<String>,
     number: Option<String>,
@@ -131,6 +132,7 @@ impl AccountRow {
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
+            restored_at: self.restored_at,
         })
         .map_err(corrupt)?;
         Ok(StatementAccount {
@@ -474,6 +476,8 @@ impl EntryRow {
             "settlement" => SystemOrigin::Settlement,
             "transfer" => SystemOrigin::Transfer,
             "intercompany" => SystemOrigin::Intercompany,
+            "card_bill" => SystemOrigin::CardBill,
+            "card_refund" => SystemOrigin::CardRefund,
             _ => return Err(unexpected("a transaction has an unknown origin")),
         };
         Ok(SystemEntry {
@@ -622,7 +626,7 @@ impl BankStatementRepository for PgBankStatementRepository {
     ) -> Result<Option<StatementAccount>, RepositoryError> {
         let row: Option<AccountRow> = sqlx::query_as(
             "SELECT a.id, a.company_id, a.name, a.kind, a.opening_balance, a.opening_on,
-                    a.version, a.created_at, a.deleted_at, b.bank_code, b.branch, b.number,
+                    a.version, a.created_at, a.deleted_at, a.restored_at, b.bank_code, b.branch, b.number,
                     s.statement_mode
              FROM finance.accounts a
              LEFT JOIN finance.bank_accounts b ON b.account_id = a.id
@@ -873,7 +877,7 @@ impl BankStatementRepository for PgBankStatementRepository {
              LEFT JOIN finance.categories c
                ON c.id = COALESCE(t.category_id, ti.category_id) AND c.company_id = t.company_id
              LEFT JOIN finance.transactions other
-               ON t.origin = 'transfer' AND other.origin = 'transfer'
+               ON t.origin IN ('transfer', 'card_bill') AND other.origin = t.origin
               AND other.origin_id = t.origin_id AND other.id <> t.id
               AND other.company_id = t.company_id
              LEFT JOIN finance.accounts oa

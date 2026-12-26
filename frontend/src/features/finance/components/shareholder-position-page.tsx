@@ -136,11 +136,11 @@ function ExportActions({ position }: { position: ShareholderPosition }) {
   return (
     <div className="flex flex-col gap-2 print:hidden">
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button type="button" variant="outline" disabled={pending} className="max-sm:h-11 max-sm:w-full" onClick={download}>
+        <Button type="button" variant="outline" disabled={pending} className="max-sm:w-full" onClick={download}>
           <Download aria-hidden="true" data-icon="inline-start" />
           {pending ? t.csvPending : t.csv}
         </Button>
-        <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={() => window.print()}>
+        <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => window.print()}>
           <Printer aria-hidden="true" data-icon="inline-start" />
           {t.print}
         </Button>
@@ -160,7 +160,7 @@ function RefreshButton({ fetching, onRefresh }: { fetching: boolean; onRefresh: 
       variant="ghost"
       aria-label={fetching ? undefined : t.refreshName}
       disabled={fetching}
-      className="max-sm:h-11 print:hidden"
+      className="print:hidden"
       onClick={onRefresh}
     >
       {fetching ? <Spinner aria-hidden="true" /> : <RefreshCw aria-hidden="true" data-icon="inline-start" />}
@@ -342,7 +342,11 @@ function PositionView({
         }}
         partnerId={position.partner_id}
         partnerName={position.partner_name}
-        line={pricing}
+        line={
+          owes.grain_debts.items.find(
+            (line) => line.product_id === pricing?.product_id && line.harvest_id === pricing.harvest_id,
+          ) ?? pricing
+        }
         lines={pricing ? owes.grain_debts.items.filter((line) => line.product_id === pricing.product_id) : []}
       />
       <UnmarkBillDialog

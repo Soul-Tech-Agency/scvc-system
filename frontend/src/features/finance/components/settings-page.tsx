@@ -11,8 +11,8 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageHeader } from "@/components/shared/page-header";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
@@ -138,8 +138,6 @@ function withDescription(describedBy: string | undefined, id: string): string {
   return [id, describedBy].filter(Boolean).join(" ");
 }
 
-const UNTYPED = { fee: false, markup: false };
-
 function SettingsForm({ settings }: { settings: FinanceSettings }) {
   const feeSentenceId = useId();
   const markupSentenceId = useId();
@@ -149,7 +147,6 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
   const queryClient = useQueryClient();
   const update = useUpdateFinanceSettings();
   const [pending, setPending] = useState<{ body: UpdateSettingsBody; fee: number } | null>(null);
-  const [typed, setTyped] = useState(UNTYPED);
   const form = useForm<SettingsFormInput, unknown, SettingsFormValues>({
     resolver: zodResolver(settingsFormSchema({ feeRequired: feeWasSet })),
     mode: "onTouched",
@@ -201,17 +198,13 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
             optional={!feeWasSet}
             description={feeHelp}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-describedby={withDescription(controlProps["aria-describedby"], feeSentenceId)}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.fee}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, fee: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 placeholder={SETTINGS_TEXTS.notSet}
                 suffix={SETTINGS_TEXTS.perSack}
@@ -231,17 +224,13 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
             label={`${SETTINGS_TEXTS.markupTitle} ${SETTINGS_TEXTS.perSack}`}
             hideLabel
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-describedby={withDescription(controlProps["aria-describedby"], markupSentenceId)}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.markup}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, markup: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
                 suffix={SETTINGS_TEXTS.perSack}
                 className="md:max-w-72"
@@ -251,7 +240,7 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
         </Section>
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_TEXTS.forward}</p>
         <div className="flex md:justify-end">
-          <SubmitButton pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
+          <SubmitButton pendingLabel="Salvando…" className="max-md:w-full">
             Salvar{" "}<span className="sr-only">retirada</span>
           </SubmitButton>
         </div>

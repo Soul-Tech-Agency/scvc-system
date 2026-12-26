@@ -1,6 +1,8 @@
 # Custom dashboard (painel personalizado na tela inicial)
 
-**Status:** S1 in `main` (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts): C-1 to C-7 decided 2026-12-24, and revised the same day for "o máximo possível de gráficos" with calculations; blocked by the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
+**Status:** S1 in production since 2026-12-25, and its model of page, sizes and editor replaced by the user the same day ([new model](custom-dashboard-grid.md), proposed; the chart screens wait for it) · S1 (Q-1 to Q-8 decided 2026-11-18 ~16:50; Q-4, card titles in the audit, the export and the number type decided 2026-11-19 ~00:57; Q-A to Q-E decided 2026-11-26; U-1 and U-2 decided 2026-11-26 afternoon) · [S2, charts](#s2-charts): C-1 to C-7 decided 2026-12-24, and revised the same day for "o máximo possível de gráficos" with calculations; blocked by the texts and the Architect · S3 to S5 later · **Backlog:** #80 · **Modules:** new `dashboard` (the member's cards, their layout and formulas; reads the other modules through their public queries), `finance`, `inventory` (sources, read only), `party` (the new event `MemberRemoved`, ADR 0030 D8; purges), `audit`, `data_export`, `app` (wiring, the home route), frontend (the home `/`) · **Company kinds:** every kind; the catalog follows each module's kinds · **Architecture:** ADR 0030 (rebuilt, proposed 2026-11-26; this spec aligned with its "Alignment with the spec")
+
+> **New model (user, 2026-12-25): [custom-dashboard-grid](custom-dashboard-grid.md).** After using release 1, the user ended the page "Resumo" and the empty start, and asked for a grid with drag and drop, models by size, and formulas typed as in Sheets. That file has the new stories (US-14 to US-20), criteria (AC-61 to AC-107), slices (G1 to G14) and questions (D-1 to D-4). This file keeps the catalog, the permissions, the current harvest, the units, audit, export, purges, and what each chart counts. The criteria it replaces are marked **[Replaced]** here and stay as history; each holds in production until the slice that replaces it is published.
 
 Rebuilt on 2026-11-26 from the user's decisions in [decisions.md](../../delivery/decisions.md) (2026-11-18 ~12:45, ~16:50; 2026-11-19 ~00:57; 2026-11-26 "pode colocar na fila"): the first version (Bússola, `build/po-custom-dashboard` @ 3ad6c88c) was never pushed and is lost. The suggestion list of AC-2 was reconstructed and approved again by the user on 2026-11-26, with a change (Q-A).
 
@@ -28,7 +30,7 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | Q-2 | **Today's home cards stay on top, as "Avisos"**; the member's dashboard comes below | same |
 | Q-3 | **Combining different units is allowed, with a warning** | same |
 | Q-4 | **The first cards are the PO's suggestion list** (AC-2) | 2026-11-19 ~00:57 |
-| Q-5 | **A new member starts empty**, with "Começar com sugestões" | 2026-11-18 ~16:50 |
+| Q-5 | **A new member starts empty**, with "Começar com sugestões". **Replaced by the user on 2026-12-25: never an empty screen** ([AC-62](custom-dashboard-grid.md#g1-never-empty)) | 2026-11-18 ~16:50 |
 | Q-6 | **The current harvest is the one whose period contains today** | same |
 | Q-7 | **The assistant builds cards in a later slice** (S3) | same |
 | Q-8 | **One dashboard per company**: a member of two companies has one in each | same |
@@ -50,13 +52,15 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | C-4 | In "Entradas e saídas" a credit card purchase counts **when the bill is paid**; the expenses show it on the purchase date (follows from the user's answer on "Saldo das contas", as told to him) | same |
 | C-5 | "Despesas por categoria" follows the expense report: grain purchases and withheld taxes out, payroll in one line "Pessoal", only for who may see it (follows from 2026-11-07, as told to him) | same |
 | — | **As many charts as possible, and calculations inside them**: "eu quero que tenha o máximo possível de gráficos, e neles precisa ser possível fazer contas também" | same |
+| — | **New model**: "Resumo" and the empty start end; elements dragged to a grid, with the size the member decides and models by size; formulas as in Google Sheets or Excel ([the user's words](custom-dashboard-grid.md#what-the-user-said-2026-12-25-after-using-release-1)) | 2026-12-25 |
 
 ## Slices
 
 | Slice | Delivers | Status |
 |---|---|---|
-| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | in `main` |
-| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-60), in four slices that ship alone. S2a: money (11 charts, the four of C-1 first); S2b: grain (10, the three of C-1 first); S2c: "Monte o seu gráfico", with calculations; S2d: the rest (13: by person, scale, inputs, farm) | C-1 to C-7 decided 2026-12-24; blocked by the texts and the Architect |
+| S1 | The home with "Avisos" on top and "Meu painel" below: number cards from the catalog, filters (product, harvest), formulas with + − × ÷, fixed numbers and parentheses, the units warning, "Começar com sugestões", order and size of the cards, audit, export, purges (AC-1 to AC-24) | in production |
+| G1 to G14 | [The new model](custom-dashboard-grid.md#slices): the dashboard never empty, the grid, the gallery, typed formulas, the money charts of S2a on the grid, functions, and a card used in another. It comes before S2b, S2c and S2d | proposed; G1 and G2 have no open question |
+| S2 | [Charts](#s2-charts) from the dated records the system already keeps, with no daily storage (AC-25 to AC-60), in four slices that ship alone. S2a: money (11 charts, the four of C-1 first); S2b: grain (10, the three of C-1 first); S2c: "Monte o seu gráfico", with calculations; S2d: the rest (13: by person, scale, inputs, farm) | C-1 to C-7 decided 2026-12-24; S2a's figures and permissions stay, its screens wait for the new model ([what stays](custom-dashboard-grid.md#what-stays-from-s2a)) |
 | S3 | The assistant builds and changes the member's cards, with preview and confirmation (Q-7) | idea |
 | S4 | A company model: a dashboard the owner offers to members (Q-1, later) | idea |
 | S5 | Ready-made dashboards made by the assistant, used by a member as a base for their own (Addition) | idea |
@@ -101,8 +105,8 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ### The home
 
-- **AC-1** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
-- **AC-2** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and **none is added as an empty card**: a suggestion, or a product of it, that would give no value at that moment is skipped. A farm never gets cards 6, 7 and 8 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14). Cards 5 to 8 **expand to one card per grain product** (two for card 6), products in name order, each titled "{measure} · {produto}" (ADR 0030 D6):
+- **AC-1** **[Replaced in part by AC-61, AC-66 and AC-68:** the names "Resumo" and "Meu painel" and the menu entry for everyone; "Avisos" on top and who lands on the home stay**]** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
+- **AC-2** **[Replaced in part by AC-62 to AC-67:** the empty state and its two actions; the list 1 to 9, its order, its conditions and the stop at 24 stay, as the ready-made dashboard**]** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and **none is added as an empty card**: a suggestion, or a product of it, that would give no value at that moment is skipped. A farm never gets cards 6, 7 and 8 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14). Cards 5 to 8 **expand to one card per grain product** (two for card 6), products in name order, each titled "{measure} · {produto}" (ADR 0030 D6):
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
   3. "A pagar em aberto" (R$);
@@ -113,12 +117,12 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
   8. "Preço médio de compra · {produto}": one per grain product with purchases in a harvest in progress of its crop; current harvest, R$/sc, one line per harvest in progress — grain merchant;
   9. "Saldos negativos (quantidade)": informational, shown as a plain number with no alert color, icon or warning wording (Q-A: producers' negative balances are normal).
   A title longer than the title limit is cut with "…". **The expansion stops at 24 cards** (the card limit, AC-4), in the order above; when some suggestions didn't fit, the screen says so [wording: the designer's]. Whether a suggestion "has a value" is read once, when the member taps the action; a card added then may later read zero or "Nenhuma safra em andamento", as any card. The added cards are ordinary cards: the member changes or removes them; the action is offered only while the dashboard is empty.
-- **AC-3** A member who becomes a member of a company starts with an empty dashboard there, even if they have one in another company (Q-5, Q-8); nobody's dashboard is copied.
+- **AC-3** **[Replaced in part by AC-62:** they start with the ready-made dashboard, not empty; nothing is copied from another company or person**]** A member who becomes a member of a company starts with an empty dashboard there, even if they have one in another company (Q-5, Q-8); nobody's dashboard is copied.
 
 ### Cards
 
-- **AC-4** "Adicionar card": the member picks a measure of the catalog (only those they may read and the company's kind has), its filters, and types a title (suggested from the measure, e.g. "Estoque · Soja · Soja 2026/27"); the card shows the value, its unit, and the filters in words [titles of 1 to 60 characters, at most 24 cards: ADR 0030 D2].
-- **AC-5** The member reorders the cards, picks each card's size from the designer's sizes, edits a card (measure, filters, formula, title) and removes it, with no confirmation beyond the designer's; every change is saved for that member in that company only (Q-1, Q-8).
+- **AC-4** **[Replaced in part by AC-82 to AC-84:** adding is done in the gallery; what a card may show, the suggested title and the limits stay**]** "Adicionar card": the member picks a measure of the catalog (only those they may read and the company's kind has), its filters, and types a title (suggested from the measure, e.g. "Estoque · Soja · Soja 2026/27"); the card shows the value, its unit, and the filters in words [titles of 1 to 60 characters, at most 24 cards: ADR 0030 D2].
+- **AC-5** **[Replaced in part by AC-70 to AC-86:** place and size on the grid, saved once per edit; "for that member in that company only" stays**]** The member reorders the cards, picks each card's size from the designer's sizes, edits a card (measure, filters, formula, title) and removes it, with no confirmation beyond the designer's; every change is saved for that member in that company only (Q-1, Q-8).
 - **AC-6** Values are computed when the home opens and on "Atualizar", each card on its own: a slow or failing source shows the card with "Não foi possível calcular." and "Tentar de novo", and never blocks the other cards or the "Avisos"; the page shows "Atualizado às 14:32".
 - **AC-7** Numbers in pt-BR: R$ with two decimals ("R$ 1.234.567,89"), sacas with two decimals ("3.000,00 sc"), counts without decimals, R$/sc with two decimals ("R$ 128,50/sc").
 
@@ -130,11 +134,11 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ### Formulas
 
-- **AC-9** A formula card combines catalog measures (each with its filters) and fixed numbers with **+ − × ÷** and parentheses, e.g. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto; "R$ por saca" = Saldo das contas ÷ Estoque da empresa; "Meta 10 %" = A receber em aberto × 0,10.
+- **AC-9** **[Extended by AC-87 to AC-96, AC-101 to AC-107:** typed in a formula bar, then with functions and other cards**]** A formula card combines catalog measures (each with its filters) and fixed numbers with **+ − × ÷** and parentheses, e.g. "Caixa projetado" = Saldo das contas + A receber em aberto − A pagar em aberto; "R$ por saca" = Saldo das contas ÷ Estoque da empresa; "Meta 10 %" = A receber em aberto × 0,10.
 - **AC-10** The result is exact (rational numbers, no rounding until it is shown) and shown rounded half up to the unit's decimals (AC-7).
 - **AC-11** The result's unit: + and − of the same unit keep it; × or ÷ by a fixed number keeps it; R$ ÷ sc is R$/sc; sc × R$/sc is R$. **Any other mix is allowed with a warning** (Q-3): the card shows the number without a unit and "Atenção: este card combina unidades diferentes (R$ e sc)." both in the editor and on the card.
 - **AC-12** A division by zero (e.g. no stock) shows "—" and "Divisão por zero" on the card, never an error page, and the other cards still show. "Preço médio" with no priced purchase or sale in the harvest shows "Nenhuma compra com preço nesta safra." or "Nenhuma venda com preço nesta safra." instead (user 2026-12-24).
-- **AC-13** The editor refuses a formula that can't be read (an operator without a number, unbalanced parentheses, an empty formula) with the field's message, e.g. "Fórmula incompleta: falta um número depois de ×." [wording: the designer's]; nothing is saved until it is valid [the maximum size of a formula and of a fixed number: the Architect's].
+- **AC-13** **[Replaced in part by AC-90:** the messages, now at the place of the error; "nothing is saved until it is valid" stays**]** The editor refuses a formula that can't be read (an operator without a number, unbalanced parentheses, an empty formula) with the field's message, e.g. "Fórmula incompleta: falta um número depois de ×." [wording: the designer's]; nothing is saved until it is valid [the maximum size of a formula and of a fixed number: the Architect's].
 - **AC-14** A formula uses only what the member may read: any measure they can't read makes the whole card "Sem permissão para ver um dos dados deste card." and no partial value is shown.
 
 ### Permissions and isolation
@@ -149,7 +153,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 - **AC-19** Every change to a dashboard (card added, edited, removed, reordered, "Começar com sugestões") is a change record of the member, with the cards' titles marked as **personal data** ([audit](../../../backend/crates/audit/CLAUDE.md), `personal_fields`); values are never in the audit.
 - **AC-20** On the member's user purge, the titles in those records are anonymized ("[anonymized]"); on the company's purge, the records' contents are cleared as for every change record of the company.
 - **AC-21** The company export (#14) includes the dashboards of **current members**: per member, the cards in order with title, measure, filters, formula and size; **never a value** [folder and format: the Architect's with `data_export`].
-- **AC-22** A member removed from the company: their dashboard in that company is deleted when they are removed (Q-D: it is a preference); it is no longer shown nor exported, and if they come back they start empty (AC-3).
+- **AC-22** A member removed from the company: their dashboard in that company is deleted when they are removed (Q-D: it is a preference); it is no longer shown nor exported, and if they come back they start empty (AC-3) **[Replaced by AC-62:** with the ready-made dashboard**]**.
 - **AC-23** On `CompanyPurged`, every dashboard of the company is deleted; on a user purge, that user's dashboards in every company are deleted.
 - **AC-24** The assistant (MCP) has no dashboard operation in S1 (S3, Q-7): every dashboard route is `closed` to it.
 
@@ -163,7 +167,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ## Open questions
 
-None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are answered (Decisions).
+The new model has D-1 to D-4, in [custom-dashboard-grid](custom-dashboard-grid.md#open-questions). None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are answered (Decisions).
 
 ## Notes for the team
 
@@ -193,6 +197,19 @@ None for S1. Q-A to Q-E (2026-11-26) and U-1, U-2 (2026-11-26 afternoon) are ans
 Two shapes only (C-2): **columns by month**, with one to three series, and **horizontal bars**, one per category, product, account or person. The chart decides its shape; the member doesn't choose it. A chart is either ready-made, from the lists below, or built by the member ([Monte o seu gráfico](#monte-o-seu-gráfico)).
 
 "6 months" (the default) is the current month and the five before it; the other choice is 12. Months and "today" are Brasília's. "Period" is this month (default), last month or this year. **Σ** marks a chart that "Personalizar" opens as an editable formula. A grain chart shows **one product**; where it says "harvest", the choice is every harvest and sem safra (default), or one harvest.
+
+**What exists (2026-12-25).** All 34 ready-made charts below are built, server and screens, on the dashboard's branches. **None is published yet:** production has no charts.
+
+| Group | Charts | State |
+|---|---|---|
+| S2a, money | 1 to 11 | built, not published |
+| S2b, grain | 12 to 21 | built, not published |
+| S2d, the rest | 22 to 34 | built, not published |
+| S2c, [Monte o seu gráfico](#monte-o-seu-gráfico), and "Personalizar" (every **Σ** below) | — | **not built** |
+| Comparison with the past month, and small chart, in a number card | the accounts' balance, the own stock (of one harvest, or of a product without harvests) and the lousa | built, not published |
+| The same for any other number | — | **not offered**: "Left out, and why" |
+
+A `GrainMerchant` is offered 30 of the 34 (not 21, 32, 33 and 34) and a `Farm` 25 (not 12, 15, 16, 17, 18, 20, 26, 28 and 29), each member only those of their permissions. The charts planned and given up are in "Left out, and why".
 
 **S2a, money** (both kinds; the first four are C-1's and come first):
 
@@ -237,7 +254,7 @@ Two shapes only (C-2): **columns by month**, with one to three series, and **hor
 | 27 | Vendas por comprador | bars | sacas sold | product; period | `finance_report:read` and `sale:read` | both | no |
 | 28 | Retiradas por mês | columns | sacas producers took out, by `withdrawn_on` | product; harvest; months | `withdrawal:read` | `GrainMerchant` | yes |
 | 29 | Movimento da balança por mês | columns, 2 series | sacas in and out by final weight, by the second weighing | product; months | `ticket:read` | `GrainMerchant` | yes |
-| 30 | Perdas de grão por mês | columns | sacas lost from the company's own stock (movements of kind `Loss`) | product; harvest; months | `movement:read` | every kind with `inventory` | yes |
+| 30 | Quebras de grão por mês | columns | sacas lost from the company's own stock (movements of kind `Loss`) | product; harvest; months | `movement:read` | every kind with `inventory` | yes |
 | 31 | Compras de insumos por mês | columns | R$ of the input purchases, by `purchased_on` | months | `input_purchase:read` | both | yes |
 | 32 | Colheita por mês | columns | sacas harvested, by `harvested_on` | crop; harvest; months | `field_harvest:read` | `Farm` | yes |
 | 33 | Produtividade por talhão | bars | sc/ha of each plantio of one harvest | harvest | `field_cost:read` | `Farm` | no |
@@ -250,7 +267,8 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 | Chart | Why not |
 |---|---|
 | Contracts to deliver and to receive, uncovered position, receiving capacity, by month | only today's value exists; the past needs values stored daily ([table below](#what-todays-records-allow)) |
-| What was open or overdue at the end of a past month | only an approximation: it would be wrong without saying so |
+| What was open or overdue at the end of a past month, also as the comparison or the small chart of "A receber" and "A pagar" in a number | only an approximation: it would be wrong without saying so. A title keeps no date of its changes: its installments may be replaced and the title removed, and the past value would change with them |
+| The past months of the third parties' stock **in a number** | the list of sócios left out has no dates: making a partner a sócio today would change every past month. Chart 18 shows it with a note that says so |
 | "Lucro" or "Receitas e despesas por mês" side by side | it would be wrong: C-5 takes the grain purchases out of the expenses while the grain sales are in the income. "Sobra do mês" is money in less money out, and never called profit |
 | Custo da secagem por saca, by month | the energy and firewood bills fall due in the month after the grain was dried (`backend/crates/drying/docs/drying-cost.md:6`), so each month would pair one month's bills with another's grain |
 | Fretes by the month of the trip | a freight keeps only the date it was registered (`backend/crates/finance/docs/freights.md:19`); what was paid is in "Uma categoria por mês" with Frete |
@@ -258,6 +276,8 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 
 **What each figure counts:**
 
+- **Retiradas por mês** counts the grain that left even when its charge was canceled, and never a reversed exit (user, 2026-12-25).
+- **Produtividade por talhão** leaves out the talhão without a colheita (user, 2026-12-25).
 - **Entradas e saídas** and **Saldo das contas** use the same set of accounts, the one S1's "Saldo das contas" counts. A transfer between two accounts of the set is neither in nor out; an opening balance is not money in. So, from the second month with a balance on (the first takes every earlier entry into it): balance at the end = balance of the previous month + in − out + the opening balances of accounts opened in that month. An account removed since still counts in the months it had money. **Saldo das contas por mês** asks for both permissions because the difference of two months gives "Sobra do mês" (ruled in the review of 2026-12-24).
 - **Saldo das contas** counts the entries dated up to the month's last day. An entry may carry a future date: then the current month differs from S1's card, which adds every entry, by the entries dated in later months only.
 - **A receber e a pagar** counts what each **installment** still owes, in the month it is due. S1's card with a date limit counts a title with an installment due in the period whole (user, 2026-12-24); a chart by month can't, or one title would count in several months. The sum of every column of a series equals S1's "A receber em aberto" / "A pagar em aberto" without a date.
@@ -278,14 +298,14 @@ Charts 22, 23, 24, 26 and 27 show names of people and companies, only to who alr
 
 ### Monte o seu gráfico
 
-A columns-by-month chart whose series the member writes with S1's formula builder ([formula-builder](../../../frontend/docs/design/screens/dashboard/formula-builder.md)): the same rows, + − × ÷, fixed numbers, groups, precedence, "Como a conta é lida", exact arithmetic, rounding once, units and messages. **The calculation is done separately in each month**, with that month's figures. ADR 0030 D2 left room for it (`series` of `{ label, formula }`).
+A columns-by-month chart whose series the member writes with S1's formula builder ([formula bar](../../../frontend/docs/design/screens/dashboard/formula-bar.md)): the same rows, + − × ÷, fixed numbers, groups, precedence, "Como a conta é lida", exact arithmetic, rounding once, units and messages. **The calculation is done separately in each month**, with that month's figures. ADR 0030 D2 left room for it (`series` of `{ label, formula }`).
 
 **Figures offered**, only those with a true value in every month:
 
 | Kind | Read as | Figures |
 |---|---|---|
 | What happened **in the month** | "(no mês)" | Entradas · Saídas · Despesas sem pessoal · Despesas com pessoal · Uma categoria · Comprado (sc) · Vendido (sc) · Valor comprado · Valor vendido · Preço médio de compra · Preço médio de venda; with S2d: Retiradas · Entrada na balança · Saída na balança · Perdas · Compras de insumos · Colheita |
-| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros · Lousa |
+| What there was **at the month's end** | "(no fim do mês)" | Saldo das contas · Estoque da companhia (any product, in S1's units) · Estoque de terceiros (without the sócios of today's list in every month, and the chart says so with chart 18's note) · Lousa |
 
 Each has the permission, kinds and choices of its ready-made chart. "Despesas sem pessoal" and "Despesas com pessoal" are two figures, so the same formula never gives two members different numbers. Contracts, uncovered position, receiving capacity, open and overdue totals, and the counts have only today's value: they aren't offered, and the builder says why in one sentence.
 
@@ -375,11 +395,11 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 
 **Adding, editing, removing**
 
-- **AC-25** Given Carla taps "Adicionar card", then the same page offers "Número" (chosen, S1 unchanged) and "Gráfico". When she taps "Gráfico" and then the ready-made "Entradas e saídas por mês", then the chart is saved at the end of her dashboard with its defaults (title suggested, 6 months, size "Médio") and the page returns to the dashboard: **two taps**, nothing to type. The list is in groups (Dinheiro, Grão, and with S2d Pessoas e empresas, Balança, Insumos e lavoura), so its size never hides a chart. The grain charts share one "Produto" choice at the top of their group, already filled with the first grain product by name, for who has `product:read`: another product is one more choice, not one more list. Only a chart that can't guess its choice ("Uma categoria por mês", and those of one harvest by talhão) opens the editor on that field. "Personalizar" on a ready-made chart opens the editor instead, with the live preview.
+- **AC-25** **[Replaced by AC-82, AC-83 and AC-97:** charts come from the gallery; the groups, the defaults and the product already chosen stay**]** Given Carla taps "Adicionar card", then the same page offers "Número" (chosen, S1 unchanged) and "Gráfico". When she taps "Gráfico" and then the ready-made "Entradas e saídas por mês", then the chart is saved at the end of her dashboard with its defaults (title suggested, 6 months, size "Médio") and the page returns to the dashboard: **two taps**, nothing to type. The list is in groups (Dinheiro, Grão, and with S2d Pessoas e empresas, Balança, Insumos e lavoura), so its size never hides a chart. The grain charts share one "Produto" choice at the top of their group, already filled with the first grain product by name, for who has `product:read`: another product is one more choice, not one more list. Only a chart that can't guess its choice ("Uma categoria por mês", and those of one harvest by talhão) opens the editor on that field. "Personalizar" on a ready-made chart opens the editor instead, with the live preview.
 - **AC-26** The list offers only the charts whose permission the member has and the company's kind serves (AC-17); a farm never sees "Compras e vendas de grão por mês".
-- **AC-27** Given a saved chart, when Carla edits it, then she changes its title, its choices (period, product, harvest, account, category) or its series, and its size, with the same preview, save, conflict and discard rules as a number card (AC-5); she removes it and reorders it as any card. A saved card never turns from number into chart or back.
-- **AC-28** A chart has two sizes, "Médio" (2 of 3 columns) and "Largo" (the whole row). On a phone (360 px) every chart takes the whole width, with no horizontal scroll of the page; with 12 months, nothing is cut or overlapped [how: the designer's].
-- **AC-29** "Começar com sugestões" doesn't change: it adds the cards of AC-2 and no chart.
+- **AC-27** **[Replaced in part by AC-72 to AC-84 and AC-100:** edited on the grid, in the element's panel; a number may also show a chart by its model, but stays a number**]** Given a saved chart, when Carla edits it, then she changes its title, its choices (period, product, harvest, account, category) or its series, and its size, with the same preview, save, conflict and discard rules as a number card (AC-5); she removes it and reorders it as any card. A saved card never turns from number into chart or back.
+- **AC-28** **[Replaced by [Models by size](custom-dashboard-grid.md#models-by-size);** the whole width on a phone stays**]** A chart has two sizes, "Médio" (2 of 3 columns) and "Largo" (the whole row). On a phone (360 px) every chart takes the whole width, with no horizontal scroll of the page; with 12 months, nothing is cut or overlapped [how: the designer's].
+- **AC-29** **[Replaced from G8 on:** a new ready-made dashboard may start with one chart; a saved one never gains it**]** "Começar com sugestões" doesn't change: it adds the cards of AC-2 and no chart.
 
 **Values**
 
@@ -399,7 +419,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 
 - **AC-41** **One unit per chart.** No chart mixes R$ and sacas on its axis or has two axes, and no ready-made one adds the sacas of two products; "Estoque por produto" shows only grain, in sacas, with no "Outros" and no total: the 8 products with the most stock and "Mais 3 produtos fora do gráfico." when there are 11. Values follow AC-7.
 - **AC-42** **Permissions.** Given a member without `title:read` whose dashboard has "A receber e a pagar por vencimento", then the card shows "Sem permissão para ver este dado." and the API answer carries **no value, month total or category name** of it; the chart returns with the permission (AC-16). In "Despesas por categoria", a member with neither payroll permission gets no "Pessoal" amount in any field, the total is named "Total sem pessoal", and the notice shows always, whether or not there is payroll in the period. A product, or a chart, of another company is never read (AC-15).
-- **AC-43** **Exact numbers.** Every value of the chart is written on the card as text: beside each bar, and in a table of months under the columns, with no tap or hover needed. A screen reader reads the title, one sentence about the chart, and the table. The two series differ by name and by pattern, not only by color; contrast and keyboard follow the design system.
+- **AC-43** **Exact numbers.** **[Replaced in part by [Models by size](custom-dashboard-grid.md#models-by-size):** in small sizes the table opens with "Ver tudo"; the screen reader always has it**]** Every value of the chart is written on the card as text: beside each bar, and in a table of months under the columns, with no tap or hover needed. A screen reader reads the title, one sentence about the chart, and the table. The two series differ by name and by pattern, not only by color; contrast and keyboard follow the design system.
 - **AC-44** **Failure and load.** A chart that fails shows "Não foi possível calcular." with "Tentar de novo", alone (AC-6). Each figure of a chart is one read of its module, whatever the number of months, inside S1's limits (ADR 0030 D7). How many charts fit: AC-59. No value goes to a table, a cache or a log (AC-18).
 - **AC-45** **Nothing changes for who has no chart.** Given a dashboard saved in S1, then after the release its cards, order, sizes, titles and values are the same and nothing is rewritten. The audit, the export, and the purges treat a chart as a card (AC-19 to AC-23): its title is personal data; the export has its choices, series names and formulas, never its values. The assistant stays out (AC-24).
 
@@ -428,7 +448,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 - **AC-55** **Series and units.** A chart has 1 to 3 series, each with its name. "Entradas" (R$) with "Comprado" (sc) isn't saved: the field shows the units message, and nothing changes. "Entradas" with a series "Meta" of the fixed number 100000 is saved, and "Meta" reads R$ 100.000,00 in every month. A formula that adds R$ and sc is saved with AC-11's warning, in the editor and on the card. The 13th number in the chart is refused with S1's message.
 - **AC-56** **Only figures with a value in each month.** The builder's list has no contract, receiving capacity, uncovered position, open or overdue total, or count, and shows the sentence that says why. The API refuses such a figure in a chart, and "safra atual", also when the screen is bypassed.
 - **AC-57** **One figure without permission hides the chart.** Given "Meses de caixa" and a member who loses `account:read`, then the chart shows "Sem permissão para ver um dos dados deste card." and the answer carries no value of **any** series or month, nor of the figures behind them (AC-14). The preview follows the same rule. A figure of another company, or removed, shows S1's "Produto ou safra não encontrado.".
-- **AC-58** **Personalizar.** Given "Sobra do mês", when Carla taps "Personalizar", then the editor shows Entradas − Saídas with the same six values; she adds a series "Meta", saves, and the chart keeps its place and size. "Despesas por mês" opens as "Despesas com pessoal" for who has a payroll permission and as "Despesas sem pessoal" for who doesn't. "Caixa previsto por mês" shows its title, choices and size, and the sentence that its calculation can't be changed. Leaving without saving changes nothing.
+- **AC-58** **Personalizar.** **[Replaced in part, for S2c:** in the element's panel, with the formula bar for each series, not on a page with chips**]** Given "Sobra do mês", when Carla taps "Personalizar", then the editor shows Entradas − Saídas with the same six values; she adds a series "Meta", saves, and the chart keeps its place and size. "Despesas por mês" opens as "Despesas com pessoal" for who has a payroll permission and as "Despesas sem pessoal" for who doesn't. "Caixa previsto por mês" shows its title, choices and size, and the sentence that its calculation can't be changed. Leaving without saving changes nothing.
 
 **How many**
 
@@ -472,6 +492,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Third parties note | Sem o grão dos sócios, pela lista de sócios de hoje. |
 | Farm sales note | Só o grão que saiu do estoque da própria fazenda. |
 | Payroll left out | Contas de pessoal não entram neste gráfico. |
+| Card bills left out | Faturas de cartão ficam de fora. |
 | No lousa | Sem lousa, fora do gráfico: {produtos}. |
 | Scale note | Pelo peso final, sem as pesagens avulsas. |
 | Builder entry | Monte o seu gráfico · Faça uma conta com os números do sistema e veja o resultado mês a mês. |
@@ -488,7 +509,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Empty | Nenhuma entrada ou saída neste período. · Nenhuma conta cadastrada. · Nada em aberto para receber ou pagar. · Nenhuma despesa paga neste período. · Nenhuma compra ou venda neste período. · Nenhum estoque neste período. · Nenhum grão em estoque. |
 | Month with no account yet | — (read as "sem conta neste mês") |
 | Sentence for the screen reader | {título}, de {mês} a {mês}. Os valores estão na tabela abaixo. |
-| Size hint | Gráficos ocupam 2 colunas ou a linha toda. |
+| Size hint | none: a chart takes the width of any other card, from 4 to 12 of the 12 columns ([custom-dashboard-grid](custom-dashboard-grid.md)) |
 | Limit | S1's limit of cards, no new text |
 
 ### Out of scope (S2)

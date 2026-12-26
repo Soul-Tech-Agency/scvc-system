@@ -7,11 +7,13 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import {
-  categoryReportKeys,
+  cardBillKeys,
+  cardKeys,
   employeePaymentKeys,
   employeePaymentSummaryKeys,
   employmentKindKeys,
@@ -48,8 +50,19 @@ export async function fetchEmployeePaymentSummary(
   return dataOf(await api.GET("/employee-payments/summary", { params: { query: params }, signal })).data;
 }
 
-export async function registerEmployeePayment(body: RegisterEmployeePaymentBody): Promise<RegisteredEmployeePayment> {
-  return dataOf(await api.POST("/employee-payments", { body }));
+export const REGISTER_EMPLOYEE_PAYMENT_PATH = "/employee-payments";
+
+export async function registerEmployeePayment(
+  body: RegisterEmployeePaymentBody,
+  key: string,
+  companyId?: string,
+): Promise<RegisteredEmployeePayment & { alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_EMPLOYEE_PAYMENT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { ...dataOf(result), alreadySaved: result.response.status === 200 };
 }
 
 export async function cancelEmployeePayment(id: string): Promise<EmployeePayment> {
@@ -134,21 +147,27 @@ function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all }),
     queryClient.invalidateQueries({ queryKey: employeePaymentSummaryKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
   ]);
 }
 
 export function useRegisterEmployeePayment() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
   return useMutation({
-    mutationFn: registerEmployeePayment,
-    onSuccess: ({ data: payment }) => {
-      queryClient.setQueryData(employeePaymentKeys.detail(payment.id), payment);
+    mutationFn: ({ answerLost, ...body }: RegisterEmployeePaymentBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerEmployeePayment(body, key, companyId), answerLost)),
+    onSuccess: ({ data: payment, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(employeePaymentKeys.detail(payment.id), payment);
       return refreshAfterChange(queryClient);
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterChange(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
+import { useFilterOnPaper } from "@/components/shared/filter-bar";
 import { meQueryOptions } from "@/lib/account/queries";
 
 import { PEOPLE_PICKER_LIMIT, useTaskPeople, type PickerPerson } from "../api/people";
@@ -84,12 +85,14 @@ export function ResponsibleFilter({ value, onChange, label = "Responsável", all
         [...people, ...known].find((person) => filterValueOf(person) === value)?.name ??
         (knownQuery.isSuccess && value.startsWith(EMPLOYEE_FILTER_PREFIX) ? NON_CURRENT_EMPLOYEE : null));
   const text = (shown: string) => `${label}: ${shown}`;
+  useFilterOnPaper(label, value === null ? null : (name ?? ""));
   const triggerLabel = value === null ? text(allLabel) : name && text(name);
 
   return (
     <AsyncCombobox
       fit
       value={value ?? ALL_VALUE}
+      active={value !== null}
       selectedLabel={triggerLabel}
       onChange={(option) => onChange(option === null || option.value === ALL_VALUE ? null : option.value)}
       options={options}

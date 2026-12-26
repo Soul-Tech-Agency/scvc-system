@@ -339,17 +339,26 @@ mod tests {
         "party_company_update_assistant",
         "procurement_settings_update",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 16] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 25] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
         "auth_session_remove",
         "auth_session_remove_all",
+        "finance_card_bill_carry",
+        "finance_card_bill_pay",
+        "finance_card_bill_payment_remove",
+        "finance_card_charge_register",
+        "finance_card_entry_move",
+        "finance_card_entry_remove",
+        "finance_card_refund_register",
         "finance_employee_payment_cancel",
         "finance_employee_payment_register",
         "finance_shareholder_bill_mark_register",
         "finance_shareholder_bill_mark_unmark",
         "finance_shareholder_reference_price_set",
+        "finance_title_paid_by_other_register",
+        "finance_title_paid_by_other_undo",
         "party_member_register",
         "party_member_remove",
         "party_member_update",
@@ -633,6 +642,7 @@ mod tests {
                 "procurement_purchase_request_undo_choice",
                 "procurement_quote_remove",
                 "tasks_attachment_remove",
+                "tasks_task_step_remove",
             ])
         );
     }
@@ -807,9 +817,19 @@ mod tests {
                     "fiscal_invoice_import_register",
                     "party_company_link_register",
                     "party_user_update",
+                    "procurement_purchase_request_mark",
+                    "procurement_purchase_request_register",
+                    "procurement_purchase_request_unmark",
+                    "procurement_quote_register",
+                    "procurement_quote_update",
                     "tasks_attachment_remove",
                     "tasks_observation_register",
                     "tasks_task_change_status",
+                    "tasks_task_comment_register",
+                    "tasks_task_comment_update",
+                    "tasks_task_step_register",
+                    "tasks_task_step_remove",
+                    "tasks_task_step_update",
                 ]
                 .map(str::to_string)
             )

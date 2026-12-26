@@ -13,7 +13,10 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use crate::application::repositories::traits::unit_of_work::{
     OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED, closed_period_of,
 };
-use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
+use crate::application::usecases::card::check_bills;
+use crate::application::usecases::period_lock::{
+    first_closed, intercompany_closed, saved_transactions,
+};
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
@@ -77,12 +80,7 @@ pub(crate) struct Counterparties<'a> {
 
 impl Counterparties<'_> {
     fn refusal(&self, closed: ClosedPeriod) -> UseCaseError {
-        match closed {
-            ClosedPeriod::Account { month, .. } => {
-                intercompany_closed(self.account_company_name, month)
-            }
-            ClosedPeriod::Month { month } => intercompany_closed(self.expense_company_name, month),
-        }
+        intercompany_closed(self.account_company_name, closed.month())
     }
 
     /// The pre-check, last of every check of the flow (R8.4 b).
@@ -91,6 +89,24 @@ impl Counterparties<'_> {
         repositories: &crate::application::usecases::Repositories,
         changes: &crate::application::repositories::traits::unit_of_work::Changes,
     ) -> Result<(), UseCaseError> {
+        if let Err(refused) = check_bills(
+            repositories,
+            changes,
+            &saved_transactions(repositories, changes).await?,
+        )
+        .await
+        {
+            return Err(match refused {
+                UseCaseError::Domain(_) => rule(
+                    "card_has_bills",
+                    &format!(
+                        "Este cartão não pode ser usado agora. Fale com um dono da {}.",
+                        self.account_company_name
+                    ),
+                ),
+                other => other,
+            });
+        }
         match first_closed(repositories, changes).await? {
             Some((company_id, closed)) if company_id == self.account_company_id => {
                 Err(self.refusal(closed))

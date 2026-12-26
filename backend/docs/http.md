@@ -15,7 +15,7 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
 | `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
 | `UseCaseError::RateLimited { code, message }` | a per-user limit the usecase detects | 429, the limit's `code` |
-| `UseCaseError::Detailed(Box<Detailed>)` | a refusal with run-time paths or several items (ADR 0035; see `crates/shared_kernel/docs/errors-and-http.md`); its `DetailedStatus` gives the status: `Conflict` → 409, `UnprocessableEntity` → 422, `ServiceUnavailable` → 503 (`render_busy`: the document renderer is busy) | its `status`, its own `code`, with the fields it sets |
+| `UseCaseError::Detailed(Box<Detailed>)` | a refusal with run-time paths or several items (ADR 0035; see `crates/shared_kernel/docs/errors-and-http.md`); its `DetailedStatus` gives the status: `NotFound` → 404 (a 404 with its own text and field), `Conflict` → 409, `Gone` → 410 (`upload_expired`), `UnprocessableEntity` → 422, `ServiceUnavailable` → 503 (`render_busy`: the document renderer is busy) | its `status`, its own `code`, with the fields it sets |
 | `UseCaseError::Gateway { service, source }` | an external service failed | 502 `gateway_error` |
 | `RepositoryError::Conflict(_)` | a unique or foreign key violation, or a version mismatch | 409 `conflict` |
 | `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |
@@ -42,7 +42,7 @@ Every `list` is paginated.
 - Resources are plural kebab-case (`/participant-aliases`). The company never goes in the path: it is the active company, resolved by `app`.
 - A free-text search filter is always named `search`, and a filter by CPF or CNPJ `document`: the audit records their values as `[anonymized]` (see `app/docs/middleware.md`, RequestHandled).
 - Bodies are `{ "data": ... }`, plus `"meta"` for lists; errors are `{ "error": { "code", "message", "field" } }`, with `field` only for `invalid`. JSON fields are snake_case, dates ISO 8601 with offset, quantities integers.
-- Handlers get the caller with the kernel's `Actor` or `Caller` extractor, read input only with the kernel's `ApiJson`, `ApiQuery`, and `ApiPath` (so malformed input gets the same error body), and return `Result<_, UseCaseError>`. File uploads are the one exception: axum's `Multipart`, with its errors turned into 400 `bad_request`.
+- Handlers get the caller with the kernel's `Actor` or `Caller` extractor, read input only with the kernel's `ApiJson` (or `IdempotentJson`, for a register that can be sent again: `crates/shared_kernel/docs/register-retries.md`), `ApiQuery`, and `ApiPath` (so malformed input gets the same error body), and return `Result<_, UseCaseError>`. File uploads are the one exception: axum's `Multipart`, with its errors turned into 400 `bad_request`.
 - Every route is documented in the OpenAPI spec (see OpenAPI).
 
 ## Money

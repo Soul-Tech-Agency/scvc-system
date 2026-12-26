@@ -31,7 +31,7 @@ flowchart TD
 
 ## Menu entry
 
-Group **Financeiro**, label **"Posição dos sócios"**, route `/financeiro/posicao-de-socios`, icon `Handshake`, visible to the owner or with `shareholder_account:read`, `grain_merchant` only. Place: after "Relatório de gastos", before "Configurações" (`system/navigation.md`). On the detail the entry stays active (`alsoActiveFor`).
+Group **Financeiro**, label **"Posição dos sócios"**, route `/financeiro/posicao-de-socios`, icon `Handshake`, visible to the owner or with `shareholder_account:read`, `grain_merchant` only. Place: after "Categorias", before "Configurações" (`system/navigation.md`). On the detail the entry stays active (`alsoActiveFor`).
 
 ## 1. The list: `/financeiro/posicao-de-socios`
 
@@ -109,7 +109,7 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Contas pagas pela Cerealista em nome do sócio                        R$ 40.000,00          |
 | +----------------------------------------------------------------------------------------+ |
 | | Conta                  Último pagto  Valor pago     Marcada por             (Ações)     | |
-| | Energia fazenda        10/08/2026    R$ 40.000,00   Luan, 11/12/2026   [ Desmarcar ]    | |
+| | Energia fazenda        10/08/2026    R$ 40.000,00   Lauro, 11/12/2026  [ Desmarcar ]    | |
 | | Copel                                                                                  | |
 | +----------------------------------------------------------------------------------------+ |
 | Para marcar outra conta, abra-a em Contas a pagar e escolha “Pago em nome do sócio”.       |
@@ -311,7 +311,7 @@ The mark is made **on the conta**, not on this screen: the office finds the cand
 |                                                              |
 | Preço de referência *                                        |
 | R$ [ 60,00 ] por saca                                        |
-| Preço atual: R$ 60,00/sc, definido em 11/12/2026 por Luan.   |
+| Preço atual: R$ 60,00/sc, definido em 11/12/2026 por Lauro.  |
 |                                                              |
 | Grão devido: 3.006,35 sc                                     |
 | Valor de referência: R$ 180.381,00                           |
@@ -331,6 +331,8 @@ The mark is made **on the conta**, not on this screen: the office finds the cand
 - **Submit** ("Salvar preço", Enter): `POST /shareholder-reference-prices` `{ partner_id, product_id, price_per_sack }`. Pending "Salvando…", field and buttons disabled. **Same value as the current one:** the button still saves (a new row, who and when); no special case.
 - **201:** closes; toast "Preço de referência salvo."; the position is read again (the list's net too); focus returns to the button that opened it (now "Alterar preço").
 - **Errors:** 422 `invalid` under the field with the API's message; 422 `not_a_shareholder` `Alert` in the dialog with the API's message, and the position is read again (he may have left the sócios); 422 `product_not_grain` `Alert` with the API's message; 404 (product gone) `Alert` "Este produto não existe mais." and the position is read again; 403 toast "Você não tem permissão para esta ação." and permissions refreshed (the button disappears); network `Alert` "Sem conexão com o servidor. Confira a internet e tente de novo."
+- **Lost answer** (no response, a timeout, a 5xx): `Alert` in the dialog, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; the price typed stays.
+- **Sending again:** the rules of `title-form.md`, "Sending again", with one pending key per sócio and product. An earlier record (a 200, `idempotency_key_reused`) shows in the same `Alert`, focused, with the button "Registrar outro" and no link. The position is read again, and "Preço atual" is the price of that reading: the answer of a repeated request may be older than the current price and is never shown as it.
 
 ## 5. Exporting (AC-29a)
 

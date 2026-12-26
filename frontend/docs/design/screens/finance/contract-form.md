@@ -75,12 +75,12 @@ A new contract of sale a fixar, desktop:
 | Corretor                                                         |
 | v Corretor (opcional)                                            |
 |   Corretor                         Como a comissão é calculada   |
-|   [ Vinicius                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
+|   [ Valdemar                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
 |   Comissão por saca                                              |
 |   [ R$ 0,10 ] por saca                                           |
 |   Data de pagamento ao corretor (opcional)                       |
 |   [ 30/06/2026 ] [cal]                                           |
-|   O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A    |
+|   O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A    |
 |   companhia paga em 30/06/2026.                                  |
 |                                                                  |
 | Padrão de classificação          (only a sale contract)          |
@@ -157,7 +157,7 @@ A sale contract can list up to 9 other buyers besides the principal: the `Collap
 
 The number is the contract's name in the office (`004/2026`; `contract.md`, "How a contract is named"), so it sits right after the kind, before the partner. The sequence is **per kind and per year** (a company's purchase `004/2026` and sale `004/2026` are two contracts), which is why the suggestion waits for the kind.
 
-- **The suggestion.** When a kind is chosen and the field is untouched, the form asks `GET /contracts/next-number?kind=` (needs `contract:create`, which the form needs anyway). While it answers, the field is editable and empty with the placeholder "Buscando o próximo número…"; when it answers, the number fills in and the line under the field says "Sugerido pelo sistema. Você pode trocar, por exemplo pelo número do comprador." The line becomes only "Você pode trocar, por exemplo pelo número do comprador." as soon as the person types. Changing the kind asks again and replaces the number **while the person has not touched the field**; a number the person typed stays. If the call fails: the field stays empty and the line says "Não foi possível buscar o próximo número. Deixe em branco: o sistema escolhe ao salvar."
+- **The suggestion.** When a kind is chosen and the field is untouched, the form asks `GET /contracts/next-number?kind=` (needs `contract:create`, which the form needs anyway). While it answers, the field is editable and empty with the placeholder "Buscando o próximo número…"; when it answers, the number fills in and the line under the field says "Sugerido pelo sistema. Você pode trocar, por exemplo pelo número do comprador." The line becomes only "Você pode trocar, por exemplo pelo número do comprador." as soon as the person types. Changing the kind asks again and replaces the number **while the person has not touched the field**; a number the person typed stays. **What the person types always wins** (2026-12-24): a suggestion that arrives with the field in focus fills in selected, and the first focus, click or tap selects it, so the first key replaces it and the two never join; a second click places the caret. A typed number equal to the suggestion is not sent: the server chooses. If the call fails: the field stays empty and the line says "Não foi possível buscar o próximo número. Deixe em branco: o sistema escolhe ao salvar."
 - **What is sent.** `number` goes in the request **only when the person typed one** (a different number from the suggestion, or one typed into an empty field). An untouched suggestion, and an emptied field, send nothing: the API gives the contract the next number when it saves, under a lock per company, kind, and year, so two contracts registered at once get consecutive numbers (AC-6) and the suggestion another contract took meanwhile never becomes a 409. The number saved can therefore be a later one than the form showed: the toast says which ("Contrato 005/2026 cadastrado.") and the contract's page shows it.
 - **A typed number that is already used** by another contract of the same kind, not removed, is a 409 `contract_number_in_use` ("Já existe um contrato de venda com o número 004/2026."), compared trimmed and without case. It is shown under the field with the focus on it, and nothing is renumbered by itself; a contract of the other kind may have the same number. Any other text is accepted: the format `NNN/AAAA` is the system's suggestion, not a rule (`CT-7781` is valid).
 - **On edit** the field starts with the contract's number and is **required**: a contract that has a number never goes back to none (the API takes no `null`), and the helper says "Não pode ficar em branco depois de definido." A contract registered before numbers existed has **no number**: the field is empty with no suggestion ("Digite o número que ele tem no papel."), because the real ones are on paper, and leaving it empty sends nothing (AC-9). A **closed** contract's page is read-only, so its number changes in `contract-number-dialog.md`.
@@ -204,11 +204,8 @@ The company pays every commission, on a purchase contract and on a sale contract
 
 ## The classification standard on the form
 
-- **It starts from the product's standard.** When the member can read the standards (`quality_standard:read`) and a product is chosen, the list is filled with that product's standard (`GET /quality-standards/{product_id}`; while it loads, a `Skeleton`), and a line under the legend says "Padrão da companhia aplicado. Você pode mudar só neste contrato." A product with no standard starts an empty list with the line "Este produto não tem padrão da companhia. Você pode digitar os itens deste contrato." (AC-5).
-- **Changing the product** replaces the items by the new product's standard **only while the person has not touched the list**. Once touched, the items stay, and a polite status says "Os itens que você mudou foram mantidos."
-- **"Voltar ao padrão da companhia"** (`link` button, shown when the list was touched and the product has a standard) opens a `simple` `ConfirmDialog` ("Voltar ao padrão da companhia?", "Os itens que você mudou neste contrato serão trocados pelos do padrão.", "Cancelar" / "Voltar ao padrão"), and then loads the standard again.
-- **Without `quality_standard:read`** the list starts empty with the line "Você não tem permissão para ver o padrão da companhia. Se o produto tiver um, o contrato começa com ele." The member can still type items (they follow `contract:create` and `contract:update`).
-- **What is sent.** `quality_items` goes in the request **only when the person touched the list**, and then it is the whole list (`[]` when every item was removed, which means "none"). An untouched list sends nothing, and the API copies the product's standard onto the contract (AC-2). On edit the list is sent only when it changed (it replaces the contract's whole list while the contract is open).
+- **It starts empty** (user, 2026-12-24): the company's standard per product has no screen any more, and a new contract never copies one. The line under the legend says "Os itens valem só para este contrato.", on a new contract and on an edit.
+- **What is sent.** `quality_items` goes in the request **only when the person touched the list**, and then it is the whole list (`[]` when every item was removed, which means "none"). An untouched list sends nothing, and the contract has no items. On edit the list is sent only when it changed (it replaces the contract's whole list while the contract is open).
 - A purchase contract has no standard, and the form never sends `quality_items` for one (AC-7); the API's refusal ("Só contratos de venda têm padrão de classificação.") would be a defect.
 - A contract registered before this feature has no items; an edit can give it some (AC-9).
 
@@ -231,7 +228,7 @@ The API lets some things change only while nothing happened to the contract. The
 | The amount of a **fixed** commission, after a baixa and with the same broker | always, never below what was paid (`commission_below_paid`); the date is locked | the date as a `LabeledValue` with "Não muda depois do pagamento." (the API refuses with `title_has_settlements`) |
 | Corretor, comissão, data, **for a member without `commission:read`** (Q121, decided) | always, as above: the contract's terms (the broker, his rate, his date) are read with `contract:read`, but `brokerage.commissions_total` and `brokerage.title_has_settlements` are `null` for them. The form **does not know** whether there are commissions or whether a payment was made, and it never reads that `null` as "none" | an `Alert` (info) opens the group, in place of the two sentences above: "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante." The date is never shown locked, "Valor da comissão" shows no floor, and the API decides: its refusals (`title_has_settlements`, `commission_below_paid`) appear where the states table says |
 | Tirar o corretor | always: clear the broker field. The group shows "O corretor sai deste contrato ao salvar." On save, **when the brokerage already has commissions** (`commissions_total` above 0; **a member without `commission:read` is always asked**, with the sentence "As comissões já ganhas neste contrato e a conta a pagar do corretor, se houver, saem junto. Se a conta já tem pagamento, o que foi pago e ganho fica. Esta ação não pode ser desfeita.") a `simple` `ConfirmDialog` asks: title "Tirar o corretor {nome}?", text "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita." (after a baixa: "O que já foi pago e ganho fica. As entregas daqui em diante não ganham comissão."), buttons "Cancelar" and "Tirar o corretor" | — |
-| Padrão de classificação | always, while the contract is open (`contract_closed` otherwise); the whole list replaces the old one, whatever was delivered | the helper: "Mudar os itens vale só para este contrato. O padrão da companhia não muda." |
+| Padrão de classificação | always, while the contract is open (`contract_closed` otherwise); the whole list replaces the old one, whatever was delivered | the helper: "Os itens valem só para este contrato." |
 
 A closed contract opens read-only with an `Alert` (info): "Este contrato foi encerrado em {data}. Ele não pode mais ser alterado." (the module allows `update` on it, but the screen offers nothing on a closed contract: it takes no new allocations, fixations, or links, and its notes are read-only too, Q103). A member without `contract:update` sees the same read-only page with the standard `Alert` of 6.3, "Você pode ver estes dados, mas não pode alterá-los."
 
@@ -242,7 +239,7 @@ A closed contract opens read-only with an `Alert` (info): "Este contrato foi enc
 | Cadastrar contrato (submit; Enter) | on 201: toast "Contrato {número} cadastrado." with the number the API gave it ("Contrato cadastrado." if the response has none), goes to the contract's page | `POST /contracts` (`finance_contract_register`) |
 | (the field "Número do contrato", on the form) | asks the suggestion when a kind is chosen | `GET /contracts/next-number?kind=purchase\|sale` (`finance_contract_next_number`; needs `contract:create`) |
 | Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the contract's page | `PATCH /contracts/{id}` (`finance_contract_update`) |
-| Cancelar | back to `/comercial/contratos` (new) or to the contract (edit); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/comercial/contratos` (new) or to the contract (edit); with unsaved changes, asks "Descartar as alterações?"; a new one without `contract:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The register body is `kind` (`purchase`, `sale`), `number` (only when the person typed one; the update takes it too, never `null`), `partner_id`, `product_id`, `harvest_id` (optional in the schema, required by the rules: a missing one is a 422 `invalid`), `quantity` (grams), `pricing` (`fixed`, `to_be_fixed`), `price_per_sack` (only for `fixed`), `premium` (only for a compra a fixar), `payment_modality`, `payment_term_days` or `payment_due_on` (exactly one for `term`; `payment_term_days` alone for `on_fixation`; neither for `on_delivery`), `delivery_from` and `delivery_until` (`yyyy-MM-dd`), `notes`, and, when the person chose a broker, `brokerage: { broker_id, rate: { kind, value }, due_on }` (`kind` is `per_sack`, `percentage`, or `fixed`; `value` is cents, or a decimal string for `percentage`; `due_on` is left out when empty), and `quality_items` (only for a sale contract, and only when the person touched the list). The update body carries only what changes, and `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, or `brokerage` (taking the broker off), and `brokerage.due_on` (clearing the date); `quality_items` replaces the whole list; the form sends `null` for the days when the person switches "A prazo" from days to a date (and the other way), and for the notes when the field is emptied. An unknown field is a 400.
 
@@ -267,8 +264,20 @@ The register body is `kind` (`purchase`, `sale`), `number` (only when the person
 | Read-only (edit with only `contract:read`, or a closed contract) | the fields as `LabeledValue`s (the adicional of a purchase contract a fixar as its own row), no buttons except an `outline` "Voltar" to the contract (full width on a phone), and the `Alert` above |
 | A picker without permission | "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras"); a required one keeps the button disabled with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer on a register (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver contratos", in another tab (only with `contract:read`), and the button "Registrar outro"; what was typed stays |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/contracts`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- A repeated one doesn't open the contract of the answer: "Registrar outro" registers with a new key, and a contract already corrected answers `idempotency_key_reused`, with the message above. The key is never renewed without that button.
+- After a lost answer or an earlier record the contracts are read again.
+- With `contract:create` only: who can't read them gets no link, and goes to the home (`/`) instead of the list or the contract.
 
 ## Responsive
 
@@ -282,6 +291,7 @@ The register body is `kind` (`purchase`, `sale`), `number` (only when the person
 - "Número do contrato" has its visible label; the line "Sugerido pelo sistema." and the helper are tied to it by `aria-describedby` and are not announced as alerts; the placeholder "Buscando o próximo número…" is not its label. When the suggestion arrives, a polite status says "Número sugerido: 004/2026." (the number is not private).
 - The `Collapsible` "Corretor (opcional)" is a button with `aria-expanded`; the kind of commission is a `fieldset` with real radios. Its fields appear and go away politely ("Campos da comissão por saca mostrados", "…do percentual mostrados", "…do valor fixo mostrados"), and choosing or clearing a broker says "Campos do corretor mostrados" or "Campos do corretor ocultos". The sentence of the commission is plain text tied to the group.
 - "Padrão de classificação" is a `fieldset` (6.21) that appears and goes away with the kind ("Campos do padrão de classificação mostrados" / "…ocultos"); the notice that the standard of the company was applied is plain text under its legend.
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver contratos" says that it opens in another tab.
 
 ## Acceptance criteria covered
 
@@ -313,7 +323,7 @@ From `docs/product/features/contract-broker.md`:
 
 | AC | Where |
 |---|---|
-| AC-1 (a sale contract registered with the broker Vinicius at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
+| AC-1 (a sale contract registered with the broker Valdemar at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
 | AC-3 (a purchase contract takes a broker too, and the company pays him) | the group is the same on both kinds, and the sentence says "compra" or "venda" |
 | AC-4 (a broker with no date: commissions with no payable, "a pagar, sem data"; setting the date generates one payable) | the date is optional, with its helper; `broker-due-date-dialog.md` sets it later |
 | AC-5 (a contract without a broker earns nothing; the contracts in production have none) | the group starts closed and empty, and an untouched contract sends no `brokerage` |
@@ -327,14 +337,14 @@ From `docs/product/features/sale-contract-quality-standard.md`:
 
 | AC | Where |
 |---|---|
-| AC-2 (a sale contract registered without `quality_items` starts with a copy of the product's standard; with `quality_items`, it takes those) | "The classification standard on the form": what is sent |
-| AC-3 (changing Umidade on the contract does not change the company's standard) | the helper "Mudar os itens vale só para este contrato"; the form never writes the company's standard |
-| AC-5 (a product without a standard starts a sale contract without one, and items can be typed) | the empty list and its line |
+| AC-2 (a sale contract registered without `quality_items` has none; with them, it takes those) | "The classification standard on the form": what is sent |
+| AC-3 (changing Umidade on the contract does not change the company's standard) | the form never reads or writes the company's standard |
+| AC-5 (every sale contract starts without items, and items can be typed) | the empty list and its line |
 | AC-6 (a closed sale contract refuses a change: `contract_closed`; an open one with deliveries can change) | the read-only closed contract; the editable open one |
 | AC-7 (a purchase contract with `quality_items` is `invalid`) | the block exists only for a sale and the form never sends it for a purchase |
 | AC-8 (item rules) | the messages of 6.21 |
 | AC-9 (contracts in production have no items; an update may give them a standard) | the empty list on edit |
-| AC-10 (a contract's items follow `contract:create`, `contract:update`, and `contract:read`) | no extra permission to type them; `quality_standard:read` only to see the company's standard |
+| AC-10 (a contract's items follow `contract:create`, `contract:update`, and `contract:read`) | no extra permission to type them |
 
 ## When the form is converted to steps (6.20)
 

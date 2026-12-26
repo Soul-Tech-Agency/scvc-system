@@ -1,6 +1,7 @@
 pub mod from_fiscal_note;
 pub mod get;
 pub mod list;
+pub mod payables;
 pub mod purge;
 pub mod register;
 pub mod remove;
@@ -66,6 +67,7 @@ pub fn title_json(title: &Title) -> serde_json::Value {
         "origin": title.origin().kind().as_str(),
         "origin_id": title.origin().id(),
         "planting_id": title.planting_id(),
+        "purchase_request_id": title.purchase_request_id(),
         "installments": title
             .installments()
             .iter()
@@ -88,8 +90,15 @@ pub fn label_ids<'a>(
     let mut ids = LabelIds::default();
     for title in titles {
         ids.partners.extend(title.partner_id());
+        ids.partners.extend(
+            title
+                .installments()
+                .iter()
+                .filter_map(|installment| Some(installment.reimbursement()?.partner_id)),
+        );
         ids.categories.push(title.category_id());
         ids.plantings.extend(title.planting_id());
+        ids.purchase_requests.extend(title.purchase_request_id());
         if title.is_generated() {
             ids.origin_statuses.push(title.origin());
         }
@@ -104,6 +113,12 @@ pub fn label_ids<'a>(
     );
     ids.accounts
         .extend(settlements.iter().filter_map(Settlement::account_id));
+    ids.settlement_cards.extend(
+        settlements
+            .iter()
+            .filter(|settlement| settlement.account_id().is_some())
+            .map(Settlement::id),
+    );
     ids.offsets
         .extend(settlements.iter().filter_map(Settlement::offset_id));
     ids

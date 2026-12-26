@@ -585,10 +585,10 @@ async fn e2e_a_production_note_is_issued_once_only_after_the_member_approves_it_
     assert_eq!(journey.transmissions(), 1);
     assert_eq!(journey.invoices().await, 1);
 
-    // 7. Repeated confirm: refused as used, never a second note or number.
+    // 7. Repeated confirm: the same note's id, never a second note or number.
     let (status, repeated) = journey.apply(&registered, &preview).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{repeated}");
-    assert_eq!(repeated["error"]["code"], "confirmation_used");
+    assert!(status.is_success(), "{status} {repeated}");
+    assert_eq!(repeated, json!({ "data": { "id": issued["data"]["id"] } }));
     assert_eq!(journey.transmissions(), 1);
     assert_eq!(journey.invoices().await, 1);
     assert_eq!(journey.next_number().await, numbered + 1);
@@ -753,8 +753,8 @@ async fn e2e_a_homologation_note_issues_without_the_page(pool: PgPool) {
     assert_eq!(issued["data"]["issue"]["environment"], "homologation");
     assert_eq!(journey.transmissions(), 1);
     let (status, answer) = journey.apply(&registered, &preview).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-    assert_eq!(answer["error"]["code"], "confirmation_used");
+    assert!(status.is_success(), "{status} {answer}");
+    assert_eq!(answer, json!({ "data": { "id": issued["data"]["id"] } }));
     assert_eq!(journey.transmissions(), 1);
 }
 
@@ -923,8 +923,8 @@ async fn e2e_a_rejected_production_note_is_sent_again_only_after_the_member_appr
     assert_eq!(sent["data"]["issue"]["status"], "authorized", "{sent:#}");
     assert_eq!(journey.transmissions(), 2);
     let (status, again) = journey.apply_item(&registered, &path, &body).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{again}");
-    assert_eq!(again["error"]["code"], "confirmation_used");
+    assert!(status.is_success(), "{status} {again}");
+    assert_eq!(again, json!({ "data": { "id": sent["data"]["id"] } }));
     assert_eq!(journey.transmissions(), 2);
     assert_eq!(journey.invoices().await, 1);
 }
@@ -980,7 +980,8 @@ async fn e2e_a_production_note_is_canceled_only_after_the_member_approves_it(poo
     );
     assert_eq!(journey.cancellations(), 1);
     let (status, again) = journey.apply_item(&registered, &path, &body).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    assert!(status.is_success(), "{status} {again}");
+    assert_eq!(again, json!({ "data": { "id": canceled["data"]["id"] } }));
     assert_eq!(journey.cancellations(), 1);
 }
 

@@ -1,7 +1,6 @@
 "use client";
 
-import { Building2, Landmark } from "lucide-react";
-import Link from "next/link";
+import { Archive, Building2, CreditCard, Landmark } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -13,19 +12,22 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
-import { ACCOUNT_PAGE_SIZE, useAccounts, type Account } from "../api/accounts";
+import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
+import { CARD_TEXTS } from "../lib/card-texts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
+import { CardLabelsSection } from "./card-labels-section";
+import { CardsSection } from "./cards-section";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
+import { REMOVED_ACCOUNTS_TEXTS } from "../lib/removed-accounts-texts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -41,11 +43,11 @@ export const ACCOUNTS_TEXTS = {
   zeroBalanceFirst: "Zere o saldo antes.",
 };
 
-export function accountsCountText(total: number, accounts: readonly Account[] | undefined): string {
-  const count = accountCountText(total);
-  if (!accounts || accounts.length < total) return count;
-  const sum = accounts.reduce((value, account) => value + account.balance, 0);
-  return `${count} · Saldo total ${formatMoney(sum)}`;
+export function accountsCountText({ total, totals }: AccountPage["meta"]): string {
+  if (!totals) return accountCountText(total);
+  const owed = totals.cards_owed ?? 0;
+  const cards = owed > 0 ? ` · Total devido nos cartões ${formatMoney(owed)}` : "";
+  return `${accountCountText(total)} · Saldo total ${formatMoney(totals.balance)}${cards}`;
 }
 
 function useAccountActions(accountCount: number) {
@@ -58,7 +60,7 @@ function useAccountActions(accountCount: number) {
     ...(canSeeTransactions
       ? [{ kind: "link" as const, label: "Ver lançamentos", href: statementPath(account.id) }]
       : []),
-    ...(canTransfer && accountCount >= 2
+    ...(canTransfer && accountCount >= 2 && !account.has_bills
       ? [
           {
             kind: "link" as const,
@@ -92,10 +94,11 @@ function BankCell({ account }: { account: Account }) {
 function AccountsList() {
   const canCreate = useCan("account:create");
   const isOwner = useIsOwner();
+  const canRestore = useCan("account:delete");
   const pagination = usePaginationParams();
   const accounts = useAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
   const total = accounts.data?.meta.total;
-  const actionsFor = useAccountActions(total ?? 0);
+  const actionsFor = useAccountActions(payableFrom(accounts.data).count ?? 0);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
@@ -162,21 +165,19 @@ function AccountsList() {
     <div className="flex flex-col">
       <PageHeader
         title={ACCOUNTS_TEXTS.title}
+        className="sm:[&>div]:flex-wrap sm:[&>div>div]:shrink sm:[&>div>div]:flex-wrap"
         count={
           <ListCount
-            text={total === undefined ? null : accountsCountText(total, accounts.data?.data)}
+            text={accounts.data ? accountsCountText(accounts.data.meta) : null}
           />
         }
-        actions={
-          isOwner ? (
-            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-              <Link href={SHARED_ACCOUNTS_PATH}>
-                <Building2 aria-hidden="true" data-icon="inline-start" />
-                {SHARED_ACCOUNTS_TEXTS.entry}
-              </Link>
-            </Button>
-          ) : null
-        }
+        links={[
+          ...(canRestore
+            ? [{ label: REMOVED_ACCOUNTS_TEXTS.title, href: FINANCE_PATHS.removedAccounts, icon: Archive }]
+            : []),
+          ...(isOwner ? [{ label: SHARED_ACCOUNTS_TEXTS.entry, href: SHARED_ACCOUNTS_PATH, icon: Building2 }] : []),
+          ...(canCreate ? [{ label: CARD_TEXTS.new, href: FINANCE_PATHS.newCard, icon: CreditCard }] : []),
+        ]}
         primaryAction={
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
         }
@@ -228,6 +229,8 @@ function AccountsList() {
           )}
         />
       )}
+      <CardsSection />
+      <CardLabelsSection />
       <RemoveAccountDialog
         target={removing}
         open={confirming}

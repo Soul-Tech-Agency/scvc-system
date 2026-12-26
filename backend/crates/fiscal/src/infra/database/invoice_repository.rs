@@ -254,6 +254,11 @@ struct DetailsRow {
     duplicatas_total: i64,
 }
 
+pub(super) const HIGHEST_ISSUED_NUMBER: &str = "SELECT max(i.number::bigint)
+     FROM fiscal.invoices i
+     WHERE i.company_id = $1 AND i.direction = 'issued' AND i.environment = $2
+       AND i.series = $3::text";
+
 pub struct PgInvoiceRepository {
     pool: PgPool,
 }
@@ -937,6 +942,20 @@ impl InvoiceRepository for PgInvoiceRepository {
         .bind(series)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    async fn highest_issued_number(
+        &self,
+        company_id: Uuid,
+        environment: NfeEnvironment,
+        series: i32,
+    ) -> Result<Option<i64>, RepositoryError> {
+        Ok(sqlx::query_scalar(HIGHEST_ISSUED_NUMBER)
+            .bind(company_id)
+            .bind(environment.as_str())
+            .bind(series)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     async fn files(
@@ -2642,6 +2661,113 @@ mod tests {
         let saved = profiles.find(setup.company_id).await.unwrap().unwrap();
         assert_eq!(saved.next_number(), Some(2));
         assert_eq!(saved.next_production_number(), Some(77));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_highest_issued_number_reads_any_status_of_its_own_environment_and_series(
+        pool: PgPool,
+    ) {
+        let issuer = setup(&pool).await;
+        let other = setup(&pool).await;
+        sqlx::query(
+            "UPDATE fiscal.profiles SET next_number = 9, next_production_number = 40
+             WHERE company_id = $1",
+        )
+        .bind(issuer.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        issue_in(&issuer, 9, NfeEnvironment::Homologation).await;
+        let last = issue_in(&issuer, 10, NfeEnvironment::Homologation).await;
+        issue_in(&issuer, 40, NfeEnvironment::Production).await;
+        let highest = async |company_id, environment, series| {
+            issuer
+                .repository
+                .highest_issued_number(company_id, environment, series)
+                .await
+                .unwrap()
+        };
+
+        for status in ["processing", "authorized", "rejected", "denied", "canceled"] {
+            sqlx::query("UPDATE fiscal.issued_invoices SET status = $1 WHERE invoice_id = $2")
+                .bind(status)
+                .bind(last.id())
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert_eq!(
+                highest(issuer.company_id, NfeEnvironment::Homologation, 1).await,
+                Some(10),
+                "{status}"
+            );
+        }
+        assert_eq!(
+            highest(issuer.company_id, NfeEnvironment::Production, 1).await,
+            Some(40)
+        );
+        assert_eq!(
+            highest(issuer.company_id, NfeEnvironment::Homologation, 2).await,
+            None
+        );
+        assert_eq!(
+            highest(other.company_id, NfeEnvironment::Homologation, 1).await,
+            None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_counter_saved_during_an_issue_waits_for_it_and_never_points_to_its_number(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let profiles = PgFiscalProfileRepository::new(pool.clone());
+        let stored = profiles.find(setup.company_id).await.unwrap().unwrap();
+        let note = in_environment(&setup, 1, NfeEnvironment::Homologation);
+
+        let mut holding = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE fiscal.issued_invoices IN SHARE MODE")
+            .execute(&mut *holding)
+            .await
+            .unwrap();
+        let issuing = tokio::spawn({
+            let repository = PgInvoiceRepository::new(pool.clone());
+            let note = note.clone();
+            async move {
+                repository
+                    .register_issued(&note, 1, &action(note.id()))
+                    .await
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!issuing.is_finished());
+        let saving = tokio::spawn({
+            let profiles = PgFiscalProfileRepository::new(pool.clone());
+            let company_id = setup.company_id;
+            let changed = with_counters(&stored, 1, 1);
+            async move {
+                profiles
+                    .save_update(
+                        &changed,
+                        CounterChanges {
+                            homologation: true,
+                            production: false,
+                        },
+                        &action(company_id),
+                    )
+                    .await
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!saving.is_finished());
+        holding.commit().await.unwrap();
+
+        issuing.await.unwrap().unwrap();
+        assert!(matches!(
+            saving.await.unwrap(),
+            Err(RepositoryError::Conflict(name)) if name == COUNTER_LOCKED_CONFLICT
+        ));
+        let kept = profiles.find(setup.company_id).await.unwrap().unwrap();
+        assert_eq!(kept.next_number(), Some(2));
     }
 
     #[sqlx::test(migrations = false)]

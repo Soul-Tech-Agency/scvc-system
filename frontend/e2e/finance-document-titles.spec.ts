@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   FREIGHT_ID,
   INPUT_PURCHASE_ID,
@@ -24,7 +25,7 @@ const energy = aTitle();
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory() } }),
@@ -74,7 +75,6 @@ const TITLES: ReadonlyArray<readonly [string, string, string]> = [
   ["/financeiro/fretes", "Fretes", "Fretes · SCVC Sistemas"],
   [`/financeiro/fretes/${FREIGHT_ID}`, "Frete de Transp. Alfa", "Frete de Transp. Alfa · SCVC Sistemas"],
   ["/financeiro/fretes/novo", "Registrar frete", "Registrar frete · SCVC Sistemas"],
-  ["/financeiro/resumo-por-categoria", "Resumo por categoria", "Resumo por categoria · SCVC Sistemas"],
   ["/financeiro/configuracoes", "Configurações do financeiro", "Configurações do financeiro · SCVC Sistemas"],
 ];
 

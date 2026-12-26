@@ -62,6 +62,7 @@ impl GetEmployeeUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("employee"))?;
         let labels = EmployeeLabels::load(
+            self.employee_repository.as_ref(),
             self.partner_directory.as_ref(),
             self.membership_directory.as_ref(),
             actor.company_id(),

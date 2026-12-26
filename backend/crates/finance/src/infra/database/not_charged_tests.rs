@@ -482,6 +482,9 @@ async fn a_payment_and_a_not_charged_of_the_same_amount_at_once_close_it_once(po
         settle.handle(
             &owner,
             RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
                 title_id: title.id(),
                 version: Some(title.version()),
                 installment_number: 1,
@@ -539,7 +542,7 @@ async fn purging_a_title_whose_not_charged_was_reversed_is_refused_and_keeps_the
         .await
         .unwrap();
 
-    let purged = PurgeTitleUseCase::new(repositories.clone())
+    let purged = PurgeTitleUseCase::new(repositories.clone(), kit.ports.clone())
         .handle(&owner, PurgeTitleRequest { id: title.id() })
         .await;
 
@@ -642,7 +645,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
     .await
     .unwrap();
 
-    PurgeTitleUseCase::new(repositories)
+    PurgeTitleUseCase::new(repositories, kit.ports.clone())
         .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -706,7 +709,7 @@ async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal
         assert_eq!(
             settlements
                 .lines()
-                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id}")))
+                .filter(|line| line.ends_with(&format!(";Não cobrado;{offset_id};")))
                 .count(),
             1,
             "{settlements}"
@@ -758,7 +761,7 @@ async fn the_export_types_a_creditor_forgiveness_as_perdoado_pelo_credor(pool: P
     assert!(
         settlements
             .lines()
-            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id}"))),
+            .any(|line| line.ends_with(&format!(";Perdoado pelo credor;{offset_id};"))),
         "{settlements}"
     );
     let offsets = export_file(&pool, &kit, "financeiro/compensacoes.csv").await;

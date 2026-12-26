@@ -4,6 +4,8 @@ pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
 pub mod brokerage;
+pub mod card;
+pub mod card_label;
 pub mod category;
 pub mod commercial;
 pub mod commission;
@@ -25,6 +27,7 @@ pub mod input_purchase;
 pub mod intercompany;
 pub mod movement;
 pub mod not_charged;
+pub mod paid_by_other;
 pub mod partner_contract;
 pub mod period_close;
 pub mod period_lock;
@@ -32,6 +35,9 @@ pub mod period_lock;
 mod period_lock_tests;
 pub mod producer_withholding;
 pub mod purchase;
+pub mod purchase_request_expense;
+#[cfg(test)]
+mod purchase_request_expense_tests;
 pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
@@ -43,8 +49,10 @@ pub mod settlement;
 pub mod shareholder;
 pub mod sharing;
 pub mod shortfall_charge;
+pub mod staged_upload;
 pub mod title;
 pub mod transaction;
+pub(crate) mod unsaved_files;
 pub mod withdrawal;
 pub mod withholding;
 pub mod withholding_competence;
@@ -55,6 +63,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+pub use shared_kernel::idempotency::record_removed;
+use shared_kernel::idempotency::{Attempt, RequestKey};
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
@@ -63,16 +73,21 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::account_repository::AccountRepository;
 use crate::application::repositories::traits::board_price_repository::BoardPriceRepository;
 use crate::application::repositories::traits::brokerage_repository::BrokerageRepository;
+use crate::application::repositories::traits::card_repository::{CardLabel, CardRepository};
 use crate::application::repositories::traits::category_repository::CategoryRepository;
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::credit_card_repository::{
+    CreditCardRepository, SettlementBill,
+};
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::expense_report_repository::ExpenseReportRepository;
@@ -81,6 +96,9 @@ use crate::application::repositories::traits::freight_repository::FreightReposit
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::application::repositories::traits::paid_by_other_repository::{
+    OffsetLabel, PaidByOtherRepository,
+};
 use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
@@ -101,6 +119,7 @@ use crate::application::repositories::traits::transaction_repository::Transactio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalRepository;
 use crate::application::repositories::traits::withholding_tax_repository::WithholdingTaxRepository;
+use crate::application::repositories::traits::write_idempotency_repository::WriteIdempotencyRepository;
 use crate::application::usecases::category::category_json;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::category::Category;
@@ -110,13 +129,18 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Clone)]
 pub struct Repositories {
     pub accounts: Arc<dyn AccountRepository>,
+    pub cards: Arc<dyn CardRepository>,
+    pub credit_cards: Arc<dyn CreditCardRepository>,
+    pub paid_by_other: Arc<dyn PaidByOtherRepository>,
     pub transactions: Arc<dyn TransactionRepository>,
     pub categories: Arc<dyn CategoryRepository>,
     pub titles: Arc<dyn TitleRepository>,
@@ -150,6 +174,7 @@ pub struct Repositories {
     pub shareholders: Arc<dyn ShareholderRepository>,
     pub competence:
         Arc<dyn crate::application::repositories::traits::competence_reader::CompetenceReader>,
+    pub write_idempotency: Arc<dyn WriteIdempotencyRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -162,6 +187,7 @@ pub struct Ports {
     pub stock: Arc<dyn StockDirectory>,
     pub members: Arc<dyn MemberDirectory>,
     pub plantings: Arc<dyn PlantingDirectory>,
+    pub purchase_requests: Arc<dyn PurchaseRequestDirectory>,
 }
 
 pub fn rule(code: &'static str, message: &str) -> UseCaseError {
@@ -169,6 +195,17 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
         code,
         message: message.to_string(),
     })
+}
+
+/// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
+/// checks.
+pub fn attempt_of(
+    actor: &Actor,
+    retry: Option<&RequestKey>,
+) -> Result<Option<Attempt>, UseCaseError> {
+    retry
+        .map(|retry| Attempt::new(actor, retry.clone()))
+        .transpose()
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
@@ -389,7 +426,7 @@ async fn add_missing_system_categories(
             .categories
             .by_name(actor.company_id(), key.name())
             .await?;
-        let (change, action) = match existing {
+        match existing {
             Some(stored) if stored.can_become(key) => {
                 let mut category = stored.clone();
                 category.become_system(key);
@@ -402,7 +439,8 @@ async fn add_missing_system_categories(
                 .before(category_json(&stored))
                 .after(category_json(&category))
                 .personal_fields(["/name"]);
-                (Stored::Changed(category), action)
+                changes.categories.push(Stored::Changed(category));
+                changes.actions.push(action);
             }
             existing => {
                 let category = match existing {
@@ -416,11 +454,12 @@ async fn add_missing_system_categories(
                     category.id(),
                 )
                 .after(category_json(&category));
-                (Stored::New(category), action)
+                repositories
+                    .categories
+                    .ensure_system(&category, &action)
+                    .await?;
             }
-        };
-        changes.categories.push(change);
-        changes.actions.push(action);
+        }
     }
     if !changes.categories.is_empty() {
         repositories.unit_of_work.commit(changes).await?;
@@ -434,6 +473,9 @@ pub struct Labels {
     products: HashMap<Uuid, ProductInfo>,
     harvests: HashMap<Uuid, String>,
     accounts: HashMap<Uuid, String>,
+    transaction_cards: HashMap<Uuid, CardLabel>,
+    settlement_cards: HashMap<Uuid, CardLabel>,
+    settlement_bills: HashMap<Uuid, Vec<SettlementBill>>,
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
@@ -444,7 +486,9 @@ pub struct Labels {
     origin_statuses: HashMap<Uuid, String>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
+    purchase_requests: HashMap<Uuid, String>,
     offsets: HashMap<Uuid, Offset>,
+    offset_labels: HashMap<Uuid, OffsetLabel>,
     intercompany: HashMap<Uuid, PaymentView>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
@@ -456,6 +500,11 @@ pub struct Labels {
 }
 
 impl Labels {
+    /// Where a settlement paid with a credit card fell, by installment.
+    pub fn settlement_bills(&self, id: Uuid) -> &[SettlementBill] {
+        self.settlement_bills.get(&id).map_or(&[], Vec::as_slice)
+    }
+
     /// #140 A2.6: the title's "Não cobrar" offsets, live and reversed, each with only its
     /// settlements on this title.
     pub fn not_charged_of(&self, title_id: Uuid) -> &[NotChargedOfTitles] {
@@ -506,6 +555,22 @@ impl Labels {
         self.accounts.get(&id).map(String::as_str)
     }
 
+    /// The card a transaction was paid with (ADR 0053 D3).
+    pub fn transaction_card(&self, transaction_id: Uuid) -> Option<&CardLabel> {
+        self.transaction_cards.get(&transaction_id)
+    }
+
+    pub fn settlement_card(&self, settlement_id: Uuid) -> Option<&CardLabel> {
+        self.settlement_cards.get(&settlement_id)
+    }
+
+    pub fn set_settlement_card(&mut self, settlement_id: Uuid, card: Option<CardLabel>) {
+        match card {
+            Some(card) => self.settlement_cards.insert(settlement_id, card),
+            None => self.settlement_cards.remove(&settlement_id),
+        };
+    }
+
     pub fn category(&self, id: Uuid) -> Option<&Category> {
         self.categories.get(&id)
     }
@@ -550,6 +615,10 @@ impl Labels {
         Some(format!("{} · {harvest}", planting.field_name))
     }
 
+    pub fn purchase_request_number(&self, id: Uuid) -> Option<&str> {
+        self.purchase_requests.get(&id).map(String::as_str)
+    }
+
     pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
         self.commissions.get(&delivery_id)
     }
@@ -563,6 +632,11 @@ impl Labels {
         self.offsets.get(&id)
     }
 
+    /// Whose card an offset was paid with (ADR 0053 D9).
+    pub fn offset_label(&self, offset_id: Uuid) -> Option<&OffsetLabel> {
+        self.offset_labels.get(&offset_id)
+    }
+
     pub fn member(&self, id: Uuid) -> Option<&str> {
         self.members.get(&id).map(String::as_str)
     }
@@ -574,6 +648,9 @@ pub struct LabelIds {
     pub products: Vec<Uuid>,
     pub harvests: Vec<Uuid>,
     pub accounts: Vec<Uuid>,
+    /// The transactions, and the settlements, whose card is wanted.
+    pub transaction_cards: Vec<Uuid>,
+    pub settlement_cards: Vec<Uuid>,
     pub categories: Vec<Uuid>,
     pub tickets: Vec<Uuid>,
     pub contracts: Vec<Uuid>,
@@ -584,6 +661,7 @@ pub struct LabelIds {
     pub origin_statuses: Vec<TitleOrigin>,
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
+    pub purchase_requests: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
     pub members: Vec<Uuid>,
@@ -684,6 +762,24 @@ pub async fn load_labels(
             labels.plantings.insert(planting.id, planting);
         }
     }
+    let purchase_request_ids = unique(ids.purchase_requests);
+    if !purchase_request_ids.is_empty() {
+        match ports
+            .purchase_requests
+            .find(company_id, &purchase_request_ids)
+            .await
+        {
+            Ok(requests) => {
+                labels.purchase_requests = requests
+                    .into_iter()
+                    .map(|request| (request.id, request.number))
+                    .collect();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the purchase requests' numbers could not be read");
+            }
+        }
+    }
     let document_ids = unique(ids.documents);
     if !document_ids.is_empty() {
         for (id, summary) in ports.partners.summaries(company_id, &document_ids).await? {
@@ -728,6 +824,32 @@ pub async fn load_labels(
             .accounts
             .names(company_id, &account_ids)
             .await?;
+    }
+    let marked = unique(ids.transaction_cards);
+    if !marked.is_empty() {
+        labels.transaction_cards = repositories
+            .cards
+            .of_transactions(company_id, &marked)
+            .await?;
+    }
+    let marked = unique(ids.settlement_cards);
+    if !marked.is_empty() {
+        labels.settlement_cards = repositories
+            .cards
+            .of_settlements(company_id, &marked)
+            .await?;
+        let on_credit: Vec<Uuid> = labels
+            .settlement_cards
+            .iter()
+            .filter(|(_, card)| card.kind == CardKind::Credit)
+            .map(|(id, _)| *id)
+            .collect();
+        if !on_credit.is_empty() {
+            labels.settlement_bills = repositories
+                .credit_cards
+                .bills_of_settlements(company_id, &on_credit)
+                .await?;
+        }
     }
     let category_ids = unique(ids.categories);
     if !category_ids.is_empty() {
@@ -804,6 +926,18 @@ pub async fn load_labels(
             .await?
         {
             labels.offsets.insert(offset.id(), offset);
+        }
+        let by_other: Vec<Uuid> = labels
+            .offsets
+            .values()
+            .filter(|offset| offset.purpose() == OffsetPurpose::PaidByOther)
+            .map(Offset::id)
+            .collect();
+        if !by_other.is_empty() {
+            labels.offset_labels = repositories
+                .paid_by_other
+                .labels_of(company_id, &by_other)
+                .await?;
         }
     }
     let payment_ids = unique(ids.intercompany_payments);

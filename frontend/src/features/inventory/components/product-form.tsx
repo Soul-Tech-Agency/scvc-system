@@ -264,7 +264,7 @@ function ProductCreateForm() {
           <Button
             type="button"
             variant="outline"
-            className="h-11 w-full md:hidden"
+            className="w-full md:hidden"
             onClick={submitAnother}
           >
             Salvar e cadastrar outro
@@ -438,7 +438,7 @@ function ProductReadOnly({ product }: { product: Product }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(LIST_PATH)}
         >
           Voltar
@@ -490,7 +490,7 @@ function ProductEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               Remover produto

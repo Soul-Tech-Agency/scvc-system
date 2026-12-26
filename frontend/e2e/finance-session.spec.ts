@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   FREIGHT_ID,
   INPUT_PURCHASE_ID,
@@ -21,7 +22,7 @@ import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
-const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const LOST_ANSWER_TEXT = "Não recebemos a resposta do servidor. O registro pode ter sido salvo.";
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 
 const lost = () => ({
@@ -35,7 +36,7 @@ const title = aTitle();
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": () => ({ status: 200, body: pageOf([aCategory()]) }),
     "GET /categories/*": () => ({ status: 200, body: { data: aCategory() } }),
@@ -142,7 +143,7 @@ test.describe("Financeiro and the session", () => {
     await fillOutflow(page);
     await page.getByRole("button", { name: "Registrar saída" }).click();
 
-    await expect(page.getByText(INTERNAL_TEXT)).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: LOST_ANSWER_TEXT })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Valor" })).toHaveValue("38,00");
     await expect(page.getByRole("textbox", { name: "Descrição" })).toHaveValue("Tarifa bancária");
     await expect(page.getByRole("combobox", { name: "Categoria" })).toContainText("Energia");
@@ -162,7 +163,7 @@ test.describe("Financeiro and the session", () => {
     await page.getByRole("textbox", { name: "Valor total" }).fill("1.840,00");
     await page.getByRole("button", { name: "Registrar conta a pagar" }).click();
 
-    await expect(page.getByText(NETWORK_TEXT)).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: LOST_ANSWER_TEXT })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
     await expect(page.getByRole("textbox", { name: "Valor total" })).toHaveValue("1.840,00");
     await expect(page.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
@@ -179,7 +180,7 @@ test.describe("Financeiro and the session", () => {
     await dialog.getByRole("textbox", { name: "Valor pago" }).fill("1.000,00");
     await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
 
-    await expect(dialog.getByRole("alert")).toContainText(NETWORK_TEXT);
+    await expect(dialog.getByRole("alert")).toContainText(LOST_ANSWER_TEXT);
     await expect(dialog.getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.000,00");
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
@@ -257,9 +258,15 @@ test.describe("Financeiro and the session", () => {
     await expect(dialog.getByRole("alert")).toHaveCount(0);
   });
 
-  test("closes the dialog of a baixa on a 404 and says so in a toast", async ({ page }) => {
+  test("closes the dialog of a baixa when the conta is gone and says so in a toast", async ({ page }) => {
+    const notFound = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+    let gone = false;
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
-      "POST /settlements": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),
+      "GET /titles/*": () => (gone ? notFound : { status: 200, body: { data: title } }),
+      "POST /settlements": () => {
+        gone = true;
+        return notFound;
+      },
     });
 
     await page.getByRole("button", { name: "Dar baixa", exact: true }).click();

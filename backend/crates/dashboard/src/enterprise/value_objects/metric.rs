@@ -32,6 +32,7 @@ pub enum Metric {
     PayableOpen,
     ReceivableOverdue,
     PayableOverdue,
+    CardsOwed,
     Stock,
     NegativeCount,
     ContractsToDeliver,
@@ -55,6 +56,7 @@ impl Metric {
         Self::PayableOpen,
         Self::ReceivableOverdue,
         Self::PayableOverdue,
+        Self::CardsOwed,
         Self::Stock,
         Self::NegativeCount,
         Self::ContractsToDeliver,
@@ -76,6 +78,7 @@ impl Metric {
             Self::PayableOpen => "finance.payable_open",
             Self::ReceivableOverdue => "finance.receivable_overdue",
             Self::PayableOverdue => "finance.payable_overdue",
+            Self::CardsOwed => "finance.cards_owed",
             Self::Stock => "inventory.stock",
             Self::NegativeCount => "inventory.negative_count",
             Self::ContractsToDeliver => "finance.contracts_to_deliver",
@@ -119,6 +122,7 @@ impl Metric {
             Self::ReceivingCapacity | Self::BoardPrice => &[Param::ProductId],
             Self::ReceivableOverdue
             | Self::PayableOverdue
+            | Self::CardsOwed
             | Self::NegativeCount
             | Self::UnsignedContracts => &[],
         }
@@ -138,6 +142,11 @@ impl Metric {
 
     pub fn only_by_harvest(self) -> bool {
         self.takes(Param::Harvest) && self != Self::Stock
+    }
+
+    /// Whether it has a value at the end of a past month.
+    pub fn has_month_end(self) -> bool {
+        matches!(self, Self::AccountBalance | Self::Stock | Self::BoardPrice)
     }
 
     pub fn served_to(self, kind: CompanyKind) -> bool {
@@ -183,6 +192,7 @@ mod tests {
                 "finance.payable_open",
                 "finance.receivable_overdue",
                 "finance.payable_overdue",
+                "finance.cards_owed",
                 "inventory.stock",
                 "inventory.negative_count",
                 "finance.contracts_to_deliver",

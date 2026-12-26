@@ -162,7 +162,7 @@ function ApplicationStatus({
   const canSeeMovements = useCan("movement:read");
   const status = statusOf(application);
   const cancelButton = canDelete ? (
-    <Button type="button" variant="outline" className="text-foreground max-md:h-11 max-md:w-full" onClick={onCancel}>
+    <Button type="button" variant="outline" className="text-foreground max-md:w-full" onClick={onCancel}>
       {APPLICATION_TEXTS.cancel}
     </Button>
   ) : null;
@@ -217,7 +217,7 @@ function ApplicationStatus({
         <p>{APPLICATION_PAGE_TEXTS.nothingLeft}</p>
         <div className="flex w-full flex-col gap-2 md:flex-row">
           {canCreate ? (
-            <Button type="button" className="max-md:h-11 max-md:w-full" disabled={resending} onClick={onResend}>
+            <Button type="button" className="max-md:w-full" disabled={resending} onClick={onResend}>
               {resending ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
               {resending ? APPLICATION_PAGE_TEXTS.resending : APPLICATION_PAGE_TEXTS.resend}
             </Button>
@@ -259,7 +259,7 @@ function ProductsSection({ application }: { application: Application }) {
         {APPLICATION_PAGE_TEXTS.products}
       </h2>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table>
             <caption className="sr-only">{APPLICATION_PAGE_TEXTS.productsCaption}</caption>
             <TableHeader>
@@ -319,7 +319,7 @@ function ProductsSection({ application }: { application: Application }) {
       ) : (
         <ul aria-label={APPLICATION_PAGE_TEXTS.productsCaption} className="flex flex-col gap-3">
           {application.items.map((item, index) => (
-            <li key={`${item.product_id}-${index}`} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={`${item.product_id}-${index}`} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-medium wrap-anywhere">
                 <ProductName item={item} />
               </h3>
@@ -421,7 +421,7 @@ function ApplicationView({
         breadcrumb={<Breadcrumb current={`Aplicação de ${formatCalendarDate(application.started_on)}`} />}
         actions={
           canDelete && cancelable ? (
-            <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => setCanceling(true)}>
+            <Button type="button" variant="outline" className="max-md:w-full" onClick={() => setCanceling(true)}>
               {APPLICATION_TEXTS.cancel}
             </Button>
           ) : null

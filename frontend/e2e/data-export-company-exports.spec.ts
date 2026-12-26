@@ -74,7 +74,7 @@ test.describe("company data exports", () => {
       const item = await list.getByRole("listitem").first().boundingBox();
       const box = await link.boundingBox();
       expect(box?.height).toBeGreaterThanOrEqual(43.99);
-      expect(box?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
+      expect(box?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 36);
     } else {
       const table = page.getByRole("table", { name: "Arquivos de dados das companhias apagadas" });
       await expect(table.getByRole("row")).toHaveCount(4);

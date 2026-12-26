@@ -67,7 +67,7 @@ const TRAIL = [{ label: INTEGRATION_KEYS_TITLE, href: INTEGRATION_KEYS_PATH }] a
 const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "printable_form", "printable_form_template"];
 const CREATE_PROBLEMS = ["conflict", "forbidden"];
 const EDIT_PROBLEMS = ["conflict", "forbidden", "not_found"];
-const GONE_PROBLEMS = ["conflict", "not_found"];
+const REFRESH_LABEL = "Atualizar";
 
 const CREATE_ERRORS: ApiErrorOptions<IntegrationKeyFormInput> = {
   codes: {
@@ -119,15 +119,17 @@ function MatrixSkeleton() {
 
 function KeyFields({
   control,
+  held,
   autoFocus,
   disabled,
 }: {
   control: Control<IntegrationKeyFormInput, unknown, IntegrationKeyFormValues>;
+  held?: readonly string[];
   autoFocus: boolean;
   disabled: boolean;
 }) {
   const membership = useActiveCompany()?.membership;
-  const catalog = usePermissionCatalog();
+  const catalog = usePermissionCatalog(undefined, held);
   const grantable = membership?.role === "owner" ? "all" : (membership?.permissions ?? []);
   return (
     <>
@@ -313,11 +315,26 @@ function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
     form.reset(defaultsOf(fresh));
   };
 
+  const refresh = async () => {
+    try {
+      await reload();
+      setProblem(null);
+    } catch (error) {
+      notify.error(errorMessage(error));
+    }
+  };
+
   const onSubmit = async (values: IntegrationKeyFormValues) => {
     setProblem(null);
     const body = changesOf(base, values);
     try {
-      if (Object.keys(body).length > 0) await update.mutateAsync(body);
+      if (Object.keys(body).length > 0) {
+        await update.mutateAsync({
+          ...body,
+          current_name: base.name,
+          current_permissions: base.permissions,
+        });
+      }
     } catch (error) {
       const next = problemOf(error, EDIT_PROBLEMS);
       setProblem(next);
@@ -334,7 +351,9 @@ function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
         <FocusedAlert
           message={problem.message}
           action={
-            GONE_PROBLEMS.includes(problem.code) ? (
+            problem.code === "conflict" ? (
+              <FocusedAlertAction onClick={() => void refresh()}>{REFRESH_LABEL}</FocusedAlertAction>
+            ) : problem.code === "not_found" ? (
               <FocusedAlertAction asChild>
                 <Link href={INTEGRATION_KEYS_PATH}>{BACK_TO_KEYS}</Link>
               </FocusedAlertAction>
@@ -345,7 +364,7 @@ function EditKeyForm({ integrationKey }: { integrationKey: IntegrationKey }) {
       <LabeledValueList>
         <IdentityRows integrationKey={base} />
       </LabeledValueList>
-      <KeyFields control={form.control} autoFocus={false} disabled={false} />
+      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} />
       <FormActions
         submitLabel="Salvar"
         pendingLabel="Salvando…"
@@ -445,7 +464,7 @@ function KeyEditor({ id }: { id: string }) {
           <Button
             type="button"
             variant="outline"
-            className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+            className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
             onClick={() => setConfirming(true)}
           >
             Revogar chave

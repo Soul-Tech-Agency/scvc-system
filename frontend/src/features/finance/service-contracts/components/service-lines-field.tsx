@@ -5,11 +5,12 @@ import { useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldSet } from "@/components/ui/field";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { useCan } from "@/lib/account/active-company-context";
 import { isInvalidNumber } from "@/lib/form-schemas";
 
@@ -82,7 +83,7 @@ function ServiceBlock({ form, type, announce }: { form: Form; type: ServiceType;
   };
 
   return (
-    <FieldSet className="gap-3 rounded-lg border p-4">
+    <FieldSet className="gap-3 surface p-4">
       <legend className="sr-only">{SERVICE_TYPE_LABELS[type]}</legend>
       <label className="flex min-h-11 items-center gap-3 text-base font-medium">
         <Checkbox checked={line.on} onCheckedChange={(checked) => toggle(checked === true)} />
@@ -135,18 +136,18 @@ function ServiceBlock({ form, type, announce }: { form: Form; type: ServiceType;
                 description={LINES_TEXTS.baseHelp}
                 render={({ field, controlProps }) => (
                   <InputGroup className="md:max-w-48">
-                    <InputGroupInput
+                    <NumberTextInput
                       {...controlProps}
                       ref={field.ref}
                       name={field.name}
                       value={field.value}
-                      onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.]/g, ""))}
+                      sanitize={(text) => text.replace(/[^\d,.]/g, "")}
+                      onChange={field.onChange}
                       onBlur={field.onBlur}
-                      type="text"
                       inputMode="decimal"
-                      autoComplete="off"
                       aria-label={`${LINES_TEXTS.base} ${OF[type]}, em porcentagem`}
                       className="text-right tabular-nums max-md:h-11"
+                      grouped
                     />
                     <InputGroupAddon align="inline-end">
                       <InputGroupText>%</InputGroupText>

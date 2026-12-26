@@ -7,6 +7,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -133,11 +134,11 @@ function FreeFieldForm({
           name="maxChars"
           label={FREE_FIELD_DIALOG_TEXTS.maxChars}
           render={({ field: input, controlProps }) => (
-            <Input
+            <NumberTextInput
               {...controlProps}
               {...input}
               inputMode="numeric"
-              onChange={(event) => input.onChange(event.target.value.replace(/\D/g, ""))}
+              sanitize={(text) => text.replace(/\D/g, "")}
               className="w-28 max-sm:h-11"
             />
           )}
@@ -174,10 +175,10 @@ function FreeFieldForm({
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.saving : FREE_FIELD_DIALOG_TEXTS.creating} className="max-sm:h-11">
+        <SubmitButton pendingLabel={mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.saving : FREE_FIELD_DIALOG_TEXTS.creating}>
           {mode === "edit" ? FREE_FIELD_DIALOG_TEXTS.save : mode === "create-insert" ? FREE_FIELD_DIALOG_TEXTS.createInsert : FREE_FIELD_DIALOG_TEXTS.create}
         </SubmitButton>
       </DialogFooter>

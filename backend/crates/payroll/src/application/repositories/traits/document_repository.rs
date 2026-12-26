@@ -16,12 +16,14 @@ pub trait DocumentRepository: Send + Sync {
         run_id: Uuid,
     ) -> Result<Vec<(RunDocument, Document)>, RepositoryError>;
 
-    async fn attach(
+    /// Attaches the document unless the run already has the same bytes, checked and written under
+    /// the run's lock. Answers the one already attached, or `None` when this one was.
+    async fn attach_once(
         &self,
         document: &Document,
         link: &RunDocument,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<(RunDocument, Document)>, RepositoryError>;
 
     /// Whether the document's row is there, read under the run's lock: an attach whose commit is
     /// still in progress is waited for, up to a limit that answers an error.

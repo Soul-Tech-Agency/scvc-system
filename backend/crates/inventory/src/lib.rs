@@ -23,13 +23,16 @@ pub use infra::database::queries::{
     find_negative_grain_balances, find_negative_partner_balances, find_products,
     search_product_ids,
 };
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};
 
 pub use infra::database::dashboard_queries::{
-    CurrentHarvestSeason, StockOwner, ThirdPartyGrainSummary, count_negative_partner_balances,
-    find_company_products, find_current_harvests, find_grain_products, find_harvests_by_crop,
-    find_third_party_grain, sum_stock_by_product,
+    CurrentHarvestSeason, GrainStockSummary, StockOwner, ThirdPartyGrainSummary,
+    count_negative_partner_balances, find_company_products, find_current_harvests,
+    find_grain_products, find_grain_stock, find_harvest_ids_of_crop, find_harvests_by_crop,
+    find_losses_by_month, find_own_stock_by_month, find_reversed_movements, find_third_party_grain,
+    find_third_party_stock_by_month, sum_stock_by_product,
 };
 
 pub const PERMISSIONS: &[&str] = &[

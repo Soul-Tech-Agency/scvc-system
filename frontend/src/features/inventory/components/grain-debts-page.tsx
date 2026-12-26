@@ -19,7 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { phoneChips } from "@/lib/filter-chip-sources";
 import { paginationParsers, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { useHarvestChipName, usePartnerChipName } from "@/lib/record-chip-names";
 
 import {
   grainDebtKeys,
@@ -120,7 +122,7 @@ function ShareholderAction({ full }: { full: boolean }) {
         variant="outline"
         disabled
         aria-describedby={id}
-        className={full ? "h-11 w-full" : "max-md:h-11"}
+        className={full ? "w-full" : undefined}
       >
         {GRAIN_DEBT_TEXTS.shareholderAccount}
       </Button>
@@ -150,7 +152,7 @@ function InlineAction({
       type="button"
       variant="outline"
       aria-label={`${GRAIN_DEBT_TEXTS.charge}: ${debtName(debt)}`}
-      className={full ? "h-11 flex-1" : "max-md:h-11"}
+      className={full ? "flex-1" : undefined}
       onClick={() => onCharge(debt)}
     >
       {GRAIN_DEBT_TEXTS.charge}
@@ -198,6 +200,8 @@ function OpenDebts({
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
   };
   const debts = useGrainDebts(params);
+  const ownerName = usePartnerChipName(filters.dono);
+  const harvestName = useHarvestChipName(filters.safra);
   const menuFor = useMenuEntries();
   const list = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -286,7 +290,7 @@ function OpenDebts({
       description={GRAIN_DEBT_TEXTS.emptyOpenText}
       headingLevel={2}
       action={
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onShowHistory}>
+        <Button type="button" variant="outline" onClick={onShowHistory}>
           {GRAIN_DEBT_TEXTS.seeHistory}
         </Button>
       }
@@ -315,6 +319,10 @@ function OpenDebts({
             </FilterField>
           </>
         )}
+        chips={phoneChips([
+          { key: "dono", label: "Dono", value: ownerName, onRemove: () => setFilters({ dono: null }) },
+          { key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: null }) },
+        ])}
         filterCount={3}
         activeCount={activeKeys.length}
         isFiltered={isFiltered}

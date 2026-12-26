@@ -86,6 +86,10 @@ Example (their sheet): Talhão A in Soja 2025/26 with 100 alqueires paulistas (2
 - An application carries its plantio's `field_name`, `property_name`, and `harvest_name`, `stock_status`, `stock_rejection`, `rejected_product_id` and its name, `pumps`, and each item's product names and unit, `dose_per_pump`, `movement_id`, and `cost`.
 - `POST /field-applications/{id}/resend` and `/cancel` have no body and answer the application.
 
+## Retries of a register
+
+`POST /field-applications` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `farming.write_idempotency` for 7 days. The same key and body again answers 200 with the application it saved, and saves nothing: no other application, action or event to the stock. A caller with `field_application:read` gets the application as it is now. Without it, it comes as it was created, without what the stock answered since. An application canceled since answers `idempotency_record_removed`.
+
 ## Errors
 
 | Code | Status | Message | When |
@@ -108,3 +112,4 @@ A cancellation `inventory` refused (`FieldApplicationReversalRejected`) puts the
 |---|---|
 | `farming.applications` | applications; with `version`; `CHECK` constraints tying `stock_rejection` to `rejected`/`posted` and the dates (`ended_on >= started_on`); indexes on `(company_id, started_on)` and `planting_id` |
 | `farming.application_items` | the items, in the order typed (`position`); primary key `(application_id, product_id)`; `CHECK (dose_per_area > 0)`, `CHECK (quantity > 0)`; `movement_id` and `cost` set together; index on `product_id` |
+| `farming.write_idempotency` | the `Idempotency-Key`s of its registers (see `crates/shared_kernel/docs/register-retries.md`) |

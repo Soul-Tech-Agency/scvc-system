@@ -56,7 +56,7 @@ Conta a receber, desktop:
 +--------------------------------------------------------------+
 ```
 
-A conta a pagar says "Pagar com a conta", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+A conta a pagar says "Pagar com", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 
@@ -69,7 +69,7 @@ Every field starts with the saved value.
 | Label | Edit-mode behavior | Validation message | API field |
 |---|---|---|---|
 | Parcela | **Locked** (AC-15): no field; the description line says "Parcela 1 de 1 · vence 30/09/2026" | — | not sent |
-| Pagar com a conta (a receber: Receber na conta) | editable; removed accounts are not listed. A saved account removed since: see "A saved account removed" below (Q-1) | "Escolha a conta." · from the API: its message | `account_id` |
+| Pagar com (a receber: Receber na conta) | editable; it starts with the saved card, when there is one, and offers the debit cards (`cards.md`); removed accounts are not listed. A saved account removed since: see "A saved account removed" below (Q-1) | "Escolha a conta." · from the API: its message | `account_id` |
 | Valor pago (a receber: Valor recebido) | editable. The limit is what the parcela owes without this baixa: the parcela's `open` plus this baixa's saved value. Helper: "Esta baixa pode ir até R$ 50.000,00." | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 50.000,00." (the screen's check) · from the API: `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela." (AC-14) | `amount` |
 | Data da baixa | editable | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API (AC-16): "A data não pode ser antes da abertura da conta." | `settled_on` |
 | Juros e multa | editable, zero allowed; the `Collapsible` opens by itself when the saved value is above zero | — · from the API on `interest` | `interest` |
@@ -80,7 +80,7 @@ Every field starts with the saved value.
 - **A value below the limit** reopens the parcela; the line under the value says "Falta R$ 2.000,00 nesta parcela depois da correção." (`text-muted-foreground`, tied by `aria-describedby`; AC-14).
 - **The line "Entra na conta {nome}: R$ …"** is `valor + juros e multa − desconto`, as in `settlement-dialog.md`, including its zero-or-below error "O valor que entra na conta precisa ser maior que zero." (AC-13).
 - **Comprovantes** (AC-20): when the baixa has any, the line "Os comprovantes continuam ligados a esta baixa." (`text-muted-foreground`). After saving, the "Divergência de valor" badge of the baixa follows the new value, because the conta's documents are read again (`document-attachments.md`).
-- **What is sent:** the changed fields and the conta's `version` (AC-19) [proposal; whole body if the Architect asks].
+- **What is sent:** the changed fields and the conta's `version` (AC-19) [proposal; whole body if the Architect asks]. Both come from the conta and the baixa the dialog opened with; only "Atualizar" replaces them.
 - **Autofocus:** the value. Enter submits. The filled value, "Juros e multa" and "Desconto" are selected, on the first click or tap too, so what is typed replaces them (2026-12-24).
 
 ## Actions

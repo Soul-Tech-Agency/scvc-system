@@ -18,6 +18,8 @@ Two companies of the same owner are linked ("vínculo de contas entre companhias
 | `GET /sharing-links` | an owner | the live links of the active company, `created_at` DESC, `id` DESC: `id`, `other_company.name`, `shared_owner`, `created_at`, `offered_by_us` and `offered_to_us` (`account_id`, `account_name`, by account name). A link whose other company is removed is left out, and so is the offer of a removed account (a removed account is no longer offered). While `shared_owner` is `false`, `offered_to_us` is `[]` (Delta 6); the flag, the name and `offered_by_us` stay |
 | `GET /offered-accounts` | an owner or `shared_account:use` | the live offers to the active company on live links whose companies still share an owner (`share_an_owner`), of accounts not removed: `account_id`, `account_name`, `company_name`, ordered by company name, then account name |
 
+Restoring a removed account (`POST /accounts/{id}/restore`, owner or `account:delete`) withdraws its live offers on every link in the same commit, by the user who restores it: the account comes back without sharing, and the owner offers it again. Payments already made with it don't change and read the same in both companies. An account with a live offer is restored only by a user (an integration key gets 403); without one, a key restores it as any other caller. The route is mounted by `sharing_router`.
+
 Bodies are `deny_unknown_fields` (400 on any other field). Integration keys, `System` and the assistant never write a link or an offer: `require_user`, and the four write operations are `closed` in `assistant-operations.txt`; the two lists are `full_read` (Delta 6).
 
 `shared_account:use` ("Usar conta de outra companhia") is granted only by an owner (party) and never to an integration key (auth): `shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS`, re-exported by this crate.
@@ -29,12 +31,13 @@ The writes go through the `UnitOfWork`: `Changes.sharing_links` and `Changes.acc
 - A link removal `UPDATE`s the live link (none: 409), then withdraws its live offers (`FOR UPDATE` in id order).
 - A new offer is one `INSERT ... SELECT` from the link and the account, `FOR SHARE OF l, a`, with the target computed from the link. No row (the link removed meanwhile, or the account removed or not the company's) or the account FK (`23503`) answers 404; `account_offers_live_uq` answers 409 `account_already_offered`. A link removal waits for the insert and then withdraws the new offer.
 - An offer withdrawal locks the link `FOR SHARE`, then updates the live offer (none: 409).
+- An account `restore` withdraws the account's live offers in link order, each as above, before the account row; an offer withdrawn meanwhile answers 409.
 - An account `purge` deletes the account's offers, withdrawn ones included, at the top of the commit, before the account (`account_offers_account` is a plain FK).
 - The company purge (`CompanyPurged`) first locks the links where the company is a side (`ORDER BY id FOR UPDATE`, so two purges at once never take them in opposite orders), then deletes them; their offers, of either company, follow by the link's `ON DELETE CASCADE`; then the accounts.
 
 ## Audit
 
-Each write records one `ActionPerformed` per company, the active company's first, each with its own `company_id` and the other company's **name** (`other_company_name`), never its id: `finance.sharing_link.create` / `.remove` (entity `sharing_link`; the removal lists `withdrawn_offer_ids`) and `finance.account_offer.create` / `.remove` (entity `account_offer`; `account_name` marked personal; `account_id` only in the account company's copy).
+Each write records one `ActionPerformed` per company, the active company's first, each with its own `company_id` and the other company's **name** (`other_company_name`), never its id: `finance.sharing_link.create` / `.remove` (entity `sharing_link`; the removal lists `withdrawn_offer_ids`) and `finance.account_offer.create` / `.remove` (entity `account_offer`; a restore writes one `.remove` pair per offer withdrawn, after `finance.account.restore`; `account_name` marked personal; `account_id` only in the account company's copy).
 
 ## Tables
 

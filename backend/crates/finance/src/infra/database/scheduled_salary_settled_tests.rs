@@ -137,6 +137,9 @@ impl Pg {
             .handle(
                 &self.kit.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id,
                     version,
                     installment_number: 1,
@@ -152,7 +155,7 @@ impl Pg {
     }
 
     async fn reverse(&self, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(self.repositories.clone())
+        RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.kit.owner(),
                 RemoveSettlementRequest {
@@ -271,6 +274,7 @@ async fn a_correction_that_completes_the_payable_enqueues_it_with_the_settlement
         .handle(
             &pg.kit.owner(),
             UpdateSettlementRequest {
+                card_id: None,
                 id: partial.id(),
                 version: None,
                 account_id: None,
@@ -297,6 +301,7 @@ async fn a_manual_payment_never_enqueues(pool: PgPool) {
             .handle(
                 &pg.kit.owner(),
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: pg.kit.employee("José"),
                     kind: Some("salary".to_string()),
                     reference_month: Some("2026-11".to_string()),

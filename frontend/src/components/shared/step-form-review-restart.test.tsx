@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NuqsAdapter } from "nuqs/adapters/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { useForm } from "react-hook-form";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +19,15 @@ import { StepForm, draftOmittedText, type StepDefinition } from "./step-form";
 const schema = z.object({ first: z.string().min(1), second: z.string().min(1) });
 type Values = z.input<typeof schema>;
 
-function Harness({ onSave, restart }: { onSave: () => void; restart: boolean }) {
+function Harness({
+  onSave,
+  restart,
+  kept = "",
+}: {
+  onSave: () => void | Promise<void>;
+  restart: boolean;
+  kept?: string;
+}) {
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { first: "um", second: "dois" },
@@ -60,8 +69,8 @@ function Harness({ onSave, restart }: { onSave: () => void; restart: boolean }) 
       restartOnSave={restart ? { announcement: "Salvo. Formulário limpo." } : undefined}
       onCancel={vi.fn()}
       onSubmit={async () => {
-        onSave();
-        form.reset({ first: "um", second: "" });
+        await onSave();
+        form.reset({ first: kept, second: "" });
       }}
     />
   );
@@ -109,6 +118,13 @@ describe("StepForm restartOnSave", () => {
     await waitFor(() => expect(politeStatus()).toHaveTextContent(/^Salvo\. Formulário limpo\. Etapa 1 de 3/));
   });
 
+  it("opens the first step that still has something to fill when an answer was kept", async () => {
+    renderHarness({ onSave: vi.fn(), restart: true, kept: "um" });
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    await screen.findByRole("heading", { level: 2, name: "Segunda" });
+    await waitFor(() => expect(politeStatus()).toHaveTextContent(/^Salvo\. Formulário limpo\. Etapa 2 de 3/));
+  });
+
   it("leaves the form saved when it is not asked", async () => {
     const onSave = vi.fn();
     renderHarness({ onSave, restart: false });
@@ -116,6 +132,30 @@ describe("StepForm restartOnSave", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("heading", { level: 2, name: "Primeira" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the address of the next page alone when the save ends after the member left", async () => {
+    let finish = () => {};
+    const onSave = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountKeys.me(), aUser());
+    window.history.replaceState(null, "", "/novo?etapa=3");
+    const { unmount } = renderInCompany(
+      <NuqsAdapter>
+        <Harness onSave={onSave} restart />
+      </NuqsAdapter>,
+      { company: aCompany(), queryClient },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+
+    unmount();
+    window.history.pushState(null, "", "/lista?pagina=2");
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/lista?pagina=2");
+    window.history.replaceState(null, "", "/");
   });
 });
 

@@ -5,12 +5,18 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
-import { api, dataOf } from "@/lib/api/client";
+import { ownEmployeeKeys } from "@/lib/account/employee-link";
+import { ACCESS_CHECK_INTERVAL } from "@/lib/account/queries";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isApiError } from "@/lib/api/api-error";
+import { mayHaveBeenSaved, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { partnerKeys, partnerQueryOptions, type Partner, type PartnerType } from "@/lib/records/partners";
 
+import { isNotFound } from "../lib/page-errors";
 import { salaryChangeOf } from "./salary-change";
 import { employeeKeys, memberKeys, staffKeys, type EmployeeListParams } from "./keys";
 
@@ -22,18 +28,21 @@ export type UpdateEmployeeBody = components["schemas"]["UpdateEmployeeBody"];
 export type EmployeeWithLaunches = Employee;
 export type Member = components["schemas"]["MemberDetailsData"];
 
+export const REGISTER_PARTNER_PATH = "/partners";
+export const EMPLOYEE_PARTNER_FORM = "employee";
+export const NOT_ADMITTED_YET = "not_admitted_yet";
 export const EMPLOYEES_PAGE_SIZE = 100;
 
-export async function fetchEmployees(params: EmployeeListParams, signal?: AbortSignal): Promise<EmployeePage> {
-  return dataOf(await api.GET("/employees", { params: { query: params }, signal }));
+export async function fetchEmployees(params: EmployeeListParams, signal?: AbortSignal, companyId?: string): Promise<EmployeePage> {
+  return dataOf(await api.GET("/employees", { params: { query: params }, signal, headers: companyHeaders(companyId) }));
 }
 
 export async function fetchEmployee(id: string, signal?: AbortSignal): Promise<Employee> {
   return dataOf(await api.GET("/employees/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function fetchOwnEmployee(signal?: AbortSignal): Promise<Employee> {
-  return dataOf(await api.GET("/employees/me", { signal })).data;
+export async function fetchOwnEmployee(companyId: string, signal?: AbortSignal): Promise<Employee> {
+  return dataOf(await api.GET("/employees/me", { signal, headers: companyHeaders(companyId) })).data;
 }
 
 export function employeeQueryOptions(id: string) {
@@ -43,10 +52,10 @@ export function employeeQueryOptions(id: string) {
   });
 }
 
-export function useEmployees(params: EmployeeListParams, { enabled = true } = {}) {
+export function useEmployees(params: EmployeeListParams, { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
   return useQuery({
     queryKey: employeeKeys.list(params),
-    queryFn: ({ signal }) => fetchEmployees(params, signal),
+    queryFn: ({ signal }) => fetchEmployees(params, signal, companyId),
     placeholderData: keepPreviousData,
     enabled,
   });
@@ -56,13 +65,30 @@ export function useEmployee(id: string) {
   return useQuery(employeeQueryOptions(id));
 }
 
-export function useOwnEmployee() {
+function isWaitingForAccess(error: unknown): boolean {
+  return isNotFound(error) || (isApiError(error) && error.code === NOT_ADMITTED_YET);
+}
+
+export function useOwnEmployee({ untilLinked = false } = {}) {
   const companyId = useActiveCompany()?.company.id ?? "";
-  return useQuery({
+  const queryClient = useQueryClient();
+  const [waiting, setWaiting] = useState<{ companyId: string; error: Error } | null>(null);
+  const query = useQuery({
     queryKey: employeeKeys.own(companyId),
-    queryFn: ({ signal }) => fetchOwnEmployee(signal),
+    queryFn: async ({ signal }) => {
+      const employee = await fetchOwnEmployee(companyId, signal);
+      const link = ownEmployeeKeys.detail(companyId);
+      if (queryClient.getQueryState(link)?.status === "error") void queryClient.invalidateQueries({ queryKey: link });
+      return employee;
+    },
     retry: false,
+    refetchInterval: ({ state }) => (untilLinked && state.data === undefined ? ACCESS_CHECK_INTERVAL : false),
   });
+  const { data, isPending, refetch } = query;
+  const answered = data !== undefined || isWaitingForAccess(query.error);
+  if (answered && (waiting?.error ?? null) !== query.error) setWaiting(query.error ? { companyId, error: query.error } : null);
+  const error = !answered && waiting?.companyId === companyId ? waiting.error : query.error;
+  return { data, error, isPending: isPending && !error, refetch };
 }
 
 function useStaffMutation<TVariables, TResult>(mutationFn: (variables: TVariables) => Promise<TResult>) {
@@ -74,14 +100,18 @@ function useStaffMutation<TVariables, TResult>(mutationFn: (variables: TVariable
 }
 
 export function useRegisterEmployee() {
+  const companyId = useActiveCompany()?.company.id;
   return useStaffMutation(
-    async (body: RegisterEmployeeBody) => dataOf(await api.POST("/employees", { body })).data,
+    async (body: RegisterEmployeeBody) =>
+      dataOf(await api.POST("/employees", { body, headers: companyHeaders(companyId) })).data,
   );
 }
 
-export function useUpdateEmployee(id: string) {
+export function useUpdateEmployee(id: string, companyId?: string) {
   return useStaffMutation(async (body: UpdateEmployeeBody) => {
-    const answer = dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body }));
+    const answer = dataOf(
+      await api.PATCH("/employees/{id}", { params: { path: { id } }, body, headers: companyHeaders(companyId) }),
+    );
     return { employee: answer.data, change: salaryChangeOf(answer.data) };
   });
 }
@@ -118,28 +148,52 @@ export function usePartnerOf(partnerId: string, { enabled = true } = {}) {
   return useQuery({ ...partnerQueryOptions(partnerId), enabled });
 }
 
-export async function findPartnerByDocument(document: string, signal?: AbortSignal): Promise<Partner | null> {
-  const page = dataOf(await api.GET("/partners", { params: { query: { search: document, per_page: 5 } }, signal }));
+export async function findPartnerByDocument(
+  document: string,
+  companyId: string | undefined,
+  signal?: AbortSignal,
+): Promise<Partner | null> {
+  const page = dataOf(
+    await api.GET("/partners", {
+      params: { query: { search: document, per_page: 5 } },
+      headers: companyHeaders(companyId),
+      signal,
+    }),
+  );
   return page.data.find((partner) => partner.document?.toUpperCase() === document) ?? null;
 }
 
 export function useSavePartner() {
   const queryClient = useQueryClient();
+  const { companyId, send, renew } = useRegisterKey(REGISTER_PARTNER_PATH, EMPLOYEE_PARTNER_FORM);
   return useMutation({
     mutationFn: async (input: { existing: Partner | null; document: string; name: string; phone: string | null }) => {
       if (!input.existing) {
         const body = { document: input.document, name: input.name, ...(input.phone ? { phone: input.phone } : {}), types: ["employee" as PartnerType] };
-        return dataOf(await api.POST("/partners", { body })).data;
+        return send(async (key) =>
+          dataOf(
+            await api.POST(REGISTER_PARTNER_PATH, {
+              body,
+              params: { header: { "Idempotency-Key": key } },
+              headers: companyHeaders(companyId),
+            }),
+          ).data,
+        );
       }
+      renew();
       if (input.existing.types.includes("employee")) return input.existing;
       return dataOf(
         await api.PATCH("/partners/{id}", {
           params: { path: { id: input.existing.id } },
           body: { types: [...input.existing.types, "employee"] },
+          headers: companyHeaders(companyId),
         }),
       ).data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
+    },
   });
 }
 
@@ -157,14 +211,5 @@ export function useRegisterMember() {
     mutationFn: async (contact: string) =>
       dataOf(await api.POST("/members", { body: { contact, role: "restricted", permissions: [] } })).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: memberKeys.all }),
-  });
-}
-
-export function useRemoveMember() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (memberId: string) =>
-      dataOf(await api.DELETE("/members/{id}", { params: { path: { id: memberId } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffKeys.all }),
   });
 }

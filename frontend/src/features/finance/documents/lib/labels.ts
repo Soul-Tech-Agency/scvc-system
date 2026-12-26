@@ -61,6 +61,11 @@ export const DOCUMENT_TEXTS = {
   verified: "Assinatura verificada",
   reversed: "Baixa estornada",
   reversedExplained: "A baixa foi estornada. O comprovante continua guardado.",
+  reversedPayment: "Pagamento estornado",
+  reversedPaymentExplained: "O pagamento foi estornado. O comprovante continua guardado.",
+  noneInPayment: "Nenhum documento neste pagamento.",
+  paymentRestricted: "Os comprovantes deste pagamento não podem ser mostrados aqui.",
+  paymentLimit: "Este pagamento já tem 10 documentos.",
   duplicate: "Possível duplicidade",
   divergence: "Divergência de valor",
   offset: "Compensado na troca",
@@ -84,4 +89,13 @@ export function linkedToLine(accounts: number, settlements: number): string | nu
   if (settlements > 0) parts.push(settlements === 1 ? "1 baixa" : `${settlements} baixas`);
   if (parts.length === 0) return null;
   return `Vinculado a ${parts.join(" e ")}`;
+}
+
+export function kindLabelOf(file: Pick<File, "name">): string {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".xml")) return "XML da nota";
+  if (name.endsWith(".pdf")) return "PDF";
+  if (name.endsWith(".png")) return "PNG";
+  if (name.endsWith(".heic") || name.endsWith(".heif")) return "HEIC";
+  return "JPG";
 }

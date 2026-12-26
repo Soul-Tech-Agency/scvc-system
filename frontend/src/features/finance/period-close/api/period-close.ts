@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 
 import { financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
-import { api, dataOf } from "@/lib/api/client";
-import { uploadWithProgress } from "@/lib/api/upload";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
@@ -15,6 +16,7 @@ import type {
   CloseSettingsBody,
   MonthDetail,
   MonthSummary,
+  BillToClose,
   Reconciliation,
   ReopenedMonths,
   StatementUploadResult,
@@ -77,10 +79,12 @@ export async function uploadStatement({
   month,
   file,
 }: AccountMonth & { file: File }): Promise<StatementUploadResult> {
-  return uploadWithProgress<StatementUploadResult>(
-    `/accounts/${encodeURIComponent(accountId)}/statements/${encodeURIComponent(month)}`,
-    file,
-    { fileName: STATEMENT_FILE_NAME },
+  return singleUpload(
+    uploadWithProgress<StatementUploadResult>(
+      `/accounts/${encodeURIComponent(accountId)}/statements/${encodeURIComponent(month)}`,
+      file,
+      { fileName: STATEMENT_FILE_NAME },
+    ),
   );
 }
 
@@ -123,28 +127,57 @@ export async function removeMatch({
   ).data;
 }
 
-export async function closeAccount({ accountId, ...body }: CloseAccountBody & { accountId: string }): Promise<AccountPeriodClose> {
+export async function fetchBillToClose({ accountId, month }: AccountMonth, signal?: AbortSignal): Promise<BillToClose> {
   return dataOf(
-    await api.POST("/accounts/{id}/period-closes", { params: { path: { id: accountId } }, body }),
+    await api.GET("/accounts/{id}/bill-to-close/{month}", { params: { path: { id: accountId, month } }, signal }),
   ).data;
 }
 
-export async function reopenAccount({ accountId, month, reason }: AccountMonth & { reason: string }): Promise<ReopenedMonths> {
+export async function closeAccount(
+  { accountId, ...body }: CloseAccountBody & { accountId: string },
+  companyId?: string,
+): Promise<AccountPeriodClose> {
   return dataOf(
-    await api.POST("/accounts/{id}/period-closes/{month}/reopen", {
-      params: { path: { id: accountId, month } },
-      body: { reason },
+    await api.POST("/accounts/{id}/period-closes", {
+      params: { path: { id: accountId } },
+      body,
+      headers: companyHeaders(companyId),
     }),
   ).data;
 }
 
-export async function closeMonth(month: string): Promise<MonthDetail | null> {
-  return dataOf(await api.POST("/period-closes/months/{month}/close", { params: { path: { month } } })).data;
+export async function reopenAccount(
+  { accountId, month, reason }: AccountMonth & { reason: string },
+  companyId?: string,
+): Promise<ReopenedMonths> {
+  return dataOf(
+    await api.POST("/accounts/{id}/period-closes/{month}/reopen", {
+      params: { path: { id: accountId, month } },
+      body: { reason },
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
 }
 
-export async function reopenMonth({ month, reason }: { month: string; reason: string }): Promise<MonthDetail | null> {
+export async function closeMonth(month: string, companyId?: string): Promise<MonthDetail | null> {
   return dataOf(
-    await api.POST("/period-closes/months/{month}/reopen", { params: { path: { month } }, body: { reason } }),
+    await api.POST("/period-closes/months/{month}/close", {
+      params: { path: { month } },
+      headers: companyHeaders(companyId),
+    }),
+  ).data;
+}
+
+export async function reopenMonth(
+  { month, reason }: { month: string; reason: string },
+  companyId?: string,
+): Promise<MonthDetail | null> {
+  return dataOf(
+    await api.POST("/period-closes/months/{month}/reopen", {
+      params: { path: { month } },
+      body: { reason },
+      headers: companyHeaders(companyId),
+    }),
   ).data;
 }
 
@@ -181,6 +214,13 @@ export function useReconciliation(accountId: string, month: string, { enabled = 
     enabled,
     retry: false,
     refetchOnWindowFocus: true,
+  });
+}
+
+export function useBillToClose(accountId: string, month: string) {
+  return useQuery({
+    queryKey: periodCloseKeys.billToClose(accountId, month),
+    queryFn: ({ signal }) => fetchBillToClose({ accountId, month }, signal),
   });
 }
 
@@ -267,37 +307,42 @@ export function useUploadStatement() {
   });
 }
 
-export function useCloseAccount() {
+export function useCloseAccount(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
-    mutationFn: closeAccount,
+    mutationFn: (input: Parameters<typeof closeAccount>[0]) => closeAccount(input, companyId),
     onSuccess: () => refreshEverything(queryClient),
   });
 }
 
-export function useReopenAccount() {
+export function useReopenAccount(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
-    mutationFn: reopenAccount,
+    mutationFn: (input: Parameters<typeof reopenAccount>[0]) => reopenAccount(input, companyId),
     onSuccess: () => refreshEverything(queryClient),
   });
 }
 
-function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail | null>, monthOf: (input: TInput) => string) {
+function useMonthWrite<TInput>(
+  write: (input: TInput) => Promise<MonthDetail | null>,
+  monthOf: (input: TInput) => string,
+  companyId?: string,
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
     onSuccess: async (data, input) => {
       const key = periodCloseKeys.month(monthOf(input));
-      if (data) {
+      const shown = data && (!companyId || companyId === getActiveCompanyId());
+      if (shown) {
         await queryClient.cancelQueries({ queryKey: key });
         queryClient.setQueryData(key, data);
       }
       return Promise.all([
-        data ? null : queryClient.invalidateQueries({ queryKey: key }),
+        shown ? null : queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
@@ -306,12 +351,16 @@ function useMonthWrite<TInput>(write: (input: TInput) => Promise<MonthDetail | n
   });
 }
 
-export function useCloseMonthAction() {
-  return useMonthWrite(closeMonth, (month) => month);
+export function useCloseMonthAction(companyId?: string) {
+  return useMonthWrite((month: string) => closeMonth(month, companyId), (month) => month, companyId);
 }
 
-export function useReopenMonth() {
-  return useMonthWrite(reopenMonth, ({ month }) => month);
+export function useReopenMonth(companyId?: string) {
+  return useMonthWrite(
+    (input: Parameters<typeof reopenMonth>[0]) => reopenMonth(input, companyId),
+    ({ month }) => month,
+    companyId,
+  );
 }
 
 export function useSaveCloseSettings() {

@@ -6,16 +6,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import {
   categoryKeys,
-  categoryReportKeys,
+  inCompany,
   titleKeys,
   transactionKeys,
   type CategoryListParams,
-  type CategoryReportParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
@@ -29,16 +28,21 @@ export const CATEGORY_PAGE_SIZE = 100;
 export async function fetchCategories(
   params: CategoryListParams,
   signal?: AbortSignal,
+  companyId?: string,
 ): Promise<CategoryPage> {
-  return dataOf(await api.GET("/categories", { params: { query: params }, signal }));
+  return dataOf(
+    await api.GET("/categories", { params: { query: params }, signal, headers: companyHeaders(companyId) }),
+  );
 }
 
-export async function fetchCategory(id: string, signal?: AbortSignal): Promise<Category> {
-  return dataOf(await api.GET("/categories/{id}", { params: { path: { id } }, signal })).data;
+export async function fetchCategory(id: string, signal?: AbortSignal, companyId?: string): Promise<Category> {
+  return dataOf(
+    await api.GET("/categories/{id}", { params: { path: { id } }, signal, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
-export async function registerCategory(body: RegisterCategoryBody): Promise<Category> {
-  return dataOf(await api.POST("/categories", { body })).data;
+export async function registerCategory(body: RegisterCategoryBody, companyId?: string): Promise<Category> {
+  return dataOf(await api.POST("/categories", { body, headers: companyHeaders(companyId) })).data;
 }
 
 export async function renameCategory(id: string, name: string): Promise<Category> {
@@ -50,32 +54,17 @@ export async function removeCategory(id: string): Promise<Category> {
   return dataOf(await api.DELETE("/categories/{id}", { params: { path: { id } } })).data;
 }
 
-export async function fetchCategoryReport(
-  params: CategoryReportParams,
-  signal?: AbortSignal,
-): Promise<CategoryReportLine[]> {
-  const result = await api.GET("/finance/reports/categories", { params: { query: params }, signal });
-  return dataOf(result).data;
-}
-
-export function categoryListQueryOptions(params: CategoryListParams) {
+export function categoryListQueryOptions(params: CategoryListParams, companyId?: string) {
   return queryOptions({
-    queryKey: categoryKeys.list(params),
-    queryFn: ({ signal }) => fetchCategories(params, signal),
+    queryKey: inCompany(categoryKeys.list(params), companyId),
+    queryFn: ({ signal }) => fetchCategories(params, signal, companyId),
   });
 }
 
-export function categoryQueryOptions(id: string) {
+export function categoryQueryOptions(id: string, companyId?: string) {
   return queryOptions({
-    queryKey: categoryKeys.detail(id),
-    queryFn: ({ signal }) => fetchCategory(id, signal),
-  });
-}
-
-export function categoryReportQueryOptions(params: CategoryReportParams) {
-  return queryOptions({
-    queryKey: categoryReportKeys.report(params),
-    queryFn: ({ signal }) => fetchCategoryReport(params, signal),
+    queryKey: inCompany(categoryKeys.detail(id), companyId),
+    queryFn: ({ signal }) => fetchCategory(id, signal, companyId),
   });
 }
 
@@ -90,27 +79,13 @@ export function useCategory(id: string | null, { enabled = true }: { enabled?: b
   return useQuery({ ...categoryQueryOptions(id ?? ""), enabled: enabled && id !== null });
 }
 
-export function useCategoryReport(
-  params: CategoryReportParams,
-  { enabled = true }: { enabled?: boolean } = {},
-) {
-  return useQuery({
-    ...categoryReportQueryOptions(params),
-    placeholderData: keepPreviousData,
-    enabled,
-  });
-}
-
-export function useRegisterCategory() {
+export function useRegisterCategory(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: registerCategory,
+    mutationFn: (body: RegisterCategoryBody) => registerCategory(body, companyId),
     onSuccess: (category) => {
-      queryClient.setQueryData(categoryKeys.detail(category.id), category);
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
-      ]);
+      queryClient.setQueryData(inCompany(categoryKeys.detail(category.id), companyId), category);
+      return queryClient.invalidateQueries({ queryKey: categoryKeys.lists() });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -124,7 +99,6 @@ export function useRenameCategory() {
       queryClient.setQueryData(categoryKeys.detail(category.id), category);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
         queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       ]);
@@ -138,10 +112,6 @@ export function useRemoveCategory() {
   return useMutation({
     mutationFn: removeCategory,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
-      ]),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: categoryKeys.lists() }),
   });
 }

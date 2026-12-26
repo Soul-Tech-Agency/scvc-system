@@ -10,9 +10,9 @@ import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
+import { MoneyInput } from "@/components/shared/money-input";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,10 +30,13 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useSavedAccountState } from "../api/accounts";
+import { useSavedAccountState, type SavedAccountState } from "../api/accounts";
+import { useCards, type Card } from "../api/cards";
 import type { UpdateSettlementBody } from "../api/correction-contract";
+import { cardKeys } from "../api/keys";
 import { titleQueryOptions } from "../api/titles";
 import { useUpdateSettlement } from "../api/settlements";
 import type { TitleDetail } from "../api/titles";
@@ -69,6 +72,8 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
   codes: {
     settlement_exceeds_installment: "amount",
     settlement_is_offset: "none",
+    installment_marked_for_reimbursement: "alert",
+    card_account_changed: "account",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -80,6 +85,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     interest: "interest",
     discount: "discount",
     account_id: "account",
+    card_id: "account",
   },
 };
 
@@ -87,8 +93,6 @@ const REMOVED_API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
   codes: API_ERRORS.codes,
   fields: { settled_on: "date", interest: "interest", discount: "discount" },
 };
-
-const UNTYPED = { amount: false, interest: false, discount: false };
 
 export function settlementEditTitle(settlement: Pick<EditableSettlement, "settled_on">): string {
   return `Editar a baixa de ${formatCalendarDate(settlement.settled_on)}`;
@@ -104,8 +108,8 @@ export function settlementActionName(
   return sameDate ? `${base}, parcela ${settlement.installment_number}` : base;
 }
 
-export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset">): boolean {
-  return settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
+export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset" | "card">): boolean {
+  return settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
 }
 
 
@@ -125,18 +129,40 @@ export function removedAccountLabel(name: string | null): string {
   return name ? `${name} (removida)` : REMOVED_ACCOUNT_LABEL;
 }
 
+const SAVED_CARD = "__saved-card__";
+
 function savedLine(settlement: EditableSettlement): string {
   const where = settlement.account_name ? `, na conta ${settlement.account_name}` : `, na ${REMOVED_ACCOUNT_LABEL.toLocaleLowerCase("pt-BR")}`;
   return `Hoje: ${formatMoney(settlement.amount)} em ${formatCalendarDate(settlement.settled_on)}${where}`;
+}
+
+function savedChoice(settlement: Pick<EditableSettlement, "account_id" | "card">): string | null {
+  return settlement.card?.id ?? settlement.account_id;
+}
+
+function accountChanges(
+  settlement: EditableSettlement,
+  choice: string,
+  card: Card | null,
+  picked: boolean,
+): Pick<UpdateSettlementBody, "account_id" | "card_id"> {
+  const moves = picked && card !== null && card.bank_account_id !== settlement.account_id;
+  if (choice === savedChoice(settlement) && !moves) return {};
+  const account = card?.bank_account_id ?? choice;
+  const moved = account !== settlement.account_id ? { account_id: account } : {};
+  if (card) return { ...moved, card_id: card.id };
+  return settlement.card && account === settlement.account_id ? { card_id: null } : moved;
 }
 
 export function settlementChanges(
   settlement: EditableSettlement,
   values: SettlementFormValues,
   removed: boolean,
+  card: Card | null = null,
+  picked = false,
 ): Omit<UpdateSettlementBody, "version"> {
-  const changes: Omit<UpdateSettlementBody, "version"> = {};
-  if (!removed && values.account !== settlement.account_id) changes.account_id = values.account;
+  const changes: Omit<UpdateSettlementBody, "version"> =
+    removed ? {} : accountChanges(settlement, values.account, card, picked);
   if (!removed && values.amount !== settlement.amount) changes.amount = values.amount;
   if (values.interest !== settlement.interest) changes.interest = values.interest;
   if (values.discount !== settlement.discount) changes.discount = values.discount;
@@ -147,7 +173,7 @@ export function settlementChanges(
 function defaultsOf(settlement: EditableSettlement): SettlementFormInput {
   return {
     installment: String(settlement.installment_number),
-    account: settlement.account_id ?? "",
+    account: savedChoice(settlement) ?? "",
     amount: settlement.amount,
     date: settlement.settled_on,
     interest: settlement.interest,
@@ -162,8 +188,9 @@ function stopOuterSubmit(event: FormEvent) {
 function EditForm({
   update,
   removed,
-  title,
-  settlement,
+  title: givenTitle,
+  companyId,
+  settlement: givenSettlement,
   onSaved,
   onGone,
   onCancel,
@@ -172,6 +199,7 @@ function EditForm({
   update: ReturnType<typeof useUpdateSettlement>;
   removed: boolean;
   title: TitleDetail;
+  companyId: string | undefined;
   settlement: EditableSettlement;
   onSaved: () => void;
   onGone: () => void;
@@ -179,9 +207,19 @@ function EditForm({
   onOffset: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const [{ title, settlement }, setRead] = useState({ title: givenTitle, settlement: givenSettlement });
   const kind = kindOf(title);
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
+  const cards = useCards({ enabled: canReadAccounts && !removed });
+  const cardOf = (choice: string | null | undefined) =>
+    (cards.data?.data ?? []).find((card) => card.id === choice) ?? null;
+  const withCards = (cards.data?.data ?? []).some((card) => card.credit === null);
+  const [picked, setPicked] = useState(false);
+  const savedCard = settlement.card;
+  const currentCard = cardOf(savedCard?.id);
+  const keepsOldAccount =
+    !picked && currentCard !== null && currentCard.bank_account_id !== settlement.account_id;
   const installment = title.installments.find((each) => each.number === settlement.installment_number) ?? null;
   const limit = (installment?.open ?? 0) + settlement.amount;
   const removedName = settlement.account_name;
@@ -192,8 +230,9 @@ function EditForm({
         owedOf: (number) => (number === settlement.installment_number ? limit : null),
         direction: texts.direction,
         fixedNet: removed ? { net: settlement.net, message: removedMessage } : null,
+        withCards,
       }),
-    [limit, settlement.installment_number, settlement.net, texts.direction, removed, removedMessage],
+    [limit, settlement.installment_number, settlement.net, texts.direction, removed, removedMessage, withCards],
   );
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
     resolver: zodResolver(schema),
@@ -202,7 +241,6 @@ function EditForm({
   });
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
-  const [typed, setTyped] = useState(UNTYPED);
   const [conflict, setConflict] = useState(false);
   const conflictRef = useRef<HTMLDivElement>(null);
   const [extrasOpen, setExtrasOpen] = useState(settlement.interest > 0 || settlement.discount > 0);
@@ -216,9 +254,7 @@ function EditForm({
   const hasReceipts = (settlement.documents_count ?? 0) > 0;
   const apiAlert = Boolean(errors.root?.api);
 
-  useEffect(() => {
-    form.setFocus(removed ? "date" : "amount");
-  }, [form, removed]);
+  useInitialFocus(true, () => form.setFocus(removed ? "date" : "amount"));
 
   useEffect(() => {
     if (conflict) conflictRef.current?.focus();
@@ -226,7 +262,7 @@ function EditForm({
 
   const stillSaved = async (): Promise<boolean> => {
     try {
-      const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 });
+      const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id, companyId), staleTime: 0 });
       return fresh.settlements.some((each) => each.id === settlement.id);
     } catch {
       return false;
@@ -237,7 +273,7 @@ function EditForm({
     setConflict(false);
     let fresh: TitleDetail;
     try {
-      fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 });
+      fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id, companyId), staleTime: 0 });
     } catch {
       onGone();
       return;
@@ -247,8 +283,9 @@ function EditForm({
       onGone();
       return;
     }
-    form.reset(defaultsOf(saved));
-    setTyped(UNTYPED);
+    setRead({ title: fresh, settlement: saved });
+    form.reset(defaultsOf(saved), { keepFieldsRef: true });
+    setPicked(false);
     setAccountName(saved.account_name);
     setExtrasOpen(saved.interest > 0 || saved.discount > 0);
     form.setFocus(removed ? "date" : "amount");
@@ -256,7 +293,7 @@ function EditForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
-    const changes = settlementChanges(settlement, valid, removed);
+    const changes = settlementChanges(settlement, valid, removed, cardOf(valid.account), picked);
     if (Object.keys(changes).length === 0) {
       onCancel();
       return;
@@ -270,8 +307,12 @@ function EditForm({
           void queryClient.invalidateQueries({ queryKey: titleQueryOptions(title.id).queryKey });
         }
         if (error.code === "settlement_is_offset") onOffset(error.message);
+        if (error.code === "card_account_changed") {
+          form.setValue("account", null);
+          void queryClient.invalidateQueries({ queryKey: cardKeys.all });
+        }
         if (isNotFound(error)) {
-          if (changes.account_id !== undefined && (await stillSaved())) {
+          if ((changes.account_id !== undefined || changes.card_id) && (await stillSaved())) {
             form.setError("account", { type: error.code, message: error.message }, { shouldFocus: true });
           } else {
             onGone();
@@ -307,9 +348,15 @@ function EditForm({
           <AccountSelect
             {...controlProps}
             ref={field.ref}
-            value={field.value}
+            cards
+            savedCard={savedCard && keepsOldAccount ? { ...savedCard, id: SAVED_CARD } : savedCard}
+            value={keepsOldAccount && field.value === savedCard?.id ? SAVED_CARD : field.value}
             onChange={(next, account) => {
-              setAccountName(account?.name ?? null);
+              setPicked(true);
+              setAccountName(
+                cardOf(next)?.bank_account_name ??
+                  (next === savedChoice(settlement) ? settlement.account_name : (account?.name ?? null)),
+              );
               field.onChange(next);
             }}
             onBlur={field.onBlur}
@@ -330,16 +377,12 @@ function EditForm({
             </>
           }
           render={({ field, controlProps }) => (
-            <PrefilledMoneyInput
+            <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              replaceable={!typed.amount}
-              onChange={(next) => {
-                setTyped((current) => ({ ...current, amount: true }));
-                field.onChange(next);
-              }}
+              onChange={field.onChange}
               onBlur={field.onBlur}
             />
           )}
@@ -384,17 +427,13 @@ function EditForm({
             name="interest"
             label={SETTLEMENT_TEXTS.interest}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-required={undefined}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.interest}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, interest: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}
@@ -404,17 +443,13 @@ function EditForm({
             name="discount"
             label={SETTLEMENT_TEXTS.discount}
             render={({ field, controlProps }) => (
-              <PrefilledMoneyInput
+              <MoneyInput
                 {...controlProps}
                 aria-required={undefined}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                replaceable={!typed.discount}
-                onChange={(next) => {
-                  setTyped((current) => ({ ...current, discount: true }));
-                  field.onChange(next);
-                }}
+                onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}
@@ -458,6 +493,7 @@ function OffsetRefusal({ message, onClose }: { message: string; onClose: () => v
 
 export type SettlementEditDialogProps = {
   title: TitleDetail;
+  companyId?: string;
   settlement: EditableSettlement | null;
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
@@ -466,6 +502,7 @@ export type SettlementEditDialogProps = {
 
 export function SettlementEditDialog({
   title,
+  companyId,
   settlement,
   onOpenChange,
   onSaved,
@@ -482,7 +519,14 @@ export function SettlementEditDialog({
     if (shown === null || shown.id !== settlement.id) setOffsetMessage(null);
   }
   const canReadAccounts = useCan("account:read");
-  const accountState = useSavedAccountState(shown?.account_id ?? null, { enabled: canReadAccounts });
+  const readState = useSavedAccountState(shown?.account_id ?? null, { enabled: canReadAccounts });
+  const [known, setKnown] = useState<{ id: string; state: SavedAccountState } | null>(null);
+  if (settlement === null) {
+    if (known !== null) setKnown(null);
+  } else if (shown !== null && readState !== "pending" && (known?.id !== shown.id || known.state !== readState)) {
+    setKnown({ id: shown.id, state: readState });
+  }
+  const accountState = readState === "pending" && known !== null && known.id === shown?.id ? known.state : readState;
   const removed = shown !== null && (shown.account_id === null || accountState === "removed");
   const kind = kindOf(title);
   const installment = shown
@@ -532,6 +576,7 @@ export function SettlementEditDialog({
                 update={update}
                 removed={removed}
                 title={title}
+                companyId={companyId}
                 settlement={shown}
                 onSaved={() => {
                   onSaved?.();

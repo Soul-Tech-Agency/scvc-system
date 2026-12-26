@@ -1,7 +1,9 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useActiveCompany } from "@/lib/account/active-company-context";
-import { api, dataOf } from "@/lib/api/client";
+import { TIMEOUT_CODE, TIMEOUT_MESSAGE, ApiError } from "@/lib/api/api-error";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { addDays } from "../lib/time";
@@ -9,6 +11,7 @@ import { staffKeys, timeKeys } from "./keys";
 
 export type TimeSheet = components["schemas"]["TimeSheetData"];
 export type TimeSheetBody = components["schemas"]["TimeSheetBody"];
+export type OwnTimeSheetBody = components["schemas"]["OwnTimeSheetBody"];
 export type SheetDay = components["schemas"]["SheetDayData"];
 export type Pair = components["schemas"]["PairData"];
 export type DisregardedPunch = components["schemas"]["DisregardedPunchData"];
@@ -37,13 +40,29 @@ export function useTimeSheet(employeeId: string, month: string, { enabled = true
   });
 }
 
-export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
-  return useQuery({
-    queryKey: timeKeys.ownSheet(useCompanyId(), month),
+export function ownTimeSheetOptions(companyId: string, month: string) {
+  return queryOptions({
+    queryKey: timeKeys.ownSheet(companyId, month),
     queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/employees/me/time-sheets/{month}", { params: { path: { month } }, signal })),
-    placeholderData: keepPreviousData,
+      dataOf(
+        await api.GET("/employees/me/time-sheets/{month}", {
+          params: { path: { month } },
+          headers: companyHeaders(companyId),
+          signal,
+        }),
+      ),
     retry: false,
+    networkMode: "always",
+  });
+}
+
+export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
+  const companyId = useCompanyId();
+  const ofTheCompany = timeKeys.ownSheets(companyId);
+  return useQuery({
+    ...ownTimeSheetOptions(companyId, month),
+    placeholderData: (previous, query) =>
+      ofTheCompany.every((part, index) => query?.queryKey[index] === part) ? previous : undefined,
     enabled,
   });
 }
@@ -89,15 +108,74 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
   });
 }
 
+const PUNCH_TIMEOUT = 15_000;
+
+const REGISTER_PUNCH_PATH = "/time-punches";
+
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; sameTap: boolean };
+
+async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
+  try {
+    const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
+    return dataOf(
+      await api.POST(REGISTER_PUNCH_PATH, {
+        body,
+        params: { header: { "Idempotency-Key": key } },
+        headers: companyHeaders(companyId),
+        signal: controller.signal,
+      }),
+    ).data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function useRegisterPunch() {
-  return useTimeMutation(async () => dataOf(await api.POST("/time-punches", {})).data);
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(REGISTER_PUNCH_PATH);
+  return useMutation({
+    mutationFn: (tap: PunchOfTheTap) => {
+      const { send, renew } = keyOf(undefined, tap.companyId);
+      if (!tap.sameTap) renew();
+      return send((key) => registerPunch(tap, key));
+    },
+    onSuccess: (saved, { companyId }) => {
+      queryClient.setQueriesData<OwnTimeSheetBody>({ queryKey: timeKeys.ownSheets(companyId) }, (sheet) =>
+        sheet ? { ...sheet, meta: { ...sheet.meta, last_punch_id: saved.id } } : sheet,
+      );
+      void queryClient.invalidateQueries({ queryKey: staffKeys.all, refetchType: "none" });
+    },
+  });
+}
+
+export function addPunchPath(employeeId: string): string {
+  return `/employees/${employeeId}/time-punches`;
 }
 
 export function useAddPunch(employeeId: string) {
-  return useTimeMutation(
-    async (body: { punched_at: string; reason: string }) =>
-      dataOf(await api.POST("/employees/{id}/time-punches", { params: { path: { id: employeeId } }, body })).data,
-  );
+  const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(addPunchPath(employeeId));
+  const refresh = () => queryClient.invalidateQueries({ queryKey: staffKeys.all });
+  return useMutation({
+    mutationFn: ({ answerLost, ...body }: { punched_at: string; reason: string; answerLost: boolean }) =>
+      send(async (key) => {
+        const result = await api.POST("/employees/{id}/time-punches", {
+          params: { path: { id: employeeId }, header: { "Idempotency-Key": key } },
+          body,
+          headers: companyHeaders(companyId),
+        });
+        return refuseUnexpectedRepeat({ punch: dataOf(result).data, alreadySaved: result.response.status === 200 }, answerLost);
+      }),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refresh();
+    },
+  });
 }
 
 export function useChangePunch() {

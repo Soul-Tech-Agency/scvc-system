@@ -16,6 +16,7 @@ import {
   installmentValues,
   type InstallmentValue,
 } from "./installments-schema";
+import { SETTLEMENT_MESSAGES, cardInstallmentsOf, type CardRules } from "./settlement-schema";
 
 export const INPUT_PURCHASE_MESSAGES = {
   supplier: "Escolha o fornecedor.",
@@ -37,6 +38,7 @@ export type InputPurchaseItemInput = {
   unit: QuantityUnit | null;
   quantity: NumberFieldValue;
   cost: NumberFieldValue;
+  fromRequest?: boolean;
 };
 
 export type InputPurchaseFormInput = {
@@ -49,6 +51,7 @@ export type InputPurchaseFormInput = {
   installments: InstallmentInput[];
   paidAccount: string | null;
   paidOn: string;
+  cardInstallments?: string;
 };
 
 export type InputPurchaseItemValue = { product_id: string; quantity: number; cost: number };
@@ -61,7 +64,7 @@ export type InputPurchaseFormValues = {
   items: InputPurchaseItemValue[];
   payment:
     | { mode: "installments"; installments: InstallmentValue[] }
-    | { mode: "paid"; account: string; paidOn: string };
+    | { mode: "paid"; account: string; paidOn: string; cardInstallments?: number };
 };
 
 export function itemsTotal(items: readonly InputPurchaseItemInput[]): number {
@@ -81,7 +84,10 @@ function numberIssue(value: NumberFieldValue, required: string, positive: string
   return null;
 }
 
-export function inputPurchaseFormSchema(today: string) {
+export function inputPurchaseFormSchema(
+  today: string,
+  { withCards = false, isCreditCard = () => false }: CardRules = {},
+) {
   return z
     .object({
       supplier: z.string().nullable(),
@@ -93,6 +99,7 @@ export function inputPurchaseFormSchema(today: string) {
       installments: z.array(z.custom<InstallmentInput>()),
       paidAccount: z.string().nullable(),
       paidOn: z.string(),
+      cardInstallments: z.string().optional(),
     })
     .transform((values, context): InputPurchaseFormValues => {
       let failed = false;
@@ -121,10 +128,22 @@ export function inputPurchaseFormSchema(today: string) {
         }
         payment = { mode: "installments", installments: installmentValues(values.installments) };
       } else {
-        if (values.paidAccount === null) add(["paidAccount"], INPUT_PURCHASE_MESSAGES.account);
+        if (values.paidAccount === null) {
+          add(["paidAccount"], withCards ? SETTLEMENT_MESSAGES.accountOrCard : INPUT_PURCHASE_MESSAGES.account);
+        }
+        const onCredit = values.paidAccount !== null && isCreditCard(values.paidAccount);
+        const cardInstallments = onCredit ? cardInstallmentsOf(values.cardInstallments) : null;
+        if (onCredit && cardInstallments === null) add(["cardInstallments"], SETTLEMENT_MESSAGES.cardInstallments);
         const paidOn = paymentDate.safeParse(values.paidOn);
         if (!paidOn.success) add(["paidOn"], paidOn.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
-        else payment = { mode: "paid", account: values.paidAccount ?? "", paidOn: paidOn.data };
+        else {
+          payment = {
+            mode: "paid",
+            account: values.paidAccount ?? "",
+            paidOn: paidOn.data,
+            ...(cardInstallments === null ? {} : { cardInstallments }),
+          };
+        }
       }
       if (failed || !date.success || payment === null) return z.NEVER;
       const invoice = values.invoice.trim();

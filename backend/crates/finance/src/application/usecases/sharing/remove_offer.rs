@@ -1,9 +1,7 @@
-use chrono::Utc;
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Sharing, both_companies, offer_json, other_name, owner_user};
+use super::{Sharing, owner_user, withdraw};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 
 pub struct RemoveAccountOfferRequest {
@@ -35,7 +33,7 @@ impl RemoveAccountOfferUseCase {
             .find_link(company_id, request.link_id)
             .await?
             .ok_or(UseCaseError::NotFound("sharing_link"))?;
-        let mut offer = repositories
+        let offer = repositories
             .sharing
             .live_offer(company_id, link.id(), request.account_id)
             .await?
@@ -46,29 +44,16 @@ impl RemoveAccountOfferUseCase {
             .await?
             .map(|account| account.name().to_string())
             .unwrap_or_default();
-        let before = offer;
-        offer.withdraw(user_id, Utc::now());
-        let other = offer.offered_to_company_id();
-        let own_name = other_name(self.sharing.owners.as_ref(), company_id).await?;
-        let other_name = other_name(self.sharing.owners.as_ref(), other).await?;
-        let action = |name: &str, with_account_id: bool| {
-            ActionPerformed::new(
-                actor,
-                "finance.account_offer.remove",
-                "account_offer",
-                offer.id(),
-            )
-            .before(offer_json(&before, &account_name, name, with_account_id))
-            .after(offer_json(&offer, &account_name, name, with_account_id))
-            .personal_fields(["/account_name"])
-        };
+        let (offer, actions) = withdraw(
+            self.sharing.owners.as_ref(),
+            actor,
+            user_id,
+            &account_name,
+            offer,
+        )
+        .await?;
         let changes = Changes {
-            actions: both_companies(
-                actor,
-                other,
-                action(&other_name, true),
-                action(&own_name, false),
-            ),
+            actions,
             account_offers: vec![Stored::Changed(offer)],
             ..Changes::default()
         };

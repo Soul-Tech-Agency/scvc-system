@@ -161,3 +161,41 @@ export function renderPage(
     { company, userId, ...(membership ? { membership } : {}), ...(queryClient ? { queryClient } : {}) },
   );
 }
+
+type HarvestClosingData = components["schemas"]["HarvestClosingData"];
+
+export function aHarvestClosing(overrides: Partial<HarvestClosingData> = {}): HarvestClosingData {
+  return {
+    id: "c1",
+    harvest_id: "h1",
+    harvest_name: "Soja 2025/26",
+    harvest_starts_on: "2025-09-01",
+    harvest_ends_on: "2026-04-30",
+    status: "closed",
+    partial: false,
+    closed_at: "2026-04-30T18:00:00Z",
+    closed_by: "u1",
+    closed_by_name: "Lauro Tavares",
+    reopened_at: null,
+    reopened_by: null,
+    reopened_by_name: null,
+    reopen_reason: null,
+    products: [],
+    totals: { bought: 0, sold: 0, owing_total: null, silo_total: null, total_result: null },
+    total_result: null,
+    ...overrides,
+  };
+}
+
+export function serveHarvestClosings(pick: (query: URLSearchParams) => HarvestClosingData[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/harvest-closings", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const rows = pick(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+  );
+  return served;
+}

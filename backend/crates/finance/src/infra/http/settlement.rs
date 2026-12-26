@@ -3,12 +3,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, PaymentCardData, present};
+use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
 use crate::application::usecases::settlement::list::{
@@ -34,6 +35,11 @@ pub struct RegisterSettlementBody {
     #[schema(example = 1)]
     installment_number: i16,
     account_id: Uuid,
+    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    card_id: Option<Uuid>,
+    /// On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
+    #[schema(minimum = 1, maximum = 99, example = 3)]
+    installments: Option<i16>,
     #[schema(example = 1_098_000)]
     amount: i64,
     #[serde(default)]
@@ -53,6 +59,10 @@ pub struct UpdateSettlementBody {
     #[schema(example = 4)]
     version: Option<i64>,
     account_id: Option<Uuid>,
+    /// Absent keeps the card, `null` clears it; a new `account_id` without it clears it too
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    card_id: Option<Option<Uuid>>,
     #[schema(example = 5_000_000)]
     amount: Option<i64>,
     #[schema(example = 0)]
@@ -85,6 +95,34 @@ pub struct SettlementIntercompanyData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementBillData {
+    bill_id: Uuid,
+    #[schema(example = 1)]
+    installment: i16,
+    #[schema(example = 40_000)]
+    amount: i64,
+    due_on: NaiveDate,
+}
+
+impl From<&SettlementBill> for SettlementBillData {
+    fn from(bill: &SettlementBill) -> Self {
+        Self {
+            bill_id: bill.bill_id,
+            installment: bill.installment,
+            amount: bill.amount,
+            due_on: bill.due_on,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementCardLabelData {
+    id: Uuid,
+    #[schema(example = "Cartão da Pessoa Exemplo")]
+    name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
     title_id: Uuid,
@@ -97,15 +135,23 @@ pub struct SettlementData {
     /// The account's name, also when the account was removed; `null` for an offset or when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
+    /// The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one
+    #[schema(required = true)]
+    card: Option<PaymentCardData>,
+    /// Where each installment fell on a credit card's bills; empty without one
+    bills: Vec<SettlementBillData>,
     #[schema(required = true)]
     offset: Option<SettlementOffsetData>,
     /// Kind `offset`: its offset's id, `null` otherwise
     #[schema(required = true)]
     offset_id: Option<Uuid>,
     /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-    /// `intercompany_not_charged`), `null` otherwise
+    /// `intercompany_not_charged`, `paid_by_other`), `null` otherwise
     #[schema(required = true, example = "not_charged")]
     offset_purpose: Option<String>,
+    /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was
+    /// removed. "Pago com cartão de outra pessoa: {rótulo}"
+    card_label: Option<SettlementCardLabelData>,
     /// A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
     /// "Baixas" lists only the others (#140)
     not_charged: bool,
@@ -138,6 +184,14 @@ impl SettlementData {
                 .account_id()
                 .and_then(|id| labels.account(id))
                 .map(str::to_string),
+            card: labels
+                .settlement_card(settlement.id())
+                .map(PaymentCardData::from),
+            bills: labels
+                .settlement_bills(settlement.id())
+                .iter()
+                .map(SettlementBillData::from)
+                .collect(),
             offset: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))
@@ -153,6 +207,13 @@ impl SettlementData {
                 .offset_id()
                 .and_then(|id| labels.offset(id))
                 .map(|offset| offset.purpose().as_str().to_string()),
+            card_label: settlement
+                .offset_id()
+                .and_then(|id| labels.offset_label(id))
+                .map(|label| SettlementCardLabelData {
+                    id: label.id,
+                    name: label.name.clone(),
+                }),
             not_charged: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))
@@ -216,32 +277,37 @@ pub struct SettlementListQuery {
     tag = "finance",
     description = "Registers a settlement (baixa) of an installment. The settlement date is the payment date (see `settled_on`).",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per settlement, sent again with every retry of the same request. For 7 days, the same key and body answer the settlement the first request saved, and save nothing")),
     request_body = RegisterSettlementBody,
     responses(
-        (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it", body = SettlementBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The same `Idempotency-Key` and body again: the settlement the first request saved, as it is now with `settlement:read`, and as it was registered without it; nothing is saved", body = SettlementBody),
+        (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it. On a credit card a payment is a purchase in its bills, and a receipt is a credit on the bill of the date", body = SettlementBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The title or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`), a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterSettlementBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterSettlementBody>,
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
     let response =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
                 &actor,
                 RegisterSettlementRequest {
+                    retry,
                     title_id: body.title_id,
                     version: body.version,
                     installment_number: body.installment_number,
                     account_id: body.account_id,
+                    card_id: body.card_id,
+                    installments: body.installments,
                     amount: body.amount,
                     interest: body.interest,
                     discount: body.discount,
@@ -249,8 +315,13 @@ pub async fn register(
                 },
             )
             .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(SettlementBody {
             data: SettlementData::new(&response.data, &response.labels),
         }),
@@ -344,7 +415,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`", body = ErrorBody),
+        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); or in a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -353,9 +424,10 @@ pub async fn remove(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let response = RemoveSettlementUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveSettlementRequest { id })
-        .await?;
+    let response =
+        RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, RemoveSettlementRequest { id })
+            .await?;
     Ok(Json(SettlementBody {
         data: SettlementData::new(&response.data, &response.labels),
     }))
@@ -375,9 +447,9 @@ pub async fn remove(
         (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written", body = ErrorBody),
+        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -395,6 +467,7 @@ pub async fn update(
                     id,
                     version: body.version,
                     account_id: body.account_id,
+                    card_id: body.card_id,
                     amount: body.amount,
                     interest: body.interest,
                     discount: body.discount,

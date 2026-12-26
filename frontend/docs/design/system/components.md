@@ -51,10 +51,11 @@ Names are the contracts the specs use. Each one is described by behavior, not by
 
 | Component | Does |
 |---|---|
-| `AppShell`, `AppSidebar`, `AppHeader`, `CompanySwitcher`, `CompanyPickerDialog`, `UserMenu`, `AppBanner` | the shell (section 3) |
+| `AppShell`, `AppSidebar`, `AppHeader`, `CompanySwitcher`, `CompanyPickerDialog`, `OpenClaudeButton`, `UserMenu`, `AppBanner` | the shell (section 3) |
+| `CopyButton`, `ConnectorAddress` | the button that copies a URL and says so (3 seconds of "Copiado", a polite "URL copiada.", an error when the browser refuses); the assistant connector's address with that button (3.3) |
 | `PageHeader` | title, description, count, actions, breadcrumb (3.5) |
 | `SectionNav` | links styled as underlined tabs for sibling routes (Perfil, Sessões; the two lists of Compras). A `nav` with `aria-label`, the current link has `aria-current="page"`. Created because `Tabs` is not for routes. An item may carry a 16 px icon; one item may be marked **highlighted** (semibold even when it is not the current one: the grain tab of Compras, `screens/procurement/purchase-requests.md`); it is not drawn when only one item is visible; below 640 px the items share the width equally at 44 px and a label that does not fit wraps to two lines |
-| `DataTable` | TanStack Table in manual mode with `meta.total`, the loading, empty, and error states, the mobile list renderer, and the pagination footer (6.1) |
+| `DataTable` | TanStack Table in manual mode with `meta.total`, the loading, empty, and error states, the mobile list renderer (one card per row, 12 px apart), and the pagination footer (6.1). Its container is a `surface` whose corner cells carry the radius: it never clips, so the header stays sticky and widened text is not cut |
 | `FilterBar`, `SearchInput`, `PeriodFilter` | search box with debounce, filters synced to the URL, and the period filter with presets (6.2). `PeriodFilter` takes `value`, `onChange`, `kind` (`past`, the default, or `due`), `allowAll`, and, optional, `label` and `description` (6.2) |
 | `MonthRangeFilter` | the period filter of months, with presets and two `MonthInput`s (6.2) |
 | `CodeConfirmation` | the step where the person types the 6-digit code they received: `/confirmar`, the contact-change dialog, later the company purge (6.11) |
@@ -96,6 +97,6 @@ Components local to a feature (a feature never imports from another, so what two
 - `features/procurement`: `RequestStatusBadge` (the statuses of 6.9), `QuoteTable` (the comparison of the stores, with its phone blocks), `RequestStatusBlock` and `ExpenseBlock` (`screens/procurement/purchase-request.md`).
 - `features/farming`: `FieldCombobox`, `PropertySelect`, `PlantingCombobox` (inside `PlantingPicker`), `PlantingDialog`, `CancelApplicationDialog` (`screens/farming/`).
 - `features/monitoring` (#85, provisional): `CameraTile`, `CameraStatus` (the badge and the status line), `CamerasUnavailableState`, `PublishUrlDialog` (the URL shown once), `RotateKeyDialog`, `RemoveCameraDialog`, and `LivePlayer` (WHEP, then `hls.js`; `screens/monitoring/`). `formatElapsed` ("25 min", "2 h 5 min", "3 dias") goes to `lib/` beside the other formatters.
-- `features/drying`: `DryerSelect`, `SiloSelect`, `OperatorSelect`, `ReadingTimeSelect` (6.12). `DecimalInput` (7.14) moves to `components/shared` when the service contracts' base moisture uses it (a feature never imports another).
+- `DecimalInput` (7.14) moves to `components/shared` when the service contracts' base moisture uses it (a feature never imports another).
 
 ---

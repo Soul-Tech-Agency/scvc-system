@@ -6,10 +6,12 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::expense_refunds::{expense_refunds, refunded_by_category};
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
+use crate::application::queries::payable_payment::{PayableExpense, PayablePayment};
 use crate::application::queries::planting::PlantingExpense;
 use crate::application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
@@ -275,22 +277,36 @@ pub async fn find_category_expenses(
     if category_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT c.id,
-                (COALESCE((
-                  SELECT SUM(i.amount) FROM finance.titles t
-                  JOIN finance.installments i ON i.title_id = t.id
-                  WHERE t.company_id = $1 AND t.category_id = c.id AND t.deleted_at IS NULL
-                    AND i.due_on BETWEEN $3 AND $4), 0)
-                 + COALESCE((
-                  SELECT SUM(x.amount) FROM finance.transactions x
-                  WHERE x.company_id = $1 AND x.category_id = c.id AND x.deleted_at IS NULL
-                    AND x.origin = 'manual' AND x.direction = 'out'
-                    AND x.occurred_on BETWEEN $3 AND $4), 0))::bigint
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+        "WITH ",
+        expense_refunds!(),
+        ", ",
+        refunded_by_category!("$3", "$4"),
+        ", due AS MATERIALIZED (
+           SELECT t.category_id, SUM(i.amount) AS amount
+           FROM finance.titles t
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
+             AND i.due_on BETWEEN $3 AND $4
+           GROUP BY t.category_id
+         ), manual AS MATERIALIZED (
+           SELECT x.category_id, SUM(x.amount) AS amount
+           FROM finance.transactions x
+           WHERE x.company_id = $1 AND x.category_id = ANY($2) AND x.deleted_at IS NULL
+             AND x.origin = 'manual' AND x.direction = 'out'
+             AND x.occurred_on BETWEEN $3 AND $4
+           GROUP BY x.category_id
+         )
+         SELECT c.id,
+                (COALESCE(due.amount, 0) + COALESCE(manual.amount, 0)
+                 - COALESCE(refunded.amount, 0))::bigint
          FROM finance.categories c
+         LEFT JOIN due ON due.category_id = c.id
+         LEFT JOIN manual ON manual.category_id = c.id
+         LEFT JOIN refunded ON refunded.category_id = c.id
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
-         ORDER BY c.id",
-    )
+         ORDER BY c.id"
+    ))
     .bind(company_id)
     .bind(category_ids)
     .bind(from)
@@ -316,8 +332,11 @@ pub async fn find_planting_expenses(
     if planting_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<PlantingExpenseRow> = sqlx::query_as(
-        "SELECT t.planting_id, 'title', t.id, t.description, c.name,
+    let rows: Vec<PlantingExpenseRow> = sqlx::query_as(concat!(
+        "WITH ",
+        expense_refunds!(),
+        "
+         SELECT t.planting_id, 'title', t.id, t.description, c.name,
                 MIN(i.due_on), SUM(i.amount)::bigint
          FROM finance.titles t
          JOIN finance.installments i ON i.title_id = t.id
@@ -330,8 +349,15 @@ pub async fn find_planting_expenses(
          LEFT JOIN finance.categories c ON c.id = x.category_id
          WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
            AND x.origin = 'manual'
-         ORDER BY 6, 3",
-    )
+         UNION ALL
+         SELECT r.planting_id, 'transaction', x.id, x.description, c.name, r.refunded_on, -r.amount
+         FROM refunds r
+         JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
+         LEFT JOIN finance.categories c ON c.id = r.category_id
+         WHERE r.planting_id = ANY($2) AND r.reversed_at IS NULL
+         ORDER BY 6, 3"
+    ))
     .bind(company_id)
     .bind(planting_ids)
     .fetch_all(pool)
@@ -466,6 +492,69 @@ pub async fn find_harvests_with_closing_in_force(
     .await?)
 }
 
+pub(super) const PAYABLE_PAYMENTS: &str = "WITH expenses AS (
+       SELECT t.id AS title_id, t.id AS expense_id, false AS by_input_purchase
+       FROM finance.titles t
+       WHERE t.company_id = $1 AND t.id = ANY($2)
+         AND t.kind = 'payable' AND t.deleted_at IS NULL
+       UNION ALL
+       SELECT t.id, t.origin_id, true
+       FROM finance.titles t
+       WHERE t.company_id = $1 AND t.origin = 'input_purchase' AND t.origin_id = ANY($3)
+         AND t.kind = 'payable' AND t.deleted_at IS NULL
+     )
+     SELECT e.expense_id, e.by_input_purchase, i.amount,
+            i.settled - n.amount AS settled_amount
+     FROM expenses e
+     CROSS JOIN LATERAL (
+       SELECT SUM(amount)::bigint AS amount, SUM(settled)::bigint AS settled
+       FROM finance.installments
+       WHERE title_id = e.title_id
+       HAVING COUNT(*) > 0
+     ) i
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(SUM(s.amount), 0)::bigint AS amount
+       FROM finance.settlements s
+       JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+       WHERE s.company_id = $1 AND s.title_id = e.title_id
+         AND s.deleted_at IS NULL AND o.deleted_at IS NULL
+         AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged')
+     ) n";
+
+pub async fn find_payable_payments(
+    pool: &PgPool,
+    company_id: Uuid,
+    expenses: &[PayableExpense],
+) -> Result<HashMap<PayableExpense, PayablePayment>, RepositoryError> {
+    if expenses.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let (mut title_ids, mut input_purchase_ids) = (Vec::new(), Vec::new());
+    for expense in expenses {
+        match expense {
+            PayableExpense::Title(id) => title_ids.push(*id),
+            PayableExpense::InputPurchase(id) => input_purchase_ids.push(*id),
+        }
+    }
+    let rows: Vec<(Uuid, bool, i64, i64)> = sqlx::query_as(PAYABLE_PAYMENTS)
+        .bind(company_id)
+        .bind(&title_ids)
+        .bind(&input_purchase_ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, by_input_purchase, amount, settled_amount)| {
+            let expense = if by_input_purchase {
+                PayableExpense::InputPurchase(id)
+            } else {
+                PayableExpense::Title(id)
+            };
+            (expense, PayablePayment::of(amount, settled_amount))
+        })
+        .collect())
+}
+
 pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,
@@ -497,18 +586,50 @@ pub async fn find_settlement_title_id(
 }
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category) and their settlements, removed ones included, for the assistant (#111, AC-8c).
+/// category), the input purchases that generated them, their settlements, the entries of a credit
+/// card that paid them and the links of the restricted documents to the bills' payments, removed
+/// ones included, for the assistant (#111, AC-8c; ADR 0053).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+    Ok(sqlx::query_scalar(concat!(
+        "WITH ",
+        expense_refunds!(),
+        "
+         SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+         UNION ALL
+         SELECT t.origin_id FROM finance.titles t
+         JOIN finance.payroll_titles p ON p.title_id = t.id AND p.company_id = t.company_id
+         WHERE t.company_id = $1 AND t.origin = 'input_purchase'
          UNION ALL
          SELECT s.id FROM finance.settlements s
          JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
-         WHERE s.company_id = $1",
-    )
+         WHERE s.company_id = $1
+         UNION ALL
+         SELECT e.id FROM finance.card_entries e
+         JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
+         JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = e.company_id
+         JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+         WHERE e.company_id = $1
+         UNION ALL
+         SELECT l.id FROM finance.document_links l
+         JOIN finance.restricted_documents r
+           ON r.document_id = l.document_id AND r.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.card_bill_payment_id IS NOT NULL
+         UNION ALL
+         SELECT unnest(ARRAY[r.id, x.id, e.id]) FROM refunds r
+         JOIN finance.categories c ON c.id = r.category_id
+         JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
+         JOIN finance.card_entries e ON e.transaction_id = x.id
+         WHERE r.employee_payment OR c.is_payroll
+         UNION ALL
+         SELECT unnest(ARRAY[x.id, e.id]) FROM finance.card_entries e
+         JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
+         JOIN finance.categories c ON c.id = x.category_id
+         WHERE e.company_id = $1 AND c.is_payroll"
+    ))
     .bind(company_id)
     .fetch_all(pool)
     .await?)
@@ -741,6 +862,7 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
+    use crate::infra::database::repositories;
     use crate::infra::database::testing::migrate;
 
     fn date(text: &str) -> NaiveDate {
@@ -1042,7 +1164,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_category_expenses_ignores_titles_and_transactions_of_another_company_in_the_category(
+    async fn category_figures_ignore_titles_and_transactions_of_another_company_in_the_category(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -1079,6 +1201,12 @@ mod tests {
         .unwrap();
 
         assert_eq!(found[0].amount, 0);
+        let totals = repositories(&pool)
+            .categories
+            .report(company_id, date("2026-03-10"), date("2026-03-10"))
+            .await
+            .unwrap();
+        assert_eq!((totals.len(), totals[0].due, totals[0].done), (1, 0, 0));
     }
 
     #[sqlx::test(migrations = false)]
@@ -1497,9 +1625,25 @@ mod tests {
         settle(&pool, company_id, energy_title, account_id).await;
         let payroll_settlement = settle(&pool, company_id, payroll_title, account_id).await;
 
+        let payroll_purchase = Uuid::now_v7();
+        let energy_purchase = Uuid::now_v7();
+        for (title_id, purchase) in [
+            (payroll_title, payroll_purchase),
+            (energy_title, energy_purchase),
+        ] {
+            sqlx::query(
+                "UPDATE finance.titles SET origin = 'input_purchase', origin_id = $2 WHERE id = $1",
+            )
+            .bind(title_id)
+            .bind(purchase)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
         let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
         found.sort();
-        let mut expected = vec![payroll_title, payroll_settlement];
+        let mut expected = vec![payroll_title, payroll_purchase, payroll_settlement];
         expected.sort();
         assert_eq!(found, expected);
         assert_eq!(

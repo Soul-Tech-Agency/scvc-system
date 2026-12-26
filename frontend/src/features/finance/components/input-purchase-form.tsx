@@ -1,49 +1,72 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Plus } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, Plus, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
+import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
+import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
+import {
+  REQUEST_REFUSALS,
+  rereadIfChanged,
+  SEE_REQUEST,
+  launchedHref,
+  supplierHint,
+  type ExpensePreset,
+} from "@/lib/expense-preset";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
-import { productKeys } from "@/lib/records/products";
-import { productUnitSymbol } from "@/lib/units";
+import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { parseQuantity, productUnitSymbol, type QuantityUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
-import { useRegisterInputPurchase } from "../api/input-purchases";
-import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { payableFrom, useAccounts } from "../api/accounts";
+import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
+import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
+import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
 import { rowBlur } from "../lib/row-blur";
 import { unitCost } from "../lib/unit-cost";
 import { useFocusOnSubmit } from "../lib/use-focus-on-submit";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   INPUT_PURCHASE_MESSAGES,
@@ -54,8 +77,10 @@ import {
   type InputPurchaseItemInput,
 } from "../schemas/input-purchase-schema";
 import { AccountSelect } from "./account-select";
+import { CardInstallmentsField } from "./card-installments-field";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
+import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField } from "./installments-field";
 import { RadioField } from "@/components/shared/radio-field";
 
@@ -82,11 +107,17 @@ const EMPTY_ITEM: InputPurchaseItemInput = { product: null, unit: null, quantity
 const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   codes: {
     category_kind_mismatch: "category",
+    card_account_changed: "paidAccount",
+    card_has_bills: "paidAccount",
+    card_before_start: "paidOn",
     product_is_grain: "none",
+    purchase_request_not_bought: "none",
+    purchase_request_has_expense: "none",
     installments_total_mismatch: "none",
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     supplier_id: "supplier",
@@ -95,6 +126,8 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
     category_id: "category",
     "paid_from.account_id": "paidAccount",
     "paid_from.settled_on": "paidOn",
+    "paid_from.card_id": "paidAccount",
+    "paid_from.installments": "cardInstallments",
     paid_from: "paidAccount",
   },
 };
@@ -121,7 +154,42 @@ function defaultsOf(today: string, keep?: { date: string; category: string | nul
     installments: [{ due_on: date, amount: null }],
     paidAccount: null,
     paidOn: date,
+    cardInstallments: "1",
   };
+}
+
+const STOCK_UNITS: Readonly<Record<string, QuantityUnit>> = { liter: "L", kilogram: "kg", unit: "un" };
+
+const STOCK_UNIT_WORDS: Partial<Record<QuantityUnit, string>> = { L: "litros", kg: "quilos", un: "unidades" };
+
+type Preset = ExpensePreset & { productUnit: QuantityUnit | null };
+
+function presetDefaults(preset: Preset, today: string): InputPurchaseFormInput {
+  return {
+    ...defaultsOf(today, { date: preset.boughtOn || today, category: null }),
+    items: [
+      {
+        product: preset.productUnit === null ? null : preset.productId,
+        unit: preset.productUnit,
+        quantity: stockQuantity(preset, preset.productUnit),
+        cost: preset.amount,
+        fromRequest: true,
+      },
+    ],
+    installments: [{ due_on: preset.boughtOn || today, amount: preset.amount }],
+  };
+}
+
+function stockQuantity(preset: ExpensePreset, unit: QuantityUnit | null): number | null {
+  if (!unit || STOCK_UNITS[preset.unit] !== unit) return null;
+  const quantity = parseQuantity(preset.quantity.replace(".", ","), unit);
+  return quantity.status === "ok" ? quantity.value : null;
+}
+
+function requestQuantityNote(preset: Preset | null, unit: QuantityUnit | null): string | undefined {
+  const word = unit ? STOCK_UNIT_WORDS[unit] : undefined;
+  if (!preset || !word || STOCK_UNITS[preset.unit] === unit) return undefined;
+  return `O pedido foi de ${preset.quantityText}. Digite a quantidade na unidade do estoque: ${word}.`;
 }
 
 function itemIndexOf(field: string | null): number | null {
@@ -131,7 +199,7 @@ function itemIndexOf(field: string | null): number | null {
 
 type PurchaseForm = UseFormReturn<InputPurchaseFormInput, unknown, InputPurchaseFormValues>;
 
-function ItemsField({ form }: { form: PurchaseForm }) {
+function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | null }) {
   const helpId = useId();
   const totalId = useId();
   const totalLine = useRef<HTMLParagraphElement | null>(null);
@@ -197,6 +265,7 @@ function ItemsField({ form }: { form: PurchaseForm }) {
           control={form.control}
           name={`items.${index}.quantity`}
           hideLabel={hideLabel}
+          note={item?.fromRequest ? requestQuantityNote(preset, unit) : undefined}
           label={
             <>
               Quantidade{" "}
@@ -279,7 +348,7 @@ function ItemsField({ form }: { form: PurchaseForm }) {
         {INPUT_PURCHASE_FORM_TEXTS.items}
       </FieldLegend>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{INPUT_PURCHASE_FORM_TEXTS.items}</caption>
             <TableHeader>
@@ -318,7 +387,7 @@ function ItemsField({ form }: { form: PurchaseForm }) {
       ) : (
         <ul aria-label={INPUT_PURCHASE_FORM_TEXTS.items} className="flex flex-col gap-3">
           {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 rounded-lg border p-3">
+            <li key={row.id} className="flex flex-col gap-3 surface p-3">
               <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
               {productField(index, false)}
               {quantityField(index, false)}
@@ -333,7 +402,7 @@ function ItemsField({ form }: { form: PurchaseForm }) {
           type="button"
           variant="outline"
           onClick={() => append(EMPTY_ITEM, { focusName: `items.${fields.length}.product` })}
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
           {INPUT_PURCHASE_FORM_TEXTS.add}
@@ -367,26 +436,33 @@ function ItemsField({ form }: { form: PurchaseForm }) {
 function PaidFields({
   form,
   total,
+  cards,
   onPaidOnChange,
 }: {
   form: PurchaseForm;
   total: number;
+  cards: PayingCards;
   onPaidOnChange: () => void;
 }) {
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const accountId = useWatch({ control: form.control, name: "paidAccount" });
   const paidOn = useWatch({ control: form.control, name: "paidOn" });
+  const cardInstallments = useWatch({ control: form.control, name: "cardInstallments" });
+  const card = cards.find(accountId);
   const touched = useRef(false);
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === accountId) ?? null;
+  useClearGoneCard(accountId, cards, () => {
+    touched.current = true;
+    form.setValue("paidAccount", null);
+  });
 
   useEffect(() => {
-    if (touched.current || onlyAccount === null) return;
+    if (touched.current || onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
     touched.current = true;
     if (form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
-  }, [onlyAccount, form]);
+  }, [onlyAccount, cards.isPending, cards.rows.length, form]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -394,10 +470,13 @@ function PaidFields({
         <FormField
           control={form.control}
           name="paidAccount"
-          label="Pago com a conta"
+          label={cards.rows.length > 0 ? CARD_TEXTS.paidWith : "Pago com a conta"}
           render={({ field, controlProps }) => (
             <AccountSelect
               {...controlProps}
+              cards
+              creditCards={CREDIT_CARDS_OFFERED}
+              savedCard={card}
               ref={field.ref}
               value={field.value}
               onChange={(next) => {
@@ -427,34 +506,59 @@ function PaidFields({
           )}
         />
       </div>
-      {account && total > 0 && isCalendarDate(paidOn) ? (
-        <p className="text-sm">{paidSentence(total, account.name, paidOn)}</p>
+      <CardInstallmentsField
+        control={form.control}
+        name="cardInstallments"
+        card={card}
+        installments={cardInstallments}
+        amount={total}
+        date={paidOn}
+      />
+      {(card || account) && total > 0 && isCalendarDate(paidOn) ? (
+        <p className="text-sm wrap-anywhere">
+          {card?.credit
+            ? paidOnCreditText(card.name, total)
+            : paidSentence(total, card?.bank_account_name ?? account?.name ?? "", paidOn)}
+        </p>
       ) : null}
     </div>
   );
 }
 
-function InputPurchaseForm() {
+function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; productGone: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => inputPurchaseFormSchema(today), [today]);
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
+  const schema = useMemo(
+    () => inputPurchaseFormSchema(today, { withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
+    [today, cards.rows.length, cards.isCredit],
+  );
   const form = useForm<InputPurchaseFormInput, unknown, InputPurchaseFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: defaultsOf(today),
+    defaultValues: preset ? presetDefaults(preset, today) : defaultsOf(today),
   });
   const register = useRegisterInputPurchase();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_INPUT_PURCHASE_PATH);
+  const outcome = useRegisterOutcome();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
+  const canReadPurchases = useCan("input_purchase:read");
+  const leavePath = canReadPurchases ? OPERATION_PATHS.inputPurchases : "/";
   const another = useRef(false);
+  const lastAnother = useRef(false);
+  const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
   const focusProduct = useRef<number | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [taken, setTaken] = useState(false);
   const values = useWatch({ control: form.control });
   const payment = values.payment ?? "installments";
   const date = values.date ?? today;
@@ -499,6 +603,7 @@ function InputPurchaseForm() {
       queryClient.invalidateQueries({ queryKey: productKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
 
   const placeError = (error: unknown) => {
@@ -506,6 +611,7 @@ function InputPurchaseForm() {
     if (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch") {
       void refreshPickers();
     }
+    if (REQUEST_REFUSALS.has(error.code)) setRefusal(error.message);
     if (error.code === "product_is_grain") {
       void queryClient.invalidateQueries({ queryKey: productKeys.all });
       const index = itemIndexOf(error.field) ?? 0;
@@ -519,42 +625,92 @@ function InputPurchaseForm() {
 
   const onSubmit = async (valid: InputPurchaseFormValues) => {
     setStatus("");
+    setRefusal(null);
     const again = another.current;
     another.current = false;
+    lastAnother.current = again;
     if (blockers.length > 0) return;
-    let id: string;
+    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
+    const paid = sentPayment.of(
+      choice,
+      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
+    );
+    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
-      const created = await register.mutateAsync({
+      saved = await register.mutateAsync({
+        answerLost: answerLost.current,
         supplier_id: valid.supplier,
         purchased_on: valid.date,
         category_id: valid.category,
         items: valid.items,
+        ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
         ...(valid.invoice ? { invoice_number: valid.invoice } : {}),
         ...(valid.payment.mode === "installments"
           ? { installments: valid.payment.installments }
-          : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
+          : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
-      id = created.id;
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      sentPayment.refused(error, choice, paid, cards.find(choice));
+      if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       placeError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
+      await rereadIfChanged(error, preset);
       throw error;
     }
-    notify.success(INPUT_PURCHASE_FORM_TEXTS.done);
+    answerLost.current = false;
+    sentPayment.forget();
+    const { purchase, alreadySaved } = saved;
+    outcome.saved(alreadySaved, INPUT_PURCHASE_FORM_TEXTS.done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(leavePath);
+      return;
+    }
+    if (preset) {
+      router.push(launchedHref(preset));
+      return;
+    }
     if (!again) {
-      router.push(inputPurchasePath(id));
+      router.push(canReadPurchases ? inputPurchasePath(purchase.id) : leavePath);
       return;
     }
     form.reset(defaultsOf(today, { date: valid.date, category: valid.category }));
     paidOnTouched.current = false;
     setResetKey((key) => key + 1);
     focusAfterSave.current = true;
-    setStatus(`${INPUT_PURCHASE_FORM_TEXTS.done} ${INPUT_PURCHASE_FORM_TEXTS.cleared}`);
+    setStatus(
+      `${alreadySaved ? ALREADY_SAVED_MESSAGE : INPUT_PURCHASE_FORM_TEXTS.done} ${INPUT_PURCHASE_FORM_TEXTS.cleared}`,
+    );
   };
 
   const submitAnother = () => {
     another.current = true;
     const element = document.getElementById(formId);
     if (element instanceof HTMLFormElement) element.requestSubmit();
+  };
+
+  const requestLine = () => form.getValues("items").findIndex((item) => item.fromRequest);
+
+  const takeChange = (next: ExpensePreset) => {
+    if (!preset) return;
+    const typed = { shouldDirty: true };
+    if (next.storeName !== preset.storeName) form.setValue("supplier", null, typed);
+    const line = requestLine();
+    if (line >= 0) {
+      if (next.productId !== preset.productId) {
+        form.setValue(`items.${line}.product`, null, typed);
+        form.setValue(`items.${line}.unit`, null, typed);
+        form.setValue(`items.${line}.quantity`, null, typed);
+      } else if (next.quantityText !== preset.quantityText) {
+        form.setValue(`items.${line}.quantity`, stockQuantity(next, form.getValues(`items.${line}.unit`)), typed);
+      }
+      form.setValue(`items.${line}.cost`, next.amount, typed);
+    }
+    setTaken(true);
+    form.setValue("date", next.boughtOn || today, typed);
+    form.setValue("installments", installmentsAfter(form.getValues("installments"), preset, next, today), typed);
   };
 
   const resetIntent = (event: MouseEvent<HTMLDivElement>) => {
@@ -569,22 +725,23 @@ function InputPurchaseForm() {
         title={INPUT_PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Compras de insumos", href: OPERATION_PATHS.inputPurchases }]}
+            trail={[{ label: "Compras de insumos", href: canReadPurchases ? OPERATION_PATHS.inputPurchases : undefined }]}
             current={INPUT_PURCHASE_FORM_TEXTS.breadcrumb}
           />
         }
-        actions={
+        actions={preset ? null : (
           <Button
             type="button"
             variant="outline"
-            className="h-11 w-full md:hidden"
+            className="w-full md:hidden"
             disabled={blockers.length > 0}
             onClick={submitAnother}
           >
             {INPUT_PURCHASE_FORM_TEXTS.another}
           </Button>
-        }
+        )}
       />
+      {preset?.notice}
       <p role="status" className="sr-only">
         {status}
       </p>
@@ -596,12 +753,47 @@ function InputPurchaseForm() {
         errorSummary
         className="gap-4"
       >
+        {preset?.change ? (
+          <ExpenseChangeAlert
+            change={preset.change}
+            onTake={takeChange}
+            onDecided={() => form.setFocus(`items.${Math.max(requestLine(), 0)}.cost`)}
+          />
+        ) : null}
+        {refusal && preset ? (
+          <Alert variant="destructive" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription className="flex flex-col items-start gap-3">
+              <p>{refusal}</p>
+              <Button asChild variant="outline" className="text-foreground no-underline!">
+                <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {productGone ? (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>O produto do pedido não existe mais. Escolha o produto.</AlertDescription>
+          </Alert>
+        ) : null}
+        <EarlierRecordActions
+          href={canReadPurchases ? OPERATION_PATHS.inputPurchases : undefined}
+          label="Ver compras de insumos"
+          onRegisterAsNew={() => {
+            renewKey();
+            sentPayment.forget();
+            answerLost.current = false;
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
           <FormField
             control={form.control}
             name="supplier"
             label="Fornecedor"
+            description={preset?.storeName ? supplierHint(preset.storeName) : undefined}
             render={({ field, controlProps }) => (
               <PartnerCombobox
                 {...controlProps}
@@ -609,6 +801,7 @@ function InputPurchaseForm() {
                 value={field.value}
                 onChange={(next) => field.onChange(next)}
                 onBlur={field.onBlur}
+                {...(preset ? { typeFirst: "supplier" as const, initialSearch: preset.storeName ?? undefined } : {})}
               />
             )}
           />
@@ -655,7 +848,7 @@ function InputPurchaseForm() {
             )}
           />
         </div>
-        <ItemsField key={`items-${resetKey}`} form={form} />
+        <ItemsField key={`items-${resetKey}`} form={form} preset={preset} />
         <RadioField
           control={form.control}
           name="payment"
@@ -671,11 +864,13 @@ function InputPurchaseForm() {
             key={`installments-${resetKey}`}
             expectedTotal={total > 0 ? total : null}
             defaultDueOn={isCalendarDate(date) ? date : today}
+            showMismatch={taken}
           />
         ) : (
           <PaidFields
             form={form}
             total={total}
+            cards={cards}
             onPaidOnChange={() => {
               paidOnTouched.current = true;
             }}
@@ -685,12 +880,14 @@ function InputPurchaseForm() {
         <FormActions
           submitLabel={INPUT_PURCHASE_FORM_TEXTS.submit}
           pendingLabel="Registrando…"
-          onCancel={() => router.push(OPERATION_PATHS.inputPurchases)}
-          submitDisabled={blockers.length > 0}
+          onCancel={() => router.push(preset ? preset.requestHref : leavePath)}
+          submitDisabled={blockers.length > 0 || preset?.change?.kept === false}
           secondaryAction={
-            <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
-              {INPUT_PURCHASE_FORM_TEXTS.another}
-            </Button>
+            preset ? undefined : (
+              <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
+                {INPUT_PURCHASE_FORM_TEXTS.another}
+              </Button>
+            )
           }
         />
       </Form>
@@ -698,7 +895,21 @@ function InputPurchaseForm() {
   );
 }
 
-export function InputPurchaseFormPage() {
+function PresetForm({ preset, productId }: { preset: ExpensePreset; productId: string }) {
+  const product = useQuery(productQueryOptions(productId));
+  const gone = isApiError(product.error) && product.error.status === 404;
+  if (product.isPending) return <LoadingState rows={5} />;
+  if (!product.data && !gone) return <ErrorAlert message={errorMessage(product.error)} onRetry={() => void product.refetch()} />;
+  const unit = gone ? null : productUnitSymbol(product.data?.unit);
+  return <InputPurchaseForm preset={{ ...preset, productUnit: unit }} productGone={gone} />;
+}
+
+export function InputPurchaseFormPage({ preset = null }: { preset?: ExpensePreset | null }) {
   const canCreate = useCan("input_purchase:create");
-  return canCreate ? <InputPurchaseForm /> : <ForbiddenState />;
+  const canReadProducts = useCan("product:read");
+  const companyId = useActiveCompany()?.company.id;
+  const [productId] = useState(preset?.productId);
+  if (!canCreate) return <ForbiddenState />;
+  if (preset && productId && canReadProducts) return <PresetForm key={companyId} preset={preset} productId={productId} />;
+  return <InputPurchaseForm key={companyId} preset={preset ? { ...preset, productUnit: null } : null} productGone={false} />;
 }

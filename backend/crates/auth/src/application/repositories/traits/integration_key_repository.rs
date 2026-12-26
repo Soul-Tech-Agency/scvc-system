@@ -41,6 +41,13 @@ pub trait IntegrationKeyRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    async fn update(
+        &self,
+        previous: &IntegrationKey,
+        key: &IntegrationKey,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
     async fn revoke(
         &self,
         company_id: Uuid,

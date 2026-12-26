@@ -2,9 +2,11 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { server } from "@/test/msw/server";
+import { otherTabChooses } from "@/test/other-tab";
 import { restrictedTo } from "@/test/render";
 
 import { farmCompany, renderPage } from "@/features/finance/test/helpers";
@@ -386,6 +388,27 @@ describe("MonthPage", () => {
       "href",
       `/financeiro/fechamento/${MONTH}/${CASH_ID}`,
     );
+  });
+
+  it("closes the month of the company shown after another tab chose another company", async () => {
+    setActiveCompanyId("company-1");
+    serveMonth(() => aMonthDetail({ state: "reopened", accounts: [aMonthAccount({ state: "closed" })] }));
+    const companies: (string | null)[] = [];
+    server.use(
+      closeHttp.post("/period-closes/months/{month}/close", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: null });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<MonthPage month={MONTH} />);
+    await user.click(await screen.findByRole("button", { name: "Fechar mês" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar o mês de julho de 2026?" });
+
+    otherTabChooses("company-2");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+
+    await waitFor(() => expect(companies).toEqual(["company-1"]));
   });
 
   it("closes the month and reads it again when the answer has no data", async () => {

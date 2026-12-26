@@ -1,12 +1,15 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::value_objects::month::Month;
+
+pub const PUNCHES_CHANGED: &str = "staff.time_punches.last";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PunchFilter {
@@ -42,6 +45,12 @@ pub trait TimePunchRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<Option<ValidSpan>, RepositoryError>;
 
+    async fn last_valid(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError>;
+
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -68,8 +77,22 @@ pub trait TimePunchRepository: Send + Sync {
         punch: &TimePunch,
         adjustment: Option<&TimePunchAdjustment>,
         closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
+
+    /// `register`, claiming the attempt first.
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 
     async fn save(
         &self,

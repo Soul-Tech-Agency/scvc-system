@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, conflict, corrupt, expect_one};
 use crate::application::repositories::traits::application_repository::{
     ApplicationFilter, ApplicationRepository,
@@ -262,13 +264,21 @@ impl ApplicationRepository for PgApplicationRepository {
         .await?)
     }
 
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn register(
         &self,
         application: &Application,
         action: &ActionPerformed,
         events: &[EventEnvelope],
+        attempt: Option<&Attempt>,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, application.id()).await?;
+        }
         let active: Option<Uuid> = sqlx::query_scalar(
             "SELECT pl.id FROM farming.plantings pl
              JOIN farming.fields f ON f.id = pl.field_id

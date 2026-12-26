@@ -30,7 +30,7 @@ Rejected:
 
 - `finance.cards` holds what both kinds share: brand, last 4 digits, and the bank account that pays the bill or is debited. A debit card has its own `name`; a credit card's name is its account's, so there is one source. The `CHECK` ties them.
 - **Name unique among accounts and cards (AC-1).** Two partial unique indexes can't see each other. Registering or renaming an account or a card takes `pg_advisory_xact_lock(hashtextextended('finance-account-name:' || company_id, 0))`, then checks both tables. 409 `account_name_in_use`.
-- **Never stored (AC-3).** `LastDigits` takes exactly 4 digits. `NameWithoutCardNumber` refuses 13 to 19 digits in a row (spaces and dashes ignored) that pass the check digit. It applies on **every write** of a card's name, a brand, a label's name and an account's name. On a `PATCH` it runs only when the body has the name. It doesn't apply to descriptions, reasons or notes, where a CNPJ may pass the check digit.
+- **Never stored (AC-3).** `LastDigits` takes exactly 4 digits. `NameWithoutCardNumber` refuses 13 to 19 digits that pass the check digit: every sequence of whole neighbouring groups of a run of digits, the 16 digits that start at each group, every window of 16 digits of an unbroken block of 17 to 19, and every window of 13 to 19 of a longer block. Spaces, dashes, dots and underscores join the groups; anything else, a slash included, ends the run; full-width digits count, and U+00AD, U+200B, U+200C, U+200D, U+2060 and U+FEFF are ignored. Accepted limits: a digit written right before a spaced number, a number that doesn't have 16 digits written together with other digits, and other separators or letters inside the number pass; a CNPJ without punctuation, a phone, or a bank, branch and account typed only in digits may be refused. A brand has no digits. It applies on **every write** of a card's name, a brand, a label's name and an account's name. On a `PATCH` it runs only when the body has the name. It doesn't apply to descriptions, reasons or notes, where a CNPJ may pass the check digit.
   - Errors carry `field` and the fixed message, never the value. The bodies have `deny_unknown_fields`: a `number`, `cvv` or `expiry` field gets the fixed 400.
   - The assistant runs the same check before it builds or stores a preview, with the same message.
   - The screen's form keeps no draft in the browser's storage, uses `autoComplete="off"` and no `cc-*` field name.
@@ -189,7 +189,7 @@ One commit writes `card_bill_payments` and:
 
 - A live transaction on the card has exactly one live use: an entry of a card of **that** account whose installments add up to its signed amount, or the card's side of a payment with the same amount and date.
 - A live use that no longer matches its transaction is refused too: a purchase moved to a bank account, an amount changed, an installment added later. For a payment both sides are compared, a transfer used as a payment included (D12).
-- A removed transaction has no live use. A `card_bill` transaction needs its payment.
+- A removed transaction has no live use. A `card_bill` transaction needs its payment. The interest of a payment isn't removed while the payment stands, and a payment doesn't take one already removed; a changed amount is refused by the route alone.
 
 A writer that nobody listed then fails instead of breaking AC-40 in silence.
 
@@ -225,7 +225,10 @@ The writers that could do it refuse first, with a clear message:
 
 All additive: new tables, two new nullable columns, wider `CHECK`s. The numbers are chosen when each is built. Every widened `CHECK` is added `NOT VALID` and validated by the next migration, in its own transaction. A `CHECK` is replaced only after a `DO` block recognises its present text; a value added by another branch stops the migration instead of being lost.
 
-**M1, with C1.** An older binary ignores both tables, so C1 can be rolled back.
+**M1, with C1. Só para a frente.** An older `api` that is already running ignores both tables, but one that starts after M1 has run does not come up. On start it runs every module's migrations before it opens its port, and `finance` finds in `finance._sqlx_migrations` a version its binary doesn't have. It applies no `finance` migration, logs `stopped error=migration 20261224100000 was previously applied but is missing in the resolved migrations`, exits with an error, and Docker restarts it in a loop. This doesn't depend on any card being registered. The two ways back are those of [easypanel.md](../deploy/easypanel.md), "Voltar para uma versão anterior":
+
+- **Fix forward (preferred):** deploy a new commit with the fix. If the `api` is down because only the code went back, deploying the new version again brings it up. Nothing is lost.
+- **Restore the dump taken before M1, together with the older commit.** Everything recorded after that dump is lost.
 
 ```sql
 SET LOCAL lock_timeout = '5s';
@@ -310,7 +313,10 @@ LOCK TABLE finance.cards, finance.accounts, finance.transactions,
 
 ALTER TABLE finance.cards DROP CONSTRAINT cards_kind_check;
 ALTER TABLE finance.cards
-  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit'));
+  ADD CONSTRAINT cards_kind_check CHECK (kind IN ('debit', 'credit')),
+  ADD CONSTRAINT cards_id_company_kind_key UNIQUE (id, company_id, kind);
+ALTER TABLE finance.accounts
+  ADD CONSTRAINT accounts_id_company_kind_key UNIQUE (id, company_id, kind);
 
 CREATE TABLE finance.credit_cards (
   card_id         UUID PRIMARY KEY,
@@ -318,13 +324,17 @@ CREATE TABLE finance.credit_cards (
   account_id      UUID NOT NULL,
   controlled_from DATE NOT NULL,
   limit_amount    BIGINT,
+  card_kind       TEXT NOT NULL DEFAULT 'credit',
+  account_kind    TEXT NOT NULL DEFAULT 'card',
   CONSTRAINT credit_cards_card_company_key UNIQUE (card_id, company_id),
   CONSTRAINT credit_cards_account_key UNIQUE (account_id),
   CONSTRAINT credit_cards_limit_check CHECK (limit_amount > 0),
-  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id)
-    REFERENCES finance.cards (id, company_id),
-  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id)
-    REFERENCES finance.accounts (id, company_id)
+  CONSTRAINT credit_cards_card_kind_check CHECK (card_kind = 'credit'),
+  CONSTRAINT credit_cards_account_kind_check CHECK (account_kind = 'card'),
+  CONSTRAINT credit_cards_card_fkey FOREIGN KEY (card_id, company_id, card_kind)
+    REFERENCES finance.cards (id, company_id, kind),
+  CONSTRAINT credit_cards_account_fkey FOREIGN KEY (account_id, company_id, account_kind)
+    REFERENCES finance.accounts (id, company_id, kind)
 );
 CREATE INDEX credit_cards_company_idx ON finance.credit_cards (company_id);
 
@@ -846,6 +856,9 @@ BEGIN
   ) uses;
   IF v_live <> v_valid
      OR t.deleted_at IS NOT NULL AND v_live > 0
+     OR t.deleted_at IS NOT NULL AND EXISTS (
+       SELECT 1 FROM finance.card_bill_payments p
+       WHERE p.interest_transaction_id = t.id AND p.reversed_at IS NULL)
      OR t.deleted_at IS NULL AND v_live <> 1 AND EXISTS (
        SELECT 1 FROM finance.credit_cards c
        WHERE c.account_id = t.account_id AND t.occurred_on >= c.controlled_from)
@@ -875,6 +888,7 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'card_bill_payments' THEN
     PERFORM finance.check_card_transaction(NEW.card_transaction_id);
     PERFORM finance.check_card_transaction(NEW.bank_transaction_id);
+    PERFORM finance.check_card_transaction(NEW.interest_transaction_id);
     RETURN NULL;
   ELSIF TG_TABLE_NAME = 'card_installments' THEN
     SELECT * INTO e FROM finance.card_entries WHERE id = NEW.entry_id;
@@ -994,7 +1008,15 @@ CREATE TRIGGER credit_card_terms_dates_check BEFORE UPDATE ON finance.credit_car
   FOR EACH ROW EXECUTE FUNCTION finance.card_dates_check();
 ```
 
-M2 also replaces the views `document_visible_links`, `restricted_documents` and `document_retention` to read the third target; their text is written with C2 and reviewed with it.
+**M2 is two files, each in its own transaction and with its own `lock_timeout`:** the one above, then the one that validates what it added as `NOT VALID` (the `CHECK`s of `transactions`, `account_period_closes` and `document_links`, and the foreign key of `document_links`). The down of the second does nothing.
+
+**Only a credit card on a `card` account has bills.** `credit_cards` keeps both kinds as fixed columns, and its foreign keys carry them, so the database refuses a debit card, a bank or cash account, and a later change of either kind. The unique key this needs on `finance.accounts` covers rows in production: it can't fail, because `id` alone is already unique, and the user approved it on 2026-12-24.
+
+**The views come in a migration of C2's own, before any code saves the third target.** It replaces `document_visible_links` and `restricted_documents`; their text is written with C2 and reviewed with it.
+
+- **Order:** M2, its validation, the views, and only then the code that links a document to a bill's payment. They are released together, never the code without the views. A test of C2 proves that such a link can't be saved while the views don't read it.
+- `restricted_documents`: the document of a bill's payment is restricted when any purchase in the bill is payroll. **Proposed; the user confirms it with C2's texts.**
+- `document_retention` already reads every link, whatever its target, so it doesn't change. A test of M2 says so.
 
 **M3, with C3** (D8):
 
@@ -1042,21 +1064,9 @@ CREATE TRIGGER expense_refunds_append_only BEFORE UPDATE OR DELETE ON finance.ex
   FOR EACH ROW EXECUTE FUNCTION finance.card_append_only('reversed_at');
 CREATE TRIGGER expense_refunds_append_only_truncate BEFORE TRUNCATE ON finance.expense_refunds
   FOR EACH STATEMENT EXECUTE FUNCTION finance.card_append_only();
-
-CREATE TABLE finance.card_idempotency (
-  company_id   UUID NOT NULL,
-  caller_kind  TEXT NOT NULL,
-  caller_id    UUID NOT NULL,
-  key          UUID NOT NULL,
-  request_hash TEXT NOT NULL,
-  entry_id     UUID NOT NULL,
-  created_at   TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (company_id, caller_kind, caller_id, key),
-  CONSTRAINT card_idempotency_caller_kind_check CHECK (caller_kind IN ('user', 'integration')),
-  CONSTRAINT card_idempotency_request_hash_check CHECK (request_hash ~ '^[0-9a-f]{64}$')
-);
-CREATE INDEX card_idempotency_created_idx ON finance.card_idempotency (created_at);
 ```
+
+The same migration replaces `finance.restricted_documents` with more branches, after the table: the document of a bill's payment is restricted also when the bill ever had the refund of a payroll title's purchase, or a charge or a refund of a payroll category. **The part about the category is proposed, on the stricter side; the user confirms it.** Its way back restores the view before it drops the table.
 
 **M4, with C4** (D9). `finance.assert_offsets_checks_known()` is replaced first, its text copied whole, with `paid_by_other` among the known purposes; the same list grows in the export.
 
@@ -1238,7 +1248,7 @@ CREATE TRIGGER intercompany_refunds_guard_truncate BEFORE TRUNCATE ON finance.in
   FOR EACH STATEMENT EXECUTE FUNCTION finance.intercompany_refunds_guard();
 ```
 
-**Down files,** for development, one per migration. M2's refuses to run when there is a credit card, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it restores the exact text of `transactions_period_guard`, of the `CHECK`s and of the three views. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
+**Down files,** for development, one per migration. M2's refuses to run when there is a card of kind `credit`, any row in `credit_cards`, a transaction of origin `card_bill` or `card_refund`, a document link of the third target, or a close with source `bill`; otherwise it drops the unique keys with the kind and restores the exact text of `transactions_period_guard` and of the `CHECK`s. The migration of the views has its own down, which refuses while a link of the third target exists and restores their text. M3 to M5 refuse while their tables or their new values have rows, and restore the `CHECK`s and `assert_offsets_checks_known()`.
 
 **Forward-fix only from the first credit card on.** The previous binary refuses an unknown `cards.kind` and an unknown transaction `origin`. Credit cards are registered only when no older binary is serving.
 
@@ -1255,13 +1265,14 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `category_repository::report` | purchase counts by its settlement, on its date; payment has no settlement; "realizado" subtracts refunds; what was paid by someone else's card has its own column | **change** in C3 (refunds) and C4 (column) |
 | `category_repository::in_use` | a category used only by a refund is in use: removing it would drop the refund from the report | **change** in C3 |
 | `expense_report_repository`, `usecases/expense_report` | the same; the payment's interest counts as `manual`; the refund lowers the same supplier. Suppliers with a **negative** total stay, so the parts add up to the total: ordered last, drawn with no bar. `paid_by_other` has its own figure and isn't in `offset_paid` | **change** in C3 (refunds, negatives) and C4 (`paid_by_other`) |
-| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "No cartão {nome}" | **change:** label |
+| `title_repository`, `settlement_repository` | the account is Paga or Parcial as today; label "Com {nome}" | **change:** label |
 | `usecases/settlement/{register,update,remove}` | card, installments, refusals of D4 (moving to a card with bills; a receivable) | **change** |
 | `usecases/commercial::settle_paid` (input purchase, employee payment "já pago") | on a credit card it creates the entry | **change** in C4; until then it refuses (D4) |
 | `document_repository`, views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt`, `titles_receipt_mismatch` | a purchase is kind `payment` and asks for a comprovante as today | no change |
 | the same, for the payment of a bill | `document_links.target` accepts only `title` and `settlement` | **change:** a third target, `card_bill_payment`; the bill shows its own "Sem comprovante" |
 | views `titles_missing_invoice`, `payroll_titles` | by title, not by account | no change |
-| views `document_visible_links`, `restricted_documents`, `document_retention` | must read a link to a bill payment too: a document linked only there can't vanish or lose its retention | **change:** `CREATE OR REPLACE` with the third target |
+| views `document_visible_links`, `restricted_documents` | must read a link to a bill payment too: a document linked only there can't vanish | **change:** `CREATE OR REPLACE` with the third target, in C2's own migration (D5) |
+| view `document_retention` | reads every link, whatever its target | no change |
 | `queries::find_salary_payments_since`, `payroll_queries`, `monthly_withholding_repository`, `competence` | by title and settlement; any account | no change |
 | `queries::find_payroll_record_ids` | also returns the card entries that pay or refund a payroll title (below, The assistant) | **change** |
 | `shareholder_repository` | "Pago em nome do sócio" counts a purchase on its date and subtracts its refunds. What is open is grouped by title **and creditor**: the installments marked to be paid back count for the person, the others for the partner. The payee filter shows amounts by the same rule | **change** in C3 (refunds) and C4 (person) |
@@ -1269,7 +1280,7 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 | `bank_statement_repository::system_side` | the bank side of a payment appears, named by its bill | **change:** origin and label |
 | `unit_of_work` | writes and locks of D3 and D4 | **change** |
 | `export/mod` | `baixas.csv` gains the card; new files for cards (C1), bills, entries, payments and carries (C2), refunds (C3), labels and accounts to pay back (C4), inter-company refunds (C5), each with only this company's ids and the other company's name. The export's own list of purposes gains each new one in the same slice: an unknown one stops the whole export | **change**, by slice |
-| `company_data_repository` | delete order: payments, installments, entries, bills, terms and credit cards before `transactions`; `cards` before `accounts`; from C3 to C5 also `card_carries`, `expense_refunds`, `offset_card_labels` before `offsets`, `card_labels`, `title_reimbursements` before `titles`, and this side of `intercompany_refunds` before `intercompany_payments`, and `card_idempotency`; the cards locked as in D4; the count gains the new tables | **change** |
+| `company_data_repository` | delete order: payments, installments, entries, bills, terms and credit cards before `transactions`; `cards` before `accounts`; from C3 to C5 also `card_carries`, `expense_refunds`, `offset_card_labels` before `offsets`, `card_labels`, `title_reimbursements` before `titles`, and this side of `intercompany_refunds` before `intercompany_payments`; the cards locked as in D4; the count gains the new tables | **change** |
 
 ### Transactions
 
@@ -1343,7 +1354,8 @@ From a search of the production code of `main` e8d151a7, tests left out. "Purcha
 
 - **The rest [Q-2].** One `carry` entry with N installments in the next N bills and one `card_carries` row out of the old one. The sums are equal, so the card's balance doesn't move and no transaction exists. Only a closed bill has a rest to take. Undone through `reversed_at`, all parts together, while no receiving bill has a payment. It requires `expected_open_amount`.
 - **Charge.** An `Out` of origin `manual` on the card, with its expense category, plus a `charge` entry. Reports see an ordinary expense. The transaction's own routes refuse it (422 `transaction_on_card`).
-- **`Idempotency-Key`** is required on charges and refunds, those of `POST /intercompany-payments/{id}/refunds` (D10) included, with the rules of ADR 0016 and its own table. The hash covers the route, the card's or payment's id and the body: the same request answers the same entry; the same key with any other request, 422 `idempotency_key_reused`.
+- **`Idempotency-Key`** is required on charges and refunds, those of `POST /intercompany-payments/{id}/refunds` (D10) included, with the rules of ADR 0016. The hash covers the route, the card's or payment's id and the body: the same request answers the same entry; the same key with any other request, 422 `idempotency_key_reused`.
+- **Amendment (C3): no `card_idempotency` table.** The keys of charges and refunds live in `finance.write_idempotency`, which arrived with the retries of the other registers. Its hash already covers the method, the route with its id, and the body, its keys are per company and caller, and its job removes them after 7 days. Without the header these two routes answer 400 `bad_request`.
 - **Refund [Q-3].** An `In` of the new origin `card_refund`, with no category, plus a `credit` entry with a negative installment, plus one `expense_refunds` row. That row lowers the expense. It points at the settlement or the manual transaction refunded, and reads the category, the supplier and the planting from there, so a later correction of the category moves both. A credit with no purchase points at the chosen category.
 - **Why not an `In` with a category:** the category report ignores direction and would raise the expense; and in AC-36b the company with the expense has no account in the operation.
 - A category may be negative in a month (AC-24): reports, charts and the export must accept it.
@@ -1437,7 +1449,7 @@ FROM balances
 
 ## Routes
 
-The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are fixed here; their bodies join the fragment before each slice starts.
+The fragment has C1, C2, C3 and the reads of D11. The routes of C4 to C6 below are fixed here; their bodies join the fragment before each slice starts.
 
 | Route | Slice | Permission |
 |---|---|---|
@@ -1448,6 +1460,7 @@ The fragment has C1, C2 and the reads of D11. The routes of C3 to C6 below are f
 | `POST`, `PATCH /settlements` with `card_id` | C1 | as today |
 | `GET /payables` | C2 | `title:read` |
 | `GET /cards/{id}/bills`, `GET /card-bills/{id}` | C2 | `title:read` |
+| `GET /cards/{id}/purchase-bills` | C2 | `settlement:create` |
 | `GET /accounts/{id}/bill-to-close/{month}` | C2 | as closing the month |
 | `POST /card-bills/{id}/payments` | C2 | `settlement:create` |
 | `DELETE /card-bill-payments/{id}` | C2 | `settlement:delete` |
@@ -1499,7 +1512,7 @@ Another company's card, bill, payment, entry, label, partner, account or categor
 
 ## Consequences
 
-- C1 is small and can be rolled back. C2 to C5 are built one by one and offered at once. From the first credit card, only forward.
+- C1 is small, but its migration makes it só para a frente: an older `api` doesn't start on the new database (M1). C2 to C5 are built one by one and offered at once. They only go forward too, and from the first credit card on the older code couldn't read the data either.
 - `GET /titles` and `GET /payables` give different totals when there are bills. The screen and the dashboard use the second meaning.
 - "Saldo das contas" rises on the day a card is converted. It is the same money in another place, and the preview shows it first.
 - Three figures about cash exist (accounts, cards, receiving capacity). Their labels carry the difference.

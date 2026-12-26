@@ -21,7 +21,7 @@ use crate::application::repositories::traits::document_repository::DocumentRepos
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::contract_attachment::preview::tests::photo;
+use crate::application::usecases::contract_attachment::test_photo::photo;
 use crate::application::usecases::document::create::{
     CreateDocumentUseCase, CreateForm, CreateOutcome,
 };
@@ -376,6 +376,9 @@ impl Docs {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -392,7 +395,7 @@ impl Docs {
     }
 
     pub async fn reverse(&self, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(self.repositories.clone())
+        RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.owner(),
                 RemoveSettlementRequest {
@@ -482,6 +485,7 @@ impl Docs {
     pub fn purger(&self) -> PurgeExpiredDocumentsUseCase {
         PurgeExpiredDocumentsUseCase::new(
             Arc::new(PgDocumentRepository::new(self.pool.clone())),
+            self.repositories.write_idempotency.clone(),
             self.kit.storage.clone(),
         )
     }
@@ -1425,7 +1429,7 @@ async fn retained_after_title_removal(docs: &Docs, doc_type: DocType) -> Documen
             pdf(&format!("{doc_type}-{}", Uuid::now_v7())),
         )
         .await;
-    RemoveTitleUseCase::new(docs.repositories.clone())
+    RemoveTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), RemoveTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -1610,7 +1614,7 @@ async fn purging_a_title_with_a_reversed_settlement_that_has_a_receipt_unlinks_i
         .await;
     docs.reverse(&settlement).await;
 
-    PurgeTitleUseCase::new(docs.repositories.clone())
+    PurgeTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -2331,7 +2335,7 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
 async fn a_jpeg_that_still_carries_exif_answers_photo_has_metadata(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
-    let mut photo = crate::application::usecases::contract_attachment::preview::tests::photo(
+    let mut photo = crate::application::usecases::contract_attachment::test_photo::photo(
         20,
         20,
         image::ImageFormat::Jpeg,
@@ -2655,7 +2659,7 @@ async fn an_upgrade_request_without_the_link_right_links_on_the_proof(pool: PgPo
 }
 
 async fn purge_manual_title(docs: &Docs, title: &Title) {
-    PurgeTitleUseCase::new(docs.repositories.clone())
+    PurgeTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .handle(&docs.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .unwrap();
@@ -3665,7 +3669,7 @@ async fn documents_created_together_whose_names_collide_get_distinct_export_path
     assert_eq!(first.file_name, second.file_name, "the names collide");
 
     let (files, _) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
     let mut paths: Vec<String> = files
@@ -3719,15 +3723,11 @@ async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_c
     assert_eq!(a.file_name, c.file_name);
     assert_ne!(a.file_name, other.file_name);
 
-    let (tables, _) =
+    let (files, more) =
         crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
             .await
             .unwrap();
-    let (files, more) =
-        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
-            .await
-            .unwrap();
-    let csv: String = tables
+    let csv: String = files
         .iter()
         .filter(|entry| entry.path().starts_with("financeiro/documentos"))
         .map(|entry| String::from_utf8_lossy(entry.bytes()).to_string())

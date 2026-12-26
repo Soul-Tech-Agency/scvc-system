@@ -4,13 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -18,6 +18,7 @@ import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -27,11 +28,12 @@ import { RadioField } from "@/components/shared/radio-field";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -40,12 +42,16 @@ import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "../../components/detail-parts";
+import { SuggestedNumberInput } from "../../components/suggested-number-input";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
 import { usePoliteText } from "../../lib/use-polite-text";
 import {
+  REGISTER_SERVICE_CONTRACT_PATH,
   serviceContractQueryOptions,
   useNextServiceContractNumber,
   useRegisterServiceContract,
@@ -193,6 +199,7 @@ function apiErrorsOf(values: Pick<ServiceContractFormInput, "cleaning" | "drying
       service_contract_billed: "none",
       service_contract_in_use: "none",
       not_found: "alert",
+      ...REGISTER_KEY_ERRORS,
     },
   };
 }
@@ -211,6 +218,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
     return {
       number: contract.number,
       numberTouched: false,
+      numberSuggestion: "",
       partner: contract.partner_id,
       product: contract.product_id,
       harvest: contract.harvest_id,
@@ -232,6 +240,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
   return {
     number: "",
     numberTouched: false,
+    numberSuggestion: "",
     partner: prefill.partner,
     product: prefill.product,
     harvest: prefill.product ? prefill.harvest : null,
@@ -253,7 +262,7 @@ function defaultsOf(contract: ServiceContract | null, today: string, prefill: Pr
 
 export function registerBody(values: ServiceContractFormValues): RegisterServiceContractBody {
   return {
-    ...(values.numberTouched && values.number ? { number: values.number } : {}),
+    ...(values.numberTouched && values.number && values.number !== values.numberSuggestion ? { number: values.number } : {}),
     partner_id: values.partner_id,
     product_id: values.product_id,
     harvest_id: values.harvest_id,
@@ -411,6 +420,7 @@ function useServiceSteps({
     if (editing || next === undefined || form.getValues("numberTouched")) return;
     if (form.getValues("number") === next) return;
     form.setValue("number", next);
+    form.setValue("numberSuggestion", next);
   }, [editing, nextNumber.data, form]);
 
   const deliveryUntil = values.deliveryUntil ?? "";
@@ -431,11 +441,12 @@ function useServiceSteps({
       optional={!editing}
       description={<span title={SERVICE_FORM_TEXTS.numberLabelHint}>{numberHelp}</span>}
       render={({ field, controlProps }) => (
-        <Input
+        <SuggestedNumberInput
           {...controlProps}
           ref={field.ref}
           name={field.name}
           value={field.value}
+          suggested={!editing && !numberTouched}
           maxLength={SERVICE_NUMBER_MAX_LENGTH + 10}
           autoComplete="off"
           placeholder={!editing && nextNumber.isPending ? SERVICE_FORM_TEXTS.numberSearching : undefined}
@@ -625,17 +636,17 @@ function useServiceSteps({
             label={SERVICE_FORM_TEXTS.days}
             render={({ field, controlProps }) => (
               <InputGroup className="md:max-w-40">
-                <InputGroupInput
+                <NumberTextInput
                   {...controlProps}
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
-                  onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
+                  sanitize={(text) => text.replace(/[^\d,.-]/g, "")}
+                  onChange={field.onChange}
                   onBlur={field.onBlur}
-                  type="text"
                   inputMode="numeric"
-                  autoComplete="off"
                   className="text-right tabular-nums max-md:h-11"
+                  grouped
                 />
                 <InputGroupAddon align="inline-end">
                   <InputGroupText>{SERVICE_FORM_TEXTS.daysUnit}</InputGroupText>
@@ -847,9 +858,14 @@ const NO_PREFILL: Prefill = { partner: null, product: null, harvest: null };
 const NO_LOCKS: Locks = { linked: false, billed: false };
 
 function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today } = useServiceForm(null, prefill);
   const register = useRegisterServiceContract();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_SERVICE_CONTRACT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canReadContracts = useCan("service_contract:read");
+  const leavePath = canReadContracts ? SERVICE_CONTRACTS_PATH : "/";
   const refreshPickers = useRefreshPickers();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
@@ -878,24 +894,39 @@ function ServiceContractCreateForm({ prefill }: { prefill: Prefill }) {
         formId="contrato-de-servico"
         draftVersion={1}
         hasPreset={hasPreset}
+        filledByForm={["number", "numberSuggestion", "harvest", "deliveryUntil"]}
         submitLabel={SERVICE_FORM_TEXTS.submit}
         pendingLabel={SERVICE_FORM_TEXTS.submitting}
         apiErrors={apiErrorsOf({ cleaning, drying })}
         submitDisabled={blockers.length > 0}
         review={{
+          before: () => (
+            <EarlierRecordActions
+              href={canReadContracts ? SERVICE_CONTRACTS_PATH : undefined}
+              label="Ver contratos de serviço"
+              onRegisterAsNew={() => {
+                renewKey();
+                answerLost.current = false;
+              }}
+            />
+          ),
           consequence: () => SERVICE_FORM_TEXTS.consequence,
         }}
-        onCancel={() => router.push(SERVICE_CONTRACTS_PATH)}
+        onCancel={() => router.push(leavePath)}
         onSubmit={async (values) => {
-          let created: ServiceContract;
+          let saved: { contract: ServiceContract; alreadySaved: boolean };
           try {
-            created = await register.mutateAsync(registerBody(values));
+            saved = await register.mutateAsync({ ...registerBody(values), answerLost: answerLost.current });
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
+            if (isFirstAnswerLost(error)) answerLost.current = true;
+            if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
             throw error;
           }
-          notify.success(registeredText(created.number));
-          router.push(serviceContractPath(created.id));
+          outcome.saved(saved.alreadySaved, registeredText(saved.contract.number));
+          const activeCompanyId = getActiveCompanyId();
+          const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+          router.push(canReadContracts && !companyChanged ? serviceContractPath(saved.contract.id) : leavePath);
         }}
       />
     </div>
@@ -913,7 +944,7 @@ function ServiceContractEditForm({
   locks: Locks;
   onRefresh: () => Promise<unknown>;
 }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const { form, today } = useServiceForm(contract, NO_PREFILL);
   const update = useUpdateServiceContract(contract.id);
   const refreshPickers = useRefreshPickers();
@@ -1081,13 +1112,14 @@ function ServiceContractEdit({ id }: { id: string }) {
 const prefillParsers = { cliente: parseAsString, produto: parseAsString, safra: parseAsString };
 
 function ServiceContractCreate() {
+  const canReadContracts = useCan("service_contract:read");
   const [url] = useQueryStates(prefillParsers);
   const [prefill] = useState<Prefill>(() => ({ partner: url.cliente, product: url.produto, harvest: url.safra }));
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={SERVICE_FORM_TEXTS.newTitle}
-        breadcrumb={<PageBreadcrumb trail={[LIST_CRUMB]} current={SERVICE_FORM_TEXTS.newTitle} />}
+        breadcrumb={<PageBreadcrumb trail={[canReadContracts ? LIST_CRUMB : { label: LIST_CRUMB.label }]} current={SERVICE_FORM_TEXTS.newTitle} />}
       />
       <ServiceContractCreateForm prefill={prefill} />
     </div>
@@ -1096,7 +1128,8 @@ function ServiceContractCreate() {
 
 function CreateGate() {
   const canCreate = useCan("service_contract:create");
-  return canCreate ? <ServiceContractCreate /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <ServiceContractCreate key={companyId} /> : <ForbiddenState />;
 }
 
 function EditGate({ id }: { id: string }) {

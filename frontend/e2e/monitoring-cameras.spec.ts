@@ -70,12 +70,16 @@ test.describe("Câmeras", () => {
     const player = page.getByRole("region", { name: "Vídeo ao vivo da câmera Silo 2" });
     await expect(player.getByText("Câmera offline. A imagem volta sozinha quando a câmera reconectar.")).toBeVisible();
     await expect(player.getByText("Sem áudio")).toBeVisible();
+    const since = await player.getByText(/^Offline há/).boundingBox();
+    const controls = await player.getByText("Sem áudio").locator("..").boundingBox();
+    const beside = since!.x + since!.width <= controls!.x;
+    expect(beside || since!.y + since!.height <= controls!.y).toBe(true);
     await expect(page.getByText("A câmera está enviando H.265. Configure o fluxo extra em H.264.")).toBeVisible();
     await expect(page.getByText("Microfone ligado: o áudio é descartado; desligue o microfone na câmera.")).toBeVisible();
     const details = page.getByRole("region", { name: "Transmissão" });
     await expect(details.getByText("H.265 (última conexão)")).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Páginas da câmera" }).getByRole("link")).toHaveText(["Ao vivo", "Configuração"]);
-    expect(calls.filter((call) => call === `POST /cameras/${OTHER_CAMERA_ID}/viewer-tokens`)).toHaveLength(1);
+    await expect.poll(() => calls.filter((call) => call === `POST /cameras/${OTHER_CAMERA_ID}/viewer-tokens`)).toHaveLength(1);
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });

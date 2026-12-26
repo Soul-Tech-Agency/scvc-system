@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "re
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
@@ -28,11 +29,19 @@ import { QuantityInput } from "@/components/shared/quantity-input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  isLostAnswer,
+  mayHaveBeenSaved,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { notify } from "@/lib/notify";
 import { formatPercent } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -41,11 +50,13 @@ import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { stockBalanceListQueryOptions, type StockBalance } from "@/lib/records/stock-balances";
 import { formatQuantity } from "@/lib/units";
+import { useInitialFocus } from "@/lib/use-initial-focus";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
 import { contractQueryOptions, type Contract } from "../api/contracts";
 import { boardPriceKeys, contractKeys, producerWithholdingKeys } from "../api/keys";
-import { useRegisterPurchase } from "../api/purchases";
+import { REGISTER_PURCHASE_PATH, useRegisterPurchase } from "../api/purchases";
 import {
   useProducerWithholdings,
   type ProducerWithholdingTax,
@@ -151,6 +162,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
     [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
+    ...REGISTER_KEY_ERRORS,
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
@@ -263,7 +275,7 @@ function TaxesBlock({
   }
   if (query.isError) {
     return (
-      <Button type="button" variant="outline" className="self-start max-md:h-11" onClick={() => void query.refetch()}>
+      <Button type="button" variant="outline" className="self-start" onClick={() => void query.refetch()}>
         {PURCHASE_FORM_TEXTS.taxesRetry}
       </Button>
     );
@@ -362,13 +374,20 @@ function PurchaseForm({
     defaultValues: defaultsOf(today, prefill, locked),
   });
   const register = useRegisterPurchase();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PURCHASE_PATH);
+  const outcome = useRegisterOutcome();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadBoardPrices = useCan("board_price:read");
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
+  const canReadPurchases = useCan("purchase:read");
+  const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
+  const lastAnother = useRef(false);
+  const answerLost = useRef(false);
+  const confirmed = useRef<string | null>(null);
   const focusAfterSave = useRef(false);
   const backToQuantity = useRef(false);
   const [harvestManual, setHarvestManual] = useState(locked !== null || prefill.harvest !== null);
@@ -490,9 +509,7 @@ function PurchaseForm({
   const productMissing = useMissingProduct(locked ? null : product);
   const harvestMissing = useMissingHarvest(locked || harvest === WITHOUT_HARVEST ? null : harvest);
 
-  useEffect(() => {
-    form.setFocus(locked ? "quantity" : "producer");
-  }, [form, locked]);
+  useInitialFocus(true, () => form.setFocus(locked ? "quantity" : "producer"));
 
   useEffect(() => {
     if (producerMissing && form.getValues("producer") !== null) form.setValue("producer", null);
@@ -583,24 +600,48 @@ function PurchaseForm({
     setStatus("");
     const again = another.current;
     another.current = false;
+    lastAnother.current = again;
     if (blockers.length > 0) return;
     let id = "";
+    let alreadySaved = false;
     const save = async (body: PurchaseFormValues) => {
-      id = (await register.mutateAsync(body)).id;
+      const saved = await register.mutateAsync({ ...body, answerLost: answerLost.current });
+      id = saved.purchase.id;
+      alreadySaved = saved.alreadySaved;
+    };
+    const typed = JSON.stringify(valid);
+    const saveConfirmed = () => {
+      confirmed.current = typed;
+      return save({ ...valid, confirm_negative_balance: true });
     };
     try {
-      await save(valid).catch((refusal: unknown) => {
-        if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
-        return negativeBalance.ask(refusal, () => save({ ...valid, confirm_negative_balance: true }));
-      });
+      if (confirmed.current === typed) await saveConfirmed();
+      else {
+        await save(valid).catch((refusal: unknown) => {
+          if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
+          return negativeBalance.ask(refusal, saveConfirmed);
+        });
+      }
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) confirmed.current = null;
+      if (mayHaveBeenSaved(error)) setHarvestManual(true);
       placeError(error);
+      if (outcome.refusedAfterLeaving(error)) return;
       throw error;
     }
+    answerLost.current = false;
+    confirmed.current = null;
     const done = fixation ? PURCHASE_FORM_TEXTS.doneFixation : PURCHASE_FORM_TEXTS.done;
-    notify.success(done);
+    outcome.saved(alreadySaved, done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(leavePath);
+      return;
+    }
     if (!again) {
-      router.push(purchasePath(id));
+      router.push(canReadPurchases ? purchasePath(id) : leavePath);
       return;
     }
     const current = form.getValues();
@@ -619,7 +660,7 @@ function PurchaseForm({
     if (!locked) setTaxesTouched(false);
     setResetKey((key) => key + 1);
     focusAfterSave.current = true;
-    setStatus(`${done} ${PURCHASE_FORM_TEXTS.cleared}`);
+    setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : done} ${PURCHASE_FORM_TEXTS.cleared}`);
   };
 
   const submitAnother = () => {
@@ -634,7 +675,7 @@ function PurchaseForm({
     }
   };
 
-  const cancelHref = locked ? contractPath(locked.id) : COMMERCIAL_PATHS.purchases;
+  const cancelHref = locked ? contractPath(locked.id) : leavePath;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -643,7 +684,7 @@ function PurchaseForm({
         title={PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
             current={PURCHASE_FORM_TEXTS.title}
           />
         }
@@ -651,7 +692,7 @@ function PurchaseForm({
           <Button
             type="button"
             variant="outline"
-            className="h-11 w-full md:hidden"
+            className="w-full md:hidden"
             disabled={blockers.length > 0}
             onClick={submitAnother}
           >
@@ -666,6 +707,15 @@ function PurchaseForm({
         {announcement}
       </p>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} errorSummary className="gap-6">
+        <EarlierRecordActions
+          href={canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined}
+          label="Ver compras de grão"
+          onRegisterAsNew={() => {
+            renewKey();
+            answerLost.current = false;
+            another.current = lastAnother.current;
+          }}
+        />
         <InfoNotice messages={blockers} />
         <section aria-labelledby={`${formId}-about`} className="flex min-w-0 flex-col gap-4">
           <h2 id={`${formId}-about`} className="text-lg font-semibold">
@@ -973,7 +1023,9 @@ function PurchaseForm({
 }
 
 function PurchaseCreate() {
+  const companyId = useActiveCompany()?.company.id;
   const [url, setUrl] = useQueryStates(prefillParsers);
+  const canReadPurchases = useCan("purchase:read");
   const canReadContracts = useCan("contract:read");
   const contractId = url.contrato;
   const contract = useQuery({
@@ -997,7 +1049,7 @@ function PurchaseCreate() {
           title={PURCHASE_FORM_TEXTS.title}
           breadcrumb={
             <PageBreadcrumb
-              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
               current={PURCHASE_FORM_TEXTS.title}
             />
           }
@@ -1017,7 +1069,7 @@ function PurchaseCreate() {
 
   return (
     <PurchaseForm
-      key={locked ? `contract-${locked.id}` : "free"}
+      key={`${companyId}-${locked ? `contract-${locked.id}` : "free"}`}
       prefill={{ ...prefill, contract: contract.isError ? null : contractId }}
       locked={locked}
       onUnlock={() => void setUrl({ contrato: null })}

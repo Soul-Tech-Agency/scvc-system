@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { parsePercentText } from "@/lib/percent";
 
-import type { QualityItemBody } from "../api/quality-standards";
+import type { QualityItemBody } from "../api/quality-items";
 import {
   LIMIT_KINDS,
   LIMIT_UNITS,
@@ -164,42 +164,4 @@ export function qualityItemErrorPath(field: string | null, apiName: string, form
           ? "value"
           : "name";
   return `${formName}.${index}.${key}`;
-}
-
-export type QualityStandardInput = { product: string | null; items: QualityRowInput[] };
-export type QualityStandardValues = { product_id: string; items: QualityItemBody[] };
-
-export const QUALITY_STANDARD_MESSAGES = {
-  product: "Escolha o produto.",
-  productTaken: "Este produto já tem padrão.",
-};
-
-export function qualityStandardSchema({ takenProducts = [] }: { takenProducts?: readonly string[] } = {}) {
-  return z
-    .object({ product: z.string().nullable(), items: z.array(qualityRowSchema) })
-    .transform((values, context): QualityStandardValues => {
-      let failed = false;
-      if (values.product === null) {
-        failed = true;
-        context.addIssue({ code: "custom", message: QUALITY_STANDARD_MESSAGES.product, path: ["product"], input: values.product });
-      } else if (takenProducts.includes(values.product)) {
-        failed = true;
-        context.addIssue({
-          code: "custom",
-          message: QUALITY_STANDARD_MESSAGES.productTaken,
-          path: ["product"],
-          input: values.product,
-        });
-      }
-      if (values.items.length === 0) {
-        failed = true;
-        context.addIssue({ code: "custom", message: QUALITY_MESSAGES.atLeastOne, path: ["items"], input: values.items });
-      }
-      for (const issue of qualityRowsIssues(values.items)) {
-        failed = true;
-        context.addIssue({ code: "custom", message: issue.message, path: ["items", ...issue.path], input: values.items });
-      }
-      if (failed || values.product === null) return z.NEVER;
-      return { product_id: values.product, items: qualityItemsBody(values.items) };
-    });
 }

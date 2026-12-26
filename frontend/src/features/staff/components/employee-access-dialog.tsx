@@ -94,13 +94,12 @@ function SignUpHelp({ phone, name }: { phone: string; name: string }) {
         <Button
           type="button"
           variant="outline"
-          className="max-sm:h-11"
           aria-label={copied ? "Copiado endereço de cadastro" : "Copiar endereço de cadastro"}
           onClick={() => void copy()}
         >
           {copied ? "Copiado" : "Copiar endereço"}
         </Button>
-        <Button asChild variant="outline" className="max-sm:h-11">
+        <Button asChild variant="outline">
           <a href={whatsAppHref(phone, name, company, address)} target="_blank" rel="noopener noreferrer">
             Enviar pelo WhatsApp
           </a>
@@ -185,7 +184,7 @@ function AccessForm({
         if (!canReadMembers) {
           return fieldError(`${error.message} Peça a quem vê Membros para ligar a conta a este funcionário.`);
         }
-        const members = await queryClient.fetchQuery({ queryKey: memberKeys.all, queryFn: ({ signal }) => fetchMembers(signal), staleTime: 0 });
+        const members = await queryClient.fetchQuery({ queryKey: memberKeys.all, queryFn: ({ signal }) => fetchMembers(signal), staleTime: 0, networkMode: "always" });
         const member = members.find((item) => item.phone === contact);
         if (!member) return fieldError(error.message);
         return link(member.user_id, false);
@@ -234,10 +233,10 @@ function AccessForm({
         <InfoLine>Ele entra sem permissões. Para liberar mais, use Membros depois.</InfoLine>
       </fieldset>
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={pending} className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
           Cancelar
         </Button>
-        <PendingButton type="submit" pending={pending} pendingLabel={copy.pending} className="max-sm:h-11">
+        <PendingButton type="submit" pending={pending} pendingLabel={copy.pending}>
           {copy.button}
         </PendingButton>
       </DialogFooter>

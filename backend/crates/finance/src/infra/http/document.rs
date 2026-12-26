@@ -23,8 +23,11 @@ use super::contract_attachment::{
     CACHE_CONTROL, CHUNKS_IN_FLIGHT, NOSNIFF, Throughput, Upload, already_held, bad_request, ended,
     next_part, received, stopped, too_slow,
 };
+use super::staged_upload::{
+    FILE_NAME_PART, RequestUploads, Staging, UPLOAD_ID_PART, is_over, one_file, staged_file,
+};
 use crate::application::usecases::document::create::{
-    CreateDocumentUseCase, CreateForm, CreateOutcome,
+    CreateDocumentUseCase, CreateForm, CreateOutcome, CreatePermit,
 };
 use crate::application::usecases::document::fields::{
     UpdateDocumentRequest, UpdateDocumentUseCase,
@@ -35,13 +38,16 @@ use crate::application::usecases::document::read::{
     ListDocumentsRequest, ListDocumentsUseCase, SettlementDocumentsAnswer,
     SettlementDocumentsUseCase, TitleDocumentsUseCase, VersionsUseCase,
 };
-use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
+use crate::application::usecases::document::replace::{
+    ReplaceDocumentUseCase, ReplaceForm, ReplacePermit,
+};
 use crate::application::usecases::document::{DocumentAnswer, Documents, DuplicateAnswer};
+use crate::application::usecases::staged_upload::record_key;
 use crate::enterprise::entities::document::{
     DocumentVersion, FieldInput, Fields, LinkTarget, Satellite, all_field_keys,
 };
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
-use shared_kernel::storage::OriginalName;
+use shared_kernel::storage::{OriginalName, UploadPurpose};
 
 pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
@@ -60,6 +66,12 @@ pub struct DocumentsHttp {
 
 fn finance_documents(state: &DocumentsHttp) -> Documents {
     state.documents.clone()
+}
+
+fn request_documents(state: &DocumentsHttp, uploads: &RequestUploads) -> Documents {
+    let mut documents = finance_documents(state);
+    documents.file_storage = uploads.storage(documents.file_storage);
+    documents
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -98,6 +110,21 @@ pub struct DocumentLinkData {
     label: String,
     #[schema(example = "payable")]
     title_kind: String,
+    linked_by: DocumentMemberData,
+    linked_at: DateTime<Utc>,
+}
+
+/// A link to the payment of a credit card's bill
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DocumentCardBillPaymentData {
+    /// The link's id
+    id: Uuid,
+    card_bill_payment_id: Uuid,
+    /// The payment was undone: the receipt stays
+    reversed: bool,
+    /// Names the payment
+    #[schema(example = "Pagamento da fatura Cartão Exemplo, vencimento 05/02/2026")]
+    label: String,
     linked_by: DocumentMemberData,
     linked_at: DateTime<Utc>,
 }
@@ -163,6 +190,8 @@ pub struct DocumentData {
     fields_source: Option<String>,
     locked_fields: Vec<String>,
     links: Vec<DocumentLinkData>,
+    /// The payments of credit cards' bills it is linked to, apart from `links`
+    card_bill_payments: Vec<DocumentCardBillPaymentData>,
     links_count: usize,
     warnings: DocumentWarningsData,
     #[schema(required = true)]
@@ -271,16 +300,31 @@ impl DocumentData {
         let current = &view.current;
         let links: Vec<DocumentLinkData> = answer
             .seen_links()
-            .map(|link| DocumentLinkData {
-                id: link.link.id,
-                target: link.link.target.kind().as_str().to_string(),
-                title_id: link.title_id,
-                settlement_id: link.link.target.settlement_id(),
-                settlement_reversed: link.settlement_reversed,
-                label: link.title_description.clone(),
-                title_kind: link.title_kind.clone(),
-                linked_by: member(link.link.linked_by, answer),
-                linked_at: link.link.linked_at,
+            .filter_map(|link| {
+                Some(DocumentLinkData {
+                    id: link.link.id,
+                    target: link.link.target.kind().as_str().to_string(),
+                    title_id: link.title_id?,
+                    settlement_id: link.link.target.settlement_id(),
+                    settlement_reversed: link.settlement_reversed,
+                    label: link.title_description.clone(),
+                    title_kind: link.title_kind.clone(),
+                    linked_by: member(link.link.linked_by, answer),
+                    linked_at: link.link.linked_at,
+                })
+            })
+            .collect();
+        let card_bill_payments = answer
+            .seen_links()
+            .filter_map(|link| {
+                Some(DocumentCardBillPaymentData {
+                    id: link.link.id,
+                    card_bill_payment_id: link.link.target.card_bill_payment_id()?,
+                    reversed: link.settlement_reversed,
+                    label: link.title_description.clone(),
+                    linked_by: member(link.link.linked_by, answer),
+                    linked_at: link.link.linked_at,
+                })
             })
             .collect();
         Self {
@@ -323,6 +367,7 @@ impl DocumentData {
                 .unwrap_or_default(),
             links_count: links.len(),
             links,
+            card_bill_payments,
             warnings: DocumentWarningsData {
                 divergence: answer.divergence().map(|(amount, linked)| DivergenceData {
                     amount,
@@ -469,7 +514,7 @@ pub struct CreateDocumentForm {
     /// `nota_fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo`, `outro`
     #[schema(example = "comprovante")]
     r#type: String,
-    /// JSON `[ { "target": "title" | "settlement", "id" } ]`, 1 to 50
+    /// JSON `[ { "target": "title" | "settlement" | "card_bill_payment", "id" } ]`, 1 to 50
     #[schema(
         example = "[{\"target\":\"settlement\",\"id\":\"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5\"}]"
     )]
@@ -483,8 +528,14 @@ pub struct CreateDocumentForm {
     link_existing: Option<bool>,
     upgrade_existing: Option<bool>,
     /// The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)
-    #[schema(value_type = String, format = Binary)]
-    file: Vec<u8>,
+    /// Required without `upload_id`; never both
+    #[schema(value_type = Option<String>, format = Binary)]
+    file: Option<Vec<u8>>,
+    /// The file sent in parts, in place of `file`; `file_name` goes with it
+    upload_id: Option<Uuid>,
+    /// The original name of the file sent in parts
+    #[schema(max_length = 255)]
+    file_name: Option<String>,
 }
 
 #[derive(ToSchema)]
@@ -492,19 +543,41 @@ pub struct CreateDocumentForm {
 pub struct ReplaceDocumentForm {
     captured_at: Option<String>,
     confirm_unverified_signature: Option<bool>,
-    #[schema(value_type = String, format = Binary)]
-    file: Vec<u8>,
+    /// Required without `upload_id`; never both
+    #[schema(value_type = Option<String>, format = Binary)]
+    file: Option<Vec<u8>>,
+    /// The file sent in parts, in place of `file`; `file_name` goes with it
+    upload_id: Option<Uuid>,
+    /// The original name of the file sent in parts
+    #[schema(max_length = 255)]
+    file_name: Option<String>,
 }
 
 /// The text parts read before the file.
 #[derive(Debug, Default)]
 struct Head {
     parts: BTreeMap<String, String>,
-    file_name: Option<String>,
+    original_name: Option<OriginalName>,
+    upload_id: Option<Uuid>,
+}
+
+impl Head {
+    /// The form ended without a `file` part: it names a file sent in parts, or none.
+    fn staged(mut self) -> Result<Self, HeadError> {
+        let upload_id = self.parts.remove(UPLOAD_ID_PART);
+        let file_name = self.parts.remove(FILE_NAME_PART);
+        let upload_id = upload_id.ok_or_else(|| HeadError::Refused(one_file()))?;
+        let (id, name) =
+            staged_file(&upload_id, file_name.as_deref()).ok_or(HeadError::Malformed)?;
+        self.upload_id = Some(id);
+        self.original_name = name;
+        Ok(self)
+    }
 }
 
 enum HeadError {
     Malformed,
+    Refused(UseCaseError),
     Upload(Upload),
 }
 
@@ -554,19 +627,28 @@ async fn forward(
     head_sender: oneshot::Sender<Result<Head, HeadError>>,
     go: oneshot::Receiver<bool>,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
+    takes_staged: bool,
 ) -> Upload {
     let mut head = Head::default();
     for _ in 0..=MAX_PARTS {
         let field = match next_part(multipart).await {
             Ok(Some(field)) => field,
+            Ok(None) if takes_staged => {
+                let _ = head_sender.send(head.staged());
+                return Upload::Finished;
+            }
             Ok(None) => break,
             Err(upload) => {
-                let _ = head_sender.send(Err(HeadError::Upload(Upload::Malformed)));
-                return upload;
+                let _ = head_sender.send(Err(HeadError::Upload(upload)));
+                return Upload::Malformed;
             }
         };
         if field.name() == Some(FILE_PART) {
-            head.file_name = field.file_name().map(str::to_string);
+            if takes_staged && head.parts.contains_key(UPLOAD_ID_PART) {
+                let _ = head_sender.send(Err(HeadError::Refused(one_file())));
+                return Upload::Finished;
+            }
+            head.original_name = field.file_name().and_then(OriginalName::new);
             if head_sender.send(Ok(head)).is_err() {
                 return Upload::Finished;
             }
@@ -579,6 +661,10 @@ async fn forward(
             }
             return match next_part(multipart).await {
                 Ok(None) => Upload::Finished,
+                Ok(Some(field)) if takes_staged && field.name() == Some(UPLOAD_ID_PART) => {
+                    let _ = sender.send(Err(one_file())).await;
+                    Upload::Malformed
+                }
                 Ok(Some(_)) => {
                     let _ = sender.send(Err(stopped())).await;
                     Upload::Malformed
@@ -720,7 +806,7 @@ fn create_form(head: &Head, key: Uuid) -> Result<CreateForm, Response> {
         description: head.parts.get("description").cloned(),
         links,
         captured_at: captured_at(head),
-        original_name: head.file_name.as_deref().and_then(OriginalName::new),
+        original_name: head.original_name.clone(),
         idempotency_key: key,
         confirm_duplicate,
         confirm_unverified_signature,
@@ -744,6 +830,7 @@ fn head_error(error: HeadError) -> Response {
         HeadError::Malformed | HeadError::Upload(Upload::Malformed | Upload::Finished) => {
             bad_request()
         }
+        HeadError::Refused(error) => error.into_response(),
         HeadError::Upload(Upload::TooLarge) => too_large(),
         HeadError::Upload(Upload::TooSlow) => too_slow(),
     }
@@ -808,6 +895,54 @@ pub(super) fn outcome_response(outcome: CreateOutcome) -> Response {
     }
 }
 
+async fn create_staged(
+    usecase: &CreateDocumentUseCase,
+    actor: &Actor,
+    permit: CreatePermit,
+    uploads: &RequestUploads,
+    upload_id: Uuid,
+) -> Result<CreateOutcome, UseCaseError> {
+    let purpose = UploadPurpose::FinanceDocument;
+    let claimed = uploads
+        .claim(actor, upload_id, purpose, permit.upload_key())
+        .await;
+    let (claim, body) = match claimed {
+        Err(error) if is_over(&error) => {
+            return usecase.replay(actor, &permit).await?.ok_or(error);
+        }
+        claimed => claimed?,
+    };
+    let result = usecase.handle(actor, permit, body).await;
+    claim
+        .finish(matches!(result, Ok(CreateOutcome::Saved { .. })))
+        .await;
+    result
+}
+
+async fn replace_staged(
+    usecase: &ReplaceDocumentUseCase,
+    actor: &Actor,
+    document_id: Uuid,
+    permit: ReplacePermit,
+    form: ReplaceForm,
+    (uploads, upload_id): (&RequestUploads, Uuid),
+) -> Result<DocumentAnswer, UseCaseError> {
+    let purpose = UploadPurpose::FinanceDocumentReplace;
+    let claimed = uploads
+        .claim(actor, upload_id, purpose, record_key(purpose, document_id))
+        .await;
+    let (claim, body) = match claimed {
+        Err(error) if is_over(&error) => {
+            let replay = usecase.replay(actor, &permit, form.idempotency_key).await?;
+            return replay.ok_or(error);
+        }
+        claimed => claimed?,
+    };
+    let result = usecase.handle(actor, permit, form, body).await;
+    claim.finish(result.is_ok()).await;
+    result
+}
+
 #[utoipa::path(
     post,
     path = "/documents",
@@ -818,7 +953,7 @@ pub(super) fn outcome_response(outcome: CreateOutcome) -> Response {
     request_body(
         content = CreateDocumentForm,
         content_type = "multipart/form-data",
-        description = "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header"
+        description = "Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last, or `upload_id` and `file_name` in its place for a file sent in parts (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header"
     ),
     responses(
         (status = 200, description = "A replay of the same `Idempotency-Key`, the same bytes already on every target, or a nota fiscal already attached that was linked instead (`linked_existing`)", body = DocumentBody),
@@ -826,9 +961,10 @@ pub(super) fn outcome_response(outcome: CreateOutcome) -> Response {
         (status = 400, description = "Not a multipart form, an unknown part, a part after `file`, a missing or malformed `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "May not attach to a target: `settlement:create`, or `title:update` for an account; the Folha permission for a payroll account (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A target doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict`", body = PossibleDuplicateBody),
-        (status = 422, description = "`invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`", body = ErrorBody),
+        (status = 404, description = "A target doesn't exist in the company or was removed, or no such upload of the caller (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, `conflict`, or, for `upload_id`, `upload_incomplete` or `upload_in_use`", body = PossibleDuplicateBody),
+        (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
+        (status = 422, description = "`invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -837,6 +973,7 @@ pub(super) fn outcome_response(outcome: CreateOutcome) -> Response {
 pub async fn create(
     State(state): DocumentsState,
     actor: Actor,
+    staging: Staging,
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
@@ -846,7 +983,8 @@ pub async fn create(
     let Ok(mut multipart) = multipart else {
         return bad_request();
     };
-    let usecase = CreateDocumentUseCase::new(finance_documents(&state));
+    let uploads = RequestUploads::new(staging);
+    let usecase = CreateDocumentUseCase::new(request_documents(&state, &uploads));
     let (head_sender, head_receiver) = oneshot::channel();
     let (go_sender, go_receiver) = oneshot::channel();
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
@@ -865,11 +1003,20 @@ pub async fn create(
             }
         };
         let _ = go_sender.send(true);
-        Ok(usecase.handle(&actor, permit, received(receiver)).await)
+        let Some(upload_id) = head.upload_id else {
+            return Ok(usecase.handle(&actor, permit, received(receiver)).await);
+        };
+        Ok(create_staged(&usecase, &actor, permit, &uploads, upload_id).await)
     };
     let (result, upload) = tokio::join!(
         handle,
-        forward(&mut multipart, head_sender, go_receiver, sender)
+        forward(
+            &mut multipart,
+            head_sender,
+            go_receiver,
+            sender,
+            uploads.taken(),
+        )
     );
     match result {
         Err(response) => response,
@@ -888,15 +1035,16 @@ pub async fn create(
         ("id" = Uuid, Path, description = "The document's id"),
         ("Idempotency-Key" = Uuid, Header, description = "A UUID per attempt"),
     ),
-    request_body(content = ReplaceDocumentForm, content_type = "multipart/form-data", description = "`captured_at` and `confirm_unverified_signature` optional, then `file`. An XML re-reads a nota fiscal's fields"),
+    request_body(content = ReplaceDocumentForm, content_type = "multipart/form-data", description = "`captured_at` and `confirm_unverified_signature` optional, then `file`, or `upload_id` and `file_name` in its place for a file sent in parts. An XML re-reads a nota fiscal's fields"),
     responses(
         (status = 200, description = "The document with its new current version; the previous one is kept for the owner", body = DocumentBody),
         (status = 400, description = "Malformed form or `Idempotency-Key` (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission for a payroll document (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `file`, `signature_not_verified`, or `idempotency_key_reused`", body = ErrorBody),
+        (status = 404, description = "No such document the caller may see, or no such upload of the caller (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use`", body = ErrorBody),
+        (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -905,6 +1053,7 @@ pub async fn create(
 pub async fn replace(
     State(state): DocumentsState,
     actor: Actor,
+    staging: Staging,
     headers: HeaderMap,
     ApiPath(id): ApiPath<Uuid>,
     multipart: Result<Multipart, MultipartRejection>,
@@ -912,7 +1061,8 @@ pub async fn replace(
     let Some(key) = idempotency_key(&headers) else {
         return bad_request();
     };
-    let usecase = ReplaceDocumentUseCase::new(finance_documents(&state));
+    let uploads = RequestUploads::new(staging);
+    let usecase = ReplaceDocumentUseCase::new(request_documents(&state, &uploads));
     let permit = match usecase.authorize(&actor, id).await {
         Ok(permit) => permit,
         Err(error) => return error.into_response(),
@@ -943,23 +1093,28 @@ pub async fn replace(
             return Err(bad_request());
         };
         let _ = go_sender.send(true);
-        Ok(usecase
-            .handle(
-                &actor,
-                permit,
-                ReplaceForm {
-                    captured_at: captured_at(&head),
-                    original_name: head.file_name.as_deref().and_then(OriginalName::new),
-                    idempotency_key: key,
-                    confirm_unverified_signature,
-                },
-                received(receiver),
-            )
-            .await)
+        let form = ReplaceForm {
+            captured_at: captured_at(&head),
+            original_name: head.original_name.clone(),
+            idempotency_key: key,
+            confirm_unverified_signature,
+        };
+        let Some(upload_id) = head.upload_id else {
+            return Ok(usecase
+                .handle(&actor, permit, form, received(receiver))
+                .await);
+        };
+        Ok(replace_staged(&usecase, &actor, id, permit, form, (&uploads, upload_id)).await)
     };
     let (result, upload) = tokio::join!(
         handle,
-        forward(&mut multipart, head_sender, go_receiver, sender)
+        forward(
+            &mut multipart,
+            head_sender,
+            go_receiver,
+            sender,
+            uploads.taken(),
+        )
     );
     match result {
         Err(response) => response,
@@ -1063,7 +1218,7 @@ pub async fn xml_preview(
     };
     let (result, upload) = tokio::join!(
         handle,
-        forward(&mut multipart, head_sender, go_receiver, sender)
+        forward(&mut multipart, head_sender, go_receiver, sender, false)
     );
     match result {
         Err(response) => response,
@@ -1150,6 +1305,8 @@ pub struct DocumentListQuery {
     /// Documents of this account, its own and its settlements'
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    /// Documents of this payment of a credit card's bill
+    card_bill_payment_id: Option<Uuid>,
     /// Searches the original file name, case- and accent-insensitive
     q: Option<String>,
     /// `true`: only documents with a possible duplicate
@@ -1188,6 +1345,7 @@ pub async fn list(
                 to: query.to,
                 title_id: query.title_id,
                 settlement_id: query.settlement_id,
+                card_bill_payment_id: query.card_bill_payment_id,
                 q: query.q,
                 duplicate: query.duplicate,
             },

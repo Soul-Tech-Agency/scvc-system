@@ -219,7 +219,3 @@ pub fn files(exported: &[ExportedPartnerAttachment]) -> Vec<(String, String)> {
         })
         .collect()
 }
-
-pub fn has_files(exported: &[ExportedPartnerAttachment]) -> bool {
-    exported.iter().any(|item| item.path.is_some())
-}

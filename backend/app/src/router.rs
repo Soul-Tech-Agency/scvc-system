@@ -1,3 +1,5 @@
+pub mod uploads;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -8,6 +10,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_kernel::http::{ErrorBody, error_response};
+use shared_kernel::storage::{StagedUploads, UploadPurpose};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -16,16 +19,18 @@ use utoipa_scalar::{Scalar, Servable};
 use crate::adapters::{
     AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinancePayrollDirectory,
-    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
+    TasksTaskDirectory, WeighingTicketDirectory, fiscal_ports, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
+use crate::gateways::staged_uploads::PgStagedUploads;
 use crate::middleware;
 use crate::middleware::company_kind;
 
@@ -300,6 +305,46 @@ fn api_routes(
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
+    let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
+    let staged: Arc<dyn StagedUploads> = Arc::new(staged_uploads.clone());
+    let mut prechecks: uploads::UploadPrechecks = finance::upload_prechecks(
+        pool.clone(),
+        partners.clone(),
+        products.clone(),
+        harvests.clone(),
+        Arc::new(WeighingTicketDirectory::new(pool.clone())),
+        Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(PartyMemberDirectory::new(pool.clone())),
+        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+        gateways.file_storage.clone(),
+        Arc::new(FiscalNoteDirectory::new(pool.clone())),
+        fiscal::signature_anchors()?,
+    )
+    .into_iter()
+    .collect();
+    prechecks.insert(
+        UploadPurpose::PayrollRunDocument,
+        Arc::new(payroll::run_document_precheck(pool.clone())),
+    );
+    prechecks.insert(
+        UploadPurpose::TasksTaskFile,
+        Arc::new(tasks::task_file_precheck(
+            pool.clone(),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+        )),
+    );
+
+    prechecks.insert(
+        UploadPurpose::ProcurementQuoteFile,
+        Arc::new(procurement::quote_file_precheck(
+            pool.clone(),
+            memberships.clone(),
+            Arc::new(TasksTaskDirectory::new(pool.clone())),
+        )),
+    );
+
     let routes = Router::new()
         .route("/permissions", get(permissions))
         .with_state(Arc::new(permissions_body(
@@ -364,16 +409,20 @@ fn api_routes(
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
+            finance::with_staged_uploads(
+                finance::router(
+                    pool.clone(),
+                    partners.clone(),
+                    products.clone(),
+                    harvests.clone(),
+                    Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    Arc::new(InventoryStockDirectory::new(pool.clone())),
+                    Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                    gateways.file_storage.clone(),
+                ),
+                staged.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -387,24 +436,29 @@ fn api_routes(
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
                 config.not_charged_preview_key.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::documents_router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                gateways.file_storage.clone(),
-                Arc::new(FiscalNoteDirectory::new(pool.clone())),
-                fiscal::signature_anchors()?,
+            finance::with_staged_uploads(
+                finance::documents_router(
+                    pool.clone(),
+                    partners.clone(),
+                    products.clone(),
+                    harvests.clone(),
+                    Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    Arc::new(InventoryStockDirectory::new(pool.clone())),
+                    Arc::new(PartyMemberDirectory::new(pool.clone())),
+                    Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                    Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                    gateways.file_storage.clone(),
+                    Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                    fiscal::signature_anchors()?,
+                ),
+                staged.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -442,6 +496,7 @@ fn api_routes(
                 gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+                staged.clone(),
             ),
             tasks::COMPANY_KINDS,
         ))
@@ -461,6 +516,10 @@ fn api_routes(
                 products.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                Arc::new(TasksTaskDirectory::new(pool.clone())),
+                Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+                staged.clone(),
             ),
             procurement::COMPANY_KINDS,
         ))
@@ -488,7 +547,7 @@ fn api_routes(
             farming::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            payroll::router(
+            payroll::router_with_uploads(
                 pool.clone(),
                 payroll::Ports {
                     companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
@@ -498,9 +557,11 @@ fn api_routes(
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
                 },
+                staged.clone(),
             ),
             payroll::COMPANY_KINDS,
         ))
+        .merge(uploads::router(staged_uploads, prechecks))
         .merge(company_kind::serving(
             middleware::printable_forms::guarded(printable_forms::router(
                 pool.clone(),
@@ -523,16 +584,20 @@ fn api_routes(
         ));
 
     let routes = routes.merge(company_kind::serving(
-        finance::service_contracts_router(
-            pool.clone(),
-            partners.clone(),
-            products.clone(),
-            harvests.clone(),
-            Arc::new(WeighingTicketDirectory::new(pool.clone())),
-            Arc::new(InventoryStockDirectory::new(pool.clone())),
-            Arc::new(PartyMemberDirectory::new(pool.clone())),
-            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-            gateways.file_storage.clone(),
+        finance::with_staged_uploads(
+            finance::service_contracts_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+            ),
+            staged.clone(),
         ),
         finance::SERVICE_COMPANY_KINDS,
     ));
@@ -546,6 +611,7 @@ fn api_routes(
             Arc::new(InventoryStockDirectory::new(pool.clone())),
             Arc::new(PartyMemberDirectory::new(pool.clone())),
             Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
             gateways.file_storage.clone(),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
@@ -657,6 +723,7 @@ mod tests {
     mod cameras_wiring;
     mod dashboard_wiring;
     mod documents_app_integration;
+    mod documents_in_parts;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
     mod int84_flags;
@@ -675,6 +742,7 @@ mod tests {
     mod qa_s1i_statements;
     mod qa_s2_small_upload;
     mod service_contracts_served;
+    mod tasks_purchase_requests;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -1328,6 +1396,11 @@ mod tests {
             assert!(finance::PERMISSIONS.contains(&permission), "{permission}");
             assert!(catalog.contains(&permission), "{permission}");
         }
+    }
+
+    #[test]
+    fn the_task_permission_procurement_checks_is_a_tasks_permission() {
+        assert!(tasks::PERMISSIONS.contains(&"task:read"));
     }
 
     #[test]
@@ -3275,7 +3348,14 @@ mod tests {
             .await;
         assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
         let text = after_the_purge.to_string();
-        for personal in ["João", "Silva", "98888", "529.982", "52998224725"] {
+        for personal in [
+            "João",
+            "Silva",
+            "988887777",
+            "98888-7777",
+            "529.982",
+            "52998224725",
+        ] {
             assert!(!text.contains(personal), "{personal}: {text}");
         }
         for record in after_the_purge["data"].as_array().unwrap() {
@@ -3287,8 +3367,8 @@ mod tests {
                (SELECT count(*) FROM audit.change_records
                 WHERE subject_ids @> ARRAY[$1]::uuid[]),
                (SELECT count(*) FROM audit.change_records
-                WHERE before::text ~ 'Silva|98888|52998224725'
-                   OR after::text ~ 'Silva|98888|52998224725')",
+                WHERE before::text ~ 'Silva|988887777|98888-7777|52998224725'
+                   OR after::text ~ 'Silva|988887777|98888-7777|52998224725')",
         )
         .bind(partner_id.parse::<Uuid>().unwrap())
         .fetch_one(&api.pool)
@@ -3520,7 +3600,7 @@ mod tests {
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
                                     'procurement', 'drying', 'payroll', 'printable_forms',
-                                    'dashboard')
+                                    'dashboard', 'upload')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -3659,6 +3739,20 @@ mod tests {
             .execute(&api.pool)
             .await
             .unwrap();
+            let upload_id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO upload.sessions
+                   (id, company_id, user_id, purpose, target_key, size_bytes, sha256, part_size,
+                    parts_total, state, created_at, expires_at)
+                 VALUES ($1, $2, $1, 'finance_document', $3, 1, $3, 1048576, 1, 'open', now(),
+                         now() + interval '1 hour')",
+            )
+            .bind(upload_id)
+            .bind(owner)
+            .bind(&[1_u8; 32][..])
+            .execute(&api.pool)
+            .await
+            .unwrap();
         }
         salaried_employee(&api, &token, &company, "111.444.777-35", Some(300_000)).await;
         let (status, _, rubrics) = api
@@ -3687,6 +3781,7 @@ mod tests {
                 .any(|(table, _)| table == "finance.employee_payments")
         );
         assert!(own_rows.iter().any(|(table, _)| table == "party.partners"));
+        assert!(own_rows.iter().any(|(table, _)| table == "upload.sessions"));
         assert!(
             own_rows
                 .iter()
@@ -4686,6 +4781,7 @@ mod tests {
 
     mod manual_reversal;
     mod negative_manual;
+    mod purchase_request_expense;
     mod qa_h4_purchase_confirm;
     mod qa_manual_reversal;
     mod qa_negative_manual;
@@ -4937,6 +5033,42 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn every_code_request_has_the_same_status_body_and_headers(pool: PgPool) {
+        let api = Running::start(pool).await;
+        api.sign_up_and_log_in().await;
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let requested = async |contact: &str| {
+            let (status, mut headers, body) = api
+                .call(
+                    "POST",
+                    "/auth/codes",
+                    None,
+                    None,
+                    Some(json!({ "contact": contact })),
+                )
+                .await;
+            assert!(headers.remove("x-request-id").is_some());
+            (status, headers, body)
+        };
+
+        let unknown = requested("ninguem@example.com").await;
+        let sent = requested("dora@example.com").await;
+        let limited = requested("dora@example.com").await;
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+
+        assert_eq!(unknown.0, StatusCode::ACCEPTED);
+        assert_eq!(codes, 2);
+        assert_eq!(unknown, sent);
+        assert_eq!(unknown, limited);
+    }
+
+    #[sqlx::test]
     async fn every_refused_login_has_the_same_status_body_and_headers(pool: PgPool) {
         let api = Running::start(pool).await;
         api.sign_up_and_log_in().await;
@@ -4970,6 +5102,15 @@ mod tests {
             (status, headers, body)
         };
 
+        sqlx::query("UPDATE party.users SET phone_proven_at = NULL")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM auth.login_code_attempts")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
         let unknown = refused("ninguem@example.com", wrong_code).await;
         let unproven = refused("(14) 95555-5555", wrong_code).await;
         let wrong = refused("dora@example.com", wrong_code).await;
@@ -4989,7 +5130,7 @@ mod tests {
 
         assert_eq!(unknown.0, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(unknown.2["error"]["code"], "invalid_code");
-        assert!(tries > 0);
+        assert_eq!(tries, 1);
         assert_eq!(unknown, unproven);
         assert_eq!(unknown, wrong);
         assert_eq!(unknown, capped);
@@ -6809,6 +6950,23 @@ mod tests {
         confirmation: Option<&str>,
         body: &Value,
     ) -> (StatusCode, Value) {
+        let response = mcp_answer(router, method, path, access, confirmation, body).await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn mcp_answer(
+        router: &Router,
+        method: &str,
+        path: &str,
+        access: &str,
+        confirmation: Option<&str>,
+        body: &Value,
+    ) -> Response {
         let mut builder = Request::builder()
             .method(method)
             .uri(path)
@@ -6818,17 +6976,11 @@ mod tests {
         if let Some(confirmation) = confirmation {
             builder = builder.header("assistant-confirmation", confirmation);
         }
-        let response = router
+        router
             .clone()
             .oneshot(builder.body(Body::from(body.to_string())).unwrap())
             .await
-            .unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+            .unwrap()
     }
 
     fn new_partner(name: &str, document: &str) -> Value {
@@ -6932,13 +7084,25 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        let (status, used) = mcp_send(
+        let (status, replayed) = mcp_send(
             &api.router,
             "POST",
             "/partners",
             &access,
             Some(&first),
             &ana,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(replayed, again);
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
+        let (status, used) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&first),
+            &bia,
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -6988,7 +7152,7 @@ mod tests {
         );
 
         let foreign = format!("scc_{}; item=0; batch={batch}", "x".repeat(43));
-        let (status, _) = mcp_send(
+        let (status, body) = mcp_send(
             &api.router,
             "POST",
             "/partners",
@@ -6998,6 +7162,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body, unknown_confirmation());
 
         sqlx::query(
             "UPDATE auth.assistant_confirmations SET expires_at = now() - interval '1 second'",
@@ -7018,6 +7183,229 @@ mod tests {
         assert_eq!(body["error"]["code"], "confirmation_expired");
         assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
         assert_eq!(partners_named(&api.pool, "Ana Mudada").await, 0);
+    }
+
+    fn unknown_confirmation() -> Value {
+        json!({ "error": { "code": "confirmation_unknown", "message": "Registro não encontrado." } })
+    }
+
+    #[sqlx::test]
+    async fn a_batch_sent_again_after_the_expiry_answers_each_item_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let partners = [
+            new_partner("Ana Produtora", "529.982.247-25"),
+            new_partner("Bia Produtora", "111.444.777-35"),
+            new_partner("Caio Produtor", "123.456.789-09"),
+        ];
+        let items: Vec<_> = partners
+            .iter()
+            .map(|partner| ("POST", "/partners", partner.clone()))
+            .collect();
+        let (token, batch) = preview(&api.router, &access, &items).await;
+        let send = |index: usize| {
+            let header = format!("{token}; item={index}; batch={batch}");
+            let (router, access, partner) = (&api.router, &access, &partners[index]);
+            async move { mcp_send(router, "POST", "/partners", access, Some(&header), partner).await }
+        };
+        let (status, created) = send(0).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        sqlx::query(
+            "UPDATE auth.assistant_confirmation_items
+             SET state = 'running', started_at = now() - interval '10 minutes' WHERE index = 1",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE auth.assistant_confirmations SET expires_at = now() - interval '1 second'",
+        )
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let expiry = "SELECT expires_at FROM auth.assistant_confirmations";
+        let expires_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(expiry)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+
+        let (done, replayed) = send(0).await;
+        let (unconfirmed, running) = send(1).await;
+        let (expired, pending) = send(2).await;
+        let changed_batch = format!("{token}; item=0; batch={}", "0".repeat(64));
+        let (changed, refused) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&changed_batch),
+            &partners[0],
+        )
+        .await;
+
+        assert_eq!(changed, StatusCode::CONFLICT);
+        assert_eq!(refused["error"]["code"], "confirmation_changed");
+        assert_eq!(
+            refused["error"]["message"],
+            "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta."
+        );
+        assert_eq!(done, StatusCode::CREATED);
+        assert_eq!(replayed, json!({ "data": { "id": created["data"]["id"] } }));
+        assert_eq!(unconfirmed, StatusCode::CONFLICT);
+        assert_eq!(running["error"]["code"], "confirmation_unconfirmed");
+        assert_eq!(expired, StatusCode::CONFLICT);
+        assert_eq!(pending["error"]["code"], "confirmation_expired");
+        for (name, count) in [
+            ("Ana Produtora", 1),
+            ("Bia Produtora", 0),
+            ("Caio Produtor", 0),
+        ] {
+            assert_eq!(partners_named(&api.pool, name).await, count, "{name}");
+        }
+        let kept: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(expiry)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, expires_at);
+
+        sqlx::query("UPDATE party.members SET role = 'restricted'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, refused) = send(0).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"]["code"], "forbidden");
+
+        sqlx::query("DELETE FROM auth.assistant_confirmations")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.members SET role = 'owner'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, unknown) = send(0).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(unknown, unknown_confirmation());
+    }
+
+    #[sqlx::test]
+    async fn a_batch_of_a_hundred_finishes_under_one_confirmation_and_leaves_the_minute_free(
+        pool: PgPool,
+    ) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let mut items: Vec<_> = (0..100)
+            .map(|index| {
+                let mut partner = new_partner(&format!("Produtor {index}"), "");
+                partner["document"] = Value::Null;
+                partner["person_kind"] = json!("individual");
+                ("POST", "/partners", partner)
+            })
+            .collect();
+        let (token, batch) = preview(&api.router, &access, &items).await;
+
+        for (index, (method, path, body)) in items.iter().enumerate() {
+            let header = format!("{token}; item={index}; batch={batch}");
+            let (status, created) =
+                mcp_send(&api.router, method, path, &access, Some(&header), body).await;
+            assert_eq!(status, StatusCode::CREATED, "{index}: {created}");
+        }
+
+        let (_, _, first) = items.remove(0);
+        let invented = format!("scc_{}; item=0; batch={batch}", "0".repeat(64));
+        let mut unknown = 0;
+        loop {
+            let (status, answer) = mcp_send(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&invented),
+                &first,
+            )
+            .await;
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                break;
+            }
+            assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+            unknown += 1;
+            assert!(unknown < 60, "an unknown confirmation counts as a call");
+        }
+        assert!(unknown > 50, "{unknown}");
+        let header = format!("{token}; item=0; batch={batch}");
+        let (status, _) = mcp_send(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            Some(&header),
+            &first,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[sqlx::test]
+    async fn only_a_repeated_answer_carries_the_mark_that_spends_no_budget(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+        let (token, batch) =
+            preview(&api.router, &access, &[("POST", "/partners", ana.clone())]).await;
+        let header = format!("{token}; item=0; batch={batch}");
+
+        let mut marked = Vec::new();
+        for _ in 0..2 {
+            let answer = mcp_answer(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&header),
+                &ana,
+            )
+            .await;
+            assert_eq!(answer.status(), StatusCode::CREATED);
+            marked.push(
+                answer
+                    .extensions()
+                    .get::<crate::middleware::Replayed>()
+                    .is_some(),
+            );
+        }
+
+        assert_eq!(marked, [false, true]);
+    }
+
+    #[sqlx::test]
+    async fn another_connection_s_confirmation_counts_in_the_minute(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+        let (token, batch) =
+            preview(&api.router, &access, &[("POST", "/partners", ana.clone())]).await;
+        let header = format!("{token}; item=0; batch={batch}");
+        sqlx::query("UPDATE auth.assistant_confirmations SET connection_id = gen_random_uuid()")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let mut statuses = Vec::new();
+        for _ in 0..61 {
+            let (status, _) = mcp_send(
+                &api.router,
+                "POST",
+                "/partners",
+                &access,
+                Some(&header),
+                &ana,
+            )
+            .await;
+            statuses.push(status);
+        }
+
+        assert_eq!(statuses[0], StatusCode::NOT_FOUND);
+        assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
     }
 
     #[sqlx::test]
@@ -8582,8 +8970,8 @@ mod tests {
         assert_eq!(first, StatusCode::UNPROCESSABLE_ENTITY, "{ran}");
         assert_eq!(ran["error"]["code"], "fiscal_profile_incomplete");
         let (second, again) = apply_issue(&api, &access, &registered, sale).await;
-        assert_eq!(second, StatusCode::CONFLICT, "{again}");
-        assert_eq!(again["error"]["code"], "confirmation_used");
+        assert_eq!(second, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
+        assert_eq!(again["error"]["code"], "fiscal_profile_incomplete");
         assert_eq!(confirmation_items_started(&api.pool).await, 1);
 
         let summaries: i64 = sqlx::query_scalar(
@@ -9908,6 +10296,66 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_assistant_reads_a_task_s_history_without_the_name_of_a_file(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        let send = |path: &'static str, body: Value| {
+            api.call("POST", path, Some(&session), Some(&company), Some(body))
+        };
+        let (status, _, area) = send("/areas", json!({ "name": "Barracão" })).await;
+        assert_eq!(status, StatusCode::CREATED, "{area}");
+        let (_, _, me) = api.call("GET", "/me", Some(&session), None, None).await;
+        let (status, _, task) = send(
+            "/tasks",
+            json!({
+                "title": "Trocar a correia",
+                "area_id": area["data"]["id"],
+                "responsible_ids": [me["data"]["id"]]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        let task = task["data"]["id"].as_str().unwrap();
+        sqlx::query(
+            "INSERT INTO tasks.task_files
+               (id, company_id, task_id, kind, content_type, size_bytes, sha256, original_name,
+                uploaded_by, uploaded_at)
+             SELECT gen_random_uuid(), company_id, id, 'pdf', 'application/pdf', 10,
+                    repeat('a', 64), 'orcamento.pdf', gen_random_uuid(), now()
+             FROM tasks.tasks WHERE id = $1",
+        )
+        .bind(task.parse::<Uuid>().unwrap())
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let path = format!("/tasks/{task}/timeline");
+
+        let (seen, _, by_person) = api
+            .call("GET", &path, Some(&session), Some(&company), None)
+            .await;
+        let (read, by_assistant) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(
+            (seen, read),
+            (StatusCode::OK, StatusCode::OK),
+            "{by_assistant}"
+        );
+        assert_eq!(
+            by_person["data"][0]["file"],
+            json!({ "kind": "pdf", "name": "orcamento.pdf" })
+        );
+        assert_eq!(
+            by_assistant["data"][0]["file"],
+            json!({ "kind": "pdf", "name": null })
+        );
+        assert!(!by_assistant.to_string().contains("orcamento"));
+    }
+
+    #[sqlx::test]
     async fn the_mcp_lists_the_connection_s_companies_without_naming_one_and_nobody_else_does(
         pool: PgPool,
     ) {
@@ -10392,7 +10840,7 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
-        assert_eq!(refused, unknown_record());
+        assert_eq!(refused, unknown_confirmation());
         assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
         assert_eq!(confirmation_items_started(&api.pool).await, 0);
 

@@ -68,7 +68,7 @@ async function previewOnce(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Gerar medição (QA)", () => {
-  it("names the refused ticket by its code when the confirmation answers 422 and nothing was billed", async () => {
+  it("names the refused ticket by its code when the confirmation answers 422", async () => {
     const user = userEvent.setup();
     serveServiceContract(aServiceContract({ lines: [{ service_type: "cleaning", pricing: "per_sack", price: 150, base_moisture: null }] }));
     serveLinks([aLink()]);
@@ -90,7 +90,7 @@ describe("Gerar medição (QA)", () => {
     await user.click(await screen.findByRole("button", { name: "Confirmar medição" }));
     expect(
       await screen.findByText(
-        "Nada foi cobrado. O ticket 48213: Este ticket já foi cobrado em uma medição. Para desvinculá-lo ou cobrá-lo de novo, estorne a medição.",
+        "O ticket 48213: Este ticket já foi cobrado em uma medição. Para desvinculá-lo ou cobrá-lo de novo, estorne a medição. Confira as medições do contrato e refaça a prévia.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refazer a prévia" })).toBeInTheDocument();

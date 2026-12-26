@@ -3,26 +3,34 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::sharing::SharingState;
 use super::transaction::TransactionData;
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::usecases::account::BankInput;
 use crate::application::usecases::account::get::{GetAccountRequest, GetAccountUseCase};
 use crate::application::usecases::account::list::{ListAccountsRequest, ListAccountsUseCase};
+use crate::application::usecases::account::list_removed::{
+    ListRemovedAccountsRequest, ListRemovedAccountsUseCase,
+};
 use crate::application::usecases::account::purge::{PurgeAccountRequest, PurgeAccountUseCase};
 use crate::application::usecases::account::register::{
     RegisterAccountRequest, RegisterAccountUseCase,
 };
 use crate::application::usecases::account::remove::{RemoveAccountRequest, RemoveAccountUseCase};
+use crate::application::usecases::account::restore::{
+    RestoreAccountRequest, RestoreAccountUseCase,
+};
 use crate::application::usecases::account::transfer::{
     TransferBetweenAccountsRequest, TransferBetweenAccountsUseCase,
 };
 use crate::application::usecases::account::update::{UpdateAccountRequest, UpdateAccountUseCase};
+use crate::application::usecases::sharing::Sharing;
 use crate::enterprise::entities::account::Account;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -102,6 +110,8 @@ pub struct AccountData {
     #[schema(example = 150_000)]
     balance: i64,
     has_transactions: bool,
+    /// The account of a credit card with bills, which changes only through its card (ADR 0053)
+    has_bills: bool,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -123,6 +133,7 @@ impl AccountData {
         account: &Account,
         balance: i64,
         has_transactions: bool,
+        has_bills: bool,
         close: &AccountCloseView,
     ) -> Self {
         let month = |month: NaiveDate| month.format("%Y-%m").to_string();
@@ -139,6 +150,7 @@ impl AccountData {
             opening_on: account.opening_on(),
             balance,
             has_transactions,
+            has_bills,
             created_at: account.created_at(),
             deleted_at: account.deleted_at(),
             statement_mode: close.statement_mode.as_str(),
@@ -155,6 +167,7 @@ impl From<&AccountView> for AccountData {
             &view.account,
             view.balance,
             view.has_transactions,
+            view.has_bills,
             &view.close,
         )
     }
@@ -180,9 +193,53 @@ pub struct AccountDetailBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AccountTotalsData {
+    /// Every account's balance added up, without the credit cards with bills
+    #[schema(example = 35_000_000)]
+    balance: i64,
+    /// What each credit card with bills owes, added up; a card in credit doesn't lower it
+    #[schema(example = 120_000)]
+    cards_owed: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountListMeta {
+    page: u32,
+    per_page: u32,
+    total: i64,
+    /// Of the whole company, not of the page
+    totals: AccountTotalsData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AccountListBody {
     data: Vec<AccountData>,
+    meta: AccountListMeta,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountData {
+    #[serde(flatten)]
+    account: AccountData,
+    /// The version `POST /accounts/{id}/restore` expects
+    #[schema(example = 1)]
+    version: i64,
+    /// Whether it was offered to another company when it was removed; the restore withdraws that
+    #[schema(example = false)]
+    shared: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RemovedAccountListBody {
+    data: Vec<RemovedAccountData>,
     meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreAccountBody {
+    #[schema(example = 1)]
+    version: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -218,7 +275,7 @@ pub struct AccountListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -280,7 +337,15 @@ pub async fn list(
         .await?;
     Ok(Json(AccountListBody {
         data: response.data.iter().map(AccountData::from).collect(),
-        meta: response.meta,
+        meta: AccountListMeta {
+            page: response.meta.page,
+            per_page: response.meta.per_page,
+            total: response.meta.total,
+            totals: AccountTotalsData {
+                balance: response.totals.balance,
+                cards_owed: response.totals.cards_owed,
+            },
+        },
     }))
 }
 
@@ -333,8 +398,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another account has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another account or card has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -379,7 +444,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The balance is not zero (`account_has_balance`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -390,6 +455,88 @@ pub async fn remove(
 ) -> Result<Json<AccountBody>, UseCaseError> {
     let response = RemoveAccountUseCase::new(finance.repositories.clone())
         .handle(&actor, RemoveAccountRequest { id })
+        .await?;
+    Ok(Json(AccountBody {
+        data: AccountData::from(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/accounts/removed",
+    operation_id = "finance_account_removed_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(AccountListQuery),
+    responses(
+        (status = 200, description = "The company's removed accounts, the latest removed first, each with its balance and the version its restore expects", body = RemovedAccountListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_removed(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<AccountListQuery>,
+) -> Result<Json<RemovedAccountListBody>, UseCaseError> {
+    let response = ListRemovedAccountsUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListRemovedAccountsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(RemovedAccountListBody {
+        data: response
+            .data
+            .iter()
+            .map(|row| RemovedAccountData {
+                account: AccountData::from(&row.view),
+                version: row.view.account.version(),
+                shared: row.shared,
+            })
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/accounts/{id}/restore",
+    operation_id = "finance_account_restore",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The removed account's id")),
+    request_body = RestoreAccountBody,
+    responses(
+        (status = 200, description = "The account, back in the list with the transactions it had", body = AccountBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:delete`, or an integration key when the account is shared with another company (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such account in the company, or it isn't removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another account or card of the company has this name (`account_name_in_use`), or the account changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn restore(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RestoreAccountBody>,
+) -> Result<Json<AccountBody>, UseCaseError> {
+    let response = RestoreAccountUseCase::new(Sharing::clone(&sharing))
+        .handle(
+            &actor,
+            RestoreAccountRequest {
+                id,
+                version: body.version,
+            },
+        )
         .await?;
     Ok(Json(AccountBody {
         data: AccountData::from(&response.data),
@@ -410,7 +557,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A transaction was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`)", body = ErrorBody),
+        (status = 422, description = "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -427,6 +574,7 @@ pub async fn purge(
             &response.data,
             response.data.opening_balance(),
             false,
+            false,
             &AccountCloseView::default_for(response.data.kind()),
         ),
     }))
@@ -438,16 +586,20 @@ pub async fn purge(
     operation_id = "finance_account_transfer",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The account the money leaves")),
+    params(
+        ("id" = Uuid, Path, description = "The account the money leaves"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per transfer, sent again with every retry of the same request. For 7 days, the same key and body answer the transfer the first request saved, and save nothing"),
+    ),
     request_body = TransferBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key`, account and body again: the transfer the first request saved, as it is now with `transaction:read`, and as it was registered without it; nothing is saved", body = TransferResultBody),
         (status = 201, description = "The two transactions of the transfer, with the same `transfer_id` as their `origin_id`", body = TransferResultBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "One of the accounts doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "An account was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The same account on both sides, a date before an account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another account or body (`idempotency_key_reused`), or the transfer was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -455,12 +607,13 @@ pub async fn transfer(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<TransferBody>,
+    IdempotentJson(body, retry): IdempotentJson<TransferBody>,
 ) -> Result<(StatusCode, Json<TransferResultBody>), UseCaseError> {
     let response = TransferBetweenAccountsUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
             TransferBetweenAccountsRequest {
+                retry,
                 from_account_id: id,
                 to_account_id: body.to_account_id,
                 amount: body.amount,
@@ -469,23 +622,28 @@ pub async fn transfer(
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     let transfer = response.data;
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TransferResultBody {
             data: TransferData {
                 transfer_id: transfer.transfer_id,
                 outgoing: TransactionData::transfer_side(
                     &transfer.outgoing,
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                     transfer.incoming.account_id(),
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                 ),
                 incoming: TransactionData::transfer_side(
                     &transfer.incoming,
-                    &transfer.to_account_name,
+                    transfer.to_account_name.as_deref(),
                     transfer.outgoing.account_id(),
-                    &transfer.from_account_name,
+                    transfer.from_account_name.as_deref(),
                 ),
             },
         }),

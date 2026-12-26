@@ -2,9 +2,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, account_json};
+use super::{PERSONAL_FIELDS, account_json, check_without_card, has_card};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::account_of_card;
 use crate::application::usecases::{Repositories, rule};
 
 pub struct RemoveAccountRequest {
@@ -37,12 +38,16 @@ impl RemoveAccountUseCase {
             .view(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
+        if view.has_bills {
+            return Err(account_of_card());
+        }
         if view.balance != 0 {
             return Err(rule(
                 "account_has_balance",
                 "A conta ainda tem saldo. Zere o saldo antes de remover.",
             ));
         }
+        check_without_card(&self.repositories, actor.company_id(), request.id, false).await?;
         let mut account = view.account.clone();
         account.remove();
 
@@ -52,7 +57,15 @@ impl RemoveAccountUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let mut changes = Changes::audited(action);
         changes.accounts.push(Stored::Changed(account.clone()));
-        self.repositories.unit_of_work.commit(changes).await?;
+        if let Err(error) = self.repositories.unit_of_work.commit(changes).await {
+            return Err(has_card(
+                &self.repositories,
+                actor.company_id(),
+                request.id,
+                error.into(),
+            )
+            .await);
+        }
 
         Ok(RemoveAccountResponse {
             data: AccountView { account, ..view },

@@ -16,6 +16,7 @@ import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -401,15 +402,15 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
           label={WITHHOLDING_TAX_FORM_TEXTS.dueDay}
           description={WITHHOLDING_TAX_FORM_TEXTS.dueDayHelp}
           render={({ field, controlProps }) => (
-            <Input
+            <NumberTextInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
               onBlur={field.onBlur}
-              onChange={(event) => field.onChange(event.target.value.replace(/\D/g, "").slice(0, 2))}
+              sanitize={(text) => text.replace(/\D/g, "").slice(0, 2)}
+              onChange={field.onChange}
               inputMode="numeric"
-              autoComplete="off"
               className="max-w-32 tabular-nums max-md:h-11"
             />
           )}
@@ -498,7 +499,7 @@ function WithholdingTaxReadOnly({ tax }: { tax: WithholdingTax }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(LIST_PATH)}
         >
           {texts.back}
@@ -550,7 +551,7 @@ function WithholdingTaxEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               {WITHHOLDING_TAX_FORM_TEXTS.remove}

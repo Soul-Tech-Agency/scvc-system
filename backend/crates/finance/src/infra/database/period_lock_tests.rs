@@ -189,8 +189,13 @@ async fn bounded<T>(task: tokio::task::JoinHandle<T>) -> T {
         .unwrap()
 }
 
-async fn wait_for_a_lock(pool: &PgPool) {
-    for _ in 0..500 {
+/// Hands the write back once it waits for a lock. A write that ends before that never waited: its
+/// own answer is shown.
+pub(super) async fn wait_for_a_lock<T: std::fmt::Debug>(
+    pool: &PgPool,
+    write: tokio::task::JoinHandle<T>,
+) -> tokio::task::JoinHandle<T> {
+    for _ in 0..3_000 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'",
@@ -199,7 +204,10 @@ async fn wait_for_a_lock(pool: &PgPool) {
         .await
         .unwrap();
         if waiting > 0 {
-            return;
+            return write;
+        }
+        if write.is_finished() {
+            panic!("the write ended without waiting: {:?}", write.await);
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -570,7 +578,7 @@ async fn a_trigger_refusal_reaches_the_unit_of_work_as_a_closed_period(pool: PgP
         changes.transactions.push(Stored::New(transaction));
         uow.commit(changes).await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     closer.commit().await.unwrap();
 
     let refused = bounded(write).await.unwrap_err();
@@ -622,7 +630,7 @@ async fn a_close_waits_for_a_writer_holding_the_key_and_then_sees_its_row(pool: 
         tx.commit().await.unwrap();
         seen
     });
-    wait_for_a_lock(&pool).await;
+    let close = wait_for_a_lock(&pool, close).await;
     writer.commit().await.unwrap();
 
     assert_eq!(bounded(close).await, 1);
@@ -651,7 +659,7 @@ async fn a_writer_waits_for_a_close_holding_the_key_and_then_refuses(pool: PgPoo
         changes.transactions.push(Stored::New(transaction));
         uow.commit(changes).await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     closer.commit().await.unwrap();
 
     let refused = bounded(write).await.unwrap_err();
@@ -693,7 +701,7 @@ async fn a_late_key_against_a_closer_waiting_for_the_account_ends_one_of_them(po
             Err(error) => Err(error),
         }
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     let close = async {
         sqlx::query("SELECT id FROM finance.accounts WHERE id = $1 FOR NO KEY UPDATE")
             .bind(account_id)
@@ -1056,7 +1064,7 @@ async fn a_commit_waits_for_the_key_of_the_month_a_row_leaves_and_then_sees_the_
         changes.transactions.push(Stored::Changed(moved));
         uow.commit(changes).await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     sqlx::query(CLOSE)
         .bind(Uuid::now_v7())
         .bind(pg.company_id)
@@ -1097,7 +1105,7 @@ impl Pg {
             .handle(
                 &crate::application::usecases::fixtures::owner(self.company_id),
                 RegisterAccountRequest {
-                    name: format!("Conta {}", Uuid::now_v7()),
+                    name: format!("Conta {}", &Uuid::now_v7().simple().to_string()[20..]),
                     kind: "cash".to_string(),
                     bank: None,
                     opening_balance: 0,
@@ -1271,7 +1279,7 @@ async fn a_new_account_waits_for_a_month_close_and_then_refuses(pool: PgPool) {
         };
         pg.register_account("2026-09-10").await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     closer.commit().await.unwrap();
 
     assert_eq!(month_refusal(bounded(write).await), month);
@@ -1307,7 +1315,7 @@ async fn a_month_close_waits_for_a_new_account_and_then_sees_it(pool: PgPool) {
         tx.commit().await.unwrap();
         seen
     });
-    wait_for_a_lock(&pool).await;
+    let close = wait_for_a_lock(&pool, close).await;
     writer.commit().await.unwrap();
 
     assert_eq!(bounded(close).await, 2);
@@ -1339,7 +1347,7 @@ async fn a_title_month_touch_waits_for_the_month_close_and_then_refuses(pool: Pg
         );
         uow.commit(changes).await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     closer.commit().await.unwrap();
 
     assert_eq!(
@@ -1637,8 +1645,72 @@ async fn an_old_account_waits_for_a_month_close_far_below_the_present_and_then_r
         };
         pg.register_account("2019-01-10").await
     });
-    wait_for_a_lock(&pool).await;
+    let write = wait_for_a_lock(&pool, write).await;
     closer.commit().await.unwrap();
 
     assert_eq!(month_refusal(bounded(write).await), month);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unit_of_work_refuses_a_closed_month_only_on_a_restored_account(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let stored = pg.stored("2026-10-10").await;
+    pg.raw(
+        "UPDATE finance.accounts SET restored_at = now() WHERE id = $1",
+        pg.account.id(),
+    )
+    .await
+    .unwrap();
+    let mut undone = stored.clone();
+    undone.remove();
+
+    for change in [
+        Stored::New(pg.transaction("2026-10-15")),
+        Stored::Changed(undone),
+    ] {
+        let refused = pg.commit_transaction(change).await.unwrap_err();
+        assert_eq!(
+            closed(refused),
+            ClosedPeriod::Month {
+                month: date("2026-10-01")
+            }
+        );
+    }
+    pg.stored("2026-11-05").await;
+    assert_eq!(pg.count().await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unit_of_work_undoes_on_a_removed_account_only_in_an_open_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let mut in_closed = pg.stored("2026-10-10").await;
+    let mut in_open = pg.stored("2026-11-10").await;
+    pg.raw(
+        "UPDATE finance.accounts SET deleted_at = now() WHERE id = $1",
+        pg.account.id(),
+    )
+    .await
+    .unwrap();
+    in_closed.remove();
+    in_open.remove();
+
+    let refused = pg
+        .commit_transaction(Stored::Changed(in_closed))
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        closed(refused),
+        ClosedPeriod::Month {
+            month: date("2026-10-01")
+        }
+    );
+    assert!(
+        pg.commit_transaction(Stored::Changed(in_open))
+            .await
+            .unwrap()
+    );
+    assert_eq!(pg.count().await, 1);
 }

@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_date;
+use crate::enterprise::value_objects::card_number::{ACCOUNT_NAME_REFUSED, check_no_card_number};
 use crate::enterprise::value_objects::text::{ACCOUNT_NUMBER, BANK_CODE, BRANCH, NAME};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub struct Account {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    restored_at: Option<DateTime<Utc>>,
 }
 
 pub struct AccountRecord {
@@ -60,6 +62,7 @@ pub struct AccountRecord {
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub restored_at: Option<DateTime<Utc>>,
 }
 
 fn check_bank(kind: AccountKind, bank: Option<&BankDetails>) -> Result<(), DomainError> {
@@ -90,6 +93,7 @@ impl Account {
         opening_on: NaiveDate,
     ) -> Result<Self, DomainError> {
         let name = NAME.required(name)?;
+        check_no_card_number(NAME.field, &name, ACCOUNT_NAME_REFUSED)?;
         check_bank(kind, bank.as_ref())?;
         Ok(Self {
             id: Uuid::now_v7(),
@@ -102,6 +106,7 @@ impl Account {
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
+            restored_at: None,
         })
     }
 
@@ -118,6 +123,7 @@ impl Account {
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            restored_at: record.restored_at,
         })
     }
 
@@ -167,12 +173,18 @@ impl Account {
         self.deleted_at
     }
 
+    pub fn restored_at(&self) -> Option<DateTime<Utc>> {
+        self.restored_at
+    }
+
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
 
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
-        self.name = NAME.required(name)?;
+        let name = NAME.required(name)?;
+        check_no_card_number(NAME.field, &name, ACCOUNT_NAME_REFUSED)?;
+        self.name = name;
         Ok(())
     }
 
@@ -252,6 +264,11 @@ impl Account {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
         }
+    }
+
+    pub fn bring_back(&mut self) {
+        self.deleted_at = None;
+        self.restored_at = Some(Utc::now());
     }
 }
 

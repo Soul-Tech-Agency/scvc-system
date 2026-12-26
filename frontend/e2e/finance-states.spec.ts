@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   CASH_ID,
   EXPENSE_ID,
   INCOME_ID,
   aCashBox,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   someSettings,
@@ -54,7 +54,7 @@ const transfer = aTransaction({
 function finance(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": (_request, [id]) => ({
       status: 200,
       body: { data: accounts.find((account) => account.id === id) ?? anAccount() },
@@ -64,10 +64,6 @@ function finance(extra: Handlers = {}): Handlers {
       const kind = new URL(request.url()).searchParams.get("kind");
       return { status: 200, body: pageOf(kind ? categories.filter((each) => each.kind === kind) : categories) };
     },
-    "GET /finance/reports/categories": () => ({
-      status: 200,
-      body: { data: [aReportLine({ done: 0, due: 0 })] },
-    }),
     "GET /finance/settings": () => ({ status: 200, body: { data: someSettings() } }),
     "GET /withdrawals": () => ({ status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: 0 } } }),
     ...extra,
@@ -131,7 +127,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
       page,
       "/financeiro/contas",
       finance({
-        "GET /accounts": () => ({ status: 200, body: pageOf(removed ? [anAccount()] : accounts) }),
+        "GET /accounts": () => ({ status: 200, body: accountPageOf(removed ? [anAccount()] : accounts) }),
         "DELETE /accounts/*": () => {
           removed = true;
           return { status: 200, body: { data: aCashBox() } };
@@ -145,7 +141,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByText(
-        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Esta ação não pode ser desfeita.",
+        "Ela sai da lista de contas. Só é possível com o saldo zerado. Os lançamentos que ela teve continuam no histórico. Se precisar dela de novo, restaure em “Contas removidas”.",
       ),
     ).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
@@ -184,7 +180,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
   });
 
   test("shows the empty state with the way to register the first account", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/financeiro/contas", finance({ "GET /accounts": () => ({ status: 200, body: pageOf([]) }) }));
+    await open(page, "/financeiro/contas", finance({ "GET /accounts": () => ({ status: 200, body: accountPageOf([]) }) }));
 
     await expect(page.getByRole("heading", { name: "Nenhuma conta cadastrada" })).toBeVisible();
     await expect(
@@ -290,7 +286,7 @@ test.describe("Conta: the form", () => {
       finance({
         "POST /accounts": () => ({
           status: 409,
-          body: errorBody("account_name_in_use", "Já existe uma conta com este nome nesta companhia."),
+          body: errorBody("account_name_in_use", "Já existe uma conta ou um cartão com este nome nesta companhia."),
         }),
       }),
     );
@@ -300,7 +296,7 @@ test.describe("Conta: the form", () => {
     await page.getByRole("button", { name: "Cadastrar conta" }).click();
 
     const name = page.getByRole("textbox", { name: "Nome" });
-    await expect(name).toHaveAccessibleDescription(/Já existe uma conta com este nome nesta companhia\./);
+    await expect(name).toHaveAccessibleDescription(/Já existe uma conta ou um cartão com este nome nesta companhia\./);
     await expect(name).toBeFocused();
     await expectAccessible(page);
   });
@@ -620,43 +616,6 @@ test.describe("Categorias: dialogs and states", () => {
 
     await page.goto("/financeiro/categorias?tipo=expense");
     await expect(page.getByText("Energia").first()).toBeVisible();
-  });
-});
-
-test.describe("Resumo por categoria: states", () => {
-  test("invites to change the period when nothing happened", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/financeiro/resumo-por-categoria");
-
-    await expect(page.getByRole("heading", { name: "Nada neste período" })).toBeVisible();
-    await expect(
-      page.getByText("Nenhuma conta venceu e nada foi pago ou recebido neste período. Escolha outro período."),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Mudar o período" }).click();
-    await expect(page.getByRole("radiogroup", { name: "Período" })).toBeVisible();
-    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
-  });
-
-  test("keeps the quiet categories in the list and hides the difference when nothing was done", { tag: "@visual" }, async ({ page }) => {
-    await open(
-      page,
-      "/financeiro/resumo-por-categoria",
-      finance({
-        "GET /finance/reports/categories": () => ({
-          status: 200,
-          body: {
-            data: [
-              aReportLine({ category_name: "Energia", due: 184_000, done: 0 }),
-              aReportLine({ category_id: "q", category_name: "Combustível", due: 0, done: 0 }),
-            ],
-          },
-        }),
-      }),
-    );
-
-    await expect(page.getByText("Combustível").first()).toBeVisible();
-    await expect(page.getByText("Total das despesas").first()).toBeVisible();
-    await expect(page.getByText("Recebido menos pago no período:")).toHaveCount(0);
-    await expectAccessible(page);
   });
 });
 

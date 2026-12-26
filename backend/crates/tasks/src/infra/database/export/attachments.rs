@@ -16,7 +16,6 @@ const FOLDER: &str = "tarefas/fotos-e-videos";
 const NO_SECTOR: &str = "sem-setor";
 const NO_POINT: &str = "sem-ponto";
 const NO_NAME: &str = "sem-nome";
-pub const FILES_PER_PAGE: usize = 100;
 
 #[derive(sqlx::FromRow)]
 pub struct AttachmentRow {
@@ -235,24 +234,20 @@ pub fn csv(
     csv.finish(CSV).map_err(corrupt)
 }
 
-pub fn files_page(
-    rows: &[AttachmentRow],
-    page: usize,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    let paths = paths(rows);
-    let mut files: Vec<(&String, String)> = rows
-        .iter()
-        .filter_map(|row| paths.get(&row.id).map(|path| (path, row.key())))
-        .collect();
+/// Each file kept, with its path in the .zip and its key.
+pub fn stored(rows: &[AttachmentRow]) -> Vec<(String, String)> {
+    let mut paths = paths(rows);
+    rows.iter()
+        .filter_map(|row| paths.remove(&row.id).map(|path| (path, row.key())))
+        .collect()
+}
+
+pub fn entries(mut files: Vec<(String, String)>) -> Result<Vec<ExportEntry>, RepositoryError> {
     files.sort();
-    let start = page.saturating_mul(FILES_PER_PAGE);
-    let entries = files
-        .iter()
-        .skip(start)
-        .take(FILES_PER_PAGE)
-        .map(|(path, key)| ExportEntry::stored(path.as_str(), key.as_str()).map_err(corrupt))
-        .collect::<Result<_, _>>()?;
-    Ok((entries, files.len() > start.saturating_add(FILES_PER_PAGE)))
+    files
+        .into_iter()
+        .map(|(path, key)| ExportEntry::stored(path, key).map_err(corrupt))
+        .collect()
 }
 
 #[cfg(test)]
@@ -339,20 +334,17 @@ mod tests {
     }
 
     #[test]
-    fn removed_files_have_no_path_and_pages_hold_a_hundred_files_by_path() {
+    fn removed_files_have_no_path_and_the_others_come_by_path() {
         let at = Utc.with_ymd_and_hms(2026, 10, 17, 11, 32, 0).unwrap();
         let area = (Uuid::now_v7(), "Geral");
         let mut rows: Vec<AttachmentRow> = (0..150).map(|_| row(area, None, None, at)).collect();
         rows[0].removed_at = Some(at);
         rows[0].removed_by = Some(Uuid::nil());
 
-        let (first, more) = files_page(&rows, 0).unwrap();
-        let (second, last) = files_page(&rows, 1).unwrap();
+        let entries = entries(stored(&rows)).unwrap();
 
         assert!(!paths(&rows).contains_key(&rows[0].id));
-        assert_eq!((first.len(), more), (100, true));
-        assert_eq!((second.len(), last), (49, false));
-        let mut all: Vec<&str> = first.iter().chain(&second).map(ExportEntry::path).collect();
+        let mut all: Vec<&str> = entries.iter().map(ExportEntry::path).collect();
         let sorted = {
             let mut sorted = all.clone();
             sorted.sort();

@@ -15,11 +15,11 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 - Access keys: 44 characters `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`, mod-11 over ASCII − 48 (NT Conjunta 2025.001); model `55` for a nota fiscal, `65` for an NFC-e.
 - Boleto: 47 digits (three mod-10 fields, mod-11 general digit, amount from the last 10, due date from the factor with the 2025-02-22 reset, the date closest to today winning) or 48 digits starting with `8` (mod-10 or mod-11 by the third digit, amount only for `6`/`8`, no due date). With a line, the due date and amount come from it and cannot be typed (`field_read_from_file`).
 - A nota fiscal read from an XML has every field locked (`field_read_from_file`); a replace by another XML re-reads them.
-- Type vs target: titles take nota fiscal, boleto, cupom, contrato, pedido, outro; settlements take comprovante, recibo, outro (also a database CHECK). A comprovante or recibo on a barter offset is refused (`offset_has_no_payment`).
+- Type vs target: titles take nota fiscal, boleto, cupom, contrato, pedido, outro; settlements and the payments of card bills take comprovante, recibo, outro (also a database CHECK). A comprovante or recibo on a barter offset is refused (`offset_has_no_payment`).
 
 ## Visible and counting links (Amendment 3, H1)
 
-- **Visible**: not unlinked, the document not purged, the title (direct or the settlement's) not removed. A **reversed settlement stays visible** ("baixa estornada"). Visible links drive the screens, "last link", the 10-per-target limit, retention and purge.
+- **Visible**: not unlinked, the document not purged, the title (direct or the settlement's) not removed. A **reversed settlement stays visible** ("baixa estornada"), and so does an undone payment of a card bill (`card_bill_payment`, `docs/card-bills.md`), which has no title. Visible links drive the screens, "last link", the 10-per-target limit, retention and purge.
 - **Counting**: a visible title link, or a visible link to an active receipt-bearing settlement (not reversed, `kind IN ('payment', 'intercompany')`: ADR 0025 Delta 8, AC-36; a barter `offset` never counts). Counting links drive the indicators. "Active payment" below means such a settlement.
 
 ## Indicators and filters (Decision 3)
@@ -56,8 +56,8 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 
 `documents_router` (merged by `app`, which sets the upload limits on the two multipart routes):
 
-- `POST /documents` — multipart: `type`, typed fields by name, `links` (JSON `[{target, id}]`, 1–50), optional `description`, `captured_at`, `confirm_duplicate`, `confirm_unverified_signature`, `link_existing`, `upgrade_existing`, then `file` last; header `Idempotency-Key` (UUID). 201 created; 200 for a replay, the same bytes already on every target, or a nota fiscal already attached that was linked (`linked_existing: true`).
-- `POST /documents/{id}/replace` — multipart `captured_at`, `confirm_unverified_signature`, `file`; `Idempotency-Key`.
+- `POST /documents` — multipart: `type`, typed fields by name, `links` (JSON `[{target, id}]`, 1–50), optional `description`, `captured_at`, `confirm_duplicate`, `confirm_unverified_signature`, `link_existing`, `upgrade_existing`, then `file` last (or `upload_id` and `file_name` in its place, `docs/staged-uploads.md`); header `Idempotency-Key` (UUID). 201 created; 200 for a replay, the same bytes already on every target, or a nota fiscal already attached that was linked (`linked_existing: true`).
+- `POST /documents/{id}/replace` — multipart `captured_at`, `confirm_unverified_signature`, `file` (or `upload_id` and `file_name`); `Idempotency-Key`.
 - `POST /documents/xml-preview` — multipart `file` (NF-e XML): the fields, the real verdict of the shared verifier (`signature`, `verified`, and `signature_text`: the AC-35 text, `null` when verified), `fiscal_note`, `existing_document` (`null` when none or not visible, Folha included), `duplicates`, `restricted_count`. Stores nothing.
 - `GET /documents/duplicates?sha256=&access_key=&transaction_id=` — `{ duplicates, restricted_count }`.
 - `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` (paged ≤ 100; `q` searches the original name and the description, case- and accent-insensitive), `GET /documents/{id}`, `PATCH /documents/{id}` (flat fields, `description`, `version`).

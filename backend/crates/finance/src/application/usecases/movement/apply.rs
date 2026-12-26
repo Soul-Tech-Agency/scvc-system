@@ -16,6 +16,7 @@ use crate::application::usecases::commercial::{
 };
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
+use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
@@ -828,6 +829,11 @@ impl ApplyMovementUseCase {
             }))
             .subject_ids([purchase.supplier_id()]),
         );
+        if !kept {
+            changes
+                .events
+                .extend(input_purchase_changed(actor, &purchase, false));
+        }
         changes.input_purchases.push(Stored::Changed(purchase));
         Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
     }
@@ -2135,10 +2141,10 @@ mod tests {
         apply(&kit, charge(&kit, Some(9_000), None)).await.unwrap();
         let title = kit.store.live_titles()[0].clone();
 
-        let removed = RemoveTitleUseCase::new(kit.repositories.clone())
+        let removed = RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
             .await;
-        let purged = PurgeTitleUseCase::new(kit.repositories.clone())
+        let purged = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
             .await;
 
@@ -2399,6 +2405,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -2472,6 +2479,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
@@ -3379,6 +3387,7 @@ mod tests {
                         .handle(
                             &kit.owner(),
                             RegisterPurchaseRequest {
+                                retry: None,
                                 confirm_negative_balance: false,
                                 producer_id: kit.producer,
                                 product_id: kit.soybean.id,
@@ -3512,9 +3521,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn reversing_a_sale_paid_in_barter_reopens_the_inputs_and_cancels_the_sale() {
-        let kit = Kit::new();
+    /// A sale of 72 thousand that paid part of an inputs payable of 120 thousand by barter.
+    async fn sale_paid_in_barter(kit: &Kit) -> (MovementRegistered, Uuid, Title) {
         let category = kit.expense();
         let purchase = InputPurchase::new(InputPurchaseDraft {
             company_id: kit.company_id,
@@ -3555,13 +3563,13 @@ mod tests {
         let exit = MovementRegistered {
             counterparty_id: Some(kit.buyer),
             ..movement(
-                &kit,
+                kit,
                 MovementKind::Exit,
                 None,
-                vec![change(&kit, None, -sacks(600))],
+                vec![change(kit, None, -sacks(600))],
             )
         };
-        apply(&kit, exit.clone()).await.unwrap();
+        apply(kit, exit.clone()).await.unwrap();
         let sale_id = kit.store.state().sales[0].id();
         UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
@@ -3576,6 +3584,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kit.store.state().offsets.len(), 1);
+        (exit, sale_id, payable)
+    }
+
+    #[tokio::test]
+    async fn reversing_a_sale_whose_barter_paid_a_marked_installment_keeps_the_barter() {
+        let kit = Kit::new();
+        let (exit, sale_id, payable) = sale_paid_in_barter(&kit).await;
+        kit.store.seed(|state| {
+            state
+                .titles
+                .iter_mut()
+                .find(|title| title.id() == payable.id())
+                .unwrap()
+                .reimburse(1, kit.buyer, date("2026-03-20"))
+                .unwrap();
+        });
+
+        let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
+        let state = kit.store.state();
+        assert_eq!(state.sales[0].status(), CommercialStatus::Reverted);
+        assert!(!state.offsets[0].is_removed());
+        let kept = state
+            .titles
+            .iter()
+            .find(|title| title.id() == payable.id())
+            .unwrap();
+        assert_eq!(kept.open_amount(), 4_800_000);
+    }
+
+    #[tokio::test]
+    async fn reversing_a_sale_paid_in_barter_reopens_the_inputs_and_cancels_the_sale() {
+        let kit = Kit::new();
+        let (exit, sale_id, payable) = sale_paid_in_barter(&kit).await;
 
         let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
 
@@ -3677,6 +3720,9 @@ mod tests {
         .handle(
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
                 title_id: receivable.id(),
                 version: None,
                 installment_number: 1,

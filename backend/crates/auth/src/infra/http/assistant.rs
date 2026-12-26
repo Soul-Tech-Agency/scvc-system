@@ -835,6 +835,8 @@ impl ConnectionData {
 pub struct ConnectionListBody {
     data: Vec<ConnectionData>,
     meta: PageMeta,
+    #[schema(example = "https://mcp.example.com/mcp")]
+    connector_url: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -850,7 +852,7 @@ pub struct ConnectionBody {
     security(("session" = [])),
     params(ConnectionsQuery),
     responses(
-        (status = 200, description = "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies", body = ConnectionListBody),
+        (status = 200, description = "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies. `connector_url`, in both views, is the public address a member gives Claude to add the connector, or null when there is none", body = ConnectionListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "`view=company` without being the owner, or an integration key (`forbidden`)", body = ErrorBody),
@@ -886,6 +888,7 @@ pub async fn list_connections(
             .map(|entry| ConnectionData::new(entry, &response.names))
             .collect(),
         meta: response.meta,
+        connector_url: Some(usecases.policy.resource.clone()),
     }))
 }
 
@@ -1293,6 +1296,7 @@ mod tests {
             )
             .await;
             assert_eq!(status, StatusCode::OK);
+            assert_eq!(owner_view["connector_url"], RESOURCE);
             let listed = &owner_view["data"][0];
             assert_eq!(listed["scope"], "read");
             assert_eq!(listed["other_companies"], 1);
@@ -1301,6 +1305,15 @@ mod tests {
 
             let member = Actor::user(None, user_id, farm, true, Default::default());
             let (_, own) = act(&app, member.clone(), Method::GET, "/assistant-connections").await;
+            assert_eq!(own["connector_url"], RESOURCE);
+            for private in [
+                "https://api.example.com",
+                "https://app.example.com",
+                REDIRECT_URI,
+                SECRET,
+            ] {
+                assert!(!own.to_string().contains(private));
+            }
             let connection_id = own["data"][0]["id"].as_str().unwrap().to_string();
             assert_eq!(
                 own["data"][0]["companies"][0]["company_name"],

@@ -1,10 +1,11 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, CLAIMED, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::figures::{BrokerageOwed, ContractFigures, ContractView};
+use super::figures::{BrokerageOwed, ContractFigures, ContractView, owe, view};
 use super::{contract_json, detail_label_ids, ensure_number_free};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_views, check_barter};
@@ -16,11 +17,13 @@ use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partners, rule,
+    Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels, record_removed,
+    require_partners, rule,
 };
+use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::quality_standard::{
-    CONTRACT_FIELD, ContractQuality, QualityItems, QualityStandard,
+    CONTRACT_FIELD, ContractQuality, QualityItems,
 };
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -49,11 +52,14 @@ pub struct RegisterContractRequest {
     pub brokerage: Option<BrokerageInput>,
     pub barter_purchase_ids: Option<Vec<Uuid>>,
     pub additional_buyer_ids: Option<Vec<Uuid>>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterContractResponse {
     pub data: ContractView,
     pub labels: Labels,
+    /// The contract an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterContractUseCase {
@@ -83,11 +89,29 @@ pub async fn check_harvest(
     Ok(())
 }
 
+/// The figures of a contract nothing was delivered, fixed or linked to.
+fn registered_figures(contract: &Contract, brokerage: Option<&Brokerage>) -> ContractFigures {
+    ContractFigures {
+        uncovered: contract.quantity(),
+        effective_price: contract.pricing().price_per_sack(),
+        unpriced_delivered: (contract.kind() == ContractKind::Sale
+            && contract.pricing().is_to_be_fixed())
+        .then_some(0),
+        commission_per_sack: brokerage.and_then(|brokerage| {
+            brokerage
+                .rate()
+                .per_sack(contract.pricing().price_per_sack(), contract.quantity())
+        }),
+        ..ContractFigures::default()
+    }
+}
+
 fn registration(
     actor: &Actor,
     contract: &Contract,
     quality: Option<&ContractQuality>,
     book: Option<&Book>,
+    attempt: Option<&Attempt>,
 ) -> Changes {
     let mut after = with_brokerage(contract_json(contract), book.map(Book::brokerage));
     let mut personal = vec!["/notes".to_string()];
@@ -113,6 +137,7 @@ fn registration(
             .chain(book.map(Book::broker_id)),
     );
     let mut changes = Changes::audited(action);
+    changes.idempotency = attempt.map(|attempt| (attempt.clone(), contract.id()));
     changes.contracts.push(Stored::New(contract.clone()));
     if let Some(quality) = quality.filter(|quality| !quality.items().is_empty()) {
         changes.contract_qualities.push(quality.clone());
@@ -131,29 +156,16 @@ impl RegisterContractUseCase {
         }
     }
 
-    async fn product_standard(
-        &self,
-        actor: &Actor,
-        product_id: Uuid,
-    ) -> Result<QualityItems, UseCaseError> {
-        Ok(self
-            .repositories
-            .quality_standards
-            .find(actor.company_id(), product_id)
-            .await?
-            .map(QualityStandard::into_items)
-            .unwrap_or_default())
-    }
-
     async fn save_with_suggestion(
         &self,
         actor: &Actor,
         contract: &mut Contract,
         quality: Option<&ContractQuality>,
         book: Option<&Book>,
+        attempt: Option<&Attempt>,
     ) -> Result<(), UseCaseError> {
         let year = contract.registered_year();
-        let mut attempt = 1;
+        let mut tries = 1;
         loop {
             let highest = self
                 .repositories
@@ -161,10 +173,14 @@ impl RegisterContractUseCase {
                 .highest_sequence(actor.company_id(), contract.kind(), year)
                 .await?;
             contract.set_number(ContractNumber::following(highest, year));
-            let mut changes = registration(actor, contract, quality, book);
+            let mut changes = registration(actor, contract, quality, book, attempt);
             changes.suggested_numbers.push(contract.id());
             match self.repositories.unit_of_work.commit(changes).await {
-                Err(RepositoryError::Conflict(_)) if attempt < NUMBER_ATTEMPTS => attempt += 1,
+                Err(RepositoryError::Conflict(what))
+                    if what != CLAIMED && tries < NUMBER_ATTEMPTS =>
+                {
+                    tries += 1
+                }
                 result => {
                     result?;
                     return Ok(());
@@ -179,6 +195,70 @@ impl RegisterContractUseCase {
         request: RegisterContractRequest,
     ) -> Result<RegisterContractResponse, UseCaseError> {
         actor.require("contract:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => self.replay(actor, id).await,
+        }
+    }
+
+    async fn replay(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+    ) -> Result<RegisterContractResponse, UseCaseError> {
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), id)
+            .await?
+            .ok_or_else(record_removed)?;
+        let reads = actor.has("contract:read");
+        if !reads && (contract.version() != 0 || !contract.barter_purchase_ids().is_empty()) {
+            return Err(key_reused());
+        }
+        let mut data = view(&self.repositories, actor.company_id(), contract).await?;
+        if !reads {
+            data.figures = registered_figures(&data.contract, data.brokerage.as_ref());
+            data.attachments.clear();
+        }
+        owe(&self.repositories, actor, std::slice::from_mut(&mut data)).await?;
+        self.respond(actor, data, true).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        data: ContractView,
+        replayed: bool,
+    ) -> Result<RegisterContractResponse, UseCaseError> {
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            detail_label_ids(actor, &data),
+        )
+        .await?;
+        Ok(RegisterContractResponse {
+            data,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterContractRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterContractResponse, UseCaseError> {
         request
             .price_per_sack
             .map(|price| capped_money("price_per_sack", price))
@@ -221,11 +301,11 @@ impl RegisterContractUseCase {
             }
             None => None,
         };
-        if let Some(ids) = request.barter_purchase_ids {
-            contract.set_barter(ids)?;
+        if let Some(ids) = &request.barter_purchase_ids {
+            contract.set_barter(ids.clone())?;
         }
-        if let Some(ids) = request.additional_buyer_ids {
-            contract.set_additional_buyers(ids)?;
+        if let Some(ids) = &request.additional_buyer_ids {
+            contract.set_additional_buyers(ids.clone())?;
         }
         require_partners(&self.ports, actor.company_id(), &contract.buyer_ids()).await?;
         check_barter(&self.repositories, &contract).await?;
@@ -242,10 +322,9 @@ impl RegisterContractUseCase {
         .await?;
         let quality = match typed_quality {
             Some(items) => Some(ContractQuality::new(&contract, items)?),
-            None if contract.kind() == ContractKind::Sale => Some(ContractQuality::new(
-                &contract,
-                self.product_standard(actor, contract.product_id()).await?,
-            )?),
+            None if contract.kind() == ContractKind::Sale => {
+                Some(ContractQuality::new(&contract, QualityItems::default())?)
+            }
             None => None,
         };
         let book = match &request.brokerage {
@@ -274,30 +353,25 @@ impl RegisterContractUseCase {
                         &contract,
                         quality.as_ref(),
                         book.as_ref(),
+                        attempt,
                     ))
                     .await?;
             }
             None => {
-                self.save_with_suggestion(actor, &mut contract, quality.as_ref(), book.as_ref())
-                    .await?
+                self.save_with_suggestion(
+                    actor,
+                    &mut contract,
+                    quality.as_ref(),
+                    book.as_ref(),
+                    attempt,
+                )
+                .await?
             }
         }
 
         let brokerage = book.as_ref().map(|book| book.brokerage().clone());
         let data = ContractView {
-            figures: ContractFigures {
-                uncovered: contract.quantity(),
-                effective_price: contract.pricing().price_per_sack(),
-                unpriced_delivered: (contract.kind() == ContractKind::Sale
-                    && contract.pricing().is_to_be_fixed())
-                .then_some(0),
-                commission_per_sack: brokerage.as_ref().and_then(|brokerage| {
-                    brokerage
-                        .rate()
-                        .per_sack(contract.pricing().price_per_sack(), contract.quantity())
-                }),
-                ..ContractFigures::default()
-            },
+            figures: registered_figures(&contract, brokerage.as_ref()),
             owed: book
                 .as_ref()
                 .filter(|_| actor.has("commission:read"))
@@ -316,14 +390,7 @@ impl RegisterContractUseCase {
             attachments: Vec::new(),
             contract,
         };
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            detail_label_ids(actor, &data),
-        )
-        .await?;
-        Ok(RegisterContractResponse { data, labels })
+        self.respond(actor, data, false).await
     }
 }
 
@@ -343,6 +410,7 @@ mod tests {
 
     fn request(kit: &Kit) -> RegisterContractRequest {
         RegisterContractRequest {
+            retry: None,
             kind: "purchase".to_string(),
             number: None,
             partner_id: kit.producer,
@@ -974,9 +1042,6 @@ mod tests {
         use crate::application::usecases::quality_standard::testing::{
             maximum, seed_standard, soybean_standard, text,
         };
-        use crate::application::usecases::quality_standard::update::{
-            UpdateQualityStandardRequest, UpdateQualityStandardUseCase,
-        };
 
         fn usecase(kit: &Kit) -> RegisterContractUseCase {
             RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -1005,7 +1070,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_new_sale_contract_starts_with_a_copy_of_its_product_standard() {
+        async fn a_new_sale_contract_without_items_never_copies_the_product_standard() {
             let kit = Kit::new();
             let standard = seed_standard(&kit, kit.soybean.id, &soybean_standard());
 
@@ -1014,11 +1079,9 @@ mod tests {
                 .await
                 .unwrap();
 
-            assert_eq!(&response.data.quality_items, standard.items());
-            assert_eq!(
-                stored_items(&kit, response.data.contract.id()),
-                names(standard.items())
-            );
+            assert!(response.data.quality_items.is_empty());
+            assert!(kit.store.state().contract_qualities.is_empty());
+            assert_eq!(kit.store.state().quality_standards, [standard]);
         }
 
         #[tokio::test]
@@ -1042,87 +1105,6 @@ mod tests {
             assert_eq!(stored_items(&kit, typed.data.contract.id()), ["Umidade"]);
             assert!(empty.data.quality_items.is_empty());
             assert!(stored_items(&kit, empty.data.contract.id()).is_empty());
-        }
-
-        #[tokio::test]
-        async fn a_product_without_a_standard_starts_without_items_and_takes_typed_ones() {
-            let kit = Kit::new();
-            seed_standard(&kit, kit.corn.id, &soybean_standard());
-
-            let without = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-            let typed = usecase(&kit)
-                .handle(
-                    &kit.owner(),
-                    sale_with(
-                        &kit,
-                        Some(vec![text("Tipo de produto", "Declarado Intacta")]),
-                    ),
-                )
-                .await
-                .unwrap();
-
-            assert!(without.data.quality_items.is_empty());
-            assert_eq!(kit.store.state().contract_qualities.len(), 1);
-            assert_eq!(names(&typed.data.quality_items), ["Tipo de produto"]);
-        }
-
-        #[tokio::test]
-        async fn the_standard_of_another_company_is_never_copied() {
-            let kit = Kit::new();
-            let foreign = QualityStandard::new(
-                Uuid::now_v7(),
-                kit.soybean.id,
-                quality_items("items", &soybean_standard()).unwrap(),
-            );
-            kit.store
-                .seed(|state| state.quality_standards.push(foreign));
-
-            let response = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            assert!(response.data.quality_items.is_empty());
-        }
-
-        #[tokio::test]
-        async fn a_changed_standard_reaches_only_the_contracts_registered_after_it() {
-            let kit = Kit::new();
-            seed_standard(&kit, kit.soybean.id, &soybean_standard());
-            let before = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            UpdateQualityStandardUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    UpdateQualityStandardRequest {
-                        product_id: kit.soybean.id,
-                        items: vec![maximum("Umidade", "13", "percent")],
-                    },
-                )
-                .await
-                .unwrap();
-            let after = usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
-                .await
-                .unwrap();
-
-            assert_eq!(
-                stored_items(&kit, before.data.contract.id()),
-                [
-                    "Umidade",
-                    "Matérias estranhas e impurezas",
-                    "Ardidos e avariados (total)",
-                    "Insetos vivos",
-                    "Tipo de produto"
-                ]
-            );
-            assert_eq!(stored_items(&kit, after.data.contract.id()), ["Umidade"]);
         }
 
         #[tokio::test]
@@ -1188,10 +1170,8 @@ mod tests {
         #[tokio::test]
         async fn the_audit_carries_the_items_and_marks_their_names_and_texts() {
             let kit = Kit::new();
-            seed_standard(&kit, kit.soybean.id, &soybean_standard());
-
             usecase(&kit)
-                .handle(&kit.owner(), sale_with(&kit, None))
+                .handle(&kit.owner(), sale_with(&kit, Some(soybean_standard())))
                 .await
                 .unwrap();
 
@@ -1275,7 +1255,7 @@ mod tests {
             assert_eq!(response.data.figures.commission_per_sack, Some(10));
             assert_eq!(
                 response.labels.partner(kit.broker),
-                Some("Vinicius Corretor")
+                Some("Valdemar Corretor")
             );
             let owed = response.data.owed.as_ref().unwrap();
             assert_eq!(owed.commissions_total, 0);

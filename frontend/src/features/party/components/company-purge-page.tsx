@@ -350,13 +350,12 @@ function StepActions({
 }) {
   return (
     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-      <Button asChild variant="outline" className="max-sm:h-11">
+      <Button asChild variant="outline">
         <Link href={backHref}>{backLabel}</Link>
       </Button>
       <SubmitButton
         variant={destructive ? "destructive" : "default"}
         pendingLabel={pendingLabel}
-        className="max-sm:h-11"
       >
         {submitLabel}
       </SubmitButton>
@@ -643,7 +642,7 @@ function RegistrationNotice({
             type="button"
             variant="outline"
             disabled={checking}
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRetry}
           >
             {PURGE_TEXTS.refresh}
@@ -651,7 +650,7 @@ function RegistrationNotice({
           <Button
             type="button"
             variant="outline"
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRestart}
           >
             {PURGE_TEXTS.restart}
@@ -715,7 +714,7 @@ function ScheduledView({
             <Button
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={onCancel}
             >
               {CANCEL_REQUEST_LABEL}
@@ -747,6 +746,8 @@ function PurgeFlow({
   const [focusScheduled, setFocusScheduled] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const announcing = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(announcing.current), []);
   const registration = useRegistrationWatch(target, (purgeAt) => {
     notify.success(registeredToast(purgeAt));
     setFocusScheduled(true);
@@ -776,10 +777,11 @@ function PurgeFlow({
     setRequestedAt(Date.now());
     setAnnouncement("");
     void setParams({ pedido: request.id, canal: chosen });
-    window.setTimeout(() => setAnnouncement(PURGE_TEXTS.stepTwo), ANNOUNCE_DELAY_MS);
+    announcing.current = window.setTimeout(() => setAnnouncement(PURGE_TEXTS.stepTwo), ANNOUNCE_DELAY_MS);
   };
 
   const backToChoice = () => {
+    window.clearTimeout(announcing.current);
     setChooseFocus("return");
     setAnnouncement("");
     void setParams({ pedido: null });

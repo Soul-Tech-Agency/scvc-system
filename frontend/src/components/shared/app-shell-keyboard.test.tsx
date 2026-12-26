@@ -35,7 +35,7 @@ function renderShell() {
       kind="grain_merchant"
       membership={member}
       companySwitcher={<button type="button">Cerealista Boa Safra</button>}
-      userMenu={<button type="button">Luan</button>}
+      userMenu={<button type="button">Lauro</button>}
     >
       <h1>Parceiros</h1>
       <button type="button">Cadastrar parceiro</button>
@@ -70,7 +70,7 @@ describe("AppShell with the keyboard", () => {
 
     expect(order).toEqual([
       "Ir para o conteúdo",
-      "Resumo",
+      "Dashboard",
       "Saldos",
       "Dívidas de grão",
       "Movimentos",
@@ -86,7 +86,7 @@ describe("AppShell with the keyboard", () => {
       "Requisições",
       "Abrir ou fechar o menu",
       "Cerealista Boa Safra",
-      "Luan",
+      "Lauro",
     ]);
   });
 
@@ -149,7 +149,7 @@ describe("AppShell with the keyboard", () => {
     await user.tab();
     await user.tab();
 
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Resumo");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Dashboard");
   });
 
   it("shows no sidebar item as current outside the company pages", () => {

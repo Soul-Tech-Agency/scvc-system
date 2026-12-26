@@ -1,6 +1,8 @@
-import type { Catalog, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
+import { CREDIT_CARDS_OFFERED } from "@/lib/credit-cards";
 
-type MetricGroup = "money" | "stock" | "contracts" | "position" | "board";
+import type { Catalog, CatalogHarvest, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
+
+export type MetricGroup = "money" | "stock" | "contracts" | "trades" | "position" | "board" | "field";
 
 type MetricInfo = {
   name: string;
@@ -14,8 +16,10 @@ export const METRIC_GROUPS: readonly { id: MetricGroup; label: string }[] = [
   { id: "money", label: "Dinheiro" },
   { id: "stock", label: "Estoque" },
   { id: "contracts", label: "Contratos" },
+  { id: "trades", label: "Compras e vendas" },
   { id: "position", label: "Posição da safra" },
   { id: "board", label: "Recebimento e lousa" },
+  { id: "field", label: "Lavoura" },
 ];
 
 const BY_HARVEST = ["product_id", "harvest", "season"] as const;
@@ -26,6 +30,7 @@ const METRICS: Readonly<Record<string, MetricInfo>> = {
   "finance.payable_open": { name: "A pagar em aberto", group: "money", params: ["due_until"] },
   "finance.receivable_overdue": { name: "Vencidos a receber", group: "money", params: [] },
   "finance.payable_overdue": { name: "Vencidos a pagar", group: "money", params: [] },
+  "finance.cards_owed": { name: "Total devido nos cartões", group: "money", params: [] },
   "inventory.stock": {
     name: "Estoque",
     group: "stock",
@@ -113,13 +118,20 @@ export function metricUnitText(metric: CatalogMetric): string {
 export function groupedMetrics(
   metrics: readonly CatalogMetric[],
 ): { id: string; label: string | null; metrics: CatalogMetric[] }[] {
+  const offered = metrics.filter(({ id }) => CREDIT_CARDS_OFFERED || id !== "finance.cards_owed");
   const known = METRIC_GROUPS.map((group) => ({
     id: group.id as string,
     label: group.label as string | null,
-    metrics: metrics.filter((metric) => infoOf(metric.id)?.group === group.id),
+    metrics: offered.filter((metric) => infoOf(metric.id)?.group === group.id),
   }));
-  const others = metrics.filter((metric) => infoOf(metric.id) === null);
+  const others = offered.filter((metric) => infoOf(metric.id) === null);
   return [...known, { id: "others", label: null, metrics: others }].filter((group) => group.metrics.length > 0);
+}
+
+export function harvestsOf(catalog: Catalog, crop: string | null): CatalogHarvest[] {
+  return catalog.harvests
+    .filter((harvest) => harvest.crop === crop)
+    .sort((one, other) => other.starts_on.localeCompare(one.starts_on));
 }
 
 export function findProduct(catalog: Catalog | undefined, id: string | null | undefined): CatalogProduct | null {

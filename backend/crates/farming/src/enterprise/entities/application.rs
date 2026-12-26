@@ -398,6 +398,18 @@ impl Application {
             })
     }
 
+    /// The application as `new` made it, without what the stock answered since.
+    pub fn without_stock_answers(mut self) -> Self {
+        self.stock_status = StockStatus::Requested;
+        self.stock_rejection = None;
+        self.rejected_product_id = None;
+        for item in &mut self.items {
+            item.movement_id = None;
+            item.cost = None;
+        }
+        self
+    }
+
     pub fn resend(&mut self) -> Result<(), DomainError> {
         if self.stock_status != StockStatus::Rejected {
             return Err(rule(

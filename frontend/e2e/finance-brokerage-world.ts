@@ -9,7 +9,6 @@ import {
   aCommission,
   aContract,
   aQualityItem,
-  aQualityStandard,
   aSaleContract,
   sacks,
 } from "@/features/finance/test/factories";
@@ -21,9 +20,9 @@ import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
-export const BROKER_SHORT = "Vinicius";
-export const BROKER_LONG = "Corretora de Grãos e Agenciamento de Negócios Rurais Vinicius Ltda";
-export const BROKER_UNBROKEN = "CorretoraDeGraosEAgenciamentoDeNegociosRuraisViniciusEFilhosLtda";
+export const BROKER_SHORT = "Valdemar";
+export const BROKER_LONG = "Corretora de Grãos e Agenciamento de Negócios Rurais Valdemar Ltda";
+export const BROKER_UNBROKEN = "CorretoraDeGraosEAgenciamentoDeNegociosRuraisValdemarEFilhosLtda";
 
 export type BrokerDataset = Dataset & { broker?: string };
 
@@ -141,18 +140,9 @@ export function contractReads(world: World, sale = brokeredSale(world), number =
         }),
       },
     }),
-    "GET /quality-standards": () => ({ status: 200, body: pageOf([standardOf(world)]) }),
-    "GET /quality-standards/*": (_request, [productId]) =>
-      productId === standardOf(world).product_id
-        ? { status: 200, body: { data: standardOf(world) } }
-        : { status: 404, body: { error: { code: "not_found", message: "Registro não encontrado.", field: null } } },
     "PATCH /contracts/*": () => ({ status: 200, body: { data: sale } }),
     "POST /contracts": () => ({ status: 201, body: { data: sale } }),
   };
-}
-
-export function standardOf(world: World) {
-  return aQualityStandard({ product_id: "01960000-0000-7000-8000-0000000000d1", product_name: world.d.product });
 }
 
 export function commissionRows(world: World) {

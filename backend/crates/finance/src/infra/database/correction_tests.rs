@@ -149,6 +149,9 @@ impl Pg {
             .handle(
                 &self.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -190,6 +193,7 @@ impl Pg {
 
 fn change(id: Uuid) -> UpdateSettlementRequest {
     UpdateSettlementRequest {
+        card_id: None,
         id,
         version: None,
         account_id: None,
@@ -405,6 +409,9 @@ async fn a_correction_racing_another_settlement_of_the_title_gets_a_conflict_or_
             register.handle(
                 &owner,
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id: title.id(),
                     version: None,
                     installment_number: 1,
@@ -452,7 +459,7 @@ async fn a_correction_racing_its_estorno_never_leaves_the_installment_out_of_ste
     let brasil = pg.account("Banco do Brasil PF").await;
     let owner = pg.owner();
     let correction = pg.correction();
-    let remove = RemoveSettlementUseCase::new(pg.repositories.clone());
+    let remove = RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
 
     for round in 0..ROUNDS {
         let title = pg.receivable(5_000_000).await;

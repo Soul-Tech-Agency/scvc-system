@@ -1,0 +1,248 @@
+name: E2E real backend
+
+# MANUAL ONLY: the specs of frontend/e2e/real-backend*.spec.ts (desktop project) against the real API and
+# Postgres, with the production build of the web. Each shard has its own Postgres and API: the API allows
+# 20 authentication requests a minute per address, so a shard runs one test at a time. The employee-salary
+# specs are dated for November 2026: their job runs with the clock set to that month.
+# Uses no secret: the API's keys are made in the job and every person is invented. See docs/deploy/ci.md.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-real-backend-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.99.1"
+  NODE_VERSION: "24"
+  PNPM_VERSION: "10.26.1"
+  NEXT_PUBLIC_API_URL: http://localhost:8080
+  NEXT_TELEMETRY_DISABLED: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  api:
+    name: Build the API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+        with:
+          workspaces: backend
+          cache-on-failure: true
+
+      - name: Build
+        working-directory: backend
+        run: cargo build --locked -p app
+
+      - name: Keep the API for the shards
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: real-backend-api-${{ github.run_id }}
+          path: backend/target/debug/app
+          if-no-files-found: error
+          retention-days: 1
+
+  web:
+    name: Build the web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pack the build
+        run: tar --exclude=.next/cache -czf "$RUNNER_TEMP/web.tgz" .next
+
+      - name: Keep the web for the shards
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: real-backend-web-${{ github.run_id }}
+          path: ${{ runner.temp }}/web.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  playwright:
+    name: Playwright real backend (${{ matrix.part }})
+    needs: [api, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [shard-1, shard-2, shard-3, shard-4, employee-salary]
+        include:
+          - { part: shard-1, options: --shard 1/4 }
+          - { part: shard-2, options: --shard 2/4 }
+          - { part: shard-3, options: --shard 3/4 }
+          - { part: shard-4, options: --shard 4/4 }
+          - { part: employee-salary, clock: "2026-11-05 12:00:00" }
+    env:
+      DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
+      WEB_ORIGIN: http://localhost:3100
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Get the API and the web
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: real-backend-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/built
+          merge-multiple: true
+
+      - name: Start Postgres
+        run: bash .github/scripts/start-postgres.sh scvc-ci-real-backend 5432
+
+      - name: Set the clock to the day the specs are dated for
+        if: matrix.clock
+        env:
+          CLOCK: ${{ matrix.clock }}
+        run: |
+          awk -v now="$(date +%s)" '{ printf "%d\n", now - $1 }' /proc/uptime > "$RUNNER_TEMP/started-at"
+          sudo timedatectl set-ntp false
+          sudo date --utc --set "$CLOCK"
+
+      - name: Start the API (it runs the migrations first)
+        working-directory: backend
+        env:
+          BIND_ADDRESS: 127.0.0.1:8080
+          APP_ENV: development
+          APP_NAME: SCVC
+          ALLOWED_ORIGINS: ${{ env.WEB_ORIGIN }}
+          RUST_LOG: info
+        run: |
+          tar -xzf "$RUNNER_TEMP/built/web.tgz" -C "$GITHUB_WORKSPACE/frontend"
+          chmod +x "$RUNNER_TEMP/built/app"
+          AUTH_CODE_SECRET="$(openssl rand -base64 48)"
+          CERTIFICATE_KEY="$(openssl rand -base64 32)"
+          export AUTH_CODE_SECRET CERTIFICATE_KEY
+          printf '%s\n%s\n' "$AUTH_CODE_SECRET" "$CERTIFICATE_KEY" > "$RUNNER_TEMP/keys"
+          nohup "$RUNNER_TEMP/built/app" > "$RUNNER_TEMP/api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health; then echo " after $attempt attempt(s)"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::The API did not answer in 120 s."
+          tail -n 50 "$RUNNER_TEMP/api.log"
+          exit 1
+
+      - name: Playwright (real-backend specs, desktop, this shard)
+        working-directory: frontend
+        env:
+          FILES: ${{ matrix.clock && 'e2e/real-backend-employee-salary' || 'e2e/real-backend(?!-employee-salary)' }}
+          OPTIONS: ${{ matrix.options }}
+          E2E_PORT: "3100"
+          E2E_ORIGIN: ${{ env.WEB_ORIGIN }}
+          E2E_PSQL: ${{ env.DATABASE_URL }}
+        run: |
+          read -ra options <<< "$OPTIONS"
+          E2E_BACKEND_LOG="$RUNNER_TEMP/api.log" pnpm exec playwright test "$FILES" \
+            --config playwright.qa.config.ts --project desktop --workers 1 --reporter list,github,html \
+            "${options[@]}"
+
+      - name: Set the clock back
+        if: always() && matrix.clock
+        run: |
+          sudo date --set "@$(awk -v start="$(cat "$RUNNER_TEMP/started-at")" '{ printf "%d", start + $1 }' /proc/uptime)"
+          sudo timedatectl set-ntp true
+
+      - name: Check that the API's keys are not in what is kept
+        id: clean
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/kept"
+          cp "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/kept/" 2>/dev/null || true
+          cp -r frontend/test-results frontend/playwright-report "$RUNNER_TEMP/kept/" 2>/dev/null || true
+          mkdir -p "$RUNNER_TEMP/opened"
+          find "$RUNNER_TEMP/kept" -name '*.zip' | while read -r zip; do
+            unzip -qo "$zip" -d "$RUNNER_TEMP/opened/$(basename "$(dirname "$zip")")-$(basename "$zip" .zip)"
+          done
+          if grep -rqFf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/kept" "$RUNNER_TEMP/opened"; then
+            echo "::error::A key of the API is in the log or in the report: nothing is kept."
+            exit 1
+          fi
+
+      - name: Upload the Playwright report and the API's log
+        if: failure() && steps.clean.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-real-backend-${{ matrix.part }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/kept/
+          if-no-files-found: ignore
+          retention-days: 14

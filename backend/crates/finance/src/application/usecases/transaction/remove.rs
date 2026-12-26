@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::transaction_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, rule};
@@ -50,7 +51,28 @@ impl RemoveTransactionUseCase {
             TransactionOrigin::Intercompany(_) => {
                 return Err(transaction_from_payment());
             }
-            TransactionOrigin::Manual(_) => vec![transaction.clone()],
+            TransactionOrigin::CardBill(_) => return Err(transaction_of_bill()),
+            TransactionOrigin::CardRefund(_) => return Err(transaction_on_card()),
+            TransactionOrigin::Manual(_) => {
+                if self
+                    .repositories
+                    .credit_cards
+                    .is_interest(actor.company_id(), transaction.id())
+                    .await?
+                {
+                    return Err(transaction_of_bill());
+                }
+                if self
+                    .repositories
+                    .credit_cards
+                    .entry_of(actor.company_id(), transaction.id())
+                    .await?
+                    .is_some()
+                {
+                    return Err(transaction_on_card());
+                }
+                vec![transaction.clone()]
+            }
             TransactionOrigin::Transfer(transfer_id) => {
                 self.repositories
                     .transactions
@@ -128,6 +150,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: cash.id(),
                     to_account_id: bank.id(),
                     amount: 100,
@@ -238,6 +261,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: cash.id(),
                     to_account_id: bank.id(),
                     amount: 100,

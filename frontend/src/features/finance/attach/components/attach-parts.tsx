@@ -16,7 +16,7 @@ import { ATTACH_TEXTS, describeTarget, sharedLine, targetsHeading } from "../lib
 
 export function GoToSystem({ variant = "default" }: { variant?: "default" | "ghost" | "outline" }) {
   return (
-    <Button asChild variant={variant} className="max-md:h-11">
+    <Button asChild variant={variant}>
       <Link href={HOME_PATH}>{ATTACH_TEXTS.toSystem}</Link>
     </Button>
   );
@@ -95,7 +95,7 @@ function countBadge(item: AttachTargetItem) {
 
 function TargetItem({ kind, item }: { kind: AttachKind; item: AttachTargetItem }) {
   return (
-    <li className="flex flex-col gap-1 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+    <li className="flex flex-col gap-1 surface p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
       <span className="min-w-0 wrap-anywhere">{describeTarget(kind, item)}</span>
       <span className="flex flex-wrap items-center gap-2">
         {item.state === "reversed" ? <Badge variant="secondary">{ATTACH_TEXTS.reversedBadge}</Badge> : null}
@@ -122,7 +122,7 @@ export function TargetsSection({ kind, targets }: { kind: AttachKind; targets: A
       {rest.length > 0 ? (
         <Collapsible className="flex flex-col gap-2">
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" className="w-fit max-md:h-11">{`Ver as ${rest.length}`}</Button>
+            <Button type="button" variant="ghost" className="w-fit">{`Ver as ${rest.length}`}</Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="flex flex-col gap-2">

@@ -14,18 +14,20 @@ ADR 0025 S1-B (Decision 3; Delta 1 D1.1, D1.4 to D1.6; Delta 2 D2.2, D2.3; Delta
 
 The inter-company titles are ordinary titles otherwise: each company settles its own with an ordinary settlement (OQ-1/U-5 default). They name the other company instead of a partner (`counterpart_company_name`), and their partner never changes.
 
-**System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT (company_id, system_key) DO NOTHING`, then read back; "(sistema)" is appended when a live category already has the name), audited `finance.category.register_system` in that company (D4.5).
+**System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT DO NOTHING`, then read back, so two first payments at once share the one category; "(sistema)" is appended when a live category already has the name, which is never changed; a name taken at that same moment, or both names taken, is the generic 409 `conflict`), audited `finance.category.register_system` in that company (D4.5).
 
 ## Routes
 
 | Route | Who | Answer |
 |---|---|---|
-| `POST /intercompany-payments` (`finance_intercompany_payment_register`) | in B: a user with `settlement:create` **and** `shared_account:use` | 201, B's view |
+| `POST /intercompany-payments` (`finance_intercompany_payment_register`) | in B: a user with `settlement:create` **and** `shared_account:use` | 201, B's view; 200 for a replay |
 | `GET /intercompany-payments` (`_list`) | `settlement:read` | the payments where the active company is either side, reversed ones included, each in its side's view; filters `side` (`expense`/`account`), `from`, `to` on `settled_on`; `settled_on` DESC, `created_at` DESC, `id` DESC; paginated |
 | `GET /intercompany-payments/{id}` (`_get`) | `settlement:read` | the active company's view; 404 when it is neither side |
 | `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204 |
 
 Body of the register: `{ title_id, installment_number, account_id, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
+
+The register takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): the same key and body again answers the payment in B's view and writes nothing in either company, even after the offer ended or a month closed. A reversed payment answers `idempotency_record_removed`, and `other_company_purged` is `true` only for a caller with `settlement:read`. The key is B's caller's, in B.
 
 **Views** (`PaymentView`, DBA 2.3: the SQL never selects the other side's ids): `id`, `side`, `other_company_name`, `account_name`, `description`, `net`, `settled_on`, `other_company_purged`, `reversed`, `created_at`; side `expense` adds `amount`, `interest`, `discount` and `expense { settlement_id, title_id, installment_number, payable_title_id }`; side `account` has those amounts `null` and `account { account_id, transaction_id, receivable_title_id }`.
 

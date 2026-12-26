@@ -145,10 +145,10 @@ function MemberForm({ member }: { member: Member | null }) {
   const membership = active?.membership;
   const isOwner = membership?.role === "owner";
   const isGrainMerchant = active?.company.kind === "grain_merchant";
-  const catalog = usePermissionCatalog();
   const register = useRegisterMember();
   const update = useUpdateMember(member?.id ?? "");
   const [base, setBase] = useState(member);
+  const catalog = usePermissionCatalog(undefined, base?.permissions);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const form = useForm<MemberFormInput, unknown, MemberFormValues>({
@@ -197,7 +197,13 @@ function MemberForm({ member }: { member: Member | null }) {
         });
       } else {
         const body = changesOf(base, values);
-        if (Object.keys(body).length > 0) await update.mutateAsync(body);
+        if (Object.keys(body).length > 0) {
+          await update.mutateAsync({
+            ...body,
+            current_role: base.role,
+            current_permissions: base.permissions,
+          });
+        }
       }
     } catch (error) {
       if (isApiError(error) && PROBLEM_CODES.includes(error.code)) {

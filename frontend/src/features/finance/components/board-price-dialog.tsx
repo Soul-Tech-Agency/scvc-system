@@ -292,7 +292,7 @@ function BoardPriceForm({
       ) : null}
       <p className="text-sm text-muted-foreground">{BOARD_PRICE_TEXTS.waiting}</p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {CANCEL_LABEL}
         </Button>
         <Button
@@ -303,7 +303,6 @@ function BoardPriceForm({
             another.current = true;
             event.currentTarget.form?.requestSubmit();
           }}
-          className="max-sm:h-11"
         >
           {BOARD_PRICE_TEXTS.another}
         </Button>
@@ -313,7 +312,6 @@ function BoardPriceForm({
           onClick={() => {
             another.current = false;
           }}
-          className="max-sm:h-11"
         >
           {BOARD_PRICE_TEXTS.submit}
         </SubmitButton>

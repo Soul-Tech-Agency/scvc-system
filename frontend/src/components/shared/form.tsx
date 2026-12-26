@@ -24,6 +24,8 @@ import {
   applyApiError,
   type ApiErrorOptions,
 } from "@/lib/form-errors";
+import { showAboveBar } from "@/lib/show-above-bar";
+import { useKeepTyped } from "@/lib/use-keep-typed";
 import { cn } from "@/lib/utils";
 
 export const FORM_ERROR_SUMMARY = "Corrija os campos marcados para continuar.";
@@ -146,6 +148,7 @@ export function Form<
   const savedValues = useRef<string | null>(null);
   const afterSubmit = useRef<AfterSubmit<TFieldValues> | null>(null);
   const [settled, setSettled] = useState(0);
+  useKeepTyped(formElement);
   const { isSubmitting, isDirty } = useFormState({ control: form.control });
 
   useEffect(() => {
@@ -234,15 +237,17 @@ export function Form<
     <FormProvider {...form}>
       <form
         ref={formElement}
+        method="dialog"
         noValidate
         onSubmit={handleSubmit}
+        onFocus={showAboveBar}
         onMouseDown={keepFocusWhileSubmitting}
         {...props}
       >
         <fieldset
           disabled={isSubmitting}
           className={cn(
-            "flex min-w-0 flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24",
+            "flex min-w-0 flex-col gap-8 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24",
             className,
           )}
         >

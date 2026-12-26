@@ -14,6 +14,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -35,6 +36,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { showAboveBar } from "@/lib/show-above-bar";
 import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -47,7 +49,7 @@ import {
   type PreviewProduct,
 } from "../api/harvest-closings";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { COMMERCIAL_PATHS, HARVEST_POSITION_PATH, harvestClosingPath, harvestPositionPath, ticketPath } from "../lib/paths";
+import { COMMERCIAL_PATHS, HARVESTS_PATH, harvestClosingPath, harvestPath, ticketPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   closingDefaults,
@@ -56,14 +58,13 @@ import {
   surplusOf,
   type HarvestClosingFormInput,
 } from "../schemas/harvest-closing-schema";
-import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
+import { HarvestProductFigures, unpricedListPath } from "./harvest-product-figures";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
 export const HARVEST_CLOSING_FORM_TEXTS = {
   title: "Fechar safra",
-  position: "Posição da safra",
+  harvests: "Safras",
   intro:
     "O fechamento guarda a posição da safra como ela está agora. Depois dele, compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que foi guardado não muda.",
   surplusExplanation:
@@ -87,12 +88,14 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   success: "Safra fechada.",
   successNoAccess: "Peça a quem pode ver os relatórios financeiros para abrir o fechamento.",
   viewClosing: "Ver o fechamento",
-  viewPosition: "Ver a posição",
+  viewHarvest: "Ver a safra",
   ticketsChanged: "As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo.",
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
   notFoundTitle: "Safra não encontrada",
   notFoundText: "Ela pode ter sido removida. Escolha outra safra.",
-  backToPosition: "Voltar para a posição",
+  backToHarvests: "Voltar para safras",
+  emptyTitle: "Nada nesta safra ainda",
+  emptyText: "Quando houver compras, vendas, contratos ou grão guardado nesta safra, você poderá fechá-la aqui.",
   reopenedTitle: "Esta safra já foi fechada e reaberta",
   reopenedText:
     "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e só inclui as cargas recusadas depois do anterior.",
@@ -189,7 +192,7 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
         const all = included.length === total;
         return (
           <div className="flex flex-col gap-2">
-            <div className="rounded-lg border">
+            <div className="surface">
               <Table className={STACKED}>
                 <caption className="sr-only">{`Cargas recusadas por falta de saldo, de ${name}`}</caption>
                 <TableHeader>
@@ -276,16 +279,10 @@ function SurplusSection({
   const id = product.product_id;
   const included = useWatch({ control, name: `products.${id}.included` });
   const price = useWatch({ control, name: `products.${id}.price` });
-  const [priceTyped, setPriceTyped] = useState(false);
   const surplus = surplusOf(product, included);
   const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
   const polite = usePoliteText(`Sobra de ${name}: ${sacks(surplus)}.`);
   const board = product.price_per_sack;
-
-  const backToBoard = () => {
-    setPriceTyped(false);
-    onBackToBoard();
-  };
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
@@ -334,16 +331,12 @@ function SurplusSection({
                     : `Começa pela lousa de agora (${formatMoney(board)} / sc). ${HARVEST_CLOSING_FORM_TEXTS.priceHelp}`
                 }
                 render={({ field, controlProps }) => (
-                  <PrefilledMoneyInput
+                  <MoneyInput
                     {...controlProps}
                     ref={field.ref}
                     name={field.name}
                     value={field.value}
-                    replaceable={!priceTyped}
-                    onChange={(next) => {
-                      setPriceTyped(true);
-                      field.onChange(next);
-                    }}
+                    onChange={field.onChange}
                     onBlur={field.onBlur}
                     suffix={HARVEST_CLOSING_FORM_TEXTS.perSack}
                     className="sm:max-w-56"
@@ -351,7 +344,7 @@ function SurplusSection({
                 )}
               />
               {board !== null && price !== board ? (
-                <Button type="button" variant="link" className="h-auto self-start p-0 max-md:min-h-11" onClick={backToBoard}>
+                <Button type="button" variant="link" className="h-auto self-start p-0 max-md:min-h-11" onClick={onBackToBoard}>
                   {`Voltar para a lousa (${formatMoney(board)})`}
                 </Button>
               ) : null}
@@ -452,6 +445,7 @@ function ConfirmClosing({
   reopenedOn,
   closingId,
   canReadReports,
+  canReadHarvests,
   onOpenChange,
   onConfirm,
   refusal,
@@ -463,6 +457,7 @@ function ConfirmClosing({
   reopenedOn: string | null;
   closingId: string | null;
   canReadReports: boolean;
+  canReadHarvests: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => Promise<void>;
   refusal: Refusal | null;
@@ -521,20 +516,20 @@ function ConfirmClosing({
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{refusal.message}</p>
               {refusal.kind === "closed" && canReadReports && closingId ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                <Button asChild variant="outline" className="text-foreground">
                   <Link href={harvestClosingPath(closingId)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
                 </Button>
               ) : null}
-              {refusal.kind === "conflict" && canReadReports ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
-                  <Link href={harvestPositionPath(preview.harvest_id)}>{HARVEST_CLOSING_FORM_TEXTS.viewPosition}</Link>
+              {refusal.kind === "conflict" && canReadHarvests ? (
+                <Button asChild variant="outline" className="text-foreground">
+                  <Link href={harvestPath(preview.harvest_id)}>{HARVEST_CLOSING_FORM_TEXTS.viewHarvest}</Link>
                 </Button>
               ) : null}
             </AlertDescription>
           </Alert>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending} className="max-sm:h-11">
+          <AlertDialogCancel disabled={pending}>
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </AlertDialogCancel>
           <PendingButton
@@ -542,7 +537,6 @@ function ConfirmClosing({
             pending={pending}
             pendingLabel={HARVEST_CLOSING_FORM_TEXTS.pending}
             disabled={blocked}
-            className="max-sm:h-11"
             onClick={() => void confirm()}
           >
             {HARVEST_CLOSING_FORM_TEXTS.submit}
@@ -609,6 +603,7 @@ function ClosingForm({
   const router = useRouter();
   const company = useActiveCompany();
   const canReadReports = useCan("finance_report:read");
+  const canReadHarvests = useCan("harvest:read");
   const isMerchant = company?.company.kind === "grain_merchant";
   const close = useCloseHarvest();
   const closings = useHarvestClosings(preview.harvest_id, 1, { enabled: canReadReports });
@@ -686,7 +681,8 @@ function ClosingForm({
       <form
         noValidate
         onSubmit={(event) => void form.handleSubmit(openConfirmation)(event)}
-        className="flex flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+        onFocus={showAboveBar}
+        className="flex flex-col gap-8 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
       >
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
@@ -724,16 +720,16 @@ function ClosingForm({
           </div>
         ))}
         <FormTotal preview={preview} control={form.control} />
-        <div className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
+        <div data-bottom-actions className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:flex-1"
-            onClick={() => (canReadReports ? router.push(harvestPositionPath(preview.harvest_id)) : router.back())}
+            className="max-md:flex-1"
+            onClick={() => (canReadHarvests ? router.push(harvestPath(preview.harvest_id)) : router.back())}
           >
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </Button>
-          <Button type="submit" className="max-md:h-11 max-md:flex-1">
+          <Button type="submit" className="max-md:flex-1">
             {HARVEST_CLOSING_FORM_TEXTS.submit}
           </Button>
         </div>
@@ -745,6 +741,7 @@ function ClosingForm({
         reopenedOn={reopenedOn}
         closingId={latest?.status === "closed" ? latest.id : null}
         canReadReports={canReadReports}
+        canReadHarvests={canReadHarvests}
         onOpenChange={setOpen}
         onConfirm={submitClosing}
         refusal={refusal}
@@ -782,7 +779,7 @@ function AlreadyClosed({ message, harvestId }: { message: string; harvestId: str
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
         {canReadReports && latest?.status === "closed" ? (
-          <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+          <Button asChild variant="outline" className="text-foreground">
             <Link href={harvestClosingPath(latest.id)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
           </Button>
         ) : null}
@@ -793,7 +790,7 @@ function AlreadyClosed({ message, harvestId }: { message: string; harvestId: str
 
 function ClosingFormLoader({ harvestId }: { harvestId: string }) {
   const preview = useHarvestClosingPreview(harvestId);
-  const canReadReports = useCan("finance_report:read");
+  const canReadHarvests = useCan("harvest:read");
   const [closedWithoutAccess, setClosedWithoutAccess] = useState(false);
   const data = preview.data;
 
@@ -801,9 +798,12 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
 
   const name = data?.harvest_name ?? null;
   const title = name ? `${HARVEST_CLOSING_FORM_TEXTS.title} ${name}` : HARVEST_CLOSING_FORM_TEXTS.title;
-  const breadcrumb = canReadReports ? (
+  const breadcrumb = canReadHarvests ? (
     <PageBreadcrumb
-      trail={[{ label: HARVEST_CLOSING_FORM_TEXTS.position, href: harvestPositionPath(harvestId) }]}
+      trail={[
+        { label: HARVEST_CLOSING_FORM_TEXTS.harvests, href: HARVESTS_PATH },
+        ...(name ? [{ label: name, href: harvestPath(harvestId) }] : []),
+      ]}
       current={HARVEST_CLOSING_FORM_TEXTS.title}
     />
   ) : undefined;
@@ -823,14 +823,14 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     );
   } else if (isNotFound(preview.error)) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Sprout}
           title={HARVEST_CLOSING_FORM_TEXTS.notFoundTitle}
           description={HARVEST_CLOSING_FORM_TEXTS.notFoundText}
           action={
             <Button asChild variant="outline">
-              <Link href={HARVEST_POSITION_PATH}>{HARVEST_CLOSING_FORM_TEXTS.backToPosition}</Link>
+              <Link href={HARVESTS_PATH}>{HARVEST_CLOSING_FORM_TEXTS.backToHarvests}</Link>
             </Button>
           }
         />
@@ -838,6 +838,16 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     );
   } else if (isApiError(preview.error) && preview.error.code === "harvest_already_closed") {
     content = <AlreadyClosed message={preview.error.message} harvestId={harvestId} />;
+  } else if (data?.products.length === 0) {
+    content = (
+      <div className="surface">
+        <EmptyState
+          icon={Sprout}
+          title={HARVEST_CLOSING_FORM_TEXTS.emptyTitle}
+          description={HARVEST_CLOSING_FORM_TEXTS.emptyText}
+        />
+      </div>
+    );
   } else if (data) {
     content = (
       <ClosingForm
@@ -861,10 +871,10 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
   );
 }
 
-function RedirectToPosition() {
+function RedirectToHarvests() {
   const router = useRouter();
   useEffect(() => {
-    router.replace(HARVEST_POSITION_PATH);
+    router.replace(HARVESTS_PATH);
   }, [router]);
   return null;
 }
@@ -873,6 +883,6 @@ export function HarvestClosingFormPage() {
   const canClose = useCan("harvest_closing:create");
   const [harvestId] = useQueryState("safra", parseAsString);
   if (!canClose) return <ForbiddenState />;
-  if (harvestId === null) return <RedirectToPosition />;
+  if (harvestId === null) return <RedirectToHarvests />;
   return <ClosingFormLoader key={harvestId} harvestId={harvestId} />;
 }

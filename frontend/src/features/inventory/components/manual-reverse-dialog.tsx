@@ -175,7 +175,8 @@ function RefusalAlert({
   kind: ManualReversal;
   line: MovementLine | null;
 }) {
-  const canSeePosition = useCan("finance_report:read");
+  const canReadHarvests = useCan("harvest:read");
+  const canReadReports = useCan("finance_report:read");
   const owner = useIsOwner();
   if (refusal.kind === "network") {
     return (
@@ -201,8 +202,8 @@ function RefusalAlert({
         {refusal.kind === "closing" ? (
           <>
             {owner ? null : <p>{TEXTS.ownerReopens}</p>}
-            {canSeePosition && refusal.harvestId ? (
-              <TextLink href={`/comercial/posicao-da-safra?safra=${encodeURIComponent(refusal.harvestId)}`}>
+            {canReadHarvests && canReadReports && refusal.harvestId ? (
+              <TextLink href={`/estoque/safras/${encodeURIComponent(refusal.harvestId)}`}>
                 {TEXTS.closingLink}
               </TextLink>
             ) : null}
@@ -388,7 +389,6 @@ export function ManualReverseDialog({
                 variant="outline"
                 disabled={reverse.isPending}
                 onClick={goBack}
-                className="max-sm:h-11"
               >
                 {TEXTS.back}
               </Button>
@@ -397,7 +397,6 @@ export function ManualReverseDialog({
                 pending={reverse.isPending}
                 pendingLabel={TEXTS.pending}
                 onClick={() => void confirmNegative()}
-                className="max-sm:h-11"
               >
                 {TEXTS.confirmNegative}
               </PendingButton>
@@ -451,7 +450,7 @@ export function ManualReverseDialog({
               </div>
               <DialogFooter>
                 {blocked ? (
-                  <Button type="button" onClick={() => onOpenChange(false)} className="max-sm:h-11">
+                  <Button type="button" onClick={() => onOpenChange(false)}>
                     {TEXTS.close}
                   </Button>
                 ) : (
@@ -461,7 +460,6 @@ export function ManualReverseDialog({
                       variant="outline"
                       disabled={pending}
                       onClick={() => onOpenChange(false)}
-                      className="max-sm:h-11"
                     >
                       {TEXTS.cancel}
                     </Button>
@@ -469,7 +467,6 @@ export function ManualReverseDialog({
                       ref={confirmButton}
                       variant="destructive"
                       pendingLabel={TEXTS.pending}
-                      className="max-sm:h-11"
                     >
                       {TEXTS.confirm}
                     </SubmitButton>

@@ -72,7 +72,7 @@ function DayContent({
     <Button
       type="button"
       variant="outline"
-      className="self-start max-md:h-11"
+      className="self-start"
       disabled={closed === true}
       onClick={() => onAction({ kind: "add", date: day.date })}
     >

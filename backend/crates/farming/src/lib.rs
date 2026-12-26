@@ -10,10 +10,14 @@ pub use application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::stock_directory::StockDirectory;
-pub use application::queries::planting::PlantingSummary;
+pub use application::queries::planting::{PlantingCost, PlantingSummary, PlantingYield};
+pub use infra::database::dashboard_queries::{
+    find_harvested_by_month, find_planting_costs, find_planting_yields,
+};
 pub use infra::database::export::export_company;
 pub use infra::database::payroll_queries::{PayrollField, find_field};
 pub use infra::database::queries::find_plantings;
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, Ports, router};
 

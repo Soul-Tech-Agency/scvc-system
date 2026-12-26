@@ -9,10 +9,9 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import { BROKER_ID, BUYER_ID, CONTRACT_ID, HARVEST_ID, PRODUCER_ID, SOY_ID, aContract } from "./factories";
-import { serveHarvests, serveNextNumbers, servePartners, serveProducts, serveQualityStandards } from "./helpers";
+import { serveHarvests, serveNextNumbers, servePartners, serveProducts } from "./helpers";
 
 type HarvestData = components["schemas"]["HarvestData"];
-type QualityStandardData = components["schemas"]["QualityStandardData"];
 
 export const TODAY = todayInBrasilia();
 export const CURRENT_HARVEST = aHarvest({
@@ -35,21 +34,18 @@ export const STEP_NAMES = {
 export function setupContractForm({
   harvests = [CURRENT_HARVEST],
   numbers = { sale: "004/2026", purchase: "012/2026" },
-  standards = [],
 }: {
   harvests?: HarvestData[];
   numbers?: Partial<Record<"sale" | "purchase", string>>;
-  standards?: QualityStandardData[];
 } = {}) {
   servePartners([
     aPartner({ id: BUYER_ID, name: "Empresa B", types: ["customer"] }),
     aPartner({ id: PRODUCER_ID, name: "Produtor A" }),
-    aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] }),
+    aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
   ]);
   serveProducts([aProduct({ id: SOY_ID })]);
   serveHarvests(harvests);
   const suggestions = serveNextNumbers(numbers);
-  const standardsServed = serveQualityStandards(standards);
   const bodies: Record<string, unknown>[] = [];
   server.use(
     http.get("/input-purchases", ({ response }) =>
@@ -62,7 +58,7 @@ export function setupContractForm({
       return response(201).json({ data: aContract({ id: CONTRACT_ID, number }) });
     }),
   );
-  return { bodies, suggestions, standards: standardsServed };
+  return { bodies, suggestions };
 }
 
 export function stepHeading(name: string) {

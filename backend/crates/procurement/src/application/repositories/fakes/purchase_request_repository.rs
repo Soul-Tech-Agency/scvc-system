@@ -1,13 +1,15 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeProcurement, State, fold, names_matching};
 use crate::application::repositories::traits::purchase_request_repository::{
-    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, FilesAudit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 
 fn matches(request: &PurchaseRequest, filter: &PurchaseRequestFilter) -> bool {
@@ -32,6 +34,16 @@ fn matches(request: &PurchaseRequest, filter: &PurchaseRequestFilter) -> bool {
         })
 }
 
+fn page_of(requests: Vec<PurchaseRequest>, page: &PageRequest) -> Page<PurchaseRequest> {
+    let total = requests.len() as i64;
+    let offset = usize::try_from(page.offset()).unwrap();
+    let limit = usize::try_from(page.limit()).unwrap();
+    Page {
+        items: requests.into_iter().skip(offset).take(limit).collect(),
+        total,
+    }
+}
+
 fn store(state: &mut State, request: &PurchaseRequest) -> Result<(), RepositoryError> {
     let stored = state
         .requests
@@ -43,6 +55,15 @@ fn store(state: &mut State, request: &PurchaseRequest) -> Result<(), RepositoryE
     saved.saved();
     *stored = saved;
     Ok(())
+}
+
+impl FakeProcurement {
+    async fn check_unclaimed(&self, attempt: &Attempt) -> Result<(), RepositoryError> {
+        match self.find_attempt(attempt).await? {
+            Some(_) => Err(RepositoryError::Conflict(CLAIMED.to_string())),
+            None => Ok(()),
+        }
+    }
 }
 
 #[async_trait]
@@ -76,26 +97,53 @@ impl PurchaseRequestRepository for FakeProcurement {
         requests.sort_by_key(|request| {
             std::cmp::Reverse((request.number().year(), request.number().sequence()))
         });
-        let total = requests.len() as i64;
-        let offset = usize::try_from(page.offset()).unwrap();
-        let limit = usize::try_from(page.limit()).unwrap();
-        Ok(Page {
-            items: requests.into_iter().skip(offset).take(limit).collect(),
-            total,
-        })
+        Ok(page_of(requests, page))
+    }
+
+    async fn list_of_task(
+        &self,
+        company_id: Uuid,
+        task_id: Uuid,
+        filter: &PurchaseRequestFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PurchaseRequest>, RepositoryError> {
+        let mut requests: Vec<PurchaseRequest> = self
+            .state()
+            .requests
+            .iter()
+            .filter(|request| {
+                request.company_id() == company_id
+                    && request.task_id() == Some(task_id)
+                    && matches(request, filter)
+            })
+            .cloned()
+            .collect();
+        requests.sort_by_key(|request| (request.number().year(), request.number().sequence()));
+        Ok(page_of(requests, page))
     }
 
     async fn register(
         &self,
         request: &PurchaseRequest,
+        task_limit: Option<i64>,
         audit: &Audit<'_>,
-    ) -> Result<PurchaseRequest, RepositoryError> {
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
         let mut state = self.state();
         if state.register_conflicts > 0 {
             state.register_conflicts -= 1;
             return Err(RepositoryError::Conflict(
                 "procurement.purchase_requests_number_key".to_string(),
             ));
+        }
+        let of_task = state
+            .requests
+            .iter()
+            .filter(|stored| {
+                stored.company_id() == request.company_id() && stored.task_id() == request.task_id()
+            })
+            .count() as i64;
+        if request.task_id().is_some() && task_limit.is_some_and(|limit| of_task >= limit) {
+            return Ok(None);
         }
         let year = request.number().year();
         let highest = state
@@ -112,7 +160,38 @@ impl PurchaseRequestRepository for FakeProcurement {
         let action = audit(&numbered);
         state.requests.push(numbered.clone());
         state.actions.push(action);
-        Ok(numbered)
+        Ok(Some(numbered))
+    }
+
+    async fn register_attempt(
+        &self,
+        request: &PurchaseRequest,
+        task_limit: Option<i64>,
+        audit: &Audit<'_>,
+        attempt: &Attempt,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
+        self.check_unclaimed(attempt).await?;
+        let registered =
+            PurchaseRequestRepository::register(self, request, task_limit, audit).await?;
+        if registered.is_some() {
+            self.state().attempts.push((attempt.clone(), request.id()));
+        }
+        Ok(registered)
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .state()
+            .attempts
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
     }
 
     async fn save(
@@ -126,6 +205,29 @@ impl PurchaseRequestRepository for FakeProcurement {
         state.actions.push(action.clone());
         state.events.extend_from_slice(events);
         Ok(())
+    }
+
+    async fn save_attempt(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+        quote_id: Uuid,
+    ) -> Result<(), RepositoryError> {
+        self.check_unclaimed(attempt).await?;
+        PurchaseRequestRepository::save(self, request, action, &[]).await?;
+        self.state().attempts.push((attempt.clone(), quote_id));
+        Ok(())
+    }
+
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        _quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError> {
+        PurchaseRequestRepository::save(self, request, &audit(&[]), &[]).await?;
+        Ok(Vec::new())
     }
 
     async fn save_received(

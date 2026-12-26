@@ -281,8 +281,75 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     await userEvent.click(submit("Salvar"));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
-    expect(sent).toEqual({ permissions: ["partner:create", "partner:read"] });
+    expect(sent).toEqual({
+      permissions: ["partner:create", "partner:read"],
+      current_role: "restricted",
+      current_permissions: ["partner:read"],
+    });
     expect(success).toHaveBeenCalledWith("Alterações salvas.");
+  });
+
+  it("shows a permission of a removed screen only to who has it, and only to take it away", async () => {
+    serveMember(aMember({ id: "m9", permissions: ["dryer:read", "partner:read"] }));
+    let sent: unknown = null;
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({
+          data: [...CATALOG, "dryer:create", "dryer:read", "quality_standard:read"],
+          implied: {},
+          not_configured: [],
+        }),
+      ),
+      http.patch("/members/{id}", async ({ request, response }) => {
+        sent = await request.json();
+        return response(200).json({ data: record });
+      }),
+    );
+    renderInCompany(<MemberEditPage id="m9" />);
+
+    const held = await screen.findByRole("checkbox", { name: "Ver Secadores e silos" });
+    expect(held).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "Criar Secadores e silos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Ver Padrões de classificação" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Marcar tudo" }));
+    expect(screen.queryByRole("checkbox", { name: "Criar Secadores e silos" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limpar" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Parceiros" }));
+    await userEvent.click(submit("Salvar"));
+
+    await waitFor(() =>
+      expect(sent).toEqual({
+        permissions: ["partner:read"],
+        current_role: "restricted",
+        current_permissions: ["dryer:read", "partner:read"],
+      }),
+    );
+  });
+
+  it("keeps a permission of a removed screen when something else changes, and never offers it on a new member", async () => {
+    serveMember(aMember({ id: "m9", permissions: ["dryer:read", "partner:read"] }));
+    let sent: unknown = null;
+    server.use(
+      http.patch("/members/{id}", async ({ request, response }) => {
+        sent = await request.json();
+        return response(200).json({ data: record });
+      }),
+    );
+    const withDryer = http.get("/permissions", ({ response }) =>
+      response(200).json({ data: [...CATALOG, "dryer:read"], implied: {}, not_configured: [] }),
+    );
+    server.use(withDryer);
+    const edit = renderInCompany(<MemberEditPage id="m9" />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Criar Parceiros" }));
+    await userEvent.click(submit("Salvar"));
+    await waitFor(() => expect(sent).not.toBeNull());
+    expect([...(sent as { permissions: string[] }).permissions].sort()).toEqual(["dryer:read", "partner:create", "partner:read"]);
+    edit.unmount();
+
+    renderInCompany(<MemberAddPage />);
+    await screen.findByRole("checkbox", { name: "Ver Parceiros" });
+    expect(screen.queryByRole("checkbox", { name: "Ver Secadores e silos" })).not.toBeInTheDocument();
   });
 
   it("sends nothing when nothing changed", async () => {
@@ -320,7 +387,7 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "A companhia precisa ter pelo menos um dono.",
     );
-    expect(sent).toEqual({ role: "restricted" });
+    expect(sent).toEqual({ role: "restricted", current_role: "owner", current_permissions: [] });
     expect(screen.getByRole("radio", { name: "Dono" })).toBeChecked();
     expect(router.push).not.toHaveBeenCalled();
   });

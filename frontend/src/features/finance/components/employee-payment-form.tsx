@@ -3,45 +3,60 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
 import { MonthInput } from "@/components/shared/month-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
+  REGISTER_EMPLOYEE_PAYMENT_PATH,
   useEmploymentKind,
   useRegisterEmployeePayment,
   useScheduledSalaryLaunched,
   type SalaryDuplicate,
   type ScheduledSalaryOutcome,
 } from "../api/employee-payments";
-import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
+import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
+import { CardInstallmentsField } from "./card-installments-field";
 import {
   EMPLOYEE_PAYMENT_KINDS,
   EMPLOYEE_PAYMENT_KIND_LABELS,
@@ -118,9 +133,13 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
     partner_not_employee: "employee",
     category_kind_mismatch: "category",
+    card_account_changed: "paidAccount",
+    card_has_bills: "paidAccount",
+    card_before_start: "paidOn",
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
   fields: {
     employee_id: "employee",
@@ -133,6 +152,8 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
     category_id: "category",
     "paid_from.account_id": "paidAccount",
     "paid_from.settled_on": "paidOn",
+    "paid_from.card_id": "paidAccount",
+    "paid_from.installments": "cardInstallments",
     paid_from: "paidAccount",
   },
 };
@@ -150,6 +171,7 @@ function defaultsOf(today: string, month: string, keep?: Partial<EmployeePayment
     dueOn: keep?.dueOn ?? today,
     paidAccount: keep?.paidAccount ?? null,
     paidOn: keep?.paidOn ?? today,
+    cardInstallments: "1",
     category: keep?.category ?? null,
     notes: "",
   };
@@ -186,10 +208,15 @@ export function consequenceText(
   values: ConsequenceValues,
   accountName: string | null,
   outcome: LaunchLookup = null,
+  creditCard: string | null = null,
 ): string | null {
   const days = values.kind === "daily_wage" ? parseHalfDays(values.days ?? "") : null;
   if (values.payment === "paid") {
-    if (typeof values.amount !== "number" || !accountName || !isCalendarDate(values.paidOn ?? "")) return null;
+    if (typeof values.amount !== "number" || !isCalendarDate(values.paidOn ?? "")) return null;
+    if (creditCard) {
+      return `${paidOnCreditText(creditCard, values.amount)} ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+    }
+    if (!accountName) return null;
     return `A conta a pagar nasce já paga: saem ${formatMoney(values.amount)} da conta ${accountName} em ${formatCalendarDate(values.paidOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
   }
   if (!values.kind || !isYearMonth(values.month) || !isCalendarDate(values.dueOn ?? "")) return null;
@@ -229,14 +256,14 @@ export function DaysInput({
       >
         <Minus aria-hidden="true" />
       </Button>
-      <Input
+      <NumberTextInput
         {...props}
         ref={ref}
         inputMode="decimal"
-        autoComplete="off"
         className="w-24 text-right tabular-nums"
         value={value}
-        onChange={(event) => onChange(event.target.value.replace(/[^\d,.]/g, ""))}
+        sanitize={(text) => text.replace(/[^\d,.]/g, "")}
+        onChange={onChange}
       />
       <Button
         type="button"
@@ -415,13 +442,21 @@ function PaymentStep({
   );
 }
 
-function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => void }) {
+function TitleStep({
+  form,
+  cards,
+  onFixMonth,
+}: {
+  form: PaymentForm;
+  cards: PayingCards;
+  onFixMonth: () => void;
+}) {
   const canReadAccounts = useCan("account:read");
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
   const accounts = useAccounts(undefined, { enabled: canReadAccounts && paid });
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
+  const card = cards.find(values.paidAccount);
   const account = list.find((each) => each.id === values.paidAccount) ?? null;
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
@@ -433,16 +468,23 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
   const lookupUnavailable =
     values.kind === "salary" && Boolean(values.employee) && isYearMonth(values.month) && (!canReadPayments || launched.isError);
   const lookup: LaunchLookup = lookupUnavailable ? "unavailable" : lookupMade ? (launched.data ?? null) : null;
-  const text = consequenceText(values, account?.name ?? null, lookup);
+  const text = consequenceText(
+    values,
+    card?.bank_account_name ?? account?.name ?? null,
+    lookup,
+    card?.credit ? card.name : null,
+  );
   const monthCheck =
     values.kind === "salary" && typeof values.month === "string"
       ? salaryMonthCheckText(values.month, (paid ? values.paidOn : values.dueOn) ?? "", paid)
       : null;
   const polite = usePoliteText(text ?? "");
+  useClearGoneCard(paid ? values.paidAccount : null, cards, () => form.setValue("paidAccount", null));
 
   useEffect(() => {
-    if (onlyAccount !== null && form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
-  }, [onlyAccount, form]);
+    if (onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
+    if (form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
+  }, [onlyAccount, cards.isPending, cards.rows.length, form]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -462,10 +504,13 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
             <FormField
               control={form.control}
               name="paidAccount"
-              label="Pago com a conta"
+              label={cards.rows.length > 0 ? CARD_TEXTS.paidWith : "Pago com a conta"}
               render={({ field, controlProps }) => (
                 <AccountSelect
                   {...controlProps}
+                  cards
+                  creditCards={CREDIT_CARDS_OFFERED}
+                  savedCard={card}
                   ref={field.ref}
                   value={field.value}
                   onChange={(next) => field.onChange(next)}
@@ -523,6 +568,16 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
           )}
         />
       </div>
+      {paid ? (
+        <CardInstallmentsField
+          control={form.control}
+          name="cardInstallments"
+          card={card}
+          installments={values.cardInstallments}
+          amount={typeof values.amount === "number" ? values.amount : 0}
+          date={values.paidOn ?? ""}
+        />
+      ) : null}
       <FormField
         control={form.control}
         name="notes"
@@ -556,20 +611,31 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
 }
 
 function EmployeePaymentForm() {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const [month] = useState(() => currentMonthInBrasilia());
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
+  const schema = useMemo(
+    () => employeePaymentSchema({ withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
+    [cards.rows.length, cards.isCredit],
+  );
   const form = useForm<EmployeePaymentInput, unknown, EmployeePaymentValues>({
-    resolver: zodResolver(employeePaymentSchema()),
+    resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: defaultsOf(today, defaultReferenceMonth("salary", month)),
   });
   const register = useRegisterEmployeePayment();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
+  const canReadPayments = useCan("employee_payment:read");
+  const leavePath = canReadPayments ? OPERATION_PATHS.employeePayments : "/";
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -594,13 +660,13 @@ function EmployeePaymentForm() {
     categories.data?.data.find((category) => category.name === EMPLOYEE_PAYMENT_FORM_TEXTS.salaryCategory) ?? null;
 
   useEffect(() => {
-    if (kindTouched.current || employee === null || employment.isPending) return;
+    if (kindTouched.current || employee === null || employeeName === null || employment.isPending) return;
     const daily = employment.data === "day_laborer";
     const next = daily ? "daily_wage" : "salary";
     form.setValue("kind", next);
     applyDefaultMonth(next);
     setSuggested(daily);
-  }, [employee, employment.isPending, employment.data, form]);
+  }, [employee, employeeName, employment.isPending, employment.data, form]);
 
   useEffect(() => {
     if (categoryDefaulted.current || salaries === null) return;
@@ -621,14 +687,20 @@ function EmployeePaymentForm() {
       queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
 
   const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
-    let id: string;
-    let duplicate: SalaryDuplicate | null = null;
+    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
+    const paid = sentPayment.of(
+      choice,
+      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
+    );
+    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
-      const created = await register.mutateAsync({
+      saved = await register.mutateAsync({
+        answerLost: answerLost.current,
         employee_id: valid.employee_id,
         kind: valid.kind,
         reference_month: valid.reference_month,
@@ -638,26 +710,46 @@ function EmployeePaymentForm() {
         ...(valid.notes ? { notes: valid.notes } : {}),
         ...(valid.payment.mode === "due"
           ? { due_on: valid.payment.dueOn }
-          : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
+          : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
-      id = created.data.id;
-      duplicate = created.salary_duplicate ?? null;
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      sentPayment.refused(error, choice, paid, cards.find(choice));
+      if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
+    answerLost.current = false;
+    sentPayment.forget();
+    if (outcome.signedOut()) return;
+    const { alreadySaved } = saved;
+    const duplicate = saved.salary_duplicate ?? null;
     const doneText = salaryDuplicateDone(duplicate);
+    if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
     else if (duplicate) notify.success(doneText, { duration: LONG_TOAST_DURATION });
-    else notify.success(doneText);
+    else if (!alreadySaved) notify.success(doneText);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(leavePath);
+      return;
+    }
     if (!context.another) {
-      router.push(employeePaymentPath(id));
+      router.push(canReadPayments && !alreadySaved ? employeePaymentPath(saved.data.id) : leavePath);
       return;
     }
     const kept = form.getValues();
-    announcement.current = `${doneText} Formulário limpo.`;
+    announcement.current = [
+      alreadySaved ? ALREADY_SAVED_MESSAGE : null,
+      !alreadySaved || duplicate ? doneText : null,
+      "Formulário limpo.",
+    ]
+      .filter(Boolean)
+      .join(" ");
     form.reset(defaultsOf(today, month, kept));
     kindTouched.current = true;
     monthTouched.current = true;
@@ -693,9 +785,20 @@ function EmployeePaymentForm() {
     {
       id: "a-conta",
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
-      fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
+      fields: ["payment", "dueOn", "paidAccount", "cardInstallments", "paidOn", "category", "notes"],
       render: ({ goToStep }) => (
-        <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+        <>
+          <EarlierRecordActions
+            href={canReadPayments ? OPERATION_PATHS.employeePayments : undefined}
+            label="Ver pagamentos a funcionários"
+            onRegisterAsNew={() => {
+              renewKey();
+              sentPayment.forget();
+              answerLost.current = false;
+            }}
+          />
+          <TitleStep form={form} cards={cards} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+        </>
       ),
     },
   ];
@@ -709,10 +812,11 @@ function EmployeePaymentForm() {
         mode="steps"
         formId={FORM_ID}
         draftVersion={DRAFT_VERSION}
+        filledByForm={["kind", "month", "category", "paidAccount"]}
         submitLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.submit}
         pendingLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(OPERATION_PATHS.employeePayments)}
+        onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         submitDisabled={blockers.length > 0}
         another={{
@@ -727,6 +831,8 @@ function EmployeePaymentForm() {
 
 export function EmployeePaymentFormPage() {
   const canCreate = useCan("employee_payment:create");
+  const canReadPayments = useCan("employee_payment:read");
+  const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -734,12 +840,14 @@ export function EmployeePaymentFormPage() {
         title={EMPLOYEE_PAYMENT_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Pagamentos a funcionários", href: OPERATION_PATHS.employeePayments }]}
+            trail={[
+              { label: "Pagamentos a funcionários", href: canReadPayments ? OPERATION_PATHS.employeePayments : undefined },
+            ]}
             current={EMPLOYEE_PAYMENT_FORM_TEXTS.breadcrumb}
           />
         }
       />
-      <EmployeePaymentForm />
+      <EmployeePaymentForm key={companyId} />
     </div>
   );
 }

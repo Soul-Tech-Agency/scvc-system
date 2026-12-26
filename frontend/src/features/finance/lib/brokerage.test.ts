@@ -15,7 +15,7 @@ import {
   qualitySummary,
   sameItemName,
 } from "./quality";
-import { brokerageCommissionsPath, contractCommissionsPath, originPath, qualityStandardPath } from "./paths";
+import { brokerageCommissionsPath, contractCommissionsPath, originPath } from "./paths";
 import { generatedTitleHint, titleOriginLabel } from "./labels";
 
 function plain(text: string): string {
@@ -43,22 +43,22 @@ describe("brokerage texts", () => {
     expect(
       plain(
         commissionSentence({
-          broker: "Vinicius",
+          broker: "Valdemar",
           terms: { kind: "per_sack", cents: 10 },
           contractKind: "sale",
           dueOn: "2026-06-30",
         }),
       ),
-    ).toBe("O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.");
+    ).toBe("O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.");
     expect(
-      commissionSentence({ broker: "Vinicius", terms: { kind: "percentage", percent: "0.50" }, contractKind: "purchase", dueOn: null }),
+      commissionSentence({ broker: "Valdemar", terms: { kind: "percentage", percent: "0.50" }, contractKind: "purchase", dueOn: null }),
     ).toBe(
-      "O corretor Vinicius ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
+      "O corretor Valdemar ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
     );
     expect(
-      plain(commissionSentence({ broker: "Vinicius", terms: { kind: "fixed", cents: 50_000 }, contractKind: "sale", dueOn: null })),
+      plain(commissionSentence({ broker: "Valdemar", terms: { kind: "fixed", cents: 50_000 }, contractKind: "sale", dueOn: null })),
     ).toBe(
-      "O corretor Vinicius ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
+      "O corretor Valdemar ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
     );
   });
 
@@ -101,7 +101,6 @@ describe("quality texts", () => {
     );
     expect(qualityItemCountText(1)).toBe("1 item");
     expect(qualityItemCountText(5)).toBe("5 itens");
-    expect(qualityStandardPath("p")).toBe("/comercial/padroes-de-classificacao/p");
   });
 
   it("compares names ignoring case and spaces, and suggests the laudo's items", () => {

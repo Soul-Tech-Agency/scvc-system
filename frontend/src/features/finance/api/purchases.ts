@@ -7,13 +7,13 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 import {
-  categoryReportKeys,
   commissionKeys,
   contractKeys,
   purchaseKeys,
@@ -40,8 +40,19 @@ export async function fetchPurchase(id: string, signal?: AbortSignal): Promise<P
   return dataOf(await api.GET("/purchases/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function registerPurchase(body: RegisterPurchaseBody): Promise<Purchase> {
-  return dataOf(await api.POST("/purchases", { body })).data;
+export const REGISTER_PURCHASE_PATH = "/purchases";
+
+export async function registerPurchase(
+  body: RegisterPurchaseBody,
+  key: string,
+  companyId?: string,
+): Promise<{ purchase: Purchase; alreadySaved: boolean }> {
+  const result = await api.POST(REGISTER_PURCHASE_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { purchase: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function updatePurchase(id: string, body: UpdatePurchaseBody): Promise<Purchase> {
@@ -80,7 +91,6 @@ function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
-    queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
     queryClient.invalidateQueries({ queryKey: purchaseWithholdingKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
@@ -89,13 +99,18 @@ function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
 
 export function useRegisterPurchase() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_PURCHASE_PATH);
   return useMutation({
-    mutationFn: registerPurchase,
-    onSuccess: (purchase) => {
-      queryClient.setQueryData(purchaseKeys.detail(purchase.id), purchase);
+    mutationFn: ({ answerLost, ...body }: RegisterPurchaseBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerPurchase(body, key, companyId), answerLost)),
+    onSuccess: ({ purchase, alreadySaved }) => {
+      if (!alreadySaved) queryClient.setQueryData(purchaseKeys.detail(purchase.id), purchase);
       return refreshAfterPurchase(queryClient);
     },
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterPurchase(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }
 

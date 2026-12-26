@@ -7,6 +7,10 @@ app_assistant_company_list                 internal   -        -
 app_assistant_employee_list                internal   -        -
 app_health_get                             closed     -        -
 app_permission_list                        full_read  -        Listar permissões
+app_upload_cancel                          closed     soft     -
+app_upload_get                             closed     -        -
+app_upload_open                            closed     -        -
+app_upload_part_put                        closed     -        -
 audit_change_record_get                    full_read  -        Consultar registro de alteração
 audit_change_record_list                   full_read  -        Listar registros de alteração
 audit_request_record_get                   full_read  -        Consultar registro de requisição
@@ -40,6 +44,7 @@ auth_session_remove                        closed     soft     Encerrar sessão
 auth_session_remove_all                    closed     soft     Encerrar todas as sessões
 auth_session_remove_current                closed     soft     -
 dashboard_catalog                          closed     -        -
+dashboard_chart_preview                    closed     -        -
 dashboard_get                              closed     -        -
 dashboard_preview                          closed     -        -
 dashboard_put                              closed     -        -
@@ -113,6 +118,8 @@ finance_account_period_reopen              closed     -        -
 finance_account_purge                      purge      physical Excluir conta de vez
 finance_account_register                   write      -        Cadastrar conta
 finance_account_remove                     write      soft     Remover conta
+finance_account_removed_list               closed     -        -
+finance_account_restore                    closed     -        -
 finance_account_transfer                   write_s    -        Transferir entre contas
 finance_account_update                     write      -        Atualizar conta
 finance_attach_target_list                 internal   -        -
@@ -120,6 +127,26 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_bill_carry                    closed     -        Levar saldo para a próxima fatura
+finance_card_bill_get                      read       -        Consultar fatura do cartão
+finance_card_bill_list                     read       -        Listar faturas do cartão
+finance_card_bill_pay                      closed     -        Pagar fatura do cartão
+finance_card_bill_payment_remove           closed     soft     Estornar pagamento de fatura
+finance_card_bill_to_close                 closed     -        -
+finance_card_charge_register               closed     -        Lançar encargo do cartão
+finance_card_entry_move                    closed     -        Mudar fatura de lançamento
+finance_card_entry_remove                  closed     soft     Estornar lançamento do cartão
+finance_card_get                           read       -        Consultar cartão
+finance_card_label_list                    read       -        Listar cartões de outras pessoas
+finance_card_label_register                write      -        Cadastrar cartão de outra pessoa
+finance_card_label_remove                  write      soft     Remover cartão de outra pessoa
+finance_card_label_update                  write      -        Atualizar cartão de outra pessoa
+finance_card_list                          read       -        Listar cartões
+finance_card_purchase_bills                closed     -        -
+finance_card_refund_register               closed     -        Lançar reembolso no cartão
+finance_card_register                      write      -        Cadastrar cartão
+finance_card_remove                        write      soft     Remover cartão
+finance_card_update                        write      -        Atualizar cartão
 finance_category_get                       read       -        Consultar categoria
 finance_category_list                      read       -        Listar categorias
 finance_category_register                  write      -        Cadastrar categoria
@@ -207,6 +234,7 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_payable_list                       read       -        Listar contas a pagar
 finance_period_month                       read       -        Consultar fechamento do mês
 finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
@@ -272,6 +300,8 @@ finance_title_documents                    read       -        Listar documentos
 finance_title_list                         read       -        Listar títulos
 finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
 finance_title_not_charged_register         closed     -        -
+finance_title_paid_by_other_register       closed     -        Registrar conta paga por outra pessoa
+finance_title_paid_by_other_undo           closed     soft     Desfazer conta paga por outra pessoa
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título
@@ -492,12 +522,19 @@ procurement_purchase_request_cancel        write      soft     Cancelar pedido d
 procurement_purchase_request_choose        write      -        Escolher cotação do pedido de compra
 procurement_purchase_request_get           read       -        Consultar pedido de compra
 procurement_purchase_request_list          read       -        Listar pedidos de compra
+procurement_purchase_request_mark          write      -        Marcar cotação como escolhida
 procurement_purchase_request_person_names  full_read  -        Listar nomes de pessoas dos pedidos de compra
 procurement_purchase_request_register      write      -        Cadastrar pedido de compra
 procurement_purchase_request_reject        write      -        Rejeitar pedido de compra
 procurement_purchase_request_undo_buy      write      physical Desfazer compra do pedido
 procurement_purchase_request_undo_choice   write      physical Desfazer escolha da cotação
+procurement_purchase_request_unmark        write      -        Tirar a escolha da cotação
 procurement_purchase_request_update        write      -        Atualizar pedido de compra
+procurement_quote_file_file                closed     -        -
+procurement_quote_file_list                read       -        Listar arquivos da cotação
+procurement_quote_file_preview             closed     -        -
+procurement_quote_file_remove              closed     physical -
+procurement_quote_file_send                closed     -        -
 procurement_quote_register                 write      -        Cadastrar cotação
 procurement_quote_remove                   write      physical Remover cotação
 procurement_quote_store_names              read       -        Listar nomes de lojas das cotações
@@ -545,12 +582,25 @@ tasks_sector_register                      write      -        Cadastrar setor
 tasks_sector_remove                        write      soft     Remover setor
 tasks_sector_update                        write      -        Atualizar setor
 tasks_task_change_status                   write      -        Mudar situação da tarefa
+tasks_task_comment_get                     read       -        Consultar comentário da tarefa
+tasks_task_comment_register                write      -        Cadastrar comentário da tarefa
+tasks_task_comment_update                  write      -        Atualizar comentário da tarefa
+tasks_task_file_file                       closed     -        -
+tasks_task_file_list                       closed     -        -
+tasks_task_file_preview                    closed     -        -
+tasks_task_file_remove                     closed     physical -
+tasks_task_file_send                       closed     -        -
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas
 tasks_task_people                          read       -        Listar pessoas para tarefas
 tasks_task_register                        write      -        Cadastrar tarefa
+tasks_task_step_list                       read       -        Listar passos da tarefa
+tasks_task_step_register                   write      -        Cadastrar passo da tarefa
+tasks_task_step_remove                     write      physical Remover passo da tarefa
+tasks_task_step_update                     write      -        Atualizar passo da tarefa
 tasks_task_summary                         read       -        Resumo das tarefas
+tasks_task_timeline_list                   read       -        Listar histórico da tarefa
 tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto

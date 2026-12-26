@@ -18,7 +18,7 @@ See who has access to the company, with what role, and remove people. Adding and
 | +--------------------------------------------------------------------------+ |
 | | Nome            E-mail             Celular          Perfil       Permissões [..] |
 | |--------------------------------------------------------------------------| |
-| | Luan Dias (Você) luan@fazenda.com  (14) 99999-1111  [Dono]       Todas   [..] |
+| | Lauro Tavares (Você) lauro@fazenda.com (14) 99999-1111  [Dono]   Todas   [..] |
 | | Ana Souza       ana@fazenda.com    (14) 99999-2222  [Restringido] 12 permissões [..] |
 | | ...                                                                      | |
 | +--------------------------------------------------------------------------+ |

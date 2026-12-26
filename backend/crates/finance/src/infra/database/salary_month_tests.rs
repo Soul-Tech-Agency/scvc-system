@@ -138,6 +138,7 @@ impl Pg {
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {
+                    retry: None,
                     employee_id: self.employee,
                     kind: Some("salary".to_string()),
                     reference_month: Some("2026-10".to_string()),
@@ -157,6 +158,9 @@ impl Pg {
             .handle(
                 &self.owner,
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id,
                     version: None,
                     installment_number: 1,
@@ -506,6 +510,7 @@ async fn a_manual_salary_paid_at_registration_still_commits_under_the_guard(pool
         .handle(
             &pg.clerk,
             RegisterEmployeePaymentRequest {
+                retry: None,
                 employee_id: pg.employee,
                 kind: Some("salary".to_string()),
                 reference_month: Some("2026-10".to_string()),
@@ -515,6 +520,8 @@ async fn a_manual_salary_paid_at_registration_still_commits_under_the_guard(pool
                 notes: None,
                 due_on: None,
                 paid_from: Some(crate::application::usecases::commercial::PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: pg.account,
                     settled_on: date("2026-10-05"),
                 }),

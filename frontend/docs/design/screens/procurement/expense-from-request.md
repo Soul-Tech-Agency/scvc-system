@@ -31,7 +31,7 @@ flowchart TD
     G -->|"Registrar"| H["POST com purchase_request_id"]
     H -->|"201"| I["Toast do formulário e volta ao pedido com despesa=lancada"]
     I --> J["O pedido espera o financeiro avisar: a cada 3 s, até 40 vezes"]
-    J --> K["O pedido mostra o Pago e sai de Falta lançar"]
+    J --> K["O pedido mostra a situação da despesa e sai de Falta lançar"]
     H -->|"422 purchase_request_not_bought ou has_expense"| L["Alert no formulário, com o botão Ver o pedido"]
 ```
 
@@ -70,6 +70,8 @@ On opening, the form reads the request (`GET /purchase-requests/{id}`) and decid
 | Not Comprado | an `Alert` (warning) in place of the form: title "O pedido ainda não foi comprado", text "Marque a compra no pedido antes de lançar a despesa." and the button "Ver o pedido" |
 | Comprado with an expense recorded | an `Alert` (info): title "Este pedido já tem despesa lançada", text "Só pode haver uma despesa por pedido. Se ela foi lançada errado, desfaça-a e lance de novo." and the button "Ver o pedido" |
 | 404 `not_found` | the not-found state of 6.7, button "Voltar para pedidos de compra" |
+| The request changed while the form is open | the form keeps what was typed, the values and the notice of the first read, and the link to the request, also when the read answers 403; "Este pedido já tem despesa lançada" or "O pedido ainda não foi comprado" shows above the form, with the same text and button |
+| The purchase undone and redone while the form is open: another product, item, quantity, amount, store, model, or date | an `Alert` (warning) above the form, title "O pedido mudou enquanto você preenchia", text "Agora ele diz: {quantidade} de {item}. Comprado: {loja}, {valor}, em {data}." and "Para registrar, escolha entre os valores novos e o que está no formulário."; the submit button is disabled until the clerk chooses. "Usar os valores novos" fills the amount and the date (a due date only while it is still the old purchase date, and on an input purchase only the line that came from the request), says at once when several installments no longer add up, empties the supplier when the store changed and the product when it changed, and keeps a description he typed. "Manter o que digitei" keeps the form, and the `Alert` says "Você manteve o que está no formulário."; another change asks again. Both leave the focus in the amount |
 | 403 `forbidden` (no `purchase_request:read`) | the preset is dropped: the form opens as it does without a request, with an `Alert` (info) "Você não tem permissão para ver o pedido, então o formulário abriu vazio." and `purchase_request_id` is not sent |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 
@@ -86,7 +88,7 @@ The API checks again when the form is saved (AC-23).
 | Field | What it receives |
 |---|---|
 | Descrição | "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
-| Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
+| Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
 | Categoria | empty, required |
 | Valor total | R$ 410,00; editable (the expense may differ from the quote: AC-22) |
 | Parcelas | one parcela due on the purchase date (14/10/2026), the whole total; the generator's "A partir de" is the same date. A past date is allowed (6.14) |
@@ -131,6 +133,7 @@ The request's page, not the new conta's, is where the clerk lands: his work is a
 | The request cannot take an expense | the `Alert` of the table above, in place of the form |
 | 422 `purchase_request_not_bought` ("O pedido 012/2026 ainda não foi comprado.") | `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; the typed data stays |
 | 422 `purchase_request_has_expense` ("O pedido 012/2026 já tem despesa lançada.") | the same `Alert` and button |
+| 422 `purchase_request_changed` ("Atualize o pedido e tente de novo.") | the API's message in a toast; the form rereads the request before it can be sent again. When the purchase is another, the `Alert` "O pedido mudou enquanto você preenchia" shows; when it is the same, the next press saves. The form sends the `version` of the last read as `purchase_request_version` |
 | 404 `not_found` with no `field` (the request, a supplier, a category, or a product no longer exists) | the form's `Alert` of its own spec (the API does not say which one); the pickers are read again, and the request is read again |
 | The finance form's own errors | as in `title-form.md` and `input-purchase-form.md` |
 | Waiting on the request's page | `purchase-request.md`, "A despesa", the row "Just launched" |
@@ -142,17 +145,18 @@ As each form. The notice and the kind `Alert` are full-width `Alert`s above the 
 ## Accessibility
 
 - The notice is `role="status"`; the supplier hint is tied to the picker by `aria-describedby`; the picker's search starts with the store's name and the screen reader reads the search field's content.
+- The `Alert` of a purchase redone is `role="alert"`.
 - The blocking `Alert` is the first thing after the heading; its button is the only action. The kind `Alert` is `role="status"` and its example is plain text.
-- After the save the request's page announces "Despesa lançada. Estamos atualizando o pedido."
+- After the save the request's page announces "Estamos atualizando o pedido."; it says the expense was recorded only when the request shows it
 
 ## Acceptance criteria covered
 
 | AC | Where |
 |---|---|
-| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Pago R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
+| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
 | AC-21 (a stock product: the input purchase form opens with the product, the cost, and the date; the quantity is typed in liters) | the table of the purchase of supplies |
 | AC-21a (the clerk chooses a plain payable for a stock product, or an input purchase for a request without one: accepted) | "Entry points": the suggested kind, the other button, the kind `Alert` |
-| AC-22, AC-22a ("Pago" with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |
+| AC-22, AC-22a (the expense's state with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |
 | AC-23 (not bought: `purchase_request_not_bought`; a second expense: `purchase_request_has_expense`) | "What the form reads and checks"; the 422 states |
 | AC-24 (the payable removed or the purchase canceled: "Despesa desfeita", back to "Falta lançar") | the request's page; "Lançar despesa" is offered again |
 | AC-26 (without the permission the button is not shown; the expense follows `finance`'s rules) | "Entry points" |

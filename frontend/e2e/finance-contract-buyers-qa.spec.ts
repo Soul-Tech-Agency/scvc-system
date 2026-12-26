@@ -58,6 +58,9 @@ async function open(page: Page, path: string, contract: Contract, extra: Record<
 
 const PAGE = `/comercial/contratos/${SALE_CONTRACT_ID}`;
 
+const untilEscIsHeard = (page: Page) =>
+  page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+
 test.describe("Contract buyers dialog, keyboard and focus", () => {
   test("opens by keyboard, focus lands on the picker, Esc without change closes and returns focus", async ({ page }) => {
     await open(page, PAGE, fixedSale());
@@ -105,6 +108,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     const confirm = page.getByRole("alertdialog");
     await expect(confirm).toBeVisible();
     await expect(confirm).toHaveCSS("pointer-events", "auto");
+    await untilEscIsHeard(page);
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(dialog).toBeVisible();
@@ -210,6 +214,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await open(page, PAGE, fixedSale());
     await page.getByRole("button", { name: "Mudar os compradores" }).click();
     const dialog = page.getByRole("dialog", { name: "Compradores do contrato" });
+    await expect(dialog.getByRole("combobox", { name: "Adicionar comprador" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -221,6 +226,8 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     await expect(confirm).toBeVisible();
     await expect(confirm.getByRole("button", { name: "Descartar" })).toBeVisible();
     await expect.poll(() => confirm.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await expect(confirm).toHaveCSS("pointer-events", "auto");
+    await untilEscIsHeard(page);
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(dialog).toBeVisible();

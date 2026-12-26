@@ -1,20 +1,27 @@
 use chrono::NaiveDate;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
 };
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::purchase_request_expense::{
+    has_expense_refusal, input_purchase_changed, refuse_payroll, require_bought,
+};
+use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
+    rule,
 };
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
@@ -39,11 +46,16 @@ pub struct RegisterInputPurchaseRequest {
     pub items: Vec<InputItemInput>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub paid_from: Option<PaidFromInput>,
+    pub retry: Option<RequestKey>,
+    pub purchase_request_id: Option<Uuid>,
+    pub purchase_request_version: Option<i64>,
 }
 
 pub struct RegisterInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
+    /// The input purchase an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterInputPurchaseUseCase {
@@ -78,6 +90,35 @@ impl RegisterInputPurchaseUseCase {
         request: RegisterInputPurchaseRequest,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         actor.require("input_purchase:create")?;
+        let attempt = attempt_of(actor, request.retry.as_ref())?;
+
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.write_idempotency.find(attempt),
+            self.save(actor, &request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(response) => Ok(response),
+            Outcome::Replayed(id) => {
+                let purchase = self
+                    .repositories
+                    .input_purchases
+                    .find(actor.company_id(), id)
+                    .await?
+                    .filter(|purchase| !purchase.is_undone())
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, purchase, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterInputPurchaseRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         for item in &request.items {
             capped_money("items", item.cost)?;
         }
@@ -88,7 +129,7 @@ impl RegisterInputPurchaseUseCase {
             .iter()
             .map(|item| InputPurchaseItem::new(item.product_id, item.quantity, item.cost))
             .collect::<Result<Vec<_>, _>>()?;
-        let purchase = InputPurchase::new(InputPurchaseDraft {
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
             company_id: actor.company_id(),
             supplier_id: request.supplier_id,
             invoice_number: request.invoice_number.as_deref(),
@@ -96,6 +137,7 @@ impl RegisterInputPurchaseUseCase {
             category_id: request.category_id,
             items,
         })?;
+        purchase.name_purchase_request(request.purchase_request_id);
         let installments = match (&request.installments, request.paid_from) {
             (Some(_), Some(_)) => {
                 return Err(invalid(
@@ -135,6 +177,11 @@ impl RegisterInputPurchaseUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         TitleKind::Payable.check_category(category.kind())?;
+        refuse_payroll(
+            "purchase_request_id",
+            request.purchase_request_id,
+            &category,
+        )?;
         let mut product_ids: Vec<Uuid> = purchase
             .items()
             .iter()
@@ -160,6 +207,14 @@ impl RegisterInputPurchaseUseCase {
             }
         }
 
+        let purchase_request = require_bought(
+            &self.ports,
+            actor.company_id(),
+            request.purchase_request_id,
+            request.purchase_request_version,
+        )
+        .await?;
+
         let mut title = generated(GeneratedTitle {
             company_id: actor.company_id(),
             kind: TitleKind::Payable,
@@ -170,10 +225,18 @@ impl RegisterInputPurchaseUseCase {
             installments,
         })?;
         let mut changes = Changes::default();
+        let mut paid_card = Value::Null;
         if let Some(paid_from) = request.paid_from {
-            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
+            paid_card =
+                settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
 
+        let mut after = json!({
+            "input_purchase": input_purchase_json(&purchase),
+            "title_id": title.id(),
+            "paid": request.paid_from.is_some(),
+        });
+        with_card(&mut after, paid_card);
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -181,11 +244,7 @@ impl RegisterInputPurchaseUseCase {
                 "input_purchase",
                 purchase.id(),
             )
-            .after(json!({
-                "input_purchase": input_purchase_json(&purchase),
-                "title_id": title.id(),
-                "paid": request.paid_from.is_some(),
-            }))
+            .after(after)
             .subject_ids([purchase.supplier_id()]),
         );
         changes.events.push(EventEnvelope::new(
@@ -205,20 +264,34 @@ impl RegisterInputPurchaseUseCase {
                     .collect(),
             },
         ));
+        changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
+        changes
+            .events
+            .extend(input_purchase_changed(actor, &purchase, true));
         changes.input_purchases.push(Stored::New(purchase.clone()));
         changes.titles.push(Stored::New(title));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(|error| has_expense_refusal(purchase_request.as_ref(), card_race(error)))?;
 
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(std::iter::once(&purchase)),
-        )
-        .await?;
+        self.respond(actor, purchase, false).await
+    }
+
+    async fn respond(
+        &self,
+        actor: &Actor,
+        purchase: InputPurchase,
+        replayed: bool,
+    ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+        let mut ids = label_ids(std::iter::once(&purchase));
+        if replayed && !actor.has("input_purchase:read") {
+            ids.titles.clear();
+        }
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterInputPurchaseResponse {
             data: purchase,
             labels,
+            replayed,
         })
     }
 }
@@ -234,6 +307,7 @@ mod tests {
 
     fn request(kit: &Kit) -> RegisterInputPurchaseRequest {
         RegisterInputPurchaseRequest {
+            retry: None,
             supplier_id: kit.supplier,
             invoice_number: Some("4521".to_string()),
             purchased_on: date("2026-03-10"),
@@ -248,6 +322,8 @@ mod tests {
                 amount: 1_200_000,
             }]),
             paid_from: None,
+            purchase_request_id: None,
+            purchase_request_version: None,
         }
     }
 
@@ -284,9 +360,12 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterInputPurchaseRequest {
+                    retry: None,
                     invoice_number: None,
                     installments: None,
                     paid_from: Some(PaidFromInput {
+                        card_id: None,
+                        installments: None,
                         account_id: account.id(),
                         settled_on: date("2026-03-10"),
                     }),
@@ -318,6 +397,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         installments: Some(vec![InstallmentInput {
                             due_on: date("2026-04-10"),
                             amount: 1,
@@ -336,6 +416,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         installments: None,
                         ..request(&kit)
                     }
@@ -359,6 +440,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         items: vec![InputItemInput {
                             product_id: kit.soybean.id,
                             quantity: 1,
@@ -378,6 +460,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         category_id: kit.income().id(),
                         ..request(&kit)
                     }
@@ -401,6 +484,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         supplier_id: Uuid::now_v7(),
                         ..request(&kit)
                     }
@@ -413,6 +497,7 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterInputPurchaseRequest {
+                        retry: None,
                         items: vec![InputItemInput {
                             product_id: Uuid::now_v7(),
                             quantity: 1,

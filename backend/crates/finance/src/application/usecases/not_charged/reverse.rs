@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summary};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::paid_by_other::check_reversal;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
@@ -89,6 +90,7 @@ impl ReverseOffsetUseCase {
         let before = title.clone();
 
         for settlement in &mut settlements {
+            check_reversal(&self.repositories, &self.ports, actor, &title, settlement).await?;
             title.unsettle(settlement.installment_number(), settlement.amount())?;
             settlement.remove();
         }

@@ -81,7 +81,7 @@ pub struct SystemRowData {
     /// Signed: in +, out -
     #[schema(example = -5200)]
     amount_cents: i64,
-    /// `manual`, `settlement`, `transfer` or `intercompany`
+    /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
     #[schema(example = "settlement")]
     origin: &'static str,
     description: String,
@@ -233,7 +233,7 @@ pub struct AccountPeriodCloseData {
     pub(super) closed_by_name: Option<String>,
     pub(super) system_balance_cents: i64,
     pub(super) compared_balance_cents: i64,
-    /// `ledger`, `typed` or `counted`
+    /// `ledger`, `typed`, `counted` or `bill` (the printed total of a credit card's bill)
     pub(super) compared_source: String,
     /// True when this close also closed the month
     pub(super) month_closed: bool,

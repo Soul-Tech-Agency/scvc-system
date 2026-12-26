@@ -1,7 +1,7 @@
 import { formatCalendarDate } from "@/lib/formatters";
 import { isCalendarDate } from "@/lib/validators";
 
-import type { Card, CardValue, Catalog, MetricLeaf } from "../api/types";
+import type { Card, CardValue, Catalog, LayoutCard, MetricLeaf } from "../api/types";
 import { isFormulaCard, isMetric, metricLeavesOf } from "./leaves";
 import { findProduct } from "./metrics";
 import { readFormula } from "./readout";
@@ -60,12 +60,13 @@ export function filterWords(
   card: Pick<Card, "formula">,
   value: CardValue | undefined,
   catalog: Catalog | undefined,
+  cards?: readonly LayoutCard[],
 ): FilterWords {
   if (!isFormulaCard(card) && isMetric(card.formula)) {
     return { readout: null, lines: leafWords(card.formula, value, catalog).filter((line) => line !== null) };
   }
   const used = usedHarvestWords(value);
-  return { readout: readFormula(card.formula, catalog), lines: used ? [used] : [] };
+  return { readout: readFormula(card.formula, catalog, cards), lines: used ? [used] : [] };
 }
 
 export function needsCatalog(card: Pick<Card, "formula">, value: CardValue | undefined): boolean {

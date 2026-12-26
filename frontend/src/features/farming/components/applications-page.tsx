@@ -26,8 +26,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { useHarvestChipName } from "@/lib/record-chip-names";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { useApplications, useRejectedCount, type Application } from "../api/applications";
@@ -228,6 +230,7 @@ function ApplicationsList() {
   };
   const applications = useApplications(params, defaultHarvest.ready);
   const moreChips = useMoreChips(filters, (patch) => setFilters(patch));
+  const harvestName = useHarvestChipName(filters.safra === ALL_HARVESTS ? null : filters.safra);
   const rejected = useRejectedCount();
   const resend = useResend(() => void applications.refetch());
   const actionsFor = useApplicationActions(setCanceling, (id) => void resend.run(id));
@@ -258,7 +261,7 @@ function ApplicationsList() {
       : [];
 
   const createLink = canCreate ? (
-    <Button asChild className="max-sm:h-11 max-sm:w-full">
+    <Button asChild className="max-sm:w-full">
       <Link href={FARMING_PATHS.newApplication}>{APPLICATIONS_TEXTS.create}</Link>
     </Button>
   ) : null;
@@ -364,6 +367,7 @@ function ApplicationsList() {
               allOptionLabel={APPLICATIONS_TEXTS.allHarvests}
               allLabel={APPLICATIONS_TEXTS.allHarvests}
               value={draft.safra === ALL_HARVESTS ? null : (draft.safra ?? defaultHarvest.id)}
+              active={draft.safra !== null && draft.safra !== ALL_HARVESTS}
               onChange={(next) =>
                 change({ safra: next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next })
               }
@@ -400,7 +404,29 @@ function ApplicationsList() {
         </>
       )}
       moreActiveCount={moreActive}
-      chips={moreChips}
+      chips={[
+        ...phoneChips([
+          {
+            key: "periodo",
+            label: "Período",
+            value: periodChanged ? periodChipValue(period.value) : null,
+            onRemove: () => period.setValue({ preset: "todos", from: null, to: null }),
+          },
+          {
+            key: "safra",
+            label: "Safra",
+            value: filters.safra === ALL_HARVESTS ? APPLICATIONS_TEXTS.allHarvests : harvestName,
+            onRemove: () => setFilters({ safra: null }),
+          },
+          {
+            key: "situacao",
+            label: "Situação",
+            value: filters.situacao ? APPLICATION_STATUS_LABELS[filters.situacao] : null,
+            onRemove: () => setFilters({ situacao: null }),
+          },
+        ]),
+        ...moreChips,
+      ]}
       filterCount={6}
       activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}

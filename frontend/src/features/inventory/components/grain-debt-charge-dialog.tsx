@@ -11,8 +11,8 @@ import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { MoneyInput } from "@/components/shared/money-input";
 import { PendingButton } from "@/components/shared/pending-button";
-import { PrefilledMoneyInput } from "@/components/shared/prefilled-inputs";
 import { QuantityInput } from "@/components/shared/quantity-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { TextLink } from "@/components/shared/text-link";
@@ -162,7 +162,7 @@ function BlockingAlert({
         <CircleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{CHARGE_TEXTS.changed}</p>
-          <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRefresh}>
+          <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
             {CHARGE_TEXTS.refresh}
           </Button>
         </AlertDescription>
@@ -261,8 +261,6 @@ function ChargeForm({
   today,
   boardAt,
   fieldError,
-  priceTyped,
-  onPriceTyped,
   onReview,
   onCancel,
 }: {
@@ -271,8 +269,6 @@ function ChargeForm({
   today: string;
   boardAt: string;
   fieldError: FieldError | null;
-  priceTyped: boolean;
-  onPriceTyped: (typed: boolean) => void;
   onReview: (values: ChargeFormValues) => void;
   onCancel: () => void;
 }) {
@@ -342,23 +338,16 @@ function ChargeForm({
           <BoardHint
             loading={canReadBoard && board.isPending}
             price={boardPrice}
-            onUse={(next) => {
-              onPriceTyped(false);
-              form.setValue("price", next, { shouldValidate: form.formState.isSubmitted });
-            }}
+            onUse={(next) => form.setValue("price", next, { shouldValidate: form.formState.isSubmitted })}
           />
         }
         render={({ field, controlProps }) => (
-          <PrefilledMoneyInput
+          <MoneyInput
             {...controlProps}
             ref={field.ref}
             name={field.name}
             value={field.value}
-            replaceable={!priceTyped}
-            onChange={(next) => {
-              onPriceTyped(true);
-              field.onChange(next);
-            }}
+            onChange={field.onChange}
             onBlur={field.onBlur}
             suffix={CHARGE_TEXTS.per}
           />
@@ -389,10 +378,10 @@ function ChargeForm({
         </Alert>
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={CHARGE_TEXTS.review} className="max-sm:h-11">
+        <SubmitButton pendingLabel={CHARGE_TEXTS.review}>
           {CHARGE_TEXTS.review}
         </SubmitButton>
       </DialogFooter>
@@ -450,10 +439,10 @@ function ChargeReview({
         <AlertDescription>{CHARGE_TEXTS.noReversal}</AlertDescription>
       </Alert>
       <DialogFooter>
-        <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack} className="max-sm:h-11">
+        <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack}>
           {CHARGE_TEXTS.back}
         </Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
         <PendingButton
@@ -462,7 +451,6 @@ function ChargeReview({
           pendingLabel={CHARGE_TEXTS.pending}
           disabled={blocking?.kind === "changed"}
           onClick={onConfirm}
-          className="max-sm:h-11"
         >
           {CHARGE_TEXTS.submit}
         </PendingButton>
@@ -497,7 +485,6 @@ function ChargeFlow({
   const [reviewed, setReviewed] = useState<ChargeFormValues | null>(null);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
-  const [priceTyped, setPriceTyped] = useState(false);
 
   const go = (next: DialogStep) => {
     setStep(next);
@@ -586,8 +573,6 @@ function ChargeFlow({
       today={today}
       boardAt={boardAt}
       fieldError={fieldError}
-      priceTyped={priceTyped}
-      onPriceTyped={setPriceTyped}
       onReview={(values) => {
         setFieldError(null);
         setReviewed(values);

@@ -80,7 +80,7 @@ function ProfileStatus({
       type="button"
       variant="outline"
       onClick={onSendCertificate}
-      className="text-foreground max-md:h-11 max-md:w-full"
+      className="text-foreground max-md:w-full"
     >
       {label}
     </Button>
@@ -263,7 +263,7 @@ function ProfileContent() {
             </LabeledValueList>
             <p className="text-sm text-muted-foreground">{PROFILE_TEXTS.sealed}</p>
             <div className="flex md:justify-end">
-              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:h-11 max-md:w-full">
+              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
                 {PROFILE_TEXTS.replaceCertificate}
               </Button>
             </div>
@@ -272,7 +272,7 @@ function ProfileContent() {
           <>
             <p className="text-muted-foreground">{PROFILE_TEXTS.noCertificate}</p>
             <div className="flex md:justify-end">
-              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:h-11 max-md:w-full">
+              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
                 {PROFILE_TEXTS.sendCertificate}
               </Button>
             </div>
@@ -306,7 +306,7 @@ function ProfileContent() {
                       setChanged(false);
                       setConfirming(true);
                     }}
-                    className="max-md:h-11 max-md:w-full"
+                    className="max-md:w-full"
                   >
                     {PROFILE_TEXTS.toProduction}
                   </Button>

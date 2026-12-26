@@ -156,7 +156,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
     <section
       aria-labelledby={headingId}
       aria-busy={busy}
-      className={cn("mb-4 rounded-md border bg-card px-4", busy && "opacity-60")}
+      className={cn("mb-4 surface px-4", busy && "opacity-60")}
     >
       <Collapsible open={open && !failed} onOpenChange={setOpen}>
         <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1">

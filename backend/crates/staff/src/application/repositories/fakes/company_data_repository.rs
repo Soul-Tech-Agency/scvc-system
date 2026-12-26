@@ -46,6 +46,13 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|launch| launch.company_id() == company_id)
                 .count() as i64,
+            write_idempotency: self
+                .attempts
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(attempt, _)| attempt.company_id == company_id)
+                .count() as i64,
         })
     }
 
@@ -62,6 +69,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|adjustment| adjustment.company_id() != company_id);
+        self.attempts
+            .lock()
+            .unwrap()
+            .retain(|(attempt, _)| attempt.company_id != company_id);
         self.punches
             .lock()
             .unwrap()

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  accountPageOf,
   ACCOUNT_ID,
   EXPENSE_ID,
   PARTNER_ID,
@@ -20,6 +21,7 @@ import { aPartner, aProduct, pageOf } from "@/test/factories";
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { skipToContent, startInForm, tabTo } from "./support/keyboard";
+import { waitForContent } from "./support/loading";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const energy = aTitle({
@@ -31,7 +33,7 @@ const energy = aTitle({
 function handlers(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf([anAccount(), aCashBox()]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount(), aCashBox()]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: anAccount() } }),
     "GET /categories": (request) => {
       const kind = new URL(request.url()).searchParams.get("kind");
@@ -79,7 +81,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     let body: unknown = null;
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
-      "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+      "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
       "POST /settlements": (request) => {
         body = request.postDataJSON();
         return { status: 201, body: { data: aSettlement() } };
@@ -113,7 +115,7 @@ test.describe("Financeiro with the keyboard only", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: "Pagar com a conta" })).toBeFocused();
+    await expect(dialog.getByRole("combobox", { name: "Pagar com" })).toBeFocused();
     for (let stop = 0; stop < 14; stop += 1) {
       await page.keyboard.press("Tab");
       const inside = await page.evaluate(() => {
@@ -151,7 +153,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     let body: unknown = null;
     await open(page, "/financeiro/lancamentos/novo", {
-      "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
+      "GET /accounts": () => ({ status: 200, body: accountPageOf([anAccount()]) }),
       "POST /transactions": (request) => {
         body = request.postDataJSON();
         return { status: 201, body: { data: aTransaction() } };
@@ -247,6 +249,7 @@ test.describe("Financeiro: the focus indicator", () => {
     test(`shows a visible focus indicator on every stop of ${path}`, { tag: "@visual" }, async ({ page }) => {
       await open(page, path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await waitForContent(page);
       const phone = (page.viewportSize()?.width ?? 1280) < 768;
       expect(await focusIndicatorProblems(page, phone ? 30 : 45)).toEqual([]);
     });

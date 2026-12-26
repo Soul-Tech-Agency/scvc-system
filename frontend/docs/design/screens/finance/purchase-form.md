@@ -182,7 +182,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; clears the producer, the quantity, the contract, the adicional and the parcelas; focus on "Produtor" | `POST /purchases` |
 | Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
-| Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?"; a new one without `purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
 
@@ -207,10 +207,22 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | 409 `conflict` (the contract changed at the same time) | toast with the API's message; the contracts are fetched again and the person registers again |
 | 422 `invalid` | the API's message under the field in `field`; a field not in the form goes to an `Alert` at the top |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver compras de grão", in another tab (only with `purchase:read`), and the button "Registrar outro"; what was typed stays |
 | A picker without permission | the field says "Você não tem permissão para ver os produtos." (or "os parceiros", "as safras", "os contratos", "a lousa"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `purchase:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/purchases`, one for the form with and without a contract.
+- **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed purchase loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the purchase was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again. The repeated answer brings no negative balances, so nothing is said about the producer's balance.
+- After a lost answer or an earlier record the purchases, the contas a pagar, the contracts, the commissions and the stock balances are read again. "Disponível:" shows the new balance, but the harvest already in the form stays, also when it was the suggested one, so what goes again is the same purchase.
+- The stock and what is left in the contract are the API's to check: a purchase already saved is answered as such, also when its grain no longer fits.
+- The "Data da compra" suggested is the day the form was opened, also after midnight. A form opened again on another day suggests that day, and the API answers `idempotency_key_reused`.
 
 ## Responsive
 
@@ -223,6 +235,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 - The lousa `Select` options are written in full ("R$ 120,00, das 08:00 às 14:00"), so the interval is read, not just shown.
 - After "Registrar e adicionar outra" focus lands on "Produtor" and a polite status says "Compra registrada. Formulário limpo."
 - "Impostos retidos" is a `fieldset` with a legend and real checkboxes; each checkbox's line about the producer's default is tied to it by `aria-describedby`. When the producer is chosen the block appears and a polite status says "Impostos retidos mostrados"; a change of producer re-reads the defaults and says "Impostos retidos atualizados para o novo produtor." only when the person had not touched them. The tax lines of the "Resumo" are part of the same polite summary.
+- After a lost answer or an earlier record found, focus lands on the `Alert`; the next stops are the link and "Registrar outro", when they are shown.
 
 ## Acceptance criteria covered
 

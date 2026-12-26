@@ -3,10 +3,11 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
+use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json, name_in_use};
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Repositories, conflict, period_lock};
+use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
+use crate::application::usecases::{Repositories, conflict, invalid, period_lock};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 
@@ -39,10 +40,17 @@ impl RegisterAccountUseCase {
         actor.require("account:create")?;
         capped_money("opening_balance", request.opening_balance)?;
 
+        let kind = request.kind.parse::<AccountKind>()?;
+        if kind == AccountKind::Card && CREDIT_CARDS_OFFERED {
+            return Err(invalid(
+                "kind",
+                "Cadastre o cartão em Contas e caixa, no botão Novo cartão.",
+            ));
+        }
         let account = Account::new(
             actor.company_id(),
             &request.name,
-            request.kind.parse::<AccountKind>()?,
+            kind,
             request.bank.as_ref().map(BankInput::details).transpose()?,
             request.opening_balance,
             request.opening_on,
@@ -68,12 +76,14 @@ impl RegisterAccountUseCase {
             account.opening_on(),
             changes,
         )
-        .await?;
+        .await
+        .map_err(name_in_use)?;
 
         Ok(RegisterAccountResponse {
             data: AccountView {
                 balance: account.opening_balance(),
                 has_transactions: false,
+                has_bills: false,
                 close: AccountCloseView::default_for(account.kind()),
                 account,
             },

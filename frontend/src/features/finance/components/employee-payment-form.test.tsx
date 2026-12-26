@@ -12,7 +12,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { ACCOUNT_ID, EXPENSE_ID, aCategory, anAccount } from "../test/factories";
+import {
+  aCard, ACCOUNT_ID, EXPENSE_ID, aCategory, anAccount } from "../test/factories";
 import {
   DAY_LABORER_ID,
   EMPLOYEE_ID,
@@ -37,7 +38,7 @@ function setup(reply: () => Response | Promise<Response> | null = () => null) {
   sessionStorage.clear();
   servePartners([jose, antonio]);
   serveCategories([aCategory({ name: "Salários" })]);
-  serveAccounts([anAccount()]);
+  serveAccounts([anAccount(), aCard({ has_bills: true })]);
   serveEmployeePayments(() => []);
   serveEmploymentKind((id) => (id === DAY_LABORER_ID ? "day_laborer" : "registered"));
   const bodies: unknown[] = [];

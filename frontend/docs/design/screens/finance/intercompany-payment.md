@@ -36,7 +36,7 @@ flowchart TD
 Anywhere else an account is chosen (a lançamento, a transfer, "Já foi pago" in a purchase of inputs, filters, the extrato) the picker has only the company's own accounts, as today: those routes take only an own account (Decision 3, D1.6).
 
 ```
-Pagar com a conta
+Pagar com
 [ Escolha a conta                                          v ]
   +--------------------------------------------------------+
   | Desta companhia                                        |
@@ -69,7 +69,7 @@ When the chosen account is an offered one, the dialog changes in three places; e
 | Dar baixa em Peças do secador                           [x]  |
 | Auto Peças Rio · conta a pagar                               |
 |                                                              |
-| Pagar com a conta                                            |
+| Pagar com                                                    |
 | [ Cartão SCVC · Fazenda São Carlos                       v ] |
 |                                                              |
 | (i) Conta de outra companhia                                 |
@@ -102,12 +102,12 @@ When the chosen account is an offered one, the dialog changes in three places; e
 | Answer | Where | Text |
 |---|---|---|
 | 403 `forbidden` | `Alert` destructive at the top | the API's message; the member's permissions are refreshed; if `shared_account:use` is gone, the second group disappears and the account field is cleared |
-| 404 `not_found` | the conta is read again. If it is gone, `settlement-dialog.md`'s 404. If not, the account was never offered (a stale or forged choice) | under "Pagar com a conta": "Esta conta não está disponível para esta companhia."; the offered list is read again; focus on the field |
-| 422 `account_not_offered` (withdrawn, link undone, account removed, or no owner in common any more) | under "Pagar com a conta" | the API's message ("Esta conta não está disponível para esta companhia.", see the texts note); the offered list is read again, so the account leaves the picker; focus on the field |
+| 404 `not_found` | the conta is read again. If it is gone, `settlement-dialog.md`'s 404. If not, the account was never offered (a stale or forged choice) | under "Pagar com": "Esta conta não está disponível para esta companhia."; the offered list is read again; focus on the field |
+| 422 `account_not_offered` (withdrawn, link undone, account removed, or no owner in common any more) | under "Pagar com" | the API's message ("Esta conta não está disponível para esta companhia.", see the texts note); the offered list is read again, so the account leaves the picker; focus on the field |
 | 422 `invalid` on `settled_on` | under "Data da baixa" | the API's message, "A data é anterior à abertura desta conta." (**no** date of A's account: the screen never shows one, AC-34) |
 | 422 `settlement_exceeds_installment`, 409 `conflict` | as in `settlement-dialog.md` | as there |
 | 422 `intercompany_payable_only`, `intercompany_title_own_account` | `Alert` destructive at the top | the API's message (the picker never offers this case; it is a stale screen) |
-| Network failure | `Alert` destructive | "Sem conexão com o servidor. Confira a internet e tente de novo." The clerk checks the conta before trying again (the list shows whether it was paid) |
+| Lost answer, 200, 422 `idempotency_key_reused` and `idempotency_record_removed` | as in `settlement-dialog.md`, "Sending again" | as there |
 
 ## 3. How B (the expense's company) shows it
 

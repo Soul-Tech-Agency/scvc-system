@@ -9,7 +9,7 @@ const PURGE = {
   status: "scheduled" as const,
   purge_at: "2099-01-10T12:00:00Z",
   requested_by: "u1",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 
 test.describe("company notices in the shell", () => {
@@ -90,7 +90,7 @@ test.describe("company notices in the shell", () => {
     await expect(page.getByRole("button", { name: "Companhias removidas" })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "Luan" }).click();
+    await page.getByRole("button", { name: "Lauro" }).click();
     await expect(page.getByRole("menuitem", { name: "Dados exportados" })).toHaveAttribute(
       "href",
       "/companhias/exportacoes",

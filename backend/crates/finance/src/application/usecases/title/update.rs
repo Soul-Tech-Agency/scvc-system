@@ -7,10 +7,14 @@ use super::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::purchase_request_expense::{
+    named_by, refuse_payroll, title_changed,
+};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -18,7 +22,7 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const FORGIVEN_MOVED_MESSAGE: &str =
-    "Categoria alterada. O valor perdoado pelo credor aparece marcado no relatório de gastos.";
+    "Categoria alterada. O valor perdoado pelo credor continua registrado.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleUpdateWarningCode {
@@ -126,6 +130,13 @@ impl UpdateTitleUseCase {
                 .await?
                 .ok_or(UseCaseError::NotFound("category"))?;
             title.kind().check_category(category.kind())?;
+            if category.is_payroll() {
+                refuse_payroll(
+                    "category_id",
+                    named_by(&self.repositories, &title).await?,
+                    &category,
+                )?;
+            }
             title.categorize(category.id());
             moved_into = Some(category);
         }
@@ -171,11 +182,21 @@ impl UpdateTitleUseCase {
             if title.category_id() != stored.category_id()
                 || title.planting_id() != stored.planting_id()
             {
-                changes.periods = self
+                let settlements = self
                     .repositories
                     .settlements
                     .of_title(actor.company_id(), title.id())
-                    .await?
+                    .await?;
+                let offsets: Vec<Uuid> = settlements
+                    .iter()
+                    .filter_map(Settlement::offset_id)
+                    .collect();
+                let by_other = self
+                    .repositories
+                    .paid_by_other
+                    .labels_of(actor.company_id(), &offsets)
+                    .await?;
+                changes.periods = settlements
                     .iter()
                     .filter(|settlement| settlement.deleted_at().is_none())
                     .filter_map(|settlement| match settlement.account_id() {
@@ -184,13 +205,24 @@ impl UpdateTitleUseCase {
                             account_id,
                             settlement.settled_on(),
                         )),
-                        None => settlement.intercompany_payment_id().map(|_| {
-                            PeriodTouch::month(actor.company_id(), settlement.settled_on())
-                        }),
+                        None if settlement.intercompany_payment_id().is_some()
+                            || settlement
+                                .offset_id()
+                                .is_some_and(|id| by_other.contains_key(&id)) =>
+                        {
+                            Some(PeriodTouch::month(
+                                actor.company_id(),
+                                settlement.settled_on(),
+                            ))
+                        }
+                        None => None,
                     })
                     .collect();
             }
             changes.titles.push(Stored::Changed(title.clone()));
+            if title.amount() != stored.amount() {
+                changes.events.extend(title_changed(actor, &title, true));
+            }
             let owner = actor.caller().user_id().is_some() && actor.is_owner();
             match period_lock::commit(&self.repositories, changes).await {
                 Err(UseCaseError::PeriodClosed {
@@ -447,6 +479,9 @@ mod tests {
         .handle(
             &owner,
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
                 title_id: title.id(),
                 version: None,
                 installment_number: 1,
@@ -480,6 +515,9 @@ mod tests {
         .handle(
             &kit.owner(),
             crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
                 title_id: title.id(),
                 version: None,
                 installment_number: 1,
@@ -755,7 +793,7 @@ mod tests {
                 &kit.owner(),
                 UpdateTitleRequest {
                     installments: installments("2026-06-30", &[5_000]),
-                    description: Some("Comissão do Vinicius".to_string()),
+                    description: Some("Comissão do Valdemar".to_string()),
                     ..request(title.id())
                 },
             )
@@ -775,7 +813,7 @@ mod tests {
         }
         assert_eq!(
             same.unwrap().data.title.description(),
-            "Comissão do Vinicius"
+            "Comissão do Valdemar"
         );
         assert_eq!(
             kit.store.titles()[0].installments()[0].due_on(),

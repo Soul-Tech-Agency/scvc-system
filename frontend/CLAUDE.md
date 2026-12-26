@@ -30,7 +30,7 @@ frontend/
     ├── components/
     │   ├── ui/             # shadcn/ui components, as generated; changed only for theming
     │   └── shared/         # app-wide components: DataTable, MoneyInput, DocumentInput, PageHeader...
-    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit, tasks, staff, procurement, farming, drying
+    ├── features/<module>/  # one folder per backend module: party, auth, inventory, weighing, finance, fiscal, audit, tasks, staff, procurement, farming (drying has no screens since 2026-12-24)
     │   ├── api/            # fetch functions over the typed client, query keys, query and mutation hooks
     │   ├── schemas/        # form schemas (Zod)
     │   └── components/     # the module's components and forms
@@ -45,12 +45,12 @@ frontend/
 
 - **Where data is fetched.** The API lives on its own subdomain (`api.<domain>`) with an `HttpOnly` session cookie that the frontend can't read. So Server Components render the layout, and data comes from TanStack Query in Client Components, calling the API from the browser with `credentials: 'include'`. No Next.js route handlers or server actions for business data.
 - **Authentication.** `GET /me` tells whether the user is logged in; a 401 from any request sends the user to `/entrar`, keeping the path to return to (only relative paths). There is no auth logic in Next.js middleware: the cookie belongs to the API's domain.
-- **Active company.** Chosen after login (`GET /companies`), kept in `localStorage` (`active_company_id`; the only other thing there is the member's default harvest per user and company, `safra_padrao:{user}:{company}`, see `docs/design/system/app-shell.md` 3.3), and sent in the `X-Company-Id` header on every request. Changing it clears the query cache. A 400 `company_required` opens the company picker. The company's `kind` decides the menu: modules that don't serve that kind are hidden (see Company kinds in `backend/docs/authorization.md`).
+- **Active company.** Chosen after login (`GET /companies`), kept **per tab** by `lib/active-company.ts` (memory, then `sessionStorage`), and sent in the `X-Company-Id` header on every request. The company a tab shows is the one it reads and writes: a choice in another tab never changes it, and a reload keeps it. `localStorage` holds only `active_company_id` (what a tab without a company opens: the one of the tab last used), `active_user_id` (tells the other tabs that another person signed in; the tab keeps its own in `sessionStorage`, so it also knows after a reload), the member's default harvest (`safra_padrao:{user}:{company}`, `docs/design/system/app-shell.md` 3.3), and the last filters of each list (`filtros:{user}:{company}:{path}`, "Remembered filters" in `docs/design/system/patterns-filters.md`). Signing out, or another person signing in, makes every tab drop its company, drafts, and query cache; losing a company clears only the tab that found out. Changing it clears the query cache. A 400 `company_required` opens the company picker. The company's `kind` decides the menu: modules that don't serve that kind are hidden (see Company kinds in `backend/docs/authorization.md`).
 - **API types and client** (`lib/api/`):
   - `schema.ts` is generated from `backend/openapi.json` by `pnpm api:types` (openapi-typescript) and never edited by hand. When the backend's spec changes, regenerate it and fix what the compiler points out.
   - `client.ts` is an `openapi-fetch` client typed with it: the base URL from `NEXT_PUBLIC_API_URL`, `credentials: 'include'`, and a middleware that adds `X-Company-Id` and turns `{ error: { code, message, field } }` into an `ApiError` with `status`, `code`, `message`, and `field`.
   - Every call goes through this client, so a path, parameter, or field that doesn't exist in the API fails at compile time.
-- **TanStack Query.** Query keys come from a factory per feature (`partnerKeys.list(filters)`). Default `staleTime` of 30 seconds. A mutation invalidates the queries it affects. Never fetch in `useEffect`.
+- **TanStack Query.** Query keys come from a factory per feature (`partnerKeys.list(filters)`). Default `staleTime` of 30 seconds. A mutation invalidates the queries it affects. Never fetch in `useEffect`. A write never waits for the connection: mutations have `networkMode: "always"` (`lib/query-client.ts`), so without internet they fail at once with the network error and are never sent later by themselves; a query read inside a submit, before the write, sets it too. Only the uploads in parts resume on their own (`lib/api/chunked-upload.ts`).
 - **Lists.** Paginated and filtered by the API (`page`, `per_page`, filters); the page and the filters live in the URL with nuqs, so a list survives a reload and the back button. TanStack Table in manual mode, with `meta.total`.
 
 ## Forms
@@ -58,7 +58,7 @@ frontend/
 - React Hook Form with `zodResolver`, one Zod schema per form in `features/<module>/schemas/`, mirroring the backend's validations. The backend is the authority.
 - API errors: a 422 `invalid` goes to its field with `setError(field, { message })`; any other error shows the API's `message` (already in pt-BR) in a toast.
 - The submit button is disabled while the request runs; a form never submits twice.
-- Step forms (design system 6.20) keep a draft of what was typed in `sessionStorage`, never in `localStorage`: one per user, company, and form, not encrypted, expiring 8 hours after the last change, cleared on save, on discard, on "Sair", and when the company changes, and never holding a field marked `sensitive` (documents, PIX keys, the bank's branch and account number, access keys of notas fiscais, files, secrets, codes). It is the only personal data the frontend writes to the browser.
+- Step forms (design system 6.20) keep a draft of what was typed in `sessionStorage`, never in `localStorage`: one per user, company, and form, not encrypted, expiring 8 hours after the last change, cleared on save, on discard, on "Sair", and when the company changes, and never holding a field marked `sensitive` (documents, PIX keys, the bank's branch and account number, access keys of notas fiscais, files, secrets, codes). It is the only personal data the frontend writes to the browser. The pending key of a register (`chave_envio:`, `title-form.md`) is cleared with the drafts, except when the company changes.
 
 ## Formats
 
@@ -76,7 +76,7 @@ Match the backend:
 - shadcn/ui components first: compose them, don't fork them. A component used by two modules goes to `components/shared/`.
 - Every view has loading (Skeleton), empty, and error states. Destructive actions are confirmed with an `AlertDialog`; success shows a toast.
 - Accessible (WCAG 2.2 AA): labels on every input, keyboard navigation, visible focus, enough contrast, and color never as the only signal.
-- Designed for desktop first, but every screen works at 360 px wide. The exception is the phone-first screens (design system 6.22), designed at 360 px first: the employee's Início and Meu ponto; Hoje, Minhas tarefas, a task, a new observation, the day's round, and a routine's run of tasks; and the drying log in its phone layout.
+- Designed for desktop first, but every screen works at 360 px wide. The exception is the phone-first screens (design system 6.22), designed at 360 px first: the employee's Início and Meu ponto; Hoje, Minhas tarefas, a task, a new observation, the day's round, and a routine's run of tasks.
 - Colors, fonts, spacing, and radius only from the theme tokens in `docs/design/system/tokens-color.md` and `tokens-type-spacing.md`; no hard-coded colors.
 - Texts users read are in pt-BR and come from the screen spec.
 

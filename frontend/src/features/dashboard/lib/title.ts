@@ -1,7 +1,7 @@
-import type { Catalog } from "../api/types";
+import type { Catalog, Formula } from "../api/types";
+import { isMetric } from "./leaves";
 import { MAX_TITLE } from "./limits";
 import { findProduct, metricName } from "./metrics";
-import { CURRENT_HARVEST, readsHarvest, rowsAreAlone, type Row } from "./rows";
 
 export function titleLength(title: string): number {
   return [...title].length;
@@ -12,14 +12,13 @@ export function cutText(text: string, limit: number): string {
   return characters.length > limit ? `${characters.slice(0, limit - 1).join("")}…` : text;
 }
 
-export function suggestedTitle(rows: readonly Row[], catalog: Catalog): string {
-  const [first] = rows;
-  if (rows.length !== 1 || !rowsAreAlone(rows) || first.term.kind !== "metric" || !first.term.metric) return "";
-  const { metric, filters } = first.term;
-  const fixedHarvest =
-    readsHarvest(first.term, catalog) && filters.harvest !== CURRENT_HARVEST
-      ? catalog.harvests.find((harvest) => harvest.id === filters.harvest)?.name
-      : undefined;
-  const parts = [metricName(metric, catalog), findProduct(catalog, filters.productId)?.name, fixedHarvest];
+export function suggestedTitle(formula: Formula, catalog: Catalog): string {
+  if (!isMetric(formula)) return "";
+  const { metric, params = {} } = formula;
+  const parts = [
+    metricName(metric, catalog),
+    findProduct(catalog, params.product_id)?.name,
+    catalog.harvests.find((harvest) => harvest.id === params.harvest)?.name,
+  ];
   return cutText(parts.filter(Boolean).join(" · "), MAX_TITLE);
 }

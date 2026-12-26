@@ -38,8 +38,7 @@ The page says what each setting does and what saving it will cause, because sett
 | ---------------------------------------------------------------- |
 | Sócios                                                           |
 | O grão guardado para os sócios é da casa, como o da própria      |
-| companhia: não conta como de terceiros na capacidade de          |
-| recebimento nem na posição da safra.                             |
+| companhia: não conta como de terceiros no fechamento de safra.   |
 |                                                                  |
 |   Marco Antonio Martins Ramos                       [ Remover ]  |
 |   Carlos Ribeiro da Silva Neto                      [ Remover ]  |
@@ -49,7 +48,6 @@ The page says what each setting does and what saving it will cause, because sett
 |                                                [ Salvar ]        |
 | ---------------------------------------------------------------- |
 | Prazos de pagamento                                (cerealista)  |
-| Servem só para calcular a folga na capacidade de recebimento.    |
 | Contam de segunda a sexta, sem os feriados nacionais.            |
 |                                                                  |
 | Prazo do comprador                                               |
@@ -63,8 +61,9 @@ The page says what each setting does and what saving it will cause, because sett
 | [ 5 ] dias úteis                                                 |
 | Vencimento proposto ao aprovar uma taxa de retirada a cobrar.    |
 |                                                                  |
-| O painel só calcula a folga quando os dois prazos estão          |
-| informados. Os prazos não mudam o vencimento das contas.         |
+| Os prazos do comprador e do produtor só são usados quando você   |
+| pergunta ao assistente quanto grão a companhia ainda pode        |
+| receber. Eles não mudam o vencimento das contas.                 |
 |                                                [ Salvar ]        |
 +------------------------------------------------------------------+
 ```
@@ -102,7 +101,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 - **Needs `partner:read`** to search; an owner always has it. A non-owner never edits.
 - **Empty list** (every company at first): the section's sentence adds "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros." in `text-muted-foreground`.
 
-**Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores, na capacidade de recebimento e na linha Terceiros da posição da safra. Os fechamentos de safra que já foram feitos não mudam." On a farm the sentence leaves out "na conta do que a companhia deve aos produtores, na capacidade de recebimento e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
+**Confirmation when the list is saved (`simple`).** Changing who is a sócio changes what the panel says the company owes, so the page says it first. Title "Mudar os sócios?"; text: "Entram: {nomes}." and "Saem: {nomes}." (each line only when it applies; "Entra:" and "Sai:" for one name), then "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra. Os fechamentos de safra que já foram feitos não mudam." On a farm both this text and the sentence of the section say "posição da safra" instead of "fechamento de safra", and this text leaves out "na conta do que a companhia deve aos produtores e". With no one leaving, only the first sentence of that paragraph stays. Buttons "Cancelar" and "Mudar sócios" (`default`, pending "Salvando…"). Success: toast "Alterações salvas." and the list shows the stored one.
 
 **Retiradas de sócios sem taxa (#123):** the switch at the end of the section "Sócios" (owner only, applies at once, read-only "Ligado"/"Desligado" for the others) is in `shareholder-withdrawal-exemption.md`, section 1.
 
@@ -114,10 +113,10 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
 | Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `shortfall_charge_term_business_days` (`service-contract-waiver.md`, section 5) |
 
-- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel and the proposed due date of a waiver charge; nothing existing changes.
-- **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
-- **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout's short line is its first half; the helper may wrap).
-- **They change nothing else:** "Os prazos não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
+- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the receiving capacity that the assistant answers and the proposed due date of a waiver charge; nothing existing changes.
+- **Both are needed for the folga:** while either is empty the receiving capacity has no folga (`receiving-capacity.md`).
+- **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout shows its first half; the helper may wrap).
+- **They change nothing else:** "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
 - A value outside 0 to 365 is also refused by the API with 422 `invalid` on the field; the screen's message is the same.
 
 ## Actions

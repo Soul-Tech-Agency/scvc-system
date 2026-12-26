@@ -11,6 +11,8 @@ pub enum Unit {
     BrlPerSack,
     BrlPerKilogram,
     BrlPerTon,
+    BrlPerHectare,
+    SackPerHectare,
     None,
 }
 
@@ -81,6 +83,15 @@ impl ResultUnit {
             unit,
             mixed: Vec::new(),
         }
+    }
+
+    pub fn warned_by(mut self, other: Self) -> Self {
+        for unit in other.mixed {
+            if !self.mixed.contains(&unit) {
+                self.mixed.push(unit);
+            }
+        }
+        self
     }
 
     pub fn combine(operator: Operator, args: Vec<Self>) -> Self {

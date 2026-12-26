@@ -5,8 +5,9 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, settlement_json};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use super::{card_race, check_card, label_ids, settlement_json};
+use crate::application::repositories::traits::unit_of_work::{CardMark, Changes, Stored};
+use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::transaction::transaction_json;
@@ -14,14 +15,21 @@ use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rul
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
+use crate::enterprise::value_objects::card_kind::CardKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 pub const NOT_CHARGED_NOT_EDITABLE: &str =
     "Este Não cobrado não pode ser editado. Estorne-o e registre de novo.";
+
+pub const ON_CARD_NOT_EDITABLE: &str =
+    "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo.";
 
 pub struct UpdateSettlementRequest {
     pub id: Uuid,
     pub version: Option<i64>,
     pub account_id: Option<Uuid>,
+    /// Absent keeps the card, `Some(None)` clears it; another account without it clears it too.
+    pub card_id: Option<Option<Uuid>>,
     pub amount: Option<i64>,
     pub interest: Option<i64>,
     pub discount: Option<i64>,
@@ -59,18 +67,33 @@ impl UpdateSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
-        if let Some(offset_id) = first.offset_id()
-            && self
+        if let Some(offset_id) = first.offset_id() {
+            let offsets = self
                 .repositories
                 .settlements
                 .offsets(actor.company_id(), &[offset_id])
-                .await?
+                .await?;
+            if offsets.iter().any(Offset::is_not_charged) {
+                return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+            }
+            if offsets
                 .iter()
-                .any(Offset::is_not_charged)
-        {
-            return Err(rule("settlement_is_offset", NOT_CHARGED_NOT_EDITABLE));
+                .any(|offset| offset.purpose() == OffsetPurpose::PaidByOther)
+            {
+                return Err(settlement_paid_by_other());
+            }
         }
         first.check_correctable()?;
+        if self
+            .repositories
+            .cards
+            .of_settlements(actor.company_id(), &[first.id()])
+            .await?
+            .values()
+            .any(|card| card.kind == CardKind::Credit)
+        {
+            return Err(rule("settlement_on_card", ON_CARD_NOT_EDITABLE));
+        }
         let mut title = self
             .repositories
             .titles
@@ -115,13 +138,42 @@ impl UpdateSettlementUseCase {
         {
             account.check_date(settlement.settled_on(), "settled_on")?;
         }
+        if settlement.amount() != stored.amount() {
+            check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
+        }
         title.resettle(
             stored.installment_number(),
             stored.amount(),
             settlement.amount(),
         )?;
 
-        if !changed {
+        let saved_card = self
+            .repositories
+            .cards
+            .of_settlements(actor.company_id(), &[stored.id()])
+            .await?
+            .get(&stored.id())
+            .map(|card| card.id);
+        let moved = Some(account.id()) != stored.account_id();
+        let card_id = match request.card_id {
+            Some(card_id) => card_id,
+            None if moved => None,
+            None => saved_card,
+        };
+        let card_changed = card_id != saved_card;
+        if let Some(card_id) = card_id
+            && (moved || card_changed)
+        {
+            check_card(
+                &self.repositories,
+                actor.company_id(),
+                card_id,
+                account.id(),
+            )
+            .await?;
+        }
+
+        if !changed && !card_changed {
             return self.answer(actor, stored).await;
         }
 
@@ -135,29 +187,47 @@ impl UpdateSettlementUseCase {
             corrected.follow_settlement(account.id(), settlement.net(), settlement.settled_on())?;
         }
 
+        let mut before = json!({
+            "settlement": settlement_json(&stored),
+            "transaction": transaction.as_ref().map(transaction_json),
+        });
+        let mut after = json!({
+            "settlement": settlement_json(&settlement),
+            "transaction": corrected.as_ref().map(transaction_json),
+        });
+        if card_changed {
+            before["card_id"] = json!(saved_card);
+            after["card_id"] = json!(card_id);
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.settlement.update",
             "settlement",
             settlement.id(),
         )
-        .before(json!({
-            "settlement": settlement_json(&stored),
-            "transaction": transaction.as_ref().map(transaction_json),
-        }))
-        .after(json!({
-            "settlement": settlement_json(&settlement),
-            "transaction": corrected.as_ref().map(transaction_json),
-        }))
+        .before(before)
+        .after(after)
         .personal_fields(["/transaction/description"])
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        if (moved || card_changed)
+            && let Some(transaction) = &transaction
+        {
+            changes.card_marks.push(CardMark {
+                transaction_id: transaction.id(),
+                company_id: actor.company_id(),
+                account_id: account.id(),
+                card_id,
+            });
+        }
         changes.titles.push(Stored::Changed(title));
         changes
             .settlements
             .push(Stored::Changed(settlement.clone()));
         changes.transactions.extend(corrected.map(Stored::Changed));
-        period_lock::commit(&self.repositories, changes).await?;
+        period_lock::commit(&self.repositories, changes)
+            .await
+            .map_err(card_race)?;
 
         self.answer(actor, settlement).await
     }
@@ -232,6 +302,7 @@ mod tests {
 
     fn change(id: Uuid) -> UpdateSettlementRequest {
         UpdateSettlementRequest {
+            card_id: None,
             id,
             version: None,
             account_id: None,
@@ -260,6 +331,9 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
                         title_id: title.id(),
                         version: Some(0),
                         installment_number: 1,
@@ -892,6 +966,9 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,

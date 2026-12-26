@@ -103,31 +103,24 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | **Procurement** (`screens/procurement/`): the menu of a request in the list | "Ações do pedido 012/2026" | `MoreHorizontal` button |
 | The link to a request | name "Pedido 012/2026" (hidden prefix "Pedido ") | a list of links is not a list of bare numbers |
 | The menu of the request's page; the menu of a quote | "Mais ações do pedido 012/2026"; "Ações da cotação {loja}" | |
-| The row buttons of the quotes | "Marcar compra na {loja}", "Escolher a {loja}" | the visible word starts the name |
-| The prices of a quote | "Preço do produto, por saco", "Preço da mão de obra, por saco" | the addon "por saco" is part of the name |
+| The row buttons of the quotes | "Marcar compra ({loja})", "Escolher {loja}" | the visible word starts the name |
+| The prices of a quote | "Preço por unidade, por saco", "Preço da mão de obra, por saco" | the addon "por saco" is part of the name |
 | The change of the cheapest store | polite "Menor preço: Loja B." · "Menor preço: Loja A e Loja B." | said only with two quotes or more |
 | The filter "Solicitado por" | search label "Buscar quem pediu"; the count "1 nome" · "{n} nomes" | |
 | The product that fills the item | polite "Item preenchido com o nome do produto." | |
 | The wait for an expense | polite "Despesa lançada: Pago R$ 400,00." | at most once; the poll follows 6.13 |
 | A form opened with `?pedido=` | notice `role="status"` "Despesa do pedido 012/2026" | on every step |
 | The attention strip of the list of requests | `role="status"`, title "Pedidos que precisam de você" | as 6.16 |
-| **Harvest** (`screens/finance/`): the operators of "A conta" (receiving capacity) | hidden words "Soma:" and "Subtrai:" at the start of the label; the "+" and "−" are `aria-hidden` | the table reads as an account |
-| The alarm of the receiving capacity (6.25) | `role="alert"`, an `h2` "SEM CAIXA — NÃO RECEBA"; hidden polite statuses "Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." · "A capacidade voltou a ser positiva." · "O painel não conseguiu atualizar. Os números são de 14:32." | announced once per change, never every minute |
-| The time of a live figure | "Atualizado às 14:32" in plain text | not a live region |
+| **Harvest** (`screens/finance/`): the time of a live figure | "Atualizado às 14:32" in plain text | not a live region |
 | The button of a live read | visible "Atualizar"; pending "Atualizando…" | |
-| The sacas rows of the capacity | "Soja: 4.683,33 sacas, 281.000 quilos, pela lousa de 120 reais por saca" | spoken as words; the line "(não some as linhas)" is part of the heading of the group |
 | A loads checkbox (closing form) | "Incluir o ticket 1201"; header "Incluir todas as cargas de Soja" (state `mixed`) | polite "Sobra de Soja: 250,00 sc." at most once per second |
 | A link that opens another tab | hidden words "abre em outra aba" | |
 | The sócios list (settings) | each remove button "Remover o sócio {nome}"; polite "{nome} saiu da lista. Falta salvar." · "{nome} entrou na lista. Falta salvar." | focus goes to the next row's button, else to the combobox |
 | The three save buttons of the settings | visible "Salvar", names "Salvar retirada", "Salvar sócios", "Salvar prazos" | the visible word starts the name |
 | The reopening of a closing | the menu "Mais ações do fechamento"; the disabled item keeps "Espere o estoque responder." as text; polite "Fechamento reaberto. Você pode fechar a safra de novo." | |
 | The status of a wait that settles (a sobra of a closing, an application, a ticket, 6.13) | the badge word ("Lançada no estoque") and a hidden polite status when it settles ("Sobra de Soja: lançada no estoque.", "Situação da aplicação: Lançada no estoque."); the status block of an application has an `h2` read as "Situação: Lançada no estoque" | never color alone |
-| **Farming and drying** (`screens/farming/`, `screens/drying/`): the fields of a product of an application | hidden labels "Produto do item 2", "Dose do item 2", "Unidade da dose do item 2", "Quantidade usada do item 2" | as the quality items (6.21) |
+| **Farming** (`screens/farming/`): the fields of a product of an application | hidden labels "Produto do item 2", "Dose do item 2", "Unidade da dose do item 2", "Quantidade usada do item 2" | as the quality items (6.21) |
 | The cancel button of an application | visible "Cancelar aplicação"; the dialog's dismiss "Voltar" | the dismiss is not "Cancelar" (6.5) |
 | The switch "É umidade" | role `switch`, name "É umidade: {desconto} (código {código})" with the word "Sim" or "Não" beside it | the word is the second signal |
-| `ReadingTimeSelect` | label "Hora"; options "08:00", "00:30, 16/03"; a disabled option keeps its reason in its text ("Já tem leitura", "Ainda não chegou") | typed-ahead by the hour |
-| A value of a reading | hidden label with the unit: "Umidade de entrada, em porcentagem"; "Temperatura 1, em graus Celsius"; the group "Valores da leitura" | the unit is in the name (7.14) |
-| A row of the sheet without a reading | the time, "Sem leitura" (one cell across the values), the button "Adicionar leitura das 07:30"; a slot not yet arrived reads "08:30, ainda não chegou" | the button's visible word starts its name |
-| The "Ver contas" menu of a category (drying cost) | visible "Ver contas"; name "Ver contas de Energia" | |
 
 ---

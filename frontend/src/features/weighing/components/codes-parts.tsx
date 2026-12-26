@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { SectionNav } from "@/components/shared/section-nav";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ import { isLinked, type LinkCode } from "./link-alias-dialog";
 export const LINK_FILTER_VALUES = ["false", "true", "todos"] as const;
 export type LinkFilter = (typeof LINK_FILTER_VALUES)[number];
 
-const LINK_OPTIONS = [
+export const LINK_OPTIONS = [
   { value: "false", label: "Sem vínculo" },
   { value: "true", label: "Só vinculados" },
   { value: "todos", label: "Todos" },
@@ -38,7 +39,9 @@ export function linkedParam(value: LinkFilter): { linked?: boolean } {
 }
 
 export function LinkFilterSelect({ value, onChange }: { value: LinkFilter; onChange: (value: LinkFilter) => void }) {
-  const text = `Vínculo: ${LINK_OPTIONS.find((option) => option.value === value)?.label ?? ""}`;
+  const name = LINK_OPTIONS.find((option) => option.value === value)?.label ?? "";
+  const text = `Vínculo: ${name}`;
+  useFilterOnPaper("Vínculo", narrowedTo(null, name));
   return (
     <Select
       value={value}
@@ -75,6 +78,7 @@ export function useScaleOptions() {
   const scales = useScales(1, { enabled: canRead });
   const list = scales.data?.data ?? [];
   return {
+    pending: canRead && scales.isPending,
     show: canRead && (scales.data?.meta.total ?? 0) >= 2,
     options: list.map((scale) => ({ value: scale.id, label: scale.name })),
   };
@@ -153,7 +157,7 @@ export function NameOnScale({ name, code, extra }: { name: string | null; code: 
 export const PRODUCT_LINK_FILTER_VALUES = ["false", "true", "sem-estoque", "todos"] as const;
 export type ProductLinkFilter = (typeof PRODUCT_LINK_FILTER_VALUES)[number];
 
-const PRODUCT_LINK_OPTIONS = [
+export const PRODUCT_LINK_OPTIONS = [
   { value: "false", label: "Sem vínculo" },
   { value: "true", label: "Vinculados a produto" },
   { value: "sem-estoque", label: "Não vão ao estoque" },
@@ -173,7 +177,9 @@ export function ProductLinkFilterSelect({
   value: ProductLinkFilter;
   onChange: (value: ProductLinkFilter) => void;
 }) {
-  const text = `Vínculo: ${PRODUCT_LINK_OPTIONS.find((option) => option.value === value)?.label ?? ""}`;
+  const name = PRODUCT_LINK_OPTIONS.find((option) => option.value === value)?.label ?? "";
+  const text = `Vínculo: ${name}`;
+  useFilterOnPaper("Vínculo", narrowedTo(null, name));
   return (
     <Select
       value={value}

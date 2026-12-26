@@ -24,7 +24,7 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 | Loja                                                         |
 | [ Casa do Construtor                                    ]    |
 |   Casa do Construtor            (suggestions as you type)    |
-| Preço do produto                                             |
+| Preço por unidade                                            |
 | [ R$ 38,00 ] por saco                                        |
 | Mão de obra                                                  |
 | [ R$ 5,00  ] por saco                                        |
@@ -38,11 +38,11 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 +--------------------------------------------------------------+
 ```
 
-Phone: full width with 16 px margins, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
+Phone: full width at the bottom, with rounded top corners, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
 
 Correct: the same dialog with the title "Corrigir cotação", the fields filled, and only "Voltar" and "Salvar". There is no "Salvar e adicionar outra".
 
-Remove: a `simple` `ConfirmDialog` titled "Remover a cotação da {loja}?", text "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.", buttons "Voltar" and "Remover" (`destructive`; pending "Removendo…"). Removing the last quote adds to the text: "Este é o último: o pedido volta para Aguardando." (AC-13). Success: toast "Cotação removida."
+Remove: a `simple` `ConfirmDialog` titled "Remover a cotação ({loja})?", text "Ela sai do pedido e o total das outras lojas continua o mesmo. O histórico guarda o que foi removido. Esta ação não pode ser desfeita.", buttons "Voltar" and "Remover" (`destructive`; pending "Removendo…"). Removing the last quote adds to the text: "Este é o último: o pedido volta para Aguardando." (AC-13). Success: toast "Cotação removida."
 
 ## Components
 
@@ -53,9 +53,10 @@ Remove: a `simple` `ConfirmDialog` titled "Remover a cotação da {loja}?", text
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Loja | `NameInput`, max 200 characters; suggestions from `GET /purchase-requests/store-names?search=` (the distinct names of the company's earlier quotes that contain the term, without case or accents, at most 20), so "constru" offers "Casa do Construtor" (AC-16); picking one fills the exact spelling, and a new name is just typed. Placeholder "Ex.: Casa do Construtor" | yes | empty; autofocus | "Informe a loja." | `store_name` |
-| Preço do produto | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço do produto ou do serviço." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
-| Mão de obra | `MoneyInput` with the same addon; an empty field counts as R$ 0,00 | one of the two | empty | the same message, shown under "Preço do produto" once, not twice | `service_unit_price` (cents per unit) |
+| Preço por unidade | `MoneyInput` (7.1) with the addon "por {unidade em minúsculas}" ("por saco", "por galão", "por m²"); an empty field counts as R$ 0,00 | one of the two | empty | "Informe o preço por unidade." (both empty or R$ 0,00; shown under this field) · "O preço não pode ser negativo." (the field cannot be typed negative; it is the API's message, for a pasted value) | `product_unit_price` (cents per unit) |
+| Mão de obra | `MoneyInput` with the same addon; an empty field counts as R$ 0,00 | one of the two | empty | the same message, shown under "Preço por unidade" once, not twice | `service_unit_price` (cents per unit) |
 
+- **A price left blank when correcting:** when the saved price was above zero and its field is empty, the field shows under it, with the warning icon and tied by `aria-describedby`, "Este campo ficou em branco e será salvo como R$ 0,00."; "Salvar" goes on working. The same for "Preço por unidade" and "Mão de obra". A typed R$ 0,00, a price saved as zero, and a new quote show nothing; with both prices empty or R$ 0,00 neither field shows it, because "Salvar" is refused with the message above.
 - **Two stores with the same name are allowed** (a second quote of the same store a day later, a different price): the dialog does not warn.
 - **No limit of stores** (AC-7): a fourth or tenth quote is accepted; the dialog never counts.
 - **Total of the store** (display only, before the API answers): `quantidade × (produto + mão de obra)`, computed with the quantity as a decimal string and the prices in cents by integer math, rounded half up to the cent (AC-6: 2,5 × R$ 33,33 = R$ 83,33). The line "10 Saco × (R$ 38,00 + R$ 5,00)" shows how it was reached. It appears as soon as one price has a value, updates politely at most once per second, and is tied to the price fields by `aria-describedby`. The API's total is the one saved and shown on the page.
@@ -84,11 +85,23 @@ Every call answers the whole request.
 | Submitting | "Salvando…" with `Spinner`; the fields disabled; "Voltar" disabled |
 | 422 `invalid` | the API's message under the field in `field` (`store_name`, `product_unit_price`, `service_unit_price`) |
 | 422 `purchase_request_choice_made`, `purchase_request_bought`, `purchase_request_canceled` (the request changed while the dialog was open) | `Alert` destructive inside the dialog with the API's message and the button "Atualizar", which reads the request again and closes the dialog |
-| 409 `conflict` | the same `Alert` with "Atualizar" |
+| 409 `conflict` | the same `Alert` with "Atualizar", which reads the request again and keeps the dialog open with what was typed; the fields not touched take the new values, and an `Alert` (info) "O pedido mudou. O que você digitou continua aqui." lists what changed. The dialog always sends the version of the request it shows. In "Remover a cotação…" the message leaves only "Fechar", and the page shows the request read again |
 | 404 `not_found` (the request or the quote is gone) | toast with the API's message; the dialog closes and the page reads the request again (not found: the state of 6.7) |
 | 403 `forbidden` | toast with the API's message; the member's permissions are refreshed (section 8) |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
+| Lost answer on a new quote (no response, a timeout, a 5xx) | `Alert` destructive at the top of the dialog, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the dialog, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the button "Registrar outro"; the request is read again; what was typed stays |
+| Network failure (correct, remove) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays with what was typed |
 | Success | the toasts above |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/purchase-requests/{id}/quotes` and the request. The first quote of a task registers a request, so its key is of `/purchase-requests` and the task.
+- **The version goes with the key:** while a key is pending, the quote goes with the request's version of its first try, also when the dialog was opened again over a newer request. A `conflict` then means the quote was not saved: the key is renewed, "Atualizar" reads the request again, and the next save goes with the version of now.
+- When the earlier quote was saved, the dialog takes the request as it is now, so "Registrar outro" sends the new `version`.
+- "Registrar outro" after "Salvar e adicionar outra" keeps the dialog open for another.
 
 ## Responsive
 
@@ -98,7 +111,7 @@ As under Layout. The footer stacks below 640 px (6.4).
 
 - The dialog has a title and a description; focus goes to "Loja" and returns to the button that opened it (the focus rule of the page says where it goes after a save).
 - "Loja" is a combobox (`aria-autocomplete="list"`), the suggestions are a listbox with arrow keys and Enter to choose; Enter on a typed name that matches no suggestion submits the form. The count is announced politely ("3 sugestões").
-- The addon "por saco" is part of each price field's accessible name ("Preço do produto, por saco").
+- The addon "por saco" is part of each price field's accessible name ("Preço por unidade, por saco").
 - The total line is plain text, not a color or an icon; the messages under the prices are tied to their fields.
 
 ## Acceptance criteria covered

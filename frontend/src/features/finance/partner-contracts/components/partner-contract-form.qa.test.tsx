@@ -98,7 +98,7 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     serveSettings();
     serveLookups();
     const bodies = capturePost();
-    renderPage(<PartnerContractNewPage />, { membership: CREATE });
+    renderPage(<PartnerContractNewPage />, { membership: restrictedTo("partner_contract:create", "partner:read", "product:read", "harvest:read", "partner_contract:read") });
     await screen.findByRole("heading", { level: 1, name: "Novo contrato de sócio" });
     const suggested = await screen.findByRole("textbox", { name: /Número do contrato/ });
     await waitFor(() => expect(suggested).toHaveValue("004/2026"));
@@ -117,6 +117,21 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     expect(bodies[0]).not.toHaveProperty("notes");
     expect(Object.keys(bodies[0]).sort()).not.toContain("version");
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/contratos-de-socios/${PARTNER_CONTRACT_ID}`));
+  });
+
+  it("leaves the number to the server when the one typed is the suggested one", async () => {
+    serveSettings();
+    serveLookups();
+    const bodies = capturePost();
+    renderPage(<PartnerContractNewPage />, { membership: CREATE });
+    const number = await screen.findByRole("textbox", { name: /Número do contrato/ });
+    await waitFor(() => expect(number).toHaveValue("004/2026"));
+    await userEvent.clear(number);
+    await userEvent.type(number, "004/2026");
+    await fillAll();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato de sócio" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("number");
   });
 
   it("sends a hand-typed number", async () => {

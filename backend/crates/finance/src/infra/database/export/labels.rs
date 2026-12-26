@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use shared_kernel::value_objects::MovementKind;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -37,6 +38,13 @@ pub fn account_kind(kind: AccountKind) -> &'static str {
     }
 }
 
+pub fn card_kind(kind: CardKind) -> &'static str {
+    match kind {
+        CardKind::Debit => "Débito",
+        CardKind::Credit => "Crédito",
+    }
+}
+
 pub fn direction(direction: CashDirection) -> &'static str {
     match direction {
         CashDirection::In => "Entrada",
@@ -50,6 +58,8 @@ pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
         TransactionOrigin::Settlement(_) => "Baixa",
         TransactionOrigin::Transfer(_) => "Transferência",
         TransactionOrigin::Intercompany(_) => "Pagamento com conta de outra companhia",
+        TransactionOrigin::CardBill(_) => "Pagamento de fatura",
+        TransactionOrigin::CardRefund(_) => "Reembolso no cartão",
     }
 }
 

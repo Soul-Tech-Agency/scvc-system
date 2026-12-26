@@ -10,9 +10,12 @@ type ListParams<TOperation extends keyof operations> = NonNullable<
 >;
 
 export type AccountListParams = ListParams<"finance_account_list">;
+export type RemovedAccountListParams = ListParams<"finance_account_removed_list">;
+export type CardListParams = ListParams<"finance_card_list">;
+export type CardLabelListParams = ListParams<"finance_card_label_list">;
+export type CardBillListParams = ListParams<"finance_card_bill_list">;
 export type TransactionListParams = ListParams<"finance_transaction_list">;
 export type CategoryListParams = ListParams<"finance_category_list">;
-export type CategoryReportParams = ListParams<"finance_category_report">;
 export type TitleListParams = ListParams<"finance_title_list"> & DocumentListParams;
 export type SettlementListParams = ListParams<"finance_settlement_list">;
 export type BoardPriceListParams = ListParams<"finance_board_price_list">;
@@ -28,7 +31,6 @@ export type FreightListParams = ListParams<"finance_freight_list">;
 export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list">;
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
-export type QualityStandardListParams = ListParams<"finance_quality_standard_list">;
 export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
 export type EmployeePaymentSummaryParams = ListParams<"finance_employee_payment_summary">;
 
@@ -43,11 +45,32 @@ function resourceKeys<TParams>(resource: string) {
   };
 }
 
+export function inCompany<TKey extends readonly unknown[]>(key: TKey, companyId: string | undefined) {
+  return companyId ? ([...key, { company: companyId }] as const) : key;
+}
+
 export const financeKeys = {
   all: [FINANCE_SCOPE] as const,
 };
 
 export const financeAccountKeys = resourceKeys<AccountListParams>("accounts");
+export const removedAccountKeys = {
+  all: [FINANCE_SCOPE, "accounts", "removed"] as const,
+  list: (companyId: string | undefined, params: RemovedAccountListParams) =>
+    [FINANCE_SCOPE, "accounts", "removed", companyId ?? null, params] as const,
+};
+export const cardLabelKeys = resourceKeys<CardLabelListParams>("card-labels");
+export const cardKeys = resourceKeys<CardListParams>("cards");
+export type CardPurchaseParams = { amount: number; settled_on: string; installments: number };
+
+export const cardBillKeys = {
+  all: [FINANCE_SCOPE, "card-bills"] as const,
+  ofCard: (cardId: string, params: CardBillListParams) =>
+    [FINANCE_SCOPE, "card-bills", "list", cardId, params] as const,
+  detail: (id: string) => [FINANCE_SCOPE, "card-bills", "detail", id] as const,
+  ofPurchase: (cardId: string, params: CardPurchaseParams) =>
+    [FINANCE_SCOPE, "card-bills", "purchase", cardId, params] as const,
+};
 export const transactionKeys = resourceKeys<TransactionListParams>("transactions");
 export const categoryKeys = resourceKeys<CategoryListParams>("categories");
 export const titleKeys = resourceKeys<TitleListParams>("titles");
@@ -68,7 +91,6 @@ export const freightKeys = resourceKeys<FreightListParams>("freights");
 export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withholding-taxes");
 export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
-export const qualityStandardKeys = resourceKeys<QualityStandardListParams>("quality-standards");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
 
 export const employeePaymentSummaryKeys = {
@@ -76,18 +98,9 @@ export const employeePaymentSummaryKeys = {
   summary: (params: EmployeePaymentSummaryParams) => [FINANCE_SCOPE, "employee-payment-summary", params] as const,
 };
 
-export const harvestPositionKeys = {
-  all: [FINANCE_SCOPE, "harvest-position"] as const,
-  detail: (harvestId: string) => [FINANCE_SCOPE, "harvest-position", harvestId] as const,
-};
-
 export const farmPositionKeys = {
   production: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "production", harvestId] as const,
   contracts: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "contracts", harvestId] as const,
-};
-
-export const receivingCapacityKeys = {
-  all: [FINANCE_SCOPE, "receiving-capacity"] as const,
 };
 
 export const employmentKindKeys = {
@@ -103,11 +116,6 @@ export const contractNumberKeys = {
 export const producerWithholdingKeys = {
   all: [FINANCE_SCOPE, "producer-withholdings"] as const,
   detail: (producerId: string) => [FINANCE_SCOPE, "producer-withholdings", producerId] as const,
-};
-
-export const categoryReportKeys = {
-  all: [FINANCE_SCOPE, "category-report"] as const,
-  report: (params: CategoryReportParams) => [FINANCE_SCOPE, "category-report", params] as const,
 };
 
 export const financeSettingsKeys = {

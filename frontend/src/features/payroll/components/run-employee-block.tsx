@@ -7,6 +7,7 @@ import { useFieldArray, useWatch, type Control, type UseFormReturn } from "react
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { OptionCombobox } from "@/components/shared/option-combobox";
 import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
@@ -138,13 +139,13 @@ function Lines({
                 label={`Referência ${line + 1}`}
                 optional
                 render={({ field, controlProps }) => (
-                  <Input
+                  <NumberTextInput
                     {...controlProps}
                     {...field}
                     inputMode="decimal"
-                    autoComplete="off"
                     className="text-right tabular-nums"
-                    onChange={(event) => field.onChange(event.target.value.replace(/[^\d.,]/g, ""))}
+                    sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+                    onChange={field.onChange}
                   />
                 )}
               />
@@ -194,7 +195,6 @@ function Lines({
           ref={addButton}
           type="button"
           variant="outline"
-          className="max-md:h-11"
           onClick={() => {
             append(emptyLine(), { shouldFocus: false });
             focusLine.current = fields.length;
@@ -235,7 +235,7 @@ export function RunEmployeeBlock({
   }));
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4 rounded-lg border p-4">
+    <section aria-labelledby={headingId} className="flex flex-col gap-4 surface p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h3 id={headingId} className="font-semibold">
@@ -245,7 +245,7 @@ export function RunEmployeeBlock({
             <p className="text-sm text-muted-foreground">{RUN_EMPLOYEE_TEXTS.removedNote}</p>
           ) : null}
         </div>
-        <Button type="button" variant="ghost" className="max-md:h-11" aria-label={RUN_EMPLOYEE_TEXTS.removeEmployee(name)} onClick={onRemove}>
+        <Button type="button" variant="ghost" aria-label={RUN_EMPLOYEE_TEXTS.removeEmployee(name)} onClick={onRemove}>
           <Trash2 aria-hidden="true" />
           {RUN_EMPLOYEE_TEXTS.remove}
         </Button>
@@ -317,13 +317,13 @@ export function RunEmployeeBlock({
           name={`employees.${index}.monthly_hours`}
           label="Horas/mês"
           render={({ field, controlProps }) => (
-            <Input
+            <NumberTextInput
               {...controlProps}
               {...field}
               inputMode="decimal"
-              autoComplete="off"
               className="text-right tabular-nums"
-              onChange={(event) => field.onChange(event.target.value.replace(/[^\d.,]/g, ""))}
+              sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+              onChange={field.onChange}
             />
           )}
         />

@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 
 import { aDocument, parseMultipart, URL_OF, type ParsedForm } from "@/test/finance-documents/factories";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
+import { prepareUpload } from "../lib/photo";
 import { AttachDocumentDialog } from "./attach-document-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -198,7 +199,7 @@ describe("AttachDocumentDialog", () => {
     await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
     await chooseType(root, "Outro");
     await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
-    expect(await within(root).findByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toBeInTheDocument();
+    expect(await within(root).findByText("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo.")).toBeInTheDocument();
     expect(within(root).getByText("a.pdf")).toBeInTheDocument();
     expect(within(root).getByRole("button", { name: "Anexar" })).toBeEnabled();
   });
@@ -253,6 +254,15 @@ describe("AttachDocumentDialog", () => {
   it("asks before discarding a typed document", async () => {
     const root = await dialog();
     await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByText("Descartar o documento?")).toBeInTheDocument();
+  });
+
+  it("asks before discarding a document that is still being prepared", async () => {
+    vi.mocked(prepareUpload).mockReturnValueOnce(new Promise(() => {}));
+    const root = await dialog();
+    await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["heic"], "a.heic", { type: "image/heic" }));
+    expect(await within(root).findByText("Preparando o arquivo…", { selector: "p:not(.sr-only)" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(await screen.findByText("Descartar o documento?")).toBeInTheDocument();
   });

@@ -1,5 +1,7 @@
 # Padrões de classificação
 
+> **Removed** (user, 2026-12-24, improvement round item 2): this screen no longer exists and its address redirects to `/comercial/contratos`. The data, the API reads, the exports and the assistants' operations stay. Kept as history.
+
 **Route:** `/comercial/padroes-de-classificacao` · **Layout:** App · **Users:** the owner and the member the owner trusts with it (sets the standard once per grain), the grain trader (reads it); read-only for anyone with only `quality_standard:read` · **Permission to open:** owner or `quality_standard:read`; the actions need `quality_standard:update` · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/docs/quality-standards.md` (QualityStandard, QualityItem, On a sale contract, Usecases, Routes), `docs/product/features/sale-contract-quality-standard.md` (AC-1, AC-4, AC-5, AC-10). Patterns: `design-system.md` 6.1, 6.5, 6.21 (`QualityItemsField`), 7.3, 8, 9. The operation names (`finance_quality_standard_*`) follow the module's pattern and are confirmed when the backend is built.

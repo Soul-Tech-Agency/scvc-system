@@ -165,7 +165,7 @@ async fn removing_a_manual_title_with_a_live_not_charged_is_refused() {
     not_charge(&kit, &title, 400).await;
     let commits = kit.store.commits();
 
-    let result = RemoveTitleUseCase::new(kit.repositories.clone())
+    let result = RemoveTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), RemoveTitleRequest { id: title.id() })
         .await
         .map(|_| ());
@@ -183,7 +183,7 @@ async fn purging_a_manual_title_with_a_live_not_charged_is_refused() {
     not_charge(&kit, &title, 400).await;
     let commits = kit.store.commits();
 
-    let result = PurgeTitleUseCase::new(kit.repositories.clone())
+    let result = PurgeTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.owner(), PurgeTitleRequest { id: title.id() })
         .await
         .map(|_| ());
@@ -486,6 +486,7 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
+                retry: None,
                 confirm_negative_balance: false,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,

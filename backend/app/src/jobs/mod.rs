@@ -3,6 +3,7 @@ mod auth_clean_up;
 mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
+mod employee_terminations;
 mod expired_documents;
 mod expired_exports;
 mod expired_statements;
@@ -12,6 +13,7 @@ mod invoice_files_move;
 mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
+mod request_keys;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
 mod scale_removals;
@@ -22,6 +24,7 @@ mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
+pub mod upload_sessions;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -163,6 +166,7 @@ pub fn all(
         audit_partitions::job(),
         unconfirmed_users::job(),
         auth_clean_up::job(),
+        request_keys::job(),
         ticket_stock::job(),
         ticket_reposts::job(),
         scale_removals::job(),
@@ -178,8 +182,11 @@ pub fn all(
         expired_exports::job(gateways.file_storage.clone()),
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
+        upload_sessions::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
+        employee_terminations::daily(chrono::Utc::now()),
+        employee_terminations::at_startup(),
     ];
     if cameras_enabled {
         jobs.push(stream_event_cleanup::job(chrono::Utc::now()));
@@ -379,6 +386,7 @@ mod tests {
                 ("audit_partitions", DAY),
                 ("unconfirmed_users", DAY),
                 ("auth_clean_up", DAY),
+                ("request_keys", DAY),
                 ("ticket_stock", MINUTE),
                 ("ticket_reposts", MINUTE),
                 ("scale_removals", MINUTE),
@@ -391,8 +399,11 @@ mod tests {
                 ("expired_exports", DAY),
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
+                ("upload_sessions", 5 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
+                ("employee_terminations", DAY),
+                ("employee_terminations_startup", DAY),
                 ("stream_event_cleanup", DAY),
             ]
         );
@@ -419,6 +430,7 @@ mod tests {
                 "certificate_expiry"
                 | "scale_auto_reversal_summaries"
                 | "salary_launch"
+                | "employee_terminations"
                 | "expired_documents"
                 | "expired_statements"
                 | "stream_event_cleanup" => {
@@ -594,11 +606,14 @@ mod tests {
         audit::migrate(&pool).await.unwrap();
         inventory::migrate(&pool).await.unwrap();
         weighing::migrate(&pool).await.unwrap();
+        farming::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
         staff::migrate(&pool).await.unwrap();
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
         monitoring::migrate(&pool).await.unwrap();
+        procurement::migrate(&pool).await.unwrap();
+        tasks::migrate(&pool).await.unwrap();
 
         let mut jobs = all(&gateways(), HOURLY, false, true);
         jobs.push(awaiting_alerts::job());

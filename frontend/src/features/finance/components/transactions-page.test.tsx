@@ -12,10 +12,14 @@ import { restrictedTo } from "@/test/render";
 
 import {
   ACCOUNT_ID,
+  CARD_ID,
   CASH_ID,
+  CREDIT_CARD_ID,
   PLANTING_ID,
+  aCard,
   aCashBox,
   aCategory,
+  aCreditCard,
   aPlanting,
   aTransaction,
   anAccount,
@@ -25,6 +29,7 @@ import {
   lastQuery,
   renderPage,
   serveAccounts,
+  serveCards,
   serveCategories,
   serveHarvests,
   servePlantings,
@@ -33,6 +38,13 @@ import {
 import { TransactionsPage } from "./transactions-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const offered = vi.hoisted(() => ({ value: false }));
+vi.mock("../lib/credit-cards", () => ({
+  get CREDIT_CARDS_OFFERED() {
+    return offered.value;
+  },
+}));
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
@@ -181,6 +193,14 @@ describe("TransactionsPage", () => {
     expect(screen.queryByRole("link", { name: "Transferir" })).not.toBeInTheDocument();
   });
 
+  it("offers no transfer beside a credit card, and still filters by account", async () => {
+    setup([fee], [anAccount(), aCard({ has_bills: true })]);
+    renderPage(<TransactionsPage />);
+    await screen.findByRole("table");
+    expect(await screen.findByRole("combobox", { name: /^Conta:/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Transferir" })).not.toBeInTheDocument();
+  });
+
   it("says which picker the member may not read and keeps the others", async () => {
     serveTransactions(() => [fee]);
     serveCategories([aCategory()]);
@@ -261,6 +281,54 @@ describe("TransactionsPage", () => {
     });
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
+  });
+
+  it.each([
+    ["card_bill", "Pagamento de fatura"],
+    ["card_refund", "Reembolso no cartão"],
+  ])("names a %s entry and leaves it to the bill", async (origin, label) => {
+    setup([aTransaction({ origin, origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />);
+    expect((await screen.findAllByText(label))[0]).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Ações do lançamento Tarifa bancária" })[0]);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("É de uma fatura de cartão. Estorne pela fatura.");
+  });
+
+  describe("on a credit card", () => {
+    const charge = aTransaction({ account_id: CARD_ID, account_name: "Cartão Exemplo", description: "Anuidade" });
+    const itemsOf = async (description: string) =>
+      within(await openMenu(description))
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent);
+
+    it("leads a charge to the card's bills instead of editing or removing it", async () => {
+      offered.value = true;
+      setup([charge]);
+      serveCards([aCreditCard()]);
+      renderPage(<TransactionsPage />);
+      const menu = await openMenu("Anuidade");
+      expect(await within(menu).findByRole("menuitem", { name: "Ver faturas" })).toHaveAttribute(
+        "href",
+        `/financeiro/contas/cartoes/${CREDIT_CARD_ID}/faturas`,
+      );
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "Ver faturas",
+        "Ver histórico",
+      ]);
+    });
+
+    it("doesn't ask for the cards while credit cards are not offered", async () => {
+      offered.value = false;
+      setup([charge]);
+      const cards = serveCards([aCreditCard()]);
+      renderPage(<TransactionsPage />);
+      expect(await itemsOf("Anuidade")).toEqual(["Editar", "Ver histórico", "Remover"]);
+      expect(cards.queries).toEqual([]);
+    });
   });
 
   it("explains why a baixa's lançamento is not removed here", async () => {

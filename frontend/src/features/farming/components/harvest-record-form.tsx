@@ -5,11 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -32,8 +33,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -41,9 +50,12 @@ import { todayInBrasilia } from "@/lib/period";
 import { harvestKeys, harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingKeys, plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { useThrottledValue } from "@/lib/use-throttled-value";
 
 import {
+  REGISTER_HARVEST_RECORD_PATH,
   harvestRecordQueryOptions,
   useRegisterHarvestRecord,
   useUpdateHarvestRecord,
@@ -111,6 +123,7 @@ const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
     not_found: "none",
     forbidden: "alert",
     conflict: "toast",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -271,7 +284,7 @@ function PartnerPicker({
 }
 
 function CreateBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const queryClient = useQueryClient();
   const [plantio] = useQueryState("plantio", parseAsString);
   const [safra] = useQueryState("safra", parseAsString);
@@ -283,10 +296,16 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
     defaultValues: defaultsOf(today, preset, safra),
   });
   const register = useRegisterHarvestRecord();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const cleared = useRef("");
   const [missing, setMissing] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   const [destinationName, setDestinationName] = useState<string | null>(null);
+  const canReadRecords = useCan("field_harvest:read");
+  const leavePath = canReadRecords ? FARMING_PATHS.harvestRecords : "/";
   const canReadHarvests = useCan("harvest:read");
   const canReadFields = useCan("field:read");
   const canReadPartners = useCan("partner:read");
@@ -316,8 +335,10 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
 
   const onSubmit = async (valid: HarvestRecordFormValues, context: StepSubmitContext) => {
     setMissing(null);
+    let alreadySaved: boolean;
     try {
-      await register.mutateAsync({
+      ({ alreadySaved } = await register.mutateAsync({
+        answerLost: answerLost.current,
         planting_id: valid.planting_id,
         harvested_on: valid.harvested_on,
         net_grams: valid.net_grams,
@@ -325,18 +346,30 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
         ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
         ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
         ...(valid.notes ? { notes: valid.notes } : {}),
-      });
+      }));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
       }
+      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
-    notify.success(HARVEST_FORM_TEXTS.done);
-    if (!context.another) {
-      router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords);
+    answerLost.current = false;
+    outcome.saved(alreadySaved, HARVEST_FORM_TEXTS.done);
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(leavePath);
       return;
     }
+    if (!context.another) {
+      router.push(plantio ? plantingPath(plantio) : leavePath);
+      return;
+    }
+    cleared.current = HARVEST_FORM_TEXTS.anotherAnnouncement.replace(
+      HARVEST_FORM_TEXTS.done,
+      alreadySaved ? ALREADY_SAVED_MESSAGE : HARVEST_FORM_TEXTS.done,
+    );
     form.reset({ ...form.getValues(), ticketCode: "", netWeight: null, finalWeight: null, notes: "" });
     window.setTimeout(() => form.setFocus("ticketCode"), 0);
   };
@@ -386,7 +419,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
             label="Talhão"
             render={({ field, controlProps }) =>
               presetLoading ? (
-                <Skeleton data-testid="planting-preset-skeleton" className="h-9 w-full max-md:h-11" />
+                <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
               ) : (
                 <PlantingCombobox
                   {...controlProps}
@@ -438,6 +471,14 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
       fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
       render: () => (
         <>
+          <EarlierRecordActions
+            href={canReadRecords ? FARMING_PATHS.harvestRecords : undefined}
+            label="Ver colheitas"
+            onRegisterAsNew={() => {
+              renewKey();
+              answerLost.current = false;
+            }}
+          />
           {contextLine ? <p className="text-sm text-muted-foreground">{contextLine}</p> : null}
           <CargoFields form={form} />
         </>
@@ -472,12 +513,12 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
         submitLabel={HARVEST_FORM_TEXTS.submit}
         pendingLabel={HARVEST_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords)}
+        onCancel={() => router.push(plantio ? plantingPath(plantio) : leavePath)}
         apiErrors={API_ERRORS}
         another={{
           label: HARVEST_FORM_TEXTS.another,
           pendingLabel: HARVEST_FORM_TEXTS.pending,
-          announcement: HARVEST_FORM_TEXTS.anotherAnnouncement,
+          announcement: () => cleared.current,
         }}
         hasPreset={preset !== null || presetLoading}
         submitDisabled={blockers.length > 0 || presetLoading}
@@ -496,6 +537,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
 }
 
 function CreateLoader() {
+  const canReadRecords = useCan("field_harvest:read");
   const [plantio] = useQueryState("plantio", parseAsString);
   const preset = useQuery({ ...plantingQueryOptions(plantio ?? ""), enabled: plantio !== null });
   let body;
@@ -512,7 +554,7 @@ function CreateLoader() {
         title={HARVEST_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: HARVEST_FORM_TEXTS.list, href: FARMING_PATHS.harvestRecords }]}
+            trail={[{ label: HARVEST_FORM_TEXTS.list, href: canReadRecords ? FARMING_PATHS.harvestRecords : undefined }]}
             current={HARVEST_FORM_TEXTS.title}
           />
         }
@@ -524,7 +566,8 @@ function CreateLoader() {
 
 export function HarvestRecordCreatePage() {
   const canCreate = useCan("field_harvest:create");
-  return canCreate ? <CreateLoader /> : <ForbiddenState />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <CreateLoader key={companyId} /> : <ForbiddenState />;
 }
 
 function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
@@ -539,7 +582,7 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
 }
 
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
-  const router = useRouter();
+  const router = useFormRouter();
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => harvestRecordFormSchema(today, { editing: true }), [today]);
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({

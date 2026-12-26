@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { randomCpf, randomMobile } from "./support/documents";
-import { codeFor, codesSent, hasNewCode } from "./support/real-backend";
+import { codeFor, codesSent, hasNewCode, waitForAuthLimit } from "./support/real-backend";
 
 const LOG = process.env.E2E_BACKEND_LOG;
 
@@ -15,6 +15,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   page,
 }) => {
   test.setTimeout(240_000);
+  await waitForAuthLimit();
   const suffix = Date.now().toString(36);
   const email = `e2e-${suffix}@example.com`;
   const mobile = randomMobile();
@@ -37,7 +38,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await typeCode(page, await codeFor(user.data.id, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Criar companhia" })).toBeVisible();
@@ -46,7 +47,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("radio", { name: "Fazenda" }).check();
   await page.getByRole("button", { name: "Criar companhia" }).click();
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 
   await page.goto("/companhia");
   await expect(page.getByRole("heading", { level: 1, name: "Dados da companhia" })).toBeVisible();
@@ -87,7 +88,7 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   const loginCode = await codeFor(user.data.id, "login", seen);
   await typeCode(page, loginCode);
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.goto("/companhia");
   await expect(page.getByRole("textbox", { name: "Nome da companhia" })).toHaveValue("Fazenda E2E Renomeada");
 });

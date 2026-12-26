@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomAlphanumericCnpj, randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, codeFor, logInViaApi, newPerson, registerViaApi, typeCode } from "./support/real-backend";
+import { BACKEND_LOG, codeFor, logInViaApi, newPerson, registerViaApi, typeCode, waitForAuthLimit } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -29,6 +29,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   page,
 }) => {
   test.setTimeout(90_000);
+  await waitForAuthLimit();
   const person = newPerson("signup");
 
   await page.goto("/cadastro");
@@ -49,7 +50,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   await typeCode(page, await codeFor(user.data.id, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await page.getByRole("link", { name: "Criar companhia" }).click();
 
   const cnpj = randomAlphanumericCnpj();
@@ -67,7 +68,7 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
   const company = (await created).status();
   expect(company).toBe(201);
   await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await page.waitForLoadState("load");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("active_company_id")))
@@ -131,7 +132,7 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
 
   await typeCode(page, realCode);
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await request.dispose();
 });
 
@@ -140,6 +141,7 @@ test("confirms a sign-up from /confirmar opened directly, asking for the contact
   playwright,
 }) => {
   test.setTimeout(90_000);
+  await waitForAuthLimit();
   const person = newPerson("reload");
   const request = await playwright.request.newContext();
   const created = await request.post(`${API_URL}/users`, {
@@ -162,6 +164,6 @@ test("confirms a sign-up from /confirmar opened directly, asking for the contact
   await typeCode(page, await codeFor(userId, "sign_up"));
 
   await expect(page).toHaveURL(/\/companhias$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Você ainda não tem uma companhia" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sua conta está pronta" })).toBeVisible();
   await request.dispose();
 });

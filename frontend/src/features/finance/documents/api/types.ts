@@ -10,7 +10,7 @@ export type DocumentType =
 
 export type TargetKind = "title" | "settlement";
 
-export type DocumentTarget = { target: TargetKind; id: string };
+export type DocumentTarget = { target: TargetKind | "card_bill_payment"; id: string };
 
 export type SignatureVerdict = "valid" | "valid_unchained" | "invalid" | "absent";
 
@@ -69,6 +69,8 @@ export type DocumentWarnings = {
 
 export type DocumentFieldValues = Record<string, string | number | null>;
 
+export type CardBillPaymentLink = { id: string; card_bill_payment_id: string; reversed: boolean };
+
 export type FinanceDocument = {
   id: string;
   type: DocumentType;
@@ -83,6 +85,7 @@ export type FinanceDocument = {
   fields_source: FieldsSource | null;
   locked_fields: string[];
   links: DocumentLink[];
+  card_bill_payments?: CardBillPaymentLink[];
   links_count: number;
   warnings: DocumentWarnings;
   fiscal_invoice_id: string | null;

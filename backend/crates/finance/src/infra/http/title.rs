@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -16,7 +16,9 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
-use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+use crate::application::usecases::title::list::{
+    ListTitlesRequest, ListTitlesUseCase, TitleTotals,
+};
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
@@ -61,6 +63,10 @@ pub struct RegisterTitleBody {
     category_id: Uuid,
     installments: Vec<InstallmentBody>,
     planting_id: Option<Uuid>,
+    /// Only on a payable: the bought purchase request it is the expense of
+    purchase_request_id: Option<Uuid>,
+    /// The version of that purchase request the caller saw; when sent, another one refuses the register
+    purchase_request_version: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -94,6 +100,17 @@ pub struct InstallmentData {
     #[schema(example = "open")]
     status: String,
     overdue: bool,
+    /// Who paid it and will be paid back: `open` is owed to them (ADR 0053)
+    reimbursement: Option<InstallmentReimbursementData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstallmentReimbursementData {
+    partner_id: Uuid,
+    #[schema(required = true, example = "Pessoa Exemplo")]
+    partner_name: Option<String>,
+    /// The day the person paid
+    paid_on: NaiveDate,
 }
 
 /// ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).
@@ -179,6 +196,11 @@ pub struct TitleData {
     planting_id: Option<Uuid>,
     #[schema(required = true, example = "Talhão A · Soja 2025/26")]
     planting_name: Option<String>,
+    /// The purchase request this manual payable is the expense of
+    #[schema(required = true)]
+    purchase_request_id: Option<Uuid>,
+    #[schema(required = true, example = "012/2026")]
+    purchase_request_number: Option<String>,
     amount: i64,
     /// What was settled with money (payments, inter-company, barter): every live settlement but
     /// the "Não cobrar" ones
@@ -242,13 +264,18 @@ impl TitleData {
                 .map(str::to_string),
             planting_id: title.planting_id(),
             planting_name: title.planting_id().and_then(|id| labels.planting(id)),
+            purchase_request_id: title.purchase_request_id(),
+            purchase_request_number: title
+                .purchase_request_id()
+                .and_then(|id| labels.purchase_request_number(id))
+                .map(str::to_string),
             amount: title.amount(),
             settled_amount: title.settled() - not_charged,
             not_charged_amount: not_charged,
             open_amount: title.open_amount(),
             status: status.to_string(),
             overdue: title.is_overdue(today),
-            has_settlements: title.has_settlements(),
+            has_settlements: title.settled() > 0,
             next_due_on: title.next_due_on(),
             version: title.version(),
             installments: title
@@ -267,6 +294,13 @@ impl TitleData {
                         open: installment.open(),
                         status: installment.status().as_str().to_string(),
                         overdue: installment.is_overdue(today),
+                        reimbursement: installment.reimbursement().map(|owed| {
+                            InstallmentReimbursementData {
+                                partner_id: owed.partner_id,
+                                partner_name: labels.partner(owed.partner_id).map(str::to_string),
+                                paid_on: owed.paid_on,
+                            }
+                        }),
                     }
                 })
                 .collect(),
@@ -561,6 +595,20 @@ pub struct TitleListMeta {
     totals: TitleTotalsData,
 }
 
+impl TitleListMeta {
+    pub(super) fn new(meta: &PageMeta, totals: TitleTotals) -> Self {
+        Self {
+            page: meta.page,
+            per_page: meta.per_page,
+            total: meta.total,
+            totals: TitleTotalsData {
+                open_amount: totals.open_amount,
+                overdue_amount: totals.overdue_amount,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleListBody {
     data: Vec<TitleData>,
@@ -617,22 +665,24 @@ pub struct TitleListQuery {
     operation_id = "finance_title_register",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per title, sent again with every retry of the same request. For 7 days, the same key and body answer the title the first request saved, and save nothing")),
     request_body = RegisterTitleBody,
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the title the first request saved, as it is now, with `settlements` and `not_charged` always empty, and its amounts as if nothing was settled for a caller without `title:read`; nothing is saved", body = TitleBody),
         (status = 201, description = "The manual title, its installments numbered by due date", body = TitleBody),
-        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The partner (when sent), the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)", body = ErrorBody),
+        (status = 404, description = "The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
-    ApiJson(body): ApiJson<RegisterTitleBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTitleBody>,
 ) -> Result<(StatusCode, Json<TitleBody>), UseCaseError> {
     let response = RegisterTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
@@ -644,11 +694,19 @@ pub async fn register(
                 category_id: body.category_id,
                 installments: inputs(body.installments),
                 planting_id: body.planting_id,
+                retry,
+                purchase_request_id: body.purchase_request_id,
+                purchase_request_version: body.purchase_request_version,
             },
         )
         .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     Ok((
-        StatusCode::CREATED,
+        status,
         Json(TitleBody {
             data: TitleDetailData::new(&response.data, &response.labels),
         }),
@@ -660,6 +718,7 @@ pub async fn register(
     path = "/titles",
     operation_id = "finance_title_list",
     tag = "finance",
+    description = "The titles only. What the company owes, credit cards' bills included, is `GET /payables` (`finance_payable_list`).",
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
@@ -709,15 +768,7 @@ pub async fn list(
                     .with_documents(response.documents.get(&title.id()))
             })
             .collect(),
-        meta: TitleListMeta {
-            page: response.meta.page,
-            per_page: response.meta.per_page,
-            total: response.meta.total,
-            totals: TitleTotalsData {
-                open_amount: response.totals.open_amount,
-                overdue_amount: response.totals.overdue_amount,
-            },
-        },
+        meta: TitleListMeta::new(&response.meta, response.totals),
     }))
 }
 
@@ -829,7 +880,7 @@ pub async fn update(
         (status = 403, description = "Missing `title:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A title generated by an operation (`title_generated`), or one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
+        (status = 422, description = "A title generated by an operation (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or one marked to be paid back to who paid it (`title_marked_for_reimbursement`, with the person's name only for who reads partners)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -838,7 +889,7 @@ pub async fn remove(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<RemovedTitleBody>, UseCaseError> {
-    let response = RemoveTitleUseCase::new(finance.repositories.clone())
+    let response = RemoveTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, RemoveTitleRequest { id })
         .await?;
     Ok(Json(RemovedTitleBody {
@@ -860,7 +911,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A settlement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
+        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one marked to be paid back to who paid it (`title_marked_for_reimbursement`), one with a shareholder mark (`title_has_shareholder_mark`), one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`), or a payroll one ever paid with a credit card (`title_has_card_history`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -869,7 +920,7 @@ pub async fn purge(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<RemovedTitleBody>, UseCaseError> {
-    let response = PurgeTitleUseCase::new(finance.repositories.clone())
+    let response = PurgeTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, PurgeTitleRequest { id })
         .await?;
     Ok(Json(RemovedTitleBody {

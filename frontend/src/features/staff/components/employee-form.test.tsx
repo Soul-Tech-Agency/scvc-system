@@ -1,12 +1,14 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
+import { aCompany, aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { renderInCompany } from "@/test/render";
 
 import { anEmployee } from "../test/factories";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
@@ -174,11 +176,7 @@ describe("EmployeeCreatePage", () => {
     await user.type(await screen.findByLabelText("Função"), "Colheita");
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
 
-    expect(
-      await screen.findByText(
-        "O cadastro de José da Silva foi salvo, mas o funcionário não. Esta pessoa já é funcionário ativo desta companhia.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Esta pessoa já é funcionário ativo desta companhia.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver os funcionários" })).toHaveAttribute(
       "href",
       "/funcionarios?parceiro=new-partner&situacao=all",
@@ -188,6 +186,22 @@ describe("EmployeeCreatePage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
     expect(calls.partners).toHaveLength(1);
     expect(calls.employees).toHaveLength(2);
+  });
+
+  it("links to the employees from the salary step when the person is already one", async () => {
+    servePartnerFlow({ employeeError: () => errorBody("employee_exists", "Esta pessoa já é funcionário ativo desta companhia.") });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillPerson(user);
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    expect(await screen.findByRole("link", { name: "Ver os funcionários" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Salário mensal")).toBeInTheDocument();
   });
 
   it("validates the person's step", async () => {
@@ -252,7 +266,26 @@ describe("EmployeeEditPage", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ notes: null, version: 3 }]));
-    expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`));
+  });
+
+  it("saves in the company of the form", async () => {
+    const employee = anEmployee();
+    serveEmployee(employee);
+    const companies: (string | null)[] = [];
+    server.use(
+      http.patch("/employees/{id}", ({ request, response }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return response(200).json({ data: employee });
+      }),
+    );
+    renderInCompany(<EmployeeEditPage id={employee.id} />, { company: aCompany({ id: "c1" }) });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Função"), " chefe");
+    act(() => setActiveCompanyId("c2"));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(companies).toEqual(["c1"]));
+    act(() => setActiveCompanyId("c1"));
   });
 
   it("shows the conflict with a refresh", async () => {

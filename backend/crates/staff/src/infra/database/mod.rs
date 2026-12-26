@@ -6,8 +6,10 @@ pub mod payroll_queries;
 mod qa_payroll_queries_tests;
 pub mod queries;
 pub mod salary_ledger_repository;
+pub mod termination_repository;
 pub mod time_punch_repository;
 pub mod time_sheet_closing_repository;
+pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
 use sqlx::PgConnection;

@@ -73,7 +73,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar sócios" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Mudar os sócios?" });
     expect(within(dialog).getByText("Sai: Carlos Ribeiro da Silva Neto.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/na capacidade de recebimento/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/aos produtores e na linha Terceiros do fechamento de safra/)).toBeInTheDocument();
   });
 
   it("shows a removed partner and the 404 with its hint", async () => {
@@ -112,6 +112,16 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     const buyer = await screen.findByRole("textbox", { name: /^Prazo do comprador em dias úteis/ });
     expect(buyer).toHaveValue("2");
+    expect(
+      screen.getByText(
+        "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
+      ),
+    ).toBeInTheDocument();
     expect(buyer).toHaveAccessibleDescription(
       "Quantos dias úteis o comprador leva para pagar a companhia. Deixe em branco para limpar.",
     );
@@ -191,6 +201,7 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(
       await screen.findByText("Valores da retirada, quem são os sócios e os prazos de pagamento."),
     ).toBeInTheDocument();
+    expect(await screen.findByText(/não conta como de terceiros no fechamento de safra\.$/)).toBeInTheDocument();
     expect(screen.queryByText("Valores da retirada e quem são os sócios.")).not.toBeInTheDocument();
   });
 
@@ -200,7 +211,14 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "Sócios" })).toBeInTheDocument();
     expect(screen.getByText(/Nenhum sócio informado: todo o grão/)).toBeInTheDocument();
+    expect(screen.getByText(/não conta como de terceiros na posição da safra\.$/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Prazos de pagamento" })).not.toBeInTheDocument();
+  });
+
+  it("names the closing, and not the removed position, in the confirmation of a grain merchant", () => {
+    expect(shareholdersConfirmText([MARCO], [CARLITO], { grainMerchant: true }).at(-1)).toBe(
+      "O grão de quem entra passa a contar como da casa. O grão de quem sai passa a contar como de terceiros: entra na conta do que a companhia deve aos produtores e na linha Terceiros do fechamento de safra. Os fechamentos de safra que já foram feitos não mudam.",
+    );
   });
 
   it("writes the confirmation for a farm without the panel", () => {

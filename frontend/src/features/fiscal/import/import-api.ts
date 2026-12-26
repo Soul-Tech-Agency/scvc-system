@@ -1,4 +1,4 @@
-import { getActiveCompanyId } from "@/lib/active-company";
+import { getActiveCompanyId, timesSessionWasLeft } from "@/lib/active-company";
 import {
   ApiError,
   INTERNAL_ERROR_MESSAGE,
@@ -7,6 +7,7 @@ import {
   sessionEndedError,
 } from "@/lib/api/api-error";
 import { API_BASE_URL, COMPANY_HEADER, createApiClient } from "@/lib/api/client";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { blocksRequestsFrom, isSessionGateClosed, openSessionGate } from "@/lib/session-gate";
 
 import type {
@@ -145,7 +146,9 @@ export function uploadFile(
     }
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
+    const timesLeft = timesSessionWasLeft();
     const finish = () => signal?.removeEventListener("abort", abort);
+    const signedOut = () => timesLeft !== timesSessionWasLeft();
     request.open("POST", `${API_BASE_URL}${IMPORTS}/${id}/files`);
     request.withCredentials = true;
     request.setRequestHeader("Accept", "application/json");
@@ -159,6 +162,7 @@ export function uploadFile(
     };
     request.onload = () => {
       finish();
+      if (signedOut()) return;
       const text = typeof request.responseText === "string" ? request.responseText : "";
       if (request.status >= 200 && request.status < 300) {
         try {
@@ -173,11 +177,12 @@ export function uploadFile(
         status: request.status,
         headers: { "Content-Type": request.getResponseHeader("Content-Type") ?? "application/json" },
       });
-      void apiErrorFromResponse(response).then(reject, () => reject(networkError()));
+      void apiErrorFromResponse(response).then(reject, () => reject(networkError(UPLOAD_TEXTS.cut)));
     };
     request.onerror = () => {
       finish();
-      reject(networkError());
+      if (signedOut()) return;
+      reject(networkError(UPLOAD_TEXTS.cut));
     };
     request.ontimeout = request.onerror;
     request.onabort = () => {

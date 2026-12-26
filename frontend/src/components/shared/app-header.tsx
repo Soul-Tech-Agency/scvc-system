@@ -1,30 +1,17 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ReactNode } from "react";
 
-import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { useFocusBackWhenMenuCloses } from "@/components/shared/use-focus-back";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useHeightVariable } from "@/lib/use-height-variable";
 
 const MENU_TOGGLE_LABEL = "Abrir ou fechar o menu";
-
-function useFocusBackWhenMenuCloses(opener: RefObject<HTMLButtonElement | null>) {
-  const { openMobile } = useSidebar();
-  const wasOpen = useRef(false);
-
-  useEffect(() => {
-    if (openMobile) {
-      wasOpen.current = true;
-      return;
-    }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    opener.current?.focus();
-  }, [openMobile, opener]);
-}
 
 export function AppHeader({
   companySwitcher,
@@ -34,22 +21,25 @@ export function AppHeader({
   userMenu?: ReactNode;
 }) {
   const opener = useRef<HTMLButtonElement>(null);
-  useFocusBackWhenMenuCloses(opener);
+  useFocusBackWhenMenuCloses(() => opener.current?.focus());
+  const measureHeight = useHeightVariable("--header-height");
 
   return (
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 md:px-6 print:hidden">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <SidebarTrigger
-            ref={opener}
-            aria-label={MENU_TOGGLE_LABEL}
-            className="-ml-2 size-11 md:size-9"
-          />
-        </TooltipTrigger>
-        <TooltipContent>{MENU_TOGGLE_LABEL}</TooltipContent>
-      </Tooltip>
-      <div className="flex min-w-0 items-center">{companySwitcher}</div>
-      <div className="ml-auto flex items-center">{userMenu}</div>
+    <header ref={measureHeight} className="@container/header sticky top-0 z-10 shrink-0 border-b bg-background print:hidden">
+      <div className="flex min-h-[calc(3.5rem-1px)] items-center gap-2 px-4 md:px-6 @max-[18rem]/header:flex-wrap @max-[18rem]/header:gap-0 @max-[18rem]/header:px-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <SidebarTrigger
+              ref={opener}
+              aria-label={MENU_TOGGLE_LABEL}
+              className="-ml-2 size-11 md:size-9"
+            />
+          </TooltipTrigger>
+          <TooltipContent>{MENU_TOGGLE_LABEL}</TooltipContent>
+        </Tooltip>
+        <div className="flex min-w-0 items-center @max-[18rem]/header:order-last @max-[18rem]/header:w-full">{companySwitcher}</div>
+        <div className="ml-auto flex items-center">{userMenu}</div>
+      </div>
     </header>
   );
 }

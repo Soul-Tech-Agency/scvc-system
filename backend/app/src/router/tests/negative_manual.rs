@@ -1034,8 +1034,10 @@ async fn s2_measure_the_preview_of_fifty_movements(pool: PgPool) {
 
 #[sqlx::test]
 /// AC-17 with mcp-assistant AC-14 (Calibre I-1): once the one-item batch confirmation has
-/// finished, a resend answers `confirmation_used` and writes nothing.
-async fn s2_ac17_a_refused_assistant_batch_sent_again_is_used_and_never_writes(pool: PgPool) {
+/// finished, a resend answers its stored refusal and writes nothing.
+async fn s2_ac17_a_refused_assistant_batch_sent_again_answers_the_same_and_never_writes(
+    pool: PgPool,
+) {
     let Connected {
         api,
         session,
@@ -1073,11 +1075,10 @@ async fn s2_ac17_a_refused_assistant_batch_sent_again_is_used_and_never_writes(p
     assert_eq!(first_status, StatusCode::UNPROCESSABLE_ENTITY, "{first}");
     assert_eq!(first["error"]["code"], "insufficient_stock", "{first}");
     assert_eq!(first["error"]["index"], 0, "{first}");
-    assert_eq!(again_status, StatusCode::CONFLICT, "{again}");
-    assert_eq!(again["error"]["code"], "confirmation_used", "{again}");
+    assert_eq!(again_status, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
     assert_eq!(
-        again["error"]["message"], "Esta confirmação já foi usada.",
-        "{again}"
+        again,
+        json!({ "error": { "code": "insufficient_stock", "message": first["error"]["message"] } })
     );
     assert_eq!(movements().await, 0);
 }

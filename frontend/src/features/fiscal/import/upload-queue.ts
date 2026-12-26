@@ -1,4 +1,5 @@
-import { isApiError } from "@/lib/api/api-error";
+import { timesSessionWasLeft } from "@/lib/active-company";
+import { isApiError, isNetworkError } from "@/lib/api/api-error";
 import { fileExtension } from "@/lib/files";
 
 import { uploadFile, type UploadResult } from "./import-api";
@@ -155,8 +156,8 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
         failQueued(error.message, true);
       } else if (isApiError(error) && error.status === 401) {
         blocked = error.message;
-        patch(item.localId, { status: "failed", message: error.message, retryable: false });
-        failQueued(error.message);
+        patch(item.localId, { status: "failed", message: error.message, retryable: true });
+        failQueued(error.message, true);
         events.onSessionEnded?.();
       } else if (isApiError(error) && (error.code === "invoice_import_closed" || error.code === "invoice_import_in_progress")) {
         blocked = error.message;
@@ -166,7 +167,11 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
       } else if (isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
         patch(item.localId, { status: "refused", message: error.message, retryable: false });
       } else {
-        patch(item.localId, { status: "failed", message: QUEUE_TEXTS.failed, retryable: true });
+        patch(item.localId, {
+          status: "failed",
+          message: isApiError(error) && isNetworkError(error) ? error.message : QUEUE_TEXTS.failed,
+          retryable: true,
+        });
       }
     } finally {
       controllers.delete(item.localId);
@@ -225,8 +230,13 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
 }
 
 const registry = new Map<string, UploadQueue>();
+let registrySession = timesSessionWasLeft();
 
 export function queueFor(batchId: string): UploadQueue {
+  if (registrySession !== timesSessionWasLeft()) {
+    registrySession = timesSessionWasLeft();
+    registry.clear();
+  }
   let queue = registry.get(batchId);
   if (!queue) {
     queue = createUploadQueue(batchId);

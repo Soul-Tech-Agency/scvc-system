@@ -281,7 +281,7 @@ mod tests {
                 chrono::Utc::now(),
             )),
         )
-        .handle(&world.jose_actor(), RegisterOwnPunchRequest)
+        .handle(&world.jose_actor(), RegisterOwnPunchRequest::default())
         .await
         .unwrap()
         .data;
@@ -290,6 +290,7 @@ mod tests {
                 .handle(
                     &manager,
                     AddPunchRequest {
+                        retry: None,
                         employee_id: world.jose.id(),
                         punched_at: Some(at(days_ago(2), "08:00")),
                         reason: Some("Esqueceu de bater a entrada".to_string()),

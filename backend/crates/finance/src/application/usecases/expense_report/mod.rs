@@ -34,6 +34,7 @@ pub struct ExpenseAmounts {
     pub previous_paid: i64,
     pub year_before_paid: i64,
     pub offset_paid: i64,
+    pub paid_by_other: i64,
     /// #140 A14: the "Perdoado pelo credor" figures, never in the others and ignored by
     /// `is_zero`.
     pub forgiven: ForgivenAmounts,
@@ -46,6 +47,7 @@ impl ExpenseAmounts {
         self.previous_paid += other.previous_paid;
         self.year_before_paid += other.year_before_paid;
         self.offset_paid += other.offset_paid;
+        self.paid_by_other += other.paid_by_other;
         self.forgiven.add(&other.forgiven);
     }
 
@@ -330,7 +332,7 @@ impl ExpenseReportUseCase {
 
         let mut payees: Vec<(Uuid, i64)> = paid
             .iter()
-            .filter(|(_, paid)| **paid > 0)
+            .filter(|(_, paid)| **paid != 0)
             .map(|(id, paid)| (*id, *paid))
             .collect();
         let ids: Vec<Uuid> = payees.iter().map(|(id, _)| *id).collect();
@@ -413,6 +415,7 @@ fn amounts(line: &ExpenseLine, basis: Basis) -> ExpenseAmounts {
             paid: line.paid,
             due: line.due,
             offset_paid: line.offset_paid,
+            paid_by_other: line.paid_by_other,
             forgiven: ForgivenAmounts {
                 forgiven: line.forgiven,
                 ..ForgivenAmounts::default()

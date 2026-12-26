@@ -16,7 +16,6 @@ use crate::infra::database::corrupt;
 
 const CSV: &str = "financeiro/anexos_dos_contratos.csv";
 const FOLDER: &str = "financeiro/contratos-assinados";
-pub const FILES_PER_PAGE: usize = 100;
 
 #[derive(sqlx::FromRow)]
 struct AttachmentRow {
@@ -234,24 +233,4 @@ pub fn files(exported: &[ExportedAttachment]) -> Vec<(String, String)> {
                 .map(|path| (path.to_string(), item.attachment.key()))
         })
         .collect()
-}
-
-/// One page of stored files, contract and partner contract attachments and documents together, in path order.
-pub fn files_page(
-    mut files: Vec<(String, String)>,
-    page: usize,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    files.sort();
-    let start = page.saturating_mul(FILES_PER_PAGE);
-    let entries = files
-        .iter()
-        .skip(start)
-        .take(FILES_PER_PAGE)
-        .map(|(path, key)| ExportEntry::stored(path.as_str(), key.as_str()).map_err(corrupt))
-        .collect::<Result<_, _>>()?;
-    Ok((entries, files.len() > start.saturating_add(FILES_PER_PAGE)))
-}
-
-pub fn has_files(exported: &[ExportedAttachment]) -> bool {
-    exported.iter().any(|item| item.path.is_some())
 }

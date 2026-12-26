@@ -4,18 +4,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2_v0_10::{Digest, Sha256};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::actor::{Actor, Caller, CallerKind};
 use crate::error::{
     Detailed, DetailedStatus, DomainError, PathMessage, RepositoryError, StockShortfall,
     UseCaseError,
 };
+use crate::idempotency::RequestKey;
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
@@ -311,7 +314,9 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         page_count,
     } = detailed;
     let status = match status {
+        DetailedStatus::NotFound => StatusCode::NOT_FOUND,
         DetailedStatus::Conflict => StatusCode::CONFLICT,
+        DetailedStatus::Gone => StatusCode::GONE,
         DetailedStatus::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
         DetailedStatus::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -405,6 +410,80 @@ where
             .await
             .map(Some)
     }
+}
+
+/// `ApiJson` plus the optional `Idempotency-Key` header, a UUID.
+#[derive(Debug, Clone)]
+pub struct IdempotentJson<T>(pub T, pub Option<RequestKey>);
+
+impl<S, T> FromRequest<S> for IdempotentJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Some(key) = idempotency_key(request.headers()).map_err(|()| bad_request())? else {
+            let ApiJson(value) =
+                <ApiJson<T> as FromRequest<S>>::from_request(request, state).await?;
+            return Ok(Self(value, None));
+        };
+        let (parts, body) = request.into_parts();
+        let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
+            .await
+            .map_err(|_| bad_request())?;
+        let request_hash = request_hash(&parts, &bytes).map_err(|_| bad_request())?;
+        let ApiJson(value) = <ApiJson<T> as FromRequest<S>>::from_request(
+            Request::from_parts(parts, Body::from(bytes)),
+            state,
+        )
+        .await?;
+        Ok(Self(value, Some(RequestKey { key, request_hash })))
+    }
+}
+
+/// The optional `Idempotency-Key` header, a UUID, of a route that reads no body: any body sent is
+/// ignored and leaves the hash as it is.
+#[derive(Debug, Clone)]
+pub struct IdempotentRequest(pub Option<RequestKey>);
+
+impl<S> FromRequestParts<S> for IdempotentRequest
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let Some(key) = idempotency_key(&parts.headers).map_err(|()| bad_request())? else {
+            return Ok(Self(None));
+        };
+        let request_hash = request_hash(parts, b"null").map_err(|_| bad_request())?;
+        Ok(Self(Some(RequestKey { key, request_hash })))
+    }
+}
+
+fn idempotency_key(headers: &HeaderMap) -> Result<Option<Uuid>, ()> {
+    let mut headers = headers.get_all("idempotency-key").iter();
+    let Some(header) = headers.next() else {
+        return Ok(None);
+    };
+    if headers.next().is_some() {
+        return Err(());
+    }
+    header
+        .to_str()
+        .ok()
+        .and_then(|header| Uuid::try_parse(header).ok())
+        .map(Some)
+        .ok_or(())
+}
+
+fn request_hash(parts: &Parts, body: &[u8]) -> serde_json::Result<String> {
+    let mut json: serde_json::Value = serde_json::from_slice(body)?;
+    json.sort_all_objects();
+    let request = format!("{}\n{}\n{json}", parts.method, parts.uri.path());
+    Ok(format!("{:x}", Sha256::digest(request)))
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -732,6 +811,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_detailed_not_found_and_a_detailed_gone_answer_404_and_410() {
+        assert_error(
+            Detailed::new(DetailedStatus::NotFound, "not_found", "Envio não encontrado.")
+                .with_field("upload_id")
+                .into(),
+            StatusCode::NOT_FOUND,
+            json!({ "error": { "code": "not_found", "message": "Envio não encontrado.", "field": "upload_id" } }),
+        )
+        .await;
+        assert_error(
+            Detailed::new(DetailedStatus::Gone, "upload_expired", "O envio expirou.").into(),
+            StatusCode::GONE,
+            json!({ "error": { "code": "upload_expired", "message": "O envio expirou." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_detailed_conflict_answers_409_with_the_conflicting_template() {
         let holder = Uuid::now_v7();
         let mut detailed = Detailed::new(
@@ -1044,6 +1141,20 @@ mod tests {
         input.map_or_else(|| "none".to_string(), |ApiJson(input)| input.name)
     }
 
+    async fn echo_idempotent_json(
+        IdempotentJson(input, request): IdempotentJson<Value>,
+    ) -> Json<Value> {
+        Json(json!({
+            "input": input,
+            "key": request.as_ref().map(|request| request.key),
+            "hash": request.map(|request| request.request_hash),
+        }))
+    }
+
+    async fn echo_idempotent_input(IdempotentJson(input, _): IdempotentJson<Input>) -> Json<Input> {
+        Json(input)
+    }
+
     async fn echo_query(ApiQuery(filters): ApiQuery<Filters>) -> String {
         filters.page.to_string()
     }
@@ -1064,6 +1175,15 @@ mod tests {
         Router::new()
             .route("/json", post(echo_json))
             .route("/optional-json", post(echo_optional_json))
+            .route(
+                "/idempotent-json",
+                post(echo_idempotent_json).put(echo_idempotent_json),
+            )
+            .route("/other-idempotent-json", post(echo_idempotent_json))
+            .route(
+                "/idempotent-input",
+                post(echo_idempotent_input).layer(axum::extract::DefaultBodyLimit::max(64)),
+            )
             .route("/query", get(echo_query))
             .route("/path/{id}", get(echo_path))
             .route("/caller", get(caller_kind))
@@ -1159,6 +1279,146 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    const KEY: &str = "0193e0f4-8c5b-7d3a-9a43-0c9d1f2e3b4a";
+
+    fn idempotent(method: &str, uri: &str, key: &str, body: &str) -> HttpRequest<Body> {
+        HttpRequest::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("idempotency-key", key)
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    async fn hash_of(method: &str, uri: &str, body: &str) -> String {
+        let response = send(idempotent(method, uri, KEY, body)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        body_of(response).await["hash"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_reads_the_body_and_the_key() {
+        let response = send(idempotent("POST", "/idempotent-json", KEY, r#"{"b":1}"#)).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let echoed = body_of(response).await;
+        assert_eq!(echoed["input"], json!({ "b": 1 }));
+        assert_eq!(echoed["key"], json!(KEY));
+    }
+
+    #[tokio::test]
+    async fn an_idempotent_request_reads_the_key_and_ignores_the_body() {
+        let read = async |uri: &str, key: &str, body: &str| {
+            let (mut parts, _) = idempotent("POST", uri, key, body).into_parts();
+            IdempotentRequest::from_request_parts(&mut parts, &()).await
+        };
+
+        let first = read("/punches", KEY, "").await.unwrap().0.unwrap();
+        let again = read("/punches", KEY, "not json").await.unwrap().0.unwrap();
+        let elsewhere = read("/others", KEY, "").await.unwrap().0.unwrap();
+        let refused = read("/punches", "not-a-uuid", "").await.unwrap_err();
+
+        assert_eq!(first.key.to_string(), KEY);
+        assert_eq!(first, again);
+        assert_ne!(first.request_hash, elsewhere.request_hash);
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn the_request_hash_ignores_the_order_of_the_keys_at_every_level() {
+        let expected = "9b771386bad64d0aa6e94a1241bb7cd6ed95f09c4354f81547209f47562a8ad4";
+
+        for body in [
+            r#"{"a":[{"c":"x","d":2}],"b":1}"#,
+            r#"{ "b": 1, "a": [ { "d": 2, "c": "x" } ] }"#,
+        ] {
+            assert_eq!(hash_of("POST", "/idempotent-json", body).await, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_request_hash_changes_with_the_method_the_path_and_the_body() {
+        let hash = hash_of("POST", "/idempotent-json", r#"{"a":[1,2]}"#).await;
+
+        for (method, uri, body) in [
+            ("PUT", "/idempotent-json", r#"{"a":[1,2]}"#),
+            ("POST", "/other-idempotent-json", r#"{"a":[1,2]}"#),
+            ("POST", "/idempotent-json", r#"{"a":[2,1]}"#),
+            ("POST", "/idempotent-json", r#"{"a":[1,3]}"#),
+        ] {
+            assert_ne!(hash_of(method, uri, body).await, hash);
+        }
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_rejects_a_malformed_key_with_bad_request() {
+        for key in ["", "abc", "0193e0f4-8c5b-7d3a-9a43"] {
+            let response = send(idempotent("POST", "/idempotent-json", key, "{}")).await;
+
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(body_of(response).await, bad_request_body());
+        }
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_rejects_more_than_one_key_with_bad_request() {
+        let mut request = idempotent("POST", "/idempotent-json", KEY, "{}");
+        request
+            .headers_mut()
+            .append("idempotency-key", KEY.parse().unwrap());
+
+        let response = send(request).await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await, bad_request_body());
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_without_the_header_reads_the_body_and_has_no_key() {
+        let response = send(
+            HttpRequest::post("/idempotent-json")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"b":1}"#))
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            body_of(response).await,
+            json!({ "input": { "b": 1 }, "key": null, "hash": null })
+        );
+    }
+
+    #[tokio::test]
+    async fn idempotent_json_rejects_the_same_bodies_as_api_json_with_and_without_a_key() {
+        let too_long = format!(r#"{{"name":"{}"}}"#, "a".repeat(64));
+        for (content_type, body) in [
+            ("application/json", r#"{"name":"#),
+            ("application/json", r#"{"name":1}"#),
+            ("application/json", ""),
+            ("application/json", too_long.as_str()),
+            ("text/plain", r#"{"name":"Maria"}"#),
+        ] {
+            for key in [None, Some(KEY)] {
+                let mut request =
+                    HttpRequest::post("/idempotent-input").header("content-type", content_type);
+                if let Some(key) = key {
+                    request = request.header("idempotency-key", key);
+                }
+
+                let response = send(request.body(Body::from(body.to_string())).unwrap()).await;
+
+                assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+                assert_eq!(body_of(response).await, bad_request_body());
+            }
+        }
     }
 
     async fn text_of(response: Response) -> String {

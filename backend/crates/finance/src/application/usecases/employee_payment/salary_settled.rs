@@ -333,6 +333,9 @@ mod flow_tests {
             .handle(
                 &kit.owner(),
                 RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
                     title_id,
                     version: None,
                     installment_number: 1,
@@ -349,7 +352,7 @@ mod flow_tests {
     }
 
     async fn reverse(kit: &Kit, settlement: &Settlement) {
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {
@@ -428,6 +431,7 @@ mod flow_tests {
                 .handle(
                     &kit.owner(),
                     RegisterEmployeePaymentRequest {
+                        retry: None,
                         employee_id: kit.employee("José"),
                         kind: Some("salary".to_string()),
                         reference_month: Some("2026-11".to_string()),

@@ -1,8 +1,9 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { aCompany, aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -125,6 +126,31 @@ describe("FreightCreatePage", () => {
     expect(screen.getByText("O outro lado paga este frete: é uma saída com FOB.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Registrar frete" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${TICKET_ID}`));
+  });
+
+  it("keeps the person in the field when the page is drawn again", async () => {
+    setup();
+    const { rerender } = renderPage(<FreightCreatePage />);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Código do ticket" })).toHaveFocus());
+    const fob = screen.getByRole("radio", { name: /^FOB/ });
+    await userEvent.click(fob);
+    rerender(
+      <NuqsTestingAdapter searchParams="" hasMemory>
+        <FreightCreatePage />
+      </NuqsTestingAdapter>,
+    );
+    expect(fob).toHaveFocus();
+  });
+
+  it("goes to the list, and not to the ticket, when another tab changed the company", async () => {
+    setup();
+    renderPage(<FreightCreatePage />, { searchParams: `?ticket=${TICKET_ID}` });
+    await screen.findByText(/^Ticket 48213 · Saída/);
+    await userEvent.click(screen.getByRole("radio", { name: /^FOB/ }));
+    act(() => setActiveCompanyId("another-company"));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar frete" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/fretes"));
+    expect(router.push).toHaveBeenCalledTimes(1);
   });
 
   it("has no ticket field on a farm", async () => {

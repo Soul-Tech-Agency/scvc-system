@@ -7,38 +7,66 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::figure_rules::{is_open, is_past_due, open_amount};
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
-use crate::enterprise::entities::title::{Installment, Title, TitleRecord};
+use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
 macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
-                t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
-                t.deleted_at
+                t.origin_id, t.planting_id, t.purchase_request_id, t.fiscal_invoice_id, t.version,
+                t.created_at, t.deleted_at
          FROM finance.titles t"
     };
 }
 
 macro_rules! filtered_titles {
     () => {
-        "WITH summary AS (
+        concat!(
+            "WITH summary AS (
            SELECT t.id,
-                  SUM(i.amount - i.settled) AS open_amount,
+                  SUM(",
+            open_amount!(),
+            ") AS open_amount,
                   SUM(i.settled) AS settled_amount,
-                  MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on,
-                  COALESCE(SUM(i.amount - i.settled)
-                    FILTER (WHERE i.settled < i.amount AND i.due_on < $9), 0) AS overdue_amount,
+                  MIN(i.due_on) FILTER (WHERE ",
+            is_open!(),
+            ") AS next_due_on,
+                  COALESCE(SUM(",
+            open_amount!(),
+            ")
+                    FILTER (WHERE ",
+            is_open!(),
+            " AND ",
+            is_past_due!("$9"),
+            "), 0) AS overdue_amount,
+                  COALESCE(SUM(",
+            open_amount!(),
+            ")
+                    FILTER (WHERE $3::uuid IS NULL
+                      OR COALESCE(r.partner_id, t.partner_id) = $3), 0) AS owed_amount,
+                  COALESCE(SUM(",
+            open_amount!(),
+            ")
+                    FILTER (WHERE ",
+            is_open!(),
+            " AND ",
+            is_past_due!("$9"),
+            " AND ($3::uuid IS NULL
+                      OR COALESCE(r.partner_id, t.partner_id) = $3)), 0) AS owed_overdue,
                   BOOL_OR(($7::date IS NULL OR i.due_on >= $7)
                       AND ($8::date IS NULL OR i.due_on <= $8)) AS due_in_period
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
+           LEFT JOIN finance.title_reimbursements r
+             ON r.title_id = i.title_id AND r.installment_number = i.number
+                AND r.undone_at IS NULL
            WHERE t.company_id = $1 AND t.deleted_at IS NULL
              AND ($2::text IS NULL OR t.kind = $2)
-             AND ($3::uuid IS NULL OR t.partner_id = $3)
              AND ($4::uuid IS NULL OR t.category_id = $4)
              AND ($5::text IS NULL OR t.origin = $5)
              AND ($6::uuid IS NULL OR t.origin_id = $6)
@@ -67,6 +95,7 @@ macro_rules! filtered_titles {
                         AND o.purpose IN ('not_charged', 'creditor_forgave',
                                           'intercompany_not_charged'))))
          )"
+        )
     };
 }
 
@@ -81,6 +110,7 @@ pub(super) struct TitleRow {
     origin: String,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    purchase_request_id: Option<Uuid>,
     fiscal_invoice_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -94,6 +124,21 @@ struct InstallmentRow {
     due_on: NaiveDate,
     amount: i64,
     settled: i64,
+    reimbursement_id: Option<Uuid>,
+    reimbursed_partner_id: Option<Uuid>,
+    paid_on: Option<NaiveDate>,
+    marked_at: Option<DateTime<Utc>>,
+}
+
+impl InstallmentRow {
+    fn reimbursement(&self) -> Option<Reimbursement> {
+        Some(Reimbursement {
+            id: self.reimbursement_id?,
+            partner_id: self.reimbursed_partner_id?,
+            paid_on: self.paid_on?,
+            created_at: self.marked_at?,
+        })
+    }
 }
 
 pub(super) async fn assemble(
@@ -106,16 +151,27 @@ pub(super) async fn assemble(
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut installments: HashMap<Uuid, Vec<Installment>> = HashMap::new();
     for row in sqlx::query_as::<_, InstallmentRow>(
-        "SELECT title_id, number, due_on, amount, settled FROM finance.installments
-         WHERE title_id = ANY($1) ORDER BY title_id, number",
+        "SELECT i.title_id, i.number, i.due_on, i.amount, i.settled, r.id AS reimbursement_id,
+                r.partner_id AS reimbursed_partner_id, r.paid_on, r.created_at AS marked_at
+         FROM finance.installments i
+         LEFT JOIN finance.title_reimbursements r
+           ON r.title_id = i.title_id AND r.installment_number = i.number AND r.undone_at IS NULL
+         WHERE i.title_id = ANY($1) ORDER BY i.title_id, i.number",
     )
     .bind(&ids)
     .fetch_all(&mut *conn)
     .await?
     {
+        let reimbursement = row.reimbursement();
         installments.entry(row.title_id).or_default().push(
-            Installment::restore(row.number, row.due_on, row.amount, row.settled)
-                .map_err(corrupt)?,
+            Installment::restore(
+                row.number,
+                row.due_on,
+                row.amount,
+                row.settled,
+                reimbursement,
+            )
+            .map_err(corrupt)?,
         );
     }
     rows.into_iter()
@@ -133,6 +189,7 @@ pub(super) async fn assemble(
                 )
                 .map_err(corrupt)?,
                 planting_id: row.planting_id,
+                purchase_request_id: row.purchase_request_id,
                 fiscal_invoice_id: row.fiscal_invoice_id,
                 installments: installments.remove(&row.id).unwrap_or_default(),
                 version: row.version,
@@ -182,6 +239,14 @@ impl PgTitleRepository {
 /// company ($1). No extra bind parameter is needed.
 pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
     let mut clauses = String::new();
+    if filter.partner_id.is_some() {
+        clauses.push_str(
+            " AND t.id IN (SELECT id FROM finance.titles WHERE partner_id = $3
+                          UNION ALL
+                          SELECT title_id FROM finance.title_reimbursements
+                          WHERE company_id = $1 AND partner_id = $3 AND undone_at IS NULL)",
+        );
+    }
     match filter.receipt {
         Some(Presence::Without) => clauses.push_str(
             " AND t.id IN (SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1)",
@@ -245,7 +310,7 @@ pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> 
 }
 
 /// `%q%` with `\`, `%` and `_` escaped, so the search text is never a pattern.
-fn like_pattern(q: Option<&str>) -> Option<String> {
+pub(super) fn like_pattern(q: Option<&str>) -> Option<String> {
     let q = q?.trim();
     if q.is_empty() {
         return None;
@@ -260,13 +325,33 @@ fn like_pattern(q: Option<&str>) -> Option<String> {
     Some(format!("%{escaped}%"))
 }
 
-fn status_text(status: TitleStatusFilter) -> &'static str {
+pub(super) fn status_text(status: TitleStatusFilter) -> &'static str {
     match status {
         TitleStatusFilter::Open => "open",
         TitleStatusFilter::Overdue => "overdue",
         TitleStatusFilter::Settled => "settled",
         TitleStatusFilter::NotCharged => "not_charged",
     }
+}
+
+pub(super) async fn titles_by_id(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Title>, RepositoryError> {
+    let rows = sqlx::query_as::<_, TitleRow>(concat!(
+        select_titles!(),
+        " WHERE t.company_id = $1 AND t.id = ANY($2)"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(assemble(conn, rows)
+        .await?
+        .into_iter()
+        .map(|title| (title.id(), title))
+        .collect())
 }
 
 #[async_trait]
@@ -347,7 +432,8 @@ impl TitleRepository for PgTitleRepository {
         let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(filtered_sql(
             filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                     t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
+                     t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                     t.fiscal_invoice_id, t.version, t.created_at,
                      t.deleted_at
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
@@ -375,8 +461,8 @@ impl TitleRepository for PgTitleRepository {
         .await?;
         let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(filtered_sql(
             filter,
-            " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
-                     COALESCE(SUM(overdue_amount), 0)::bigint
+            " SELECT count(*), COALESCE(SUM(owed_amount), 0)::bigint,
+                     COALESCE(SUM(owed_overdue), 0)::bigint
               FROM filtered",
             12,
         )))

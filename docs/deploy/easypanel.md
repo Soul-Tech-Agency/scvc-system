@@ -256,6 +256,26 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 
 **Tempo fora do ar:** o que já havia (parar, iniciar a `api`, migrações, ficar saudável) **mais** a duração do backup (`took Ns` no log; medido em 2026-11-10: cerca de 8 s para um dump de 4 MB). Isso foi aceito. O backup tem um limite de tempo, para uma falha do R2 não prender o Deploy: `BACKUP_GATE_TIMEOUT` (padrão 300 s; o mínimo é 60 s, valores menores sobem para 60). Regra: mantenha o limite em **pelo menos 5 vezes** o último `took`. Com mais da metade do limite gasta, o log avisa (`WARNING: the backup took Ns, over half of BACKUP_GATE_TIMEOUT`) e o Deploy segue.
 
+**Se uma sessão aberta no banco segurar uma tabela** (um `psql` esquecido, um `pg_dump` manual), a migração não consegue a trava. A `api` fica de pé, sem atender, e tenta de novo por até 150 s; o log dela mostra `a session holds a table the migrations need: trying again`. Medido em 2026-12-26 nas máquinas do GitHub, com o compose de produção e uma tela de teste no lugar da `web`:
+
+| A sessão segurou a tabela, depois do backup, por | O que aconteceu |
+|---|---|
+| 3, 15, 40 ou 100 s | `api`, `mcp` e `web` subiram sozinhos, de 1 a 6 s depois de a sessão fechar. |
+| 400 s | O Deploy falhou depois de 5 min 30 s. Fechada a sessão, a `api` voltou sozinha, mas `mcp` e `web` ficaram desligados até o mesmo Deploy ser feito de novo. |
+
+- **Antes do Deploy:** feche toda sessão aberta no banco.
+- **Se o site não voltar:** feche a sessão e faça o **mesmo Deploy** de novo. Não volte a versão: parte das migrações pode já ter sido aplicada. Cada migração entra inteira ou não entra, com uma exceção: os índices criados sem transação (`CREATE INDEX CONCURRENTLY`). Se a criação for interrompida no meio, sobra um índice inválido, e a tentativa seguinte o pula porque o nome já existe. Duas migrações não conferem isso sozinhas: finance `20261216130100` e weighing `20261031120000`. As do inventory conferem: a `api` não inicia e o log diz o que fazer.
+- **Depois de um Deploy interrompido, confira os índices.** A consulta só lê, e pode ser feita com o usuário `leitura` (veja "Console do banco"):
+
+  ```
+  SELECT i.indexrelid::regclass AS indice, i.indrelid::regclass AS tabela
+  FROM pg_index i WHERE NOT i.indisvalid;
+  ```
+
+  Nenhuma linha: está tudo certo. Se aparecer um índice, nenhum dado se perdeu: o banco só não o usa nas buscas, que podem ficar mais lentas. Repita a consulta alguns minutos depois, porque um índice ainda em criação também aparece. Se continuar na lista, mande o nome ao Maestro. O conserto refaz o índice sem parar o sistema, como administrador (`scvc`) e fora de um Deploy: `REINDEX INDEX CONCURRENTLY <indice>;`. Depois, a consulta tem de voltar vazia.
+- **Uma `api` com defeito continua sendo avisada:** a que sai logo ao iniciar fez o Deploy falhar em cerca de 20 s; a que trava sem responder, em 4 min 20 s.
+- **Quem está usando o sistema:** o site, a `api` e o `mcp` ficam fora do ar juntos, desde que os contêineres antigos param, no começo do Deploy, até a `api` nova ficar saudável. Nesse tempo as páginas não abrem e nada é gravado; a espera pela trava soma a esse tempo.
+
 **Onde ler o log:** nos logs do serviço Compose no EasyPanel, no contêiner `backup-gate`; ou, no servidor, `docker ps -a --format '{{.Names}}' | grep backup-gate` e `docker logs <nome>`. (Ainda não foi visto no EasyPanel: veja a lista no fim desta seção.)
 
 **O que a última linha do log diz e o que fazer**
@@ -296,6 +316,8 @@ Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **
 **Voltar para uma versão anterior (rollback)**
 
 Voltar o código **não desfaz as mudanças do banco** (as migrações). Se a versão nova mudou o banco, a `api` antiga pode se recusar a iniciar, e o sistema fica fora do ar. Por isso, **antes** de voltar, compare as migrações dos dois commits.
+
+**A `api` e a `web` sobem e voltam juntas, no mesmo commit:** uma `web` nova com uma `api` antiga pode ter gravações recusadas.
 
 **Volte sempre junto com o Maestro, nunca só com um clique.** O workflow Deploy e o EasyPanel sobem a **ponta da branch de produção** (`build/first-round`): um clique em Deploy traz a versão nova de volta, não a antiga. Para subir um commit antigo, a branch de produção precisa mudar antes, e só o Maestro faz isso, depois da ordem do responsável pelo sistema. **Nenhum jeito de subir um commit antigo pelo EasyPanel foi testado ainda.** Depois do Deploy, e antes de liberar o sistema para as pessoas, o Maestro confere no EasyPanel que o SHA que subiu é o do commit antigo.
 
@@ -527,6 +549,8 @@ Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("A
 ### Arquivos: como funciona
 
 O serviço `backup-files` (imagem `rclone/rclone`) lê o bucket da API (`S3_BUCKET`; por padrão no RustFS, pela rede interna) e todo dia, às `BACKUP_FILES_TIME` (UTC), sincroniza uma cópia criptografada em `files/current/`. Um arquivo que foi apagado ou substituído desde a última cópia não some: a versão antiga é movida para `files/deleted/<data e hora da cópia>/` e fica lá por `BACKUP_FILES_KEEP_DAYS` dias (30). Cada execução deixa um marcador em `files/runs/`. O conteúdo é criptografado pelo `crypt` do rclone (XSalsa20-Poly1305, autenticado; a chave vem da `BACKUP_FILES_ENCRYPTION_PASSPHRASE`); os **nomes** ficam legíveis, com `.bin` no fim. Os nomes são ids gerados pelo sistema (`modulo/<id da empresa>/<id do arquivo>`), sem dados pessoais.
+
+A pasta `upload/` do bucket fica **fora da cópia**: ali só há os pedaços temporários dos arquivos que ainda estão sendo enviados, e o sistema os apaga em cerca de 24 horas (o arquivo pronto é gravado na pasta do seu módulo, que é copiada). Se entrassem na cópia, os pedaços apagados de um dia para o outro contariam como remoções, poderiam passar do limite de `BACKUP_FILES_MAX_DELETE_PERCENT` e parar a cópia de todos os arquivos. Por isso a contagem das remoções também ignora `upload/`, no bucket e na cópia, e o que uma versão anterior tenha copiado para `files/current/upload/` fica como está. Depois de restaurar tudo, quem estava no meio de um envio envia o arquivo de novo.
 
 O `backup-files` não mexe em nada e grava `files/runs/<data>.failed` quando:
 

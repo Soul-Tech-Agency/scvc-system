@@ -163,7 +163,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-lg`; below 640 px full width with 16 px margins, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
+`sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
 
 - **Title:** "Estornar {registro}?": "a saída de {produto}", "a perda de {produto}", "o ajuste de {produto}" (the product as in the page title).
 - **Body, by case:**
@@ -220,7 +220,7 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 | Already reversed | 422 `movement_not_reversible`, `reason` `already_reversed` | "Este movimento já foi estornado." | the page reads the movement again; the footer becomes one button "Fechar"; the page then shows "Estornado" |
 | It is a reversal (stale page only) | 422 `movement_not_reversible`, `is_reversal` | "Um estorno não pode ser estornado." | as above |
 | Not reversible (stale page only) | 422 `movement_not_reversible`, `not_reversible` | "Este movimento não pode ser estornado." | as above |
-| A harvest of the movement has a closing in force (partial included) | 422 `harvest_closing_in_force`, `error.harvest_id` (the closed harvest; the message names it) | the API's message: "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento." With `finance_report:read`, the link "Ver a posição da safra" to `/comercial/posicao-da-safra?safra={id}`, where the page shows the closing with "Ver o fechamento"; `{id}` is `error.harvest_id`; if it is missing, the movement's `used_in_harvest_id`, else its line's `harvest_id`; with none, no link. For a member who is not the owner, the extra line "Só o dono da companhia pode reabrir o fechamento." | the dialog stays open; "Estornar" stays enabled (the closing can be reopened in another tab) |
+| A harvest of the movement has a closing in force (partial included) | 422 `harvest_closing_in_force`, `error.harvest_id` (the closed harvest; the message names it) | the API's message: "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento." With `harvest:read` and `finance_report:read`, the link "Ver a safra" to `/estoque/safras/{id}`, where the page shows the closing with "Ver o fechamento"; `{id}` is `error.harvest_id`; if it is missing, the movement's `used_in_harvest_id`, else its line's `harvest_id`; with none, no link. For a member who is not the owner, the extra line "Só o dono da companhia pode reabrir o fechamento." | the dialog stays open; "Estornar" stays enabled (the closing can be reopened in another tab) |
 | Company stock lacks the quantity (increase adjustment) | 422 `insufficient_stock` with `error.balance` | "Saldo insuficiente no estoque da companhia." and "O estoque já não tem a quantidade que este ajuste adicionou." With the numbers (`current`, `resulting` set): "Hoje: {current}. Depois do estorno ficaria em −{x}." (the product's unit; sacas and kg for grain). No confirm option: company stock never goes below zero | stays open |
 | Reason invalid | 422 `invalid`, `field` `reason` | the message under the field; focus to the field | stays open |
 | No connection | — | "Sem conexão com o servidor. Confira a internet e tente de novo." | the reason is kept; buttons enabled again |
@@ -251,7 +251,7 @@ Codes and fields follow ADR 0032 (`docs/arch-manual-reversal`); if it lands with
 
 ## Responsive
 
-360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top). The manual variant's summary pairs stack, and its body scrolls between the fixed title and footer.
+360 px as above. The estorno confirmation stays in the center, 16 px from the edges, with its buttons stacked (the confirm on top). The manual variant is a `Dialog`: full width at the bottom, with rounded top corners. Its summary pairs stack, and its body scrolls between the fixed title and footer.
 
 ## Accessibility
 

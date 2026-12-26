@@ -2,6 +2,7 @@ pub mod account_repository;
 pub mod bank_statement_repository;
 pub mod board_price_repository;
 pub mod brokerage_repository;
+pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
@@ -10,6 +11,7 @@ pub mod competence_reader;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod credit_card_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod expense_report_repository;
@@ -20,6 +22,7 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
+pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod period_close_repository;
@@ -38,6 +41,7 @@ pub mod transaction_repository;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
+pub mod write_idempotency_repository;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
@@ -49,6 +53,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -88,6 +93,12 @@ pub struct State {
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
     pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
     pub accounts: Vec<Account>,
+    pub cards: Vec<Card>,
+    /// The marks of ADR 0053 D3, one by transaction.
+    pub card_marks: Vec<crate::application::repositories::traits::unit_of_work::CardMark>,
+    pub person_card_labels: Vec<crate::enterprise::entities::person_card_label::PersonCardLabel>,
+    pub label_uses:
+        Vec<crate::application::repositories::traits::paid_by_other_repository::LabelUse>,
     pub transactions: Vec<Transaction>,
     pub categories: Vec<Category>,
     pub titles: Vec<Title>,
@@ -142,6 +153,7 @@ pub struct State {
         ),
     >,
     pub inbox: HashSet<(Uuid, String)>,
+    pub write_idempotency: Vec<(shared_kernel::idempotency::Attempt, Uuid)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     /// Commits with a salary-month guard to refuse before checking it, as if the month changed.

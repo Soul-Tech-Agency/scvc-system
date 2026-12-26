@@ -14,6 +14,7 @@ import { REVERSE_TEXTS, otherOwnerHint } from "../texts";
 export type ReverseIntercompanyProps = {
   side: "expense" | "account";
   paymentId: string | null;
+  companyId?: string;
   company: string;
   title: string;
   description: string;
@@ -27,6 +28,7 @@ export type ReverseIntercompanyProps = {
 export function ReverseIntercompanyDialog({
   side,
   paymentId,
+  companyId,
   company,
   title,
   description,
@@ -36,7 +38,7 @@ export function ReverseIntercompanyDialog({
   onRefresh,
   onCloseAutoFocus,
 }: ReverseIntercompanyProps) {
-  const remove = useRemoveIntercompanyPayment();
+  const remove = useRemoveIntercompanyPayment(companyId);
   const canSeeTitles = useCan("title:read");
   const expense = side === "expense";
   const settlementLink =
@@ -53,7 +55,7 @@ export function ReverseIntercompanyDialog({
       description={description}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
-      codes={["forbidden", "intercompany_title_has_settlements", PERIOD_CLOSED, ...(expense ? ["account_not_offered"] : [])]}
+      codes={["forbidden", "intercompany_title_has_settlements", "installment_marked_for_reimbursement", PERIOD_CLOSED, ...(expense ? ["account_not_offered"] : [])]}
       codeHints={{
         intercompany_title_has_settlements: settlementLink,
         account_not_offered: otherOwnerHint(company),

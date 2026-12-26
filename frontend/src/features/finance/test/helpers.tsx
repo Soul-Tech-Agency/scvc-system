@@ -8,12 +8,13 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
-import { anAccountDetail } from "./factories";
+import type { TitleRow } from "../api/titles";
+import { accountTotals, anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
+type CardData = components["schemas"]["CardData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type TransactionData = components["schemas"]["TransactionData"];
-type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
 type SettingsData = components["schemas"]["SettingsData"];
 type TitleData = components["schemas"]["TitleData"];
 type TitleDetailData = components["schemas"]["TitleWithPaymentAccountData"];
@@ -33,7 +34,6 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
-type QualityStandardData = components["schemas"]["QualityStandardData"];
 type CommissionData = components["schemas"]["CommissionData"];
 type CommissionTotalsData = components["schemas"]["CommissionTotalsData"];
 
@@ -55,11 +55,30 @@ export function serveAccounts(rows: AccountData[], total?: number): Served {
     http.get("/accounts", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+      return response(200).json({
+        data: rows,
+        meta: { ...meta(query, total ?? rows.length), totals: accountTotals(rows) },
+      });
     }),
     http.get("/accounts/{id}", ({ params, response }) => {
       const account = rows.find((row) => row.id === params.id);
       return account ? response(200).json({ data: anAccountDetail(account) }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return record;
+}
+
+export function serveCards(rows: CardData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/cards", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+    http.get("/cards/{id}", ({ params, response }) => {
+      const card = rows.find((row) => row.id === params.id);
+      return card ? response(200).json({ data: card }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;
@@ -94,17 +113,6 @@ export function serveTransactions(
       record.queries.push(query);
       const rows = pick(query);
       return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
-    }),
-  );
-  return record;
-}
-
-export function serveReport(lines: CategoryReportLineData[]): Served {
-  const record = served();
-  server.use(
-    http.get("/finance/reports/categories", ({ request, response }) => {
-      record.queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: lines });
     }),
   );
   return record;
@@ -180,6 +188,18 @@ export function serveTitles(
       }
       const rows = pick(query);
       return response(200).json({ data: rows, meta: { ...meta(query, total ?? rows.length), totals } });
+    }),
+  );
+  return record;
+}
+
+export function servePayables(rows: TitleRow[], totals = { open_amount: 0, overdue_amount: 0 }): Served {
+  const record = served();
+  server.use(
+    http.get("/payables", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: rows, meta: { ...meta(query, rows.length), totals } });
     }),
   );
   return record;
@@ -471,22 +491,6 @@ export function serveNextNumbers(numbers: Partial<Record<"sale" | "purchase", st
       return number
         ? response(200).json({ data: { number } })
         : response(500).json({ error: { code: "internal", message: "Erro interno. Tente novamente.", field: null } });
-    }),
-  );
-  return record;
-}
-
-export function serveQualityStandards(rows: QualityStandardData[]): Served {
-  const record = served();
-  server.use(
-    http.get("/quality-standards", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      record.queries.push(query);
-      return response(200).json({ data: rows, meta: meta(query, rows.length) });
-    }),
-    http.get("/quality-standards/{product_id}", ({ params, response }) => {
-      const standard = rows.find((row) => row.product_id === params.product_id);
-      return standard ? response(200).json({ data: standard }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;

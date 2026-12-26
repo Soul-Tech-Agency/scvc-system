@@ -75,7 +75,7 @@ describe("SettlementDialog", () => {
     expect(within(dialog).getByText("CPFL · conta a pagar")).toBeInTheDocument();
     expect(plain(within(dialog).getByText(/^Parcela 1 de 1/))).toBe("Parcela 1 de 1 · vence 02/11/2026 · falta R$ 1.840,00");
     await waitFor(() =>
-      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Sicredi Principal"),
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"),
     );
     const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
     await waitFor(() => expect(value).toHaveFocus());
@@ -101,11 +101,25 @@ describe("SettlementDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("keeps the person in the field being filled when the accounts arrive", async () => {
+    serveAccounts([anAccount()]);
+    const loaded = Promise.withResolvers<void>();
+    server.use(http.get("/accounts", () => loaded.promise));
+    const dialog = await open(aTitle());
+    const date = within(dialog).getByRole("textbox", { name: "Data da baixa" });
+    await userEvent.click(date);
+    loaded.resolve();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"),
+    );
+    expect(date).toHaveFocus();
+  });
+
   it("lets the card be picked as the account of a baixa and sends its id", async () => {
     serveAccounts([anAccount(), aCard()]);
     const bodies = captureSettlements();
     const dialog = await open(aTitle());
-    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(account).toHaveFocus());
     await userEvent.click(account);
     const option = await screen.findByRole("option", { name: /Cartão Corporativo/ });
@@ -124,7 +138,7 @@ describe("SettlementDialog", () => {
       ...twoOpen,
       installments: [twoOpen.installments[0], { ...twoOpen.installments[1], open: 500_000, settled: 598_000, status: "partial" }],
     });
-    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com" });
     await waitFor(() => expect(account).toHaveFocus());
     const parcela = within(dialog).getByRole("combobox", { name: "Parcela" });
     await userEvent.click(parcela);

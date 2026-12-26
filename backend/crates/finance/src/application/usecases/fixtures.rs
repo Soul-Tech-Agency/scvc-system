@@ -13,6 +13,7 @@ use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::ports::harvest_catalog::HarvestInfo;
@@ -41,7 +42,7 @@ pub const PARTNER_NAMES: [&str; 6] = [
     "Posto Estrada",
     "Transportes Rápidos",
     "Receita Federal",
-    "Vinicius Corretor",
+    "Valdemar Corretor",
 ];
 
 pub fn sacks(count: i64) -> i64 {
@@ -203,6 +204,7 @@ pub struct Kit {
     pub stock: Arc<FakeStockDirectory>,
     pub members: Arc<FakeMemberDirectory>,
     pub plantings: Arc<FakePlantingDirectory>,
+    pub purchase_requests: Arc<FakePurchaseRequestDirectory>,
     pub soybean: ProductInfo,
     pub corn: ProductInfo,
     pub diesel: ProductInfo,
@@ -220,6 +222,9 @@ pub struct Kit {
 pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
     Repositories {
         accounts: store.clone(),
+        cards: store.clone(),
+        credit_cards: store.clone(),
+        paid_by_other: store.clone(),
         transactions: store.clone(),
         categories: store.clone(),
         titles: store.clone(),
@@ -258,6 +263,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         sharing: store.clone(),
         shareholders: store.clone(),
         competence: store.clone(),
+        write_idempotency: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -323,6 +329,7 @@ impl Kit {
         let stock = Arc::new(FakeStockDirectory::default());
         let members = Arc::new(FakeMemberDirectory::default());
         let plantings = Arc::new(FakePlantingDirectory::default());
+        let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
         Self {
             company_id,
             repositories: repositories(&store),
@@ -334,11 +341,13 @@ impl Kit {
                 stock: stock.clone(),
                 members: members.clone(),
                 plantings: plantings.clone(),
+                purchase_requests: purchase_requests.clone(),
             },
             store,
             storage: Arc::new(InMemoryFileStorage::default()),
             members,
             plantings,
+            purchase_requests,
             partners,
             tickets,
             stock,
@@ -765,6 +774,21 @@ impl Kit {
                 field_name: field_name.to_string(),
                 harvest_id: self.harvest.id,
                 removed,
+            },
+        );
+        id
+    }
+
+    pub fn purchase_request(&self, number: &str, status: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        self.purchase_requests.set(
+            self.company_id,
+            crate::application::ports::purchase_request_directory::PurchaseRequestInfo {
+                id,
+                number: number.to_string(),
+                status: status.to_string(),
+                item: "Cimento".to_string(),
+                version: 3,
             },
         );
         id

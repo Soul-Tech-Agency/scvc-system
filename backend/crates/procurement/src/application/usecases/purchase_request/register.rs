@@ -1,17 +1,30 @@
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::{
-    Labels, Ports, Repositories, check_product, labels, personal_fields, request_json,
+    Access, Labels, Ports, Repositories, authorize, check_product, check_replay, check_task,
+    labels, personal_fields, request_json,
 };
-use crate::enterprise::entities::purchase_request::{PurchaseRequest, RequestInput};
+use crate::enterprise::entities::purchase_request::{
+    PurchaseRequest, RequestInput, TASK_REQUEST_LIMIT, TASK_REQUESTS_FULL, rule,
+};
+use crate::enterprise::entities::quote::{Quote, QuoteDetails};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 
+pub struct FirstQuote {
+    pub store_name: Option<String>,
+    pub product_unit_price: i64,
+    pub service_unit_price: i64,
+    pub details: QuoteDetails,
+}
+
 pub struct RegisterPurchaseRequestRequest {
+    pub task_id: Option<Uuid>,
     pub requested_on: Option<NaiveDate>,
     pub item: Option<String>,
     pub product_id: Option<Uuid>,
@@ -19,16 +32,55 @@ pub struct RegisterPurchaseRequestRequest {
     pub unit: Option<String>,
     pub requested_by: Option<String>,
     pub notes: Option<String>,
+    pub quote: Option<FirstQuote>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterPurchaseRequestResponse {
     pub data: PurchaseRequest,
     pub labels: Labels,
+    /// The request an earlier one with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterPurchaseRequestUseCase {
     repositories: Repositories,
     ports: Ports,
+}
+
+fn on_first_quote(error: DomainError) -> DomainError {
+    match error {
+        DomainError::Invalid { field, message } => DomainError::Invalid {
+            field: match field {
+                "store_name" => "quote.store_name",
+                "product_unit_price" => "quote.product_unit_price",
+                "service_unit_price" => "quote.service_unit_price",
+                "link" => "quote.link",
+                "model" => "quote.model",
+                "quantity" => "quote.quantity",
+                "freight" => "quote.freight",
+                "notes" => "quote.notes",
+                other => other,
+            },
+            message,
+        },
+        other => other,
+    }
+}
+
+fn add_first_quote(
+    draft: &mut PurchaseRequest,
+    quote: FirstQuote,
+    now: DateTime<Utc>,
+) -> Result<(), DomainError> {
+    let quote = Quote::new(
+        quote.store_name.as_deref(),
+        quote.product_unit_price,
+        quote.service_unit_price,
+        now,
+    )?
+    .with_details(quote.details)?;
+    draft.add_quote(quote)
 }
 
 fn registration(actor: &Actor, request: &PurchaseRequest) -> ActionPerformed {
@@ -53,16 +105,67 @@ impl RegisterPurchaseRequestUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterPurchaseRequestRequest,
+        mut request: RegisterPurchaseRequestRequest,
     ) -> Result<RegisterPurchaseRequestResponse, UseCaseError> {
-        actor.require("purchase_request:create")?;
+        let permissions: &[&'static str] = if request.quote.is_some() {
+            &["purchase_request:create", "quote:create"]
+        } else {
+            &["purchase_request:create"]
+        };
+        let access = authorize(&*self.ports.tasks, actor, permissions, request.task_id).await?;
+        if let Some(task_id) = request.task_id {
+            check_task(&self.ports, actor, task_id).await?;
+        }
+        let attempt = request
+            .retry
+            .take()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.repositories.requests.find_attempt(attempt),
+            self.save(actor, access, request, attempt.as_ref()),
+        )
+        .await?;
+        let (purchase_request, replayed) = match outcome {
+            Outcome::Saved(saved) => (saved, false),
+            Outcome::Replayed(id) => {
+                let stored = self
+                    .repositories
+                    .requests
+                    .find(actor.company_id(), id)
+                    .await?
+                    .ok_or_else(record_removed)?;
+                if stored.version() > 0 {
+                    check_replay(&self.ports, actor, &stored).await?;
+                }
+                (stored, true)
+            }
+        };
+
+        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
+        Ok(RegisterPurchaseRequestResponse {
+            data: purchase_request,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        access: Access,
+        request: RegisterPurchaseRequestRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<PurchaseRequest, UseCaseError> {
         let now = Utc::now();
         let today = date_of(now);
-        let draft = PurchaseRequest::new(
+        let mut draft = PurchaseRequest::new(
             actor.company_id(),
             RequestNumber::following(0, today.year()),
             RequestInput {
+                task_id: request.task_id,
                 requested_on: request.requested_on,
                 item: request.item,
                 product_id: request.product_id,
@@ -74,30 +177,30 @@ impl RegisterPurchaseRequestUseCase {
             today,
             now,
         )?;
+        if let Some(quote) = request.quote {
+            add_first_quote(&mut draft, quote, now).map_err(on_first_quote)?;
+        }
         if let Some(product_id) = draft.product_id() {
             check_product(&self.ports, actor.company_id(), product_id).await?;
         }
 
-        let purchase_request = self
-            .repositories
-            .requests
-            .register(&draft, &|numbered: &PurchaseRequest| {
-                registration(actor, numbered)
-            })
-            .await?;
-
-        let labels = labels(&self.ports, actor, &[&purchase_request]).await?;
-        Ok(RegisterPurchaseRequestResponse {
-            data: purchase_request,
-            labels,
-        })
+        let task_limit = (access == Access::TaskResponsible).then_some(TASK_REQUEST_LIMIT);
+        let requests = &self.repositories.requests;
+        let audit = |numbered: &PurchaseRequest| registration(actor, numbered);
+        let registered = match attempt {
+            Some(attempt) => {
+                requests
+                    .register_attempt(&draft, task_limit, &audit, attempt)
+                    .await?
+            }
+            None => requests.register(&draft, task_limit, &audit).await?,
+        };
+        registered.ok_or_else(|| rule(TASK_REQUESTS_FULL).into())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
-
     use super::*;
     use crate::application::usecases::fixtures::{Kit, year};
     use crate::application::usecases::today;
@@ -105,6 +208,7 @@ mod tests {
 
     fn request() -> RegisterPurchaseRequestRequest {
         RegisterPurchaseRequestRequest {
+            task_id: None,
             requested_on: None,
             item: Some("Cimento CP-II 50 kg".to_string()),
             product_id: None,
@@ -112,6 +216,8 @@ mod tests {
             unit: Some("bag".to_string()),
             requested_by: Some("Zé (oficina)".to_string()),
             notes: None,
+            quote: None,
+            retry: None,
         }
     }
 
@@ -357,6 +463,154 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!response.labels.shows_prices());
+        assert!(!response.labels.shows_prices(&response.data));
+    }
+
+    fn first_quote() -> FirstQuote {
+        FirstQuote {
+            store_name: Some("Loja A".to_string()),
+            product_unit_price: 25_000,
+            service_unit_price: 0,
+            details: QuoteDetails {
+                link: Some("https://loja-a.example/modelo-1".to_string()),
+                model: Some("Modelo 1".to_string()),
+                quantity: Some(Decimal::from(8)),
+                freight: Some(8_000),
+                notes: Some("Entrega em 5 dias".to_string()),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_first_quote_is_saved_with_the_request_and_audited_once() {
+        let kit = Kit::new();
+
+        let registered = usecase(&kit)
+            .handle(
+                &kit.member(&["purchase_request:create", "quote:create"]),
+                RegisterPurchaseRequestRequest {
+                    quote: Some(first_quote()),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(registered.status(), PurchaseRequestStatus::Quoting);
+        assert_eq!(registered.lowest_total(), Some(208_000));
+        assert_eq!(
+            kit.store.action_names(),
+            ["procurement.purchase_request.register"]
+        );
+        let action = &kit.store.actions()[0];
+        let quote = &action.after.as_ref().unwrap()["quotes"][0];
+        assert_eq!(quote["freight"], 8_000);
+        assert_eq!(quote["quantity"], "8");
+        for field in ["store_name", "link", "model", "notes"] {
+            assert!(
+                action
+                    .personal_fields
+                    .contains(&format!("/quotes/0/{field}")),
+                "{field}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_first_quote_needs_quote_create_too() {
+        let kit = Kit::new();
+
+        for (permissions, missing) in [
+            (&["purchase_request:create"][..], "quote:create"),
+            (&["quote:create"][..], "purchase_request:create"),
+        ] {
+            let result = usecase(&kit)
+                .handle(
+                    &kit.member(permissions),
+                    RegisterPurchaseRequestRequest {
+                        quote: Some(first_quote()),
+                        ..request()
+                    },
+                )
+                .await;
+            assert!(matches!(result, Err(UseCaseError::Forbidden(found)) if found == missing));
+        }
+        assert!(kit.store.state().requests.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_first_quote_leaves_no_request_and_names_its_field() {
+        let kit = Kit::new();
+        let details = |change: fn(&mut QuoteDetails)| {
+            let mut quote = first_quote();
+            change(&mut quote.details);
+            quote
+        };
+        let cases = [
+            (
+                "quote.store_name",
+                FirstQuote {
+                    store_name: None,
+                    ..first_quote()
+                },
+            ),
+            (
+                "quote.product_unit_price",
+                FirstQuote {
+                    product_unit_price: 0,
+                    ..first_quote()
+                },
+            ),
+            (
+                "quote.service_unit_price",
+                FirstQuote {
+                    service_unit_price: -1,
+                    ..first_quote()
+                },
+            ),
+            (
+                "quote.link",
+                details(|details| details.link = Some("loja".to_string())),
+            ),
+            (
+                "quote.model",
+                details(|details| details.model = Some("a".repeat(201))),
+            ),
+            (
+                "quote.quantity",
+                details(|details| details.quantity = Some(Decimal::ZERO)),
+            ),
+            (
+                "quote.freight",
+                details(|details| details.freight = Some(-1)),
+            ),
+            (
+                "quote.notes",
+                details(|details| details.notes = Some("a".repeat(2_001))),
+            ),
+        ];
+
+        for (expected, quote) in cases {
+            let result = usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    RegisterPurchaseRequestRequest {
+                        quote: Some(quote),
+                        ..request()
+                    },
+                )
+                .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(UseCaseError::Domain(DomainError::Invalid { field, .. }))
+                        if field == expected
+                ),
+                "{expected}"
+            );
+        }
+        assert!(kit.store.state().requests.is_empty());
+        assert!(kit.store.actions().is_empty());
     }
 }

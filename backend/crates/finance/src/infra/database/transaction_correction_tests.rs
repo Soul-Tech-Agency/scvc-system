@@ -133,6 +133,7 @@ impl Pg {
             .handle(
                 &self.owner(),
                 TransferBetweenAccountsRequest {
+                    retry: None,
                     from_account_id: from.id(),
                     to_account_id: to.id(),
                     amount: 500_000,

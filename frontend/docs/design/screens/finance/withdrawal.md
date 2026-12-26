@@ -142,7 +142,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-md`. Below 640 px it is full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+`sm:max-w-md`. Below 640 px it is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -157,6 +157,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|
 | Definir taxa (submit; pending "Salvando…") | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0. When the fee is the one the retirada already has it sends nothing and says "Alterações salvas." | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
+
+**A withdrawal reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): a fee the person did not type takes the reread one; a typed fee stays, with "Hoje: R$ 3,00 por saca" under the field when it differs. When the withdrawal cannot be read the alert stays.
 
 Errors: `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.") as an `Alert` destructive inside the dialog: the API's message and the line "Estorne a baixa da conta a receber antes de mudar a taxa." with the link "Ver a conta a receber"; `withdrawal_undone` ("Esta retirada foi cancelada ou desfeita.") as an `Alert` with "Atualizar", which reads the retirada again; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 
@@ -209,7 +211,7 @@ As built (flat names; Q34 answered):
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
+360 px as above. Dialogs are full width at the bottom, with rounded top corners and stacked footers. The menu opens as a normal dropdown with items at least 44 px high.
 
 ## Accessibility
 

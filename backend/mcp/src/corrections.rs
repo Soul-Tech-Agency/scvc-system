@@ -9,7 +9,10 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
-use crate::enrichers::{Enriched, brl, capped, cents, date, record_path, text};
+use crate::enrichers::{
+    CREDIT_CARD_UNAVAILABLE, CREDIT_CARDS_OFFERED, Enriched, brl, capped, cents, date, record_path,
+    text,
+};
 use crate::import_confirm::clean;
 use crate::privacy::Employees;
 use crate::tools::Assistant;
@@ -22,6 +25,7 @@ pub const ACCOUNT_UPDATE: &str = "finance_account_update";
 const NO_PAYEE: &str = "Sem favorecido";
 const CORRECTS: &str = "Corrige a baixa da ";
 const NO_PLANTING: &str = "nenhum";
+const NO_CARD: &str = "nenhum";
 /// Names the title of a correction in its bound summary, so `apply_confirmed`
 /// can stop the later items of a title whose earlier item was not applied.
 const TITLE_KEY: &str = "Id da conta a pagar/receber: ";
@@ -51,11 +55,21 @@ pub struct Batch {
     opens: HashMap<(Uuid, i64), i64>,
     bound: HashSet<Uuid>,
     settlements: HashSet<Uuid>,
-    names: HashMap<Uuid, String>,
+    names: HashMap<(String, Uuid), String>,
     balances: Vec<(Option<Uuid>, String, i64)>,
     items: usize,
     due: usize,
     purchased: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
+    pub task_lines: HashMap<String, String>,
+    pub purchase_request_lines: HashMap<String, String>,
+}
+
+fn card_line(card: Option<&str>, paid: &Value) -> Option<String> {
+    let card = card?;
+    Some(match paid["installments"].as_i64() {
+        Some(parts) if parts > 1 => format!("Cartão: {card} · {parts} parcelas"),
+        _ => format!("Cartão: {card}"),
+    })
 }
 
 impl Batch {
@@ -186,6 +200,7 @@ fn direction_of(title: &Value) -> i64 {
 fn changed<'a>(body: &'a Value, before: &Value, key: &str) -> Option<&'a Value> {
     body.get(key)
         .filter(|value| !value.is_null() && *value != &before[key])
+        .filter(|value| uuid_of(value).is_none_or(|id| uuid_of(&before[key]) != Some(id)))
 }
 
 impl Assistant {
@@ -213,15 +228,60 @@ impl Assistant {
         batch: &mut Batch,
         id: &Value,
     ) -> Result<String, ToolFailure> {
-        let path = record_path("accounts", id)?;
+        self.batch_name(identity, employees, batch, "accounts", id)
+            .await
+    }
+
+    /// A record's name, read once per batch.
+    async fn batch_name(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        collection: &str,
+        id: &Value,
+    ) -> Result<String, ToolFailure> {
+        let path = record_path(collection, id)?;
         let id = uuid_of(id).ok_or_else(|| ToolFailure::new("Identificador inválido."))?;
-        if let Some(name) = batch.names.get(&id) {
+        let key = (collection.to_owned(), id);
+        if let Some(name) = batch.names.get(&key) {
             return Ok(name.clone());
         }
-        let account = self.record(identity, employees, &path).await?;
-        let name = clean(&account["name"]);
-        batch.names.insert(id, name.clone());
+        let record = self.record(identity, employees, &path).await?;
+        if collection == "cards" && record["kind"] == "credit" && !CREDIT_CARDS_OFFERED {
+            return Err(ToolFailure::new(CREDIT_CARD_UNAVAILABLE));
+        }
+        let name = clean(&record["name"]);
+        batch.names.insert(key, name.clone());
         Ok(name)
+    }
+
+    /// The card a payment, a receipt or a lançamento names.
+    async fn card_name(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        paid: &Value,
+    ) -> Result<Option<String>, ToolFailure> {
+        match paid.get("card_id").filter(|id| !id.is_null()) {
+            Some(id) => Ok(Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) async fn paid_card_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        paid: &Value,
+    ) -> Result<Option<String>, ToolFailure> {
+        let card = self.card_name(identity, employees, batch, paid).await?;
+        Ok(card_line(card.as_deref(), paid))
     }
 
     async fn name_at(
@@ -270,6 +330,8 @@ impl Assistant {
             brl(amount),
             date(&body["settled_on"])
         )];
+        let card = self.card_name(identity, employees, batch, body).await?;
+        lines.extend(card_line(card.as_deref(), body));
         lines.extend(salary_line(SETTLEMENT_REGISTER, &title, open, open_after).map(str::to_owned));
         if body["settled_on"] == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));
@@ -296,6 +358,7 @@ impl Assistant {
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account,
+                "card": card,
                 "open_after": open_after,
             }),
             amount: Some(amount),
@@ -353,6 +416,19 @@ impl Assistant {
             Some(id) => self.account_name(identity, employees, batch, id).await?,
             None => saved_account.clone(),
         };
+        let saved_card = saved["card"]["id"]
+            .is_string()
+            .then(|| clean(&saved["card"]["name"]));
+        let card = match body.get("card_id") {
+            Some(Value::Null) => None,
+            Some(id) if key_of(id) == key_of(&saved["card"]["id"]) => saved_card.clone(),
+            Some(id) => Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            ),
+            None if changed(body, saved, "account_id").is_some() => None,
+            None => saved_card.clone(),
+        };
         let partner = partner_of(&title);
         let mut lines = vec![format!(
             "{CORRECTS}parcela {number} de {partner} ({})",
@@ -367,6 +443,14 @@ impl Assistant {
         }
         if changed(body, saved, "account_id").is_some() {
             lines.push(format!("  Conta: {saved_account} → {account}"));
+        }
+        if card != saved_card {
+            let shown = |card: &Option<String>| card.clone().unwrap_or(NO_CARD.to_owned());
+            lines.push(format!(
+                "  Cartão: {} → {}",
+                shown(&saved_card),
+                shown(&card)
+            ));
         }
         for (key, label) in [
             ("amount", "Valor"),
@@ -425,6 +509,7 @@ impl Assistant {
                 "installment_open": open,
                 "settled_on": { "before": saved["settled_on"], "after": settled_on },
                 "account": { "before": saved_account, "after": account },
+                "card": { "before": saved_card, "after": card },
                 "settled": { "before": saved["amount"], "after": amount },
                 "interest": { "before": saved["interest"], "after": interest },
                 "discount": { "before": saved["discount"], "after": discount },
@@ -734,10 +819,14 @@ pub fn outcome(items: &[Value], results: &[Value]) -> Option<Vec<String>> {
     let mut done = 0;
     let mut refused = Vec::new();
     let mut unknown = Vec::new();
+    let mut to_check = false;
     for (item, result) in items.iter().zip(results) {
         match result["status"].as_str() {
             Some("done") => done += 1,
-            Some("unconfirmed") => unknown.push(corrected_of(item)),
+            Some("unconfirmed") => {
+                unknown.push(corrected_of(item));
+                to_check |= !crate::writes::asks_to_resend(result);
+            }
             _ => refused.push(format!(
                 "{}: {}",
                 corrected_of(item),
@@ -756,7 +845,9 @@ pub fn outcome(items: &[Value], results: &[Value]) -> Option<Vec<String>> {
     if !unknown.is_empty() {
         lines.push(format!("Sem confirmação: {}", unknown.len()));
         lines.extend(unknown);
-        lines.push(UNCONFIRMED_THESE.to_owned());
+        if to_check {
+            lines.push(UNCONFIRMED_THESE.to_owned());
+        }
     }
     Some(lines)
 }
@@ -861,6 +952,22 @@ mod tests {
                 "parcela 3 de RK (Venda soja RK)",
                 "Não consegui confirmar estas; vou conferir.",
             ]
+        );
+        let resend = json!({ "status": "unconfirmed", "message": crate::writes::RESTARTING });
+        assert_eq!(
+            outcome(&items[..2], &[json!({ "status": "done" }), resend.clone()]).unwrap(),
+            vec![
+                "Corrigidas: 1",
+                "Sem confirmação: 1",
+                "parcela 2 de RK (Venda soja RK)",
+            ]
+        );
+        assert_eq!(
+            outcome(&items[1..], &[results[2].clone(), resend])
+                .unwrap()
+                .last()
+                .unwrap(),
+            "Não consegui confirmar estas; vou conferir."
         );
         let register = [json!({ "method": "POST", "path": "/settlements" })];
         assert!(outcome(&register, &[json!({ "status": "done" })]).is_none());

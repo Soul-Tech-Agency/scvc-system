@@ -3,7 +3,7 @@ use image::ImageFormat;
 use shared_kernel::events::{CompanyPurged, EventEnvelope};
 
 use super::*;
-use crate::application::usecases::attachment::preview::tests::photo;
+use crate::application::usecases::attachment::test_photo::photo;
 
 const BOUNDARY: &str = "x-tasks-boundary";
 
@@ -387,16 +387,27 @@ async fn the_export_lists_the_files_and_streams_them_from_the_bucket(pool: PgPoo
     )
     .await;
 
-    let (tables, more) = crate::export_company_page(&pool, api.company_id, 1)
+    let (entries, more) = crate::export_company_page(&pool, api.company_id, 1)
         .await
         .unwrap();
-    let (files, last) = crate::export_company_page(&pool, api.company_id, 2)
+    api.owner(Method::DELETE, &file_uri(&observation, &sent["data"]), None)
+        .await;
+    let (after, _) = crate::export_company_page(&pool, api.company_id, 2)
         .await
         .unwrap();
 
-    assert!(more);
-    assert!(!last);
-    let csv = tables
+    assert!(!more);
+    assert!(after.is_empty());
+    let files: Vec<_> = entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.content(),
+                shared_kernel::export::ExportContent::Stored { .. }
+            )
+        })
+        .collect();
+    let csv = entries
         .iter()
         .find(|entry| entry.path() == "tarefas/fotos_e_videos.csv")
         .unwrap();

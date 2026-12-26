@@ -1605,3 +1605,33 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
   - **A record changed by someone else while its dialog is open:** "Hoje: {valor de hoje}" under the field in a sale's price and in a withdrawal's fee, and "Venda precificada para {comprador}." when the buyer changed meanwhile.
   - **Quotes:** when the product's price or the labour had a value and is left empty, "Este campo ficou em branco e será salvo como R$ 0,00." The save goes on.
 - **Purchase requests and payroll (#147, user, 2026-12-24, "sim"):** a bill of the payroll can't be the expense of a purchase request, also when it moves to a payroll category later: "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra." Texts approved with it: "Do pedido de compra nº {número}: {item}", "Do pedido de compra nº {número}" and "Do pedido de compra {id} (nome não disponível)"; the export's column "Id do pedido de compra".
+- **Three points (user, 2026-12-24, "aprovo os três textos"), the two that change this repository's rules:**
+  - **A confirmation whose batch changed after the preview, with some item already saved:** "O lote mudou depois da prévia e parte dele já foi gravada. Confira o que foi gravado e gere uma nova prévia só do que falta."
+  - **A whole category marked as payroll later (#147):** expenses already linked to purchase requests stay linked; only new links are refused.
+- **Debit cards and money charts, texts and screens (user, 2026-12-24, "o que ainda precisa do meu OK, você tem a minha permissão"):** the user allowed the proposed texts and screens to go ahead without going through them one by one, so any of them can still be changed at the user's word.
+  - **Debit cards (#146, C1):** the texts proposed in `agent/debit-cards` and `agent/cards-number-rule`, among them "Remover {nome}?", "Com {nome}" and "Já existe uma conta ou um cartão com este nome nesta companhia."
+  - **Money charts (#80, S2a):** the texts proposed in `agent/charts-s2a-screens` and `agent/charts-s2a-dashboard`. The order stays: the tolerant dashboard is published alone first.
+  - **Not covered:** each redeploy, and converting today's card accounts, which still waits for the preview and the user's "pode aplicar".
+- **Dashboard, new model (user, 2026-12-25, after using release 1).** In the user's words: "eu não quero que continue existindo o resumo, pode remover ele, ali aparece uma tela vazia até o usuário ir preenchendo ele com os cards"; "eu não gostei muito do modelo de adicionar o card, sobre as fórmulas, eu queria algo parecido como o Google Sheets ou Excel e que eu tivesse a liberdade de "pegar" e arrastar o elemento para a tela e decidir o tamanho com a dashboard separada em grids e eu decidisse e cada card tivesse vários modelos de acordo com o tamanho".
+  - This replaces, for #80: the page "Resumo", the start with an empty panel (Q-5 of 2026-11-18), the editor page with its chips, and the widths of 1 to 3 columns.
+  - The screens of the charts (S2a) wait for the new specification. The server's figures and permissions stay.
+- **Texts, Dashboard and restored accounts (user, 2026-12-25, "tem a minha aprovação").** Answer to one question that listed every point below.
+  - **Texts:** the new texts of five packages (next version; a register sent again and the session; tasks and purchase requests; removed accounts; new Dashboard), with the adjustments suggested in the list the user received. Among the adjustments: "dashboard" in place of "painel" in what people read; "Preço por unidade" for the same field in both screens of a quote; "escolha" in place of "marca" for a quote; "fórmula" in place of "conta" for what is written in a card; “ ” as the only quotation marks. A text written after that list needs its own approval.
+  - **Dashboard, D-1 to D-4 of `docs/product/features/custom-dashboard-grid.md`, option (a) in all:** "Avisos" stays fixed on top; on the phone a member adds, changes, removes and orders, and changes the size only on the computer; an empty row closes by itself; typed formulas come before the money charts.
+  - **Restored account:** an account that was removed and restored doesn't accept entries in a closed month. Who needs one reopens the month.
+  - **Not covered:** each redeploy.
+- **Texts no longer wait for the user (user, 2026-12-25).** "não quero que você pare o trabalho por causa de aprovação de textos, pode sempre seguir o trabalho e conforme eu vá usando a ferramenta, vou trazendo melhorias pra você". It covers texts only: each redeploy, money rules, permissions and changes to data still wait for the user.
+- **Second list of texts and five rules (user, 2026-12-25, "tudo certo").** Answer to one question that listed them.
+  - **Texts:** the Dashboard (moving, sizes, list of elements, phone, charts and formulas), a register sent again, tasks and purchase requests, the payment terms in the finance settings, and the service statement whose values changed after the preview.
+  - **Removed account in a closed month:** no change to its records while it is removed. Reopening the month allows it.
+  - **Chart "Retiradas por mês":** a withdrawal whose charge was canceled counts, because the grain left. A reversed exit doesn't.
+  - **Chart "Produtividade por talhão":** a talhão without a colheita stays out of the chart.
+  - **Steps of a task:** they can change after the task is concluded or canceled. Who asked for the task doesn't tick a step; the responsible, or who may edit tasks, does.
+
+## 2026-12-24: lists remember the last filters (item 3 of the improvement round)
+
+- **Text approved (user):** "Filtros da sua última visita.", shown when a list opens with restored filters.
+- **Design approved by the Maestro:** after "Limpar filtros" the next visit starts with the screen's default, the Safra padrão included; "Sair" clears the saved filters of everyone in the browser; the search, numbers, documents, a link's scope, and the month or day of a consultation screen are not remembered; the screens that leave in item 2 are out.
+- **Phone:** eleven lists gained the removable chips of the filters that were only in the sheet (Saldos, Movimentos, Tickets, Observações, Aplicações, Colheitas, Dívidas de grão, Solicitações de compra, the codes of participants and of products, Rubricas).
+- **"Solicitado por" is not remembered,** because its value is the person's name and only ids and options may be stored.
+- Rules in `frontend/docs/design/system/patterns-filters.md`, "Remembered filters".

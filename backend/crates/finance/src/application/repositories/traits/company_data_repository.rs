@@ -40,6 +40,7 @@ pub struct CompanyFinanceCounts {
     pub document_satellites: i64,
     pub document_idempotency: i64,
     pub fiscal_notes: i64,
+    pub write_idempotency: i64,
     /// ADR 0025: the links where the company is a side.
     pub sharing_links: i64,
     /// The offers on those links, of either company.
@@ -58,6 +59,15 @@ pub struct CompanyFinanceCounts {
     pub waiver_shortfall_charge_reductions: i64,
     pub shareholder_reference_prices: i64,
     pub shareholder_bill_marks: i64,
+    pub cards: i64,
+    pub transaction_cards: i64,
+    pub credit_cards: i64,
+    pub card_bills: i64,
+    pub card_entries: i64,
+    pub card_bill_payments: i64,
+    pub expense_refunds: i64,
+    pub card_labels: i64,
+    pub title_reimbursements: i64,
 }
 
 impl CompanyFinanceCounts {

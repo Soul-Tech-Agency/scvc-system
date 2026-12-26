@@ -10,8 +10,8 @@ import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
 import {
+  ACCOUNT_TOTALS,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   anAccountDetail,
@@ -27,27 +27,26 @@ import {
   useAccounts,
   useRegisterAccount,
   useRemoveAccount,
+  useRestoreAccount,
   useTransfer,
   useUpdateAccount,
 } from "./accounts";
 import {
-  fetchCategoryReport,
   registerCategory,
   removeCategory,
   renameCategory,
   useCategories,
-  useCategoryReport,
   useRegisterCategory,
   useRemoveCategory,
   useRenameCategory,
 } from "./categories";
 import {
+  cardBillKeys,
+  cardKeys,
   categoryKeys,
-  categoryReportKeys,
   financeAccountKeys,
   financeSettingsKeys,
-  harvestPositionKeys,
-  receivingCapacityKeys,
+  removedAccountKeys,
   titleKeys,
   transactionKeys,
   withdrawalKeys,
@@ -87,11 +86,6 @@ describe("finance query keys", () => {
     ]);
     expect(financeAccountKeys.detail("a1")).toEqual(["finance", "accounts", "detail", "a1"]);
     expect(transactionKeys.lists()).toEqual(["finance", "transactions", "list"]);
-    expect(categoryReportKeys.report({ from: "2026-10-01", to: "2026-10-31" })).toEqual([
-      "finance",
-      "category-report",
-      { from: "2026-10-01", to: "2026-10-31" },
-    ]);
     expect(financeSettingsKeys.detail()).toEqual(["finance", "settings", "detail"]);
     expect(titleKeys.all).toEqual(["finance", "titles"]);
   });
@@ -100,11 +94,15 @@ describe("finance query keys", () => {
 describe("accounts api", () => {
   it("lists, registers, updates, removes, and transfers through the typed client", async () => {
     let query = "";
+    let headers: (string | null)[] = [];
     const bodies: unknown[] = [];
     server.use(
       http.get("/accounts", ({ request, response }) => {
         query = new URL(request.url).search;
-        return response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } });
+        return response(200).json({
+          data: [anAccount()],
+          meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS },
+        });
       }),
       http.post("/accounts", async ({ request, response }) => {
         bodies.push(await request.json());
@@ -118,6 +116,7 @@ describe("accounts api", () => {
         response(200).json({ data: anAccount({ deleted_at: "2026-10-15T10:00:00Z" }) }),
       ),
       http.post("/accounts/{id}/transfer", async ({ request, params, response }) => {
+        headers = [request.headers.get("Idempotency-Key"), request.headers.get("X-Company-Id")];
         bodies.push({ from: params.id, ...((await request.json()) as object) });
         return response(201).json({
           data: {
@@ -135,13 +134,19 @@ describe("accounts api", () => {
     await expect(updateAccount("a1", { name: "Sicredi" })).resolves.toMatchObject({ name: "Sicredi" });
     await expect(removeAccount("a1")).resolves.toMatchObject({ deleted_at: "2026-10-15T10:00:00Z" });
     await expect(
-      transferBetweenAccounts("a1", {
-        to_account_id: "a2",
-        amount: 500_000,
-        occurred_on: "2026-10-10",
-        description: "Transferência entre contas",
-      }),
-    ).resolves.toMatchObject({ transfer_id: "t1" });
+      transferBetweenAccounts(
+        "a1",
+        {
+          to_account_id: "a2",
+          amount: 500_000,
+          occurred_on: "2026-10-10",
+          description: "Transferência entre contas",
+        },
+        "01960000-0000-7000-8000-0000000000f1",
+        "c1",
+      ),
+    ).resolves.toMatchObject({ transfer: { transfer_id: "t1" }, alreadySaved: false });
+    expect(headers).toEqual(["01960000-0000-7000-8000-0000000000f1", "c1"]);
 
     expect(bodies).toEqual([
       { name: "Caixa", kind: "cash", opening_balance: -500, opening_on: "2026-10-01" },
@@ -170,12 +175,13 @@ describe("accounts api", () => {
   it("reads the list and one account, and refreshes what each change touches", async () => {
     server.use(
       http.get("/accounts", ({ response }) =>
-        response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } }),
+        response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1, totals: ACCOUNT_TOTALS } }),
       ),
       http.get("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.post("/accounts", ({ response }) => response(201).json({ data: anAccount() })),
       http.patch("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.delete("/accounts/{id}", ({ response }) => response(200).json({ data: anAccount() })),
+      http.post("/accounts/{id}/restore", ({ response }) => response(200).json({ data: anAccount() })),
       http.post("/accounts/{id}/transfer", ({ response }) =>
         response(201).json({
           data: { transfer_id: "t1", outgoing: aTransaction(), incoming: aTransaction() },
@@ -214,7 +220,12 @@ describe("accounts api", () => {
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveAccount(), { wrapper });
     await remove.result.current.mutateAsync("a1");
-    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists()]);
+    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists(), removedAccountKeys.all]);
+
+    invalidate.mockClear();
+    const restore = renderHook(() => useRestoreAccount(), { wrapper });
+    await restore.result.current.mutateAsync({ id: "a1", version: 1 });
+    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.all, transactionKeys.lists()]);
 
     invalidate.mockClear();
     const transfer = renderHook(() => useTransfer(), { wrapper });
@@ -223,9 +234,10 @@ describe("accounts api", () => {
       body: { to_account_id: "a2", amount: 1, occurred_on: "2026-10-10", description: "x" },
     });
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
   });
 
@@ -294,18 +306,20 @@ describe("transactions api", () => {
     await register.result.current.mutateAsync(body);
     expect(bodies).toEqual([body]);
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveTransaction(), { wrapper });
     await remove.result.current.mutateAsync("t1");
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
-      categoryReportKeys.all,
     ]);
   });
 
@@ -327,14 +341,17 @@ describe("transactions api", () => {
     );
     await expect(removeTransaction("t1")).rejects.toMatchObject({ code: "transaction_from_settlement" });
     await expect(
-      registerTransaction({
-        account_id: "a1",
-        direction: "in",
-        amount: 1,
-        occurred_on: "2026-10-01",
-        description: "x",
-        category_id: "c1",
-      }),
+      registerTransaction(
+        {
+          account_id: "a1",
+          direction: "in",
+          amount: 1,
+          occurred_on: "2026-10-01",
+          description: "x",
+          category_id: "c1",
+        },
+        "01960000-0000-7000-8000-0000000000f1",
+      ),
     ).rejects.toMatchObject({ status: 422, code: "category_kind_mismatch" });
   });
 });
@@ -373,14 +390,13 @@ describe("categories api", () => {
 
     const register = renderHook(() => useRegisterCategory(), { wrapper });
     await register.result.current.mutateAsync({ name: "Luz", kind: "expense" });
-    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists(), categoryReportKeys.all]);
+    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists()]);
 
     invalidate.mockClear();
     const rename = renderHook(() => useRenameCategory(), { wrapper });
     await rename.result.current.mutateAsync({ id: "c1", name: "Luz" });
     expect(invalidatedKeys(invalidate)).toEqual([
       categoryKeys.lists(),
-      categoryReportKeys.all,
       transactionKeys.lists(),
       titleKeys.all,
     ]);
@@ -388,26 +404,7 @@ describe("categories api", () => {
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveCategory(), { wrapper });
     await remove.result.current.mutateAsync("c1");
-    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists(), categoryReportKeys.all]);
-  });
-
-  it("reads the report with both dates", async () => {
-    let query = "";
-    server.use(
-      http.get("/finance/reports/categories", ({ request, response }) => {
-        query = new URL(request.url).search;
-        return response(200).json({ data: [aReportLine()] });
-      }),
-    );
-    await expect(fetchCategoryReport({ from: "2026-10-01", to: "2026-10-31" })).resolves.toEqual([
-      aReportLine(),
-    ]);
-    expect(query).toBe("?from=2026-10-01&to=2026-10-31");
-
-    const report = renderHook(() => useCategoryReport({ from: "2026-10-01", to: "2026-10-31" }), {
-      wrapper: wrapperWith(),
-    });
-    await waitFor(() => expect(report.result.current.data).toHaveLength(1));
+    expect(invalidatedKeys(invalidate)).toEqual([categoryKeys.lists()]);
   });
 });
 
@@ -444,6 +441,6 @@ describe("settings api", () => {
     await update.result.current.mutateAsync({ drying_cleaning_fee_per_sack: 300 });
     expect(bodies).toEqual([{ withdrawal_markup_per_sack: 1_200 }, { drying_cleaning_fee_per_sack: 300 }]);
     expect(client.getQueryData(financeSettingsKeys.detail())).toEqual(someSettings());
-    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all, receivingCapacityKeys.all, harvestPositionKeys.all]);
+    expect(invalidatedKeys(invalidate)).toEqual([withdrawalKeys.all, titleKeys.all]);
   });
 });

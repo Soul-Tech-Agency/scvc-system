@@ -4,10 +4,16 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::settlement_json;
+use crate::application::repositories::traits::credit_card_repository::CreditCardLock;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
+use crate::application::usecases::card::{
+    bill_touches, card_of_entry, check_not_refunded, check_unpaid,
+};
+use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::{Labels, Repositories, rule};
+use crate::application::usecases::{Labels, Ports, Repositories, rule};
+use crate::enterprise::entities::credit_card::{CardEntry, CreditCard};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
@@ -25,11 +31,15 @@ pub struct RemoveSettlementResponse {
 
 pub struct RemoveSettlementUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl RemoveSettlementUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -56,13 +66,23 @@ impl RemoveSettlementUseCase {
                 .offsets(actor.company_id(), &[offset_id])
                 .await?
             {
+                if offset.purpose() == OffsetPurpose::PaidByOther {
+                    return Err(settlement_paid_by_other());
+                }
                 if offset.purpose() != OffsetPurpose::Barter {
                     return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));
                 }
                 labels.offsets.insert(offset.id(), offset);
             }
             let mut changes = Changes::default();
-            let titles = reverse_offset(&self.repositories, actor, offset_id, &mut changes).await?;
+            let titles = reverse_offset(
+                &self.repositories,
+                &self.ports,
+                actor,
+                offset_id,
+                &mut changes,
+            )
+            .await?;
             changes
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
@@ -86,6 +106,7 @@ impl RemoveSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
+        check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self
             .repositories
@@ -94,6 +115,10 @@ impl RemoveSettlementUseCase {
             .await?;
         let mut settlement = stored.clone();
         settlement.remove();
+        let entry = match &transaction {
+            Some(transaction) => self.entry_of(actor, transaction.id()).await?,
+            None => None,
+        };
 
         let action = ActionPerformed::new(
             actor,
@@ -116,12 +141,42 @@ impl RemoveSettlementUseCase {
             transaction.remove();
             changes.transactions.push(Stored::Changed(transaction));
         }
+        if let Some((lock, card, mut entry)) = entry {
+            changes.periods.extend(bill_touches(&card, &entry));
+            changes.credit.locks.push(lock);
+            entry.reverse();
+            changes.credit.entries.push(Stored::Changed(entry));
+        }
         period_lock::commit(&self.repositories, changes).await?;
 
         Ok(RemoveSettlementResponse {
             data: settlement,
             labels: Labels::default(),
         })
+    }
+
+    /// The entry a purchase with a credit card left on its bills, none of them with a payment.
+    async fn entry_of(
+        &self,
+        actor: &Actor,
+        transaction_id: Uuid,
+    ) -> Result<Option<(CreditCardLock, CreditCard, CardEntry)>, UseCaseError> {
+        let Some(entry) = self
+            .repositories
+            .credit_cards
+            .entry_of(actor.company_id(), transaction_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let credit_cards = &self.repositories.credit_cards;
+        if let Some(view) = credit_cards.entry(actor.company_id(), entry.id).await? {
+            check_not_refunded(&view)?;
+        }
+        check_unpaid(&self.repositories, &entry).await?;
+        let (lock, card) =
+            card_of_entry(&self.repositories, actor.company_id(), entry.card_id).await?;
+        Ok(Some((lock, card, entry)))
     }
 }
 
@@ -145,6 +200,9 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,
@@ -159,7 +217,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-        let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+        let removed = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest {
@@ -180,7 +238,7 @@ mod tests {
     #[tokio::test]
     async fn requires_settlement_delete_and_a_settlement_of_the_company() {
         let kit = Kit::new();
-        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone());
+        let usecase = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
         assert!(matches!(
             usecase
@@ -209,6 +267,9 @@ mod tests {
                 .handle(
                     &kit.owner(),
                     RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
                         title_id: title.id(),
                         version: None,
                         installment_number: 1,
@@ -223,7 +284,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-        RemoveSettlementUseCase::new(kit.repositories.clone())
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveSettlementRequest {

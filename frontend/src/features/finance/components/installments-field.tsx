@@ -16,12 +16,12 @@ import { DateInput } from "@/components/shared/date-input";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { DateTime, Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
-  InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -151,13 +151,14 @@ function Generator({
     <div className="flex flex-col gap-3 md:flex-row md:items-start" onKeyDown={divideOnEnter}>
       {field("count", INSTALLMENTS_TEXTS.count, (props) => (
         <InputGroup className="md:w-40">
-          <InputGroupInput
+          <NumberTextInput
             {...props}
             inputMode="numeric"
-            autoComplete="off"
             value={count}
-            onChange={(event) => setCount(event.target.value.replace(/\D/g, ""))}
+            sanitize={(text) => text.replace(/\D/g, "")}
+            onChange={setCount}
             className="max-md:h-11"
+            grouped
           />
           <InputGroupAddon align="inline-end">
             <InputGroupText>{INSTALLMENTS_TEXTS.countUnit}</InputGroupText>
@@ -166,13 +167,14 @@ function Generator({
       ))}
       {field("interval", INSTALLMENTS_TEXTS.interval, (props) => (
         <InputGroup className="md:w-32">
-          <InputGroupInput
+          <NumberTextInput
             {...props}
             inputMode="numeric"
-            autoComplete="off"
             value={interval}
-            onChange={(event) => setInterval(event.target.value.replace(/\D/g, ""))}
+            sanitize={(text) => text.replace(/\D/g, "")}
+            onChange={setInterval}
             className="max-md:h-11"
+            grouped
           />
           <InputGroupAddon align="inline-end">
             <InputGroupText>{INSTALLMENTS_TEXTS.intervalUnit}</InputGroupText>
@@ -186,7 +188,7 @@ function Generator({
         type="button"
         variant="outline"
         onClick={divide}
-        className="max-md:h-11 max-md:w-full md:mt-8"
+        className="max-md:w-full md:mt-8"
       >
         {INSTALLMENTS_TEXTS.divide}
       </Button>
@@ -242,6 +244,7 @@ export type InstallmentsFieldProps = {
   defaultDueOn: string;
   initialAutomatic?: boolean;
   legend?: string;
+  showMismatch?: boolean;
 };
 
 export function InstallmentsField({
@@ -249,6 +252,7 @@ export function InstallmentsField({
   defaultDueOn,
   initialAutomatic = true,
   legend = INSTALLMENTS_TEXTS.legend,
+  showMismatch = false,
 }: InstallmentsFieldProps) {
   const form = useFormContext<InstallmentsHost>();
   const { control, getValues, setValue, setFocus } = form;
@@ -264,7 +268,7 @@ export function InstallmentsField({
   const wrongSum = state.kind === "missing" || state.kind === "over";
   const apiMessage = errors.root?.installments?.message ?? null;
   const invalidMessage =
-    apiMessage ?? (submitCount > 0 && wrongSum && expectedTotal !== null ? INSTALLMENT_MESSAGES.sum(expectedTotal) : null);
+    apiMessage ?? ((showMismatch || submitCount > 0) && wrongSum && expectedTotal !== null ? INSTALLMENT_MESSAGES.sum(expectedTotal) : null);
 
   useEffect(() => {
     if (!automatic) return;
@@ -411,7 +415,7 @@ export function InstallmentsField({
         }}
       />
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{INSTALLMENTS_TEXTS.caption}</caption>
             <TableHeader>
@@ -447,7 +451,7 @@ export function InstallmentsField({
       ) : (
         <ul aria-label={INSTALLMENTS_TEXTS.caption} className="flex flex-col gap-3">
           {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 rounded-lg border p-3">
+            <li key={row.id} className="flex flex-col gap-3 surface p-3">
               <p className="text-sm font-medium">{`Parcela ${index + 1}`}</p>
               {dueField(index, false)}
               {amountField(index, false)}
@@ -457,7 +461,7 @@ export function InstallmentsField({
         </ul>
       )}
       <div>
-        <Button type="button" variant="outline" onClick={add} className="max-md:h-11 max-md:w-full">
+        <Button type="button" variant="outline" onClick={add} className="max-md:w-full">
           <Plus aria-hidden="true" data-icon="inline-start" />
           {INSTALLMENTS_TEXTS.add}
         </Button>
@@ -482,7 +486,7 @@ export function InstallmentsTable({
   caption?: string;
 }) {
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table>
         <caption className="sr-only">{caption}</caption>
         <TableHeader>

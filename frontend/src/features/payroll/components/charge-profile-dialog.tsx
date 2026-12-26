@@ -9,6 +9,7 @@ import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MonthInput } from "@/components/shared/month-input";
+import { NumberTextInput } from "@/components/shared/number-text-input";
 import { PercentInput } from "@/components/shared/percent-input";
 import { RadioField } from "@/components/shared/radio-field";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -211,7 +212,7 @@ function ThirdParties({ control }: { control: Control<ChargeProfileInput, unknow
             <Button
               type="button"
               variant="ghost"
-              className="max-md:h-11 sm:mt-6"
+              className="sm:mt-6"
               disabled={fields.length === 1}
               aria-label={`${CHARGE_PROFILE_DIALOG_TEXTS.removeEntity} a entidade ${index + 1}`}
               onClick={() => {
@@ -230,7 +231,6 @@ function ThirdParties({ control }: { control: Control<ChargeProfileInput, unknow
           ref={addButton}
           type="button"
           variant="outline"
-          className="max-md:h-11"
           onClick={() => {
             focusIndex.current = fields.length;
             append({ entity: "", rate: null });
@@ -453,13 +453,13 @@ function ProfileForm({
           label="Fator FAP"
           description={CHARGE_PROFILE_DIALOG_TEXTS.fapHelp}
           render={({ field, controlProps }) => (
-            <Input
+            <NumberTextInput
               {...controlProps}
               {...field}
               inputMode="decimal"
-              autoComplete="off"
               className="w-36 text-right tabular-nums"
-              onChange={(event) => field.onChange(event.target.value.replace(/[^\d.,]/g, ""))}
+              sanitize={(text) => text.replace(/[^\d.,]/g, "")}
+              onChange={field.onChange}
             />
           )}
         />

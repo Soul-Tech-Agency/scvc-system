@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { HarvestSelect, LET_STOCK_CHOOSE_LABEL, HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
@@ -25,9 +26,18 @@ import { TimeInput } from "@/components/shared/time-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  RENEWED_CODE,
+  isFirstAnswerLost,
+  isLostAnswer,
+  useRegisterKey,
+} from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -37,9 +47,16 @@ import { harvestKeys, harvestListQueryOptions, harvestQueryOptions } from "@/lib
 import { partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { formatQuantity } from "@/lib/units";
+import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { MANUAL_REASONS } from "../lib/manual-ticket";
-import { useDuplicateCheck, useRegisterManualTicket, type ManualTicket } from "../api/manual-tickets";
+import {
+  REGISTER_MANUAL_TICKET_PATH,
+  useDuplicateCheck,
+  useRegisterManualTicket,
+  type SavedManualTicket,
+} from "../api/manual-tickets";
 import {
   DIRECTIONS,
   DIRECTION_LABELS,
@@ -137,6 +154,7 @@ const API_ERRORS: ApiErrorOptions<ManualTicketInput> = {
     [HARVEST_CLOSED_CODE]: "none",
     [MISSING_RECORD_CODE]: "records",
     [WEIGHT_NOT_CONFIRMED]: "none",
+    ...REGISTER_KEY_ERRORS,
   },
 };
 
@@ -469,7 +487,7 @@ function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChan
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
-        <Button type="button" variant="outline" className="text-foreground max-md:h-11" onClick={onChangeDate}>
+        <Button type="button" variant="outline" className="text-foreground" onClick={onChangeDate}>
           {CHANGE_DATE_LABEL}
         </Button>
       </AlertDescription>
@@ -486,15 +504,21 @@ function consequenceText(values: ManualTicketInput, productName: string | null):
 }
 
 function ManualTicketForm() {
-  const router = useRouter();
+  const router = useFormRouter();
+  const { push } = useRouter();
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const canReadProducts = useCan("product:read");
   const canReadPartners = useCan("partner:read");
   const canReadHarvests = useCan("harvest:read");
   const canReadTickets = useCan("ticket:read");
+  const leavePath = canReadTickets ? TICKETS_PATH : "/";
   const register = useRegisterManualTicket({ cacheDetail: canReadTickets });
-  const lastCode = useRef("");
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_MANUAL_TICKET_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const confirmed = useRef<string | null>(null);
+  const cleared = useRef("");
   const [closedHarvest, setClosedHarvest] = useState<string | null>(null);
   const [focusSecond, setFocusSecond] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -503,7 +527,7 @@ function ManualTicketForm() {
     mode: "onTouched",
     defaultValues: manualTicketDefaults(today),
   });
-  const weight = useWeightConfirm<ManualTicket>({
+  const weight = useWeightConfirm<SavedManualTicket>({
     confirmLabel: "Confirmar e registrar",
     pendingLabel: PENDING_LABEL,
   });
@@ -579,10 +603,12 @@ function ManualTicketForm() {
     const current = form.getValues();
     setClosedHarvest(null);
     const gross = wholeKilos(current.gross_weight_kg);
-    const send = (confirmed: boolean) => {
-      const body = manualTicketBody(current, { weightConfirmed: confirmed, withHarvest: showsHarvest });
+    const typed = JSON.stringify(current);
+    const send = (weightConfirmed: boolean) => {
+      const body = manualTicketBody(current, { weightConfirmed, withHarvest: showsHarvest });
       if (!body) return Promise.reject(notConfirmedError());
-      return register.mutateAsync(body);
+      if (weightConfirmed) confirmed.current = typed;
+      return register.mutateAsync({ ...body, answerLost: answerLost.current });
     };
     const net = netKilos(current);
     const details =
@@ -590,31 +616,46 @@ function ManualTicketForm() {
         ? `Peso bruto ${kilos(gross)} · Tara ${kilos(gross - net)} · Líquido ${kilos(net)}`
         : null;
     let ask = needsWeightConfirmation(gross);
-    let ticket: ManualTicket | null = null;
-    while (ticket === null) {
+    let saved: SavedManualTicket | null = null;
+    while (saved === null) {
       try {
-        ticket = ask && gross !== null ? await weight.ask(gross, () => send(true), details) : await send(false);
+        if (confirmed.current === typed) saved = await send(true);
+        else if (ask && gross !== null && !outcome.hasLeft()) saved = await weight.ask(gross, () => send(true), details);
+        else saved = await send(false);
       } catch (error) {
-        if (isWeightConfirmationRequired(error) && gross !== null) {
+        if (!isLostAnswer(error)) confirmed.current = null;
+        if (isWeightConfirmationRequired(error) && gross !== null && !outcome.hasLeft()) {
           ask = true;
           continue;
         }
+        if (isFirstAnswerLost(error)) answerLost.current = true;
+        if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
         throw translate(error);
       }
     }
-    const code = ticket.scale_code;
+    answerLost.current = false;
+    confirmed.current = null;
+    const { ticket, alreadySaved } = saved;
+    const done = alreadySaved ? ALREADY_SAVED_MESSAGE : `Ticket manual ${ticket.scale_code} registrado.`;
+    const say = alreadySaved ? notify.info : notify.success;
+    const activeCompanyId = getActiveCompanyId();
+    const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;
+    if (outcome.hasLeft() || companyChanged) {
+      say(done);
+      if (!outcome.hasLeft()) router.push(leavePath);
+      return;
+    }
     if (!context.another && canReadTickets) {
-      notify.success(`Ticket manual ${code} registrado.`);
+      say(done);
       router.push(ticketHref(ticket.id));
       return;
     }
-    const cleared = `Ticket manual ${code} registrado. Formulário limpo.`;
-    lastCode.current = code;
+    cleared.current = `${done} Formulário limpo.`;
     if (canReadTickets) {
       const href = ticketHref(ticket.id);
-      notify.success(cleared, { action: { label: "Ver ticket", onClick: () => router.push(href) } });
+      say(cleared.current, { action: { label: "Ver ticket", onClick: () => push(href) } });
     } else {
-      notify.success(cleared);
+      say(cleared.current);
     }
     form.reset(keptForAnother(current, today));
   };
@@ -841,11 +882,19 @@ function ManualTicketForm() {
         submitLabel={SUBMIT_LABEL}
         pendingLabel={PENDING_LABEL}
         onSubmit={onSubmit}
-        onCancel={() => router.push(canReadTickets ? TICKETS_PATH : "/")}
+        onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         review={{
           before: () => (
             <>
+              <EarlierRecordActions
+                href={canReadTickets ? TICKETS_PATH : undefined}
+                label="Ver tickets"
+                onRegisterAsNew={() => {
+                  renewKey();
+                  answerLost.current = false;
+                }}
+              />
               {closedHarvest ? <ClosedHarvestAlert message={closedHarvest} onChangeDate={changeDate} /> : null}
               {duplicateBody && duplicates.data && duplicateShown ? (
                 <DuplicateWarning plate={duplicateBody.tractor_plate ?? ""} answer={duplicates.data} />
@@ -859,11 +908,11 @@ function ManualTicketForm() {
             ? {
                 label: ANOTHER_LABEL,
                 pendingLabel: PENDING_LABEL,
-                announcement: () => `Ticket manual ${lastCode.current} registrado. Formulário limpo.`,
+                announcement: () => cleared.current,
               }
             : undefined
         }
-        restartOnSave={canReadTickets ? undefined : { announcement: () => `Ticket manual ${lastCode.current} registrado. Formulário limpo.` }}
+        restartOnSave={canReadTickets ? undefined : { announcement: () => cleared.current }}
         submitDisabled={blockers.length > 0}
       />
       {weight.dialog}
@@ -887,5 +936,6 @@ function ManualTicketForbidden() {
 
 export function ManualTicketPage() {
   const canCreate = useCan(MANUAL_PERMISSION);
-  return canCreate ? <ManualTicketForm /> : <ManualTicketForbidden />;
+  const companyId = useActiveCompany()?.company.id;
+  return canCreate ? <ManualTicketForm key={companyId} /> : <ManualTicketForbidden />;
 }

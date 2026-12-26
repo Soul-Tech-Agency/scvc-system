@@ -8,6 +8,7 @@ import { useId, useRef, useState } from "react";
 import { useForm, useFormState, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
@@ -27,18 +28,27 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import {
+  ALREADY_SAVED_MESSAGE,
+  REGISTER_KEY_ERRORS,
+  isFirstAnswerLost,
+  useRegisterKey,
+} from "@/lib/api/register-key";
+import { getActiveCompanyId } from "@/lib/active-company";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { procurementKeys } from "../api/keys";
 import {
+  REGISTER_PURCHASE_REQUEST_PATH,
   fetchPersonNames,
   usePurchaseRequest,
   useRegisterPurchaseRequest,
@@ -51,6 +61,7 @@ import { REQUESTS_PATH, requestHref } from "../lib/paths";
 import { requestSchema, type RequestInput, type RequestValues } from "../schemas/procurement-schemas";
 
 export const FORM_TEXTS = {
+  markFell: "Item corrigido. Como o total da escolhida mudou, escolha de novo.",
   newTitle: "Novo pedido",
   itemExample: "Exemplo: Cimento CP-II 50 kg, ou Solda do eixo da carreta.",
   productHelp:
@@ -77,7 +88,7 @@ const STALE_CODES = new Set([
 
 const API_ERRORS: ApiErrorOptions<RequestInput> = {
   fields: { quantity: "amount", unit: "amount" },
-  codes: { product_is_grain: "product_id", not_found: "alert" },
+  codes: { product_is_grain: "product_id", not_found: "alert", ...REGISTER_KEY_ERRORS },
 };
 
 type Form_ = UseFormReturn<RequestInput, unknown, RequestValues>;
@@ -232,7 +243,7 @@ function MoreDetails({ form }: { form: Form_ }) {
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {FORM_TEXTS.more}
         </Button>
@@ -248,6 +259,11 @@ function MoreDetails({ form }: { form: Form_ }) {
 function NewRequestForm({ me }: { me: string }) {
   const router = useRouter();
   const register = useRegisterPurchaseRequest();
+  const { companyId, renew: renewKey } = useRegisterKey(REGISTER_PURCHASE_REQUEST_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const repeatAnother = useRef(false);
+  const canRead = useCan("purchase_request:read");
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const formId = useId();
   const again = useRef(false);
@@ -273,7 +289,8 @@ function NewRequestForm({ me }: { me: string }) {
   const onSubmit = async (values: RequestValues) => {
     const keepGoing = again.current;
     again.current = false;
-    const saved = await register.mutateAsync({
+    repeatAnother.current = keepGoing;
+    const sent = {
       item: values.item,
       quantity: values.amount.quantity,
       unit: values.amount.unit,
@@ -281,15 +298,32 @@ function NewRequestForm({ me }: { me: string }) {
       ...(values.product_id ? { product_id: values.product_id } : {}),
       ...(values.notes ? { notes: values.notes } : {}),
       ...(values.requested_on && values.requested_on !== today ? { requested_on: values.requested_on } : {}),
-    });
-    notify.success(`Pedido ${saved.number} registrado.`);
+    };
+    let result: Awaited<ReturnType<typeof register.mutateAsync>>;
+    try {
+      result = await register.mutateAsync({ ...sent, answerLost: answerLost.current });
+    } catch (error) {
+      if (outcome.refusedAfterLeaving(error)) return;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
+      throw error;
+    }
+    answerLost.current = false;
+    const { request: saved, alreadySaved } = result;
+    const done = `Pedido ${saved.number} registrado.`;
+    outcome.saved(alreadySaved, done);
+    if (outcome.hasLeft()) return;
+    const activeCompanyId = getActiveCompanyId();
+    if (activeCompanyId && activeCompanyId !== companyId) {
+      router.push(REQUESTS_PATH);
+      return;
+    }
     if (!keepGoing) {
       router.push(requestHref(saved.id));
       return;
     }
     form.reset(defaults(values.requested_by));
     setRound((count) => count + 1);
-    setStatus(`Pedido ${saved.number} registrado. Formulário limpo.`);
+    setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : done} Formulário limpo.`);
     form.setFocus("item");
   };
 
@@ -303,7 +337,7 @@ function NewRequestForm({ me }: { me: string }) {
       onClick={() => {
         again.current = true;
       }}
-      className="max-md:h-11 max-md:w-full"
+      className="max-md:w-full"
     >
       {FORM_TEXTS.registerAnother}
     </PendingButton>
@@ -317,6 +351,15 @@ function NewRequestForm({ me }: { me: string }) {
         primaryAction={isDesktop ? null : another}
       />
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-5">
+        <EarlierRecordActions
+          href={canRead ? REQUESTS_PATH : undefined}
+          label="Ver pedidos de compra"
+          onRegisterAsNew={() => {
+            renewKey();
+            answerLost.current = false;
+            again.current = repeatAnother.current;
+          }}
+        />
         <ItemField form={form} autoFocus />
         <QuantityField form={form} />
         <ProductField key={round} form={form} onStatus={setStatus} />
@@ -391,7 +434,7 @@ function ReadOnlyRequest({ request, canceled }: { request: PurchaseRequest; canc
         <LabeledValue label="Observações" value={request.notes} />
       </LabeledValueList>
       <div>
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={requestHref(request.id)}>Voltar</Link>
         </Button>
       </div>
@@ -422,7 +465,8 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
     }
     setProblem(null);
     try {
-      await update.mutateAsync({ ...body, version: request.version });
+      const saved = await update.mutateAsync({ ...body, version: request.version });
+      notify.success(request.mark && saved.mark === null ? FORM_TEXTS.markFell : FORM_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && (error.code === "conflict" || STALE_CODES.has(error.code))) {
         setProblem({ message: error.message, conflict: error.code === "conflict" });
@@ -430,7 +474,6 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
       }
       throw error;
     }
-    notify.success(FORM_TEXTS.saved);
     back();
   };
 
@@ -539,12 +582,13 @@ function EditPage({ id }: { id: string }) {
 
 export function NewPurchaseRequestPage() {
   const canCreate = useCan("purchase_request:create");
+  const companyId = useActiveCompany()?.company.id;
   const me = useMe();
   if (!canCreate) return <ForbiddenState />;
   return (
     <div className="mx-auto w-full max-w-2xl">
       {me.data || me.isError ? (
-        <NewRequestForm me={me.data?.name ?? ""} />
+        <NewRequestForm key={companyId} me={me.data?.name ?? ""} />
       ) : (
         <>
           <PageHeader

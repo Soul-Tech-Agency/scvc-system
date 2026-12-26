@@ -55,4 +55,17 @@ describe("MSW server of the tests", () => {
       error: { code: "internal", message: "Erro interno. Tente novamente." },
     });
   });
+
+  it.each([
+    ["/observations", 400],
+    ["/movements", 200],
+  ])("refuses a timestamp only where the spec asks for a date: %s", async (path, status) => {
+    server.use(http.untyped.get(`${API_URL}${path}`, () => HttpResponse.json({ data: [] })));
+
+    const timestamp = await fetch(`${API_URL}${path}?from=${encodeURIComponent("2026-12-18T00:00:00.000-03:00")}`);
+    const date = await fetch(`${API_URL}${path}?from=2026-12-18`);
+
+    expect(timestamp.status).toBe(status);
+    expect(date.status).toBe(200);
+  });
 });

@@ -10,6 +10,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { partnerQueryOptions } from "@/lib/records/partners";
+import { cn } from "@/lib/utils";
 
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { partnerPath } from "../lib/paths";
@@ -59,6 +60,7 @@ export function ContractBuyersEditor({
   describedBy,
   pickerRef,
   canAdd = true,
+  listClassName = "surface",
 }: {
   value: string[];
   principal: BuyerInfo;
@@ -68,6 +70,7 @@ export function ContractBuyersEditor({
   describedBy?: string;
   pickerRef?: (element: HTMLButtonElement | null) => void;
   canAdd?: boolean;
+  listClassName?: string;
 }) {
   const canReadPartners = useCan("partner:read");
   const [picked, setPicked] = useState<Record<string, BuyerInfo>>({});
@@ -139,7 +142,7 @@ export function ContractBuyersEditor({
         <p className="text-sm text-muted-foreground">{BUYERS_TEXTS.noPermission}</p>
       )}
       {rows.length > 0 ? (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className={cn("flex flex-col divide-y", listClassName)}>
           {rows.map((row, index) => (
             <li key={row.id} className="flex flex-col gap-1 p-3 md:flex-row md:items-center md:justify-between md:gap-4">
               <div className="flex min-w-0 flex-col gap-1">
@@ -167,7 +170,7 @@ export function ContractBuyersEditor({
               <Button
                 type="button"
                 variant="ghost"
-                className="self-end max-md:h-11 md:self-center"
+                className="self-end md:self-center"
                 ref={(element) => {
                   removers.current[row.id] = element;
                   if (index === 0 && !canAdd) pickerRef?.(element);

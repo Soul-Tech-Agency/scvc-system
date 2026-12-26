@@ -1,11 +1,14 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use shared_kernel::value_objects::LoginCodePurpose;
 use shared_kernel::{Caller, UseCaseError};
+use tokio::time::Instant;
 
 use super::{CodeOrder, IssuedCode, issue};
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
+use crate::application::usecases::answer_floor::{ANSWER_FLOOR, wait_out};
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 
@@ -21,6 +24,7 @@ pub struct RegisterLoginCodeUseCase {
     login_code_repository: Arc<dyn LoginCodeRepository>,
     user_directory: Arc<dyn UserDirectory>,
     code_secret: CodeSecret,
+    answer_floor: Duration,
 }
 
 impl RegisterLoginCodeUseCase {
@@ -33,7 +37,14 @@ impl RegisterLoginCodeUseCase {
             login_code_repository,
             user_directory,
             code_secret,
+            answer_floor: ANSWER_FLOOR,
         }
+    }
+
+    #[cfg(test)]
+    fn with_answer_floor(mut self, answer_floor: Duration) -> Self {
+        self.answer_floor = answer_floor;
+        self
     }
 
     pub async fn handle(
@@ -41,9 +52,20 @@ impl RegisterLoginCodeUseCase {
         caller: &Caller,
         request: RegisterLoginCodeRequest,
     ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
+        let started = Instant::now();
         let contact = Contact::parse(&request.contact)?;
-        let user = self.user_directory.find_by_contact(&contact).await?;
-        let Some(user) = user.filter(|user| user.logs_in_with(&contact)) else {
+        let response = self.send(caller, &contact).await;
+        wait_out(started, self.answer_floor, "login code request").await;
+        response
+    }
+
+    async fn send(
+        &self,
+        caller: &Caller,
+        contact: &Contact,
+    ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
+        let user = self.user_directory.find_by_contact(contact).await?;
+        let Some(user) = user.filter(|user| user.logs_in_with(contact)) else {
             return Ok(RegisterLoginCodeResponse { data: None });
         };
         let purpose = if user.confirmed {
@@ -85,7 +107,7 @@ mod tests {
     use crate::application::ports::user_directory::DirectoryUser;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, code_secret, directory_user, sent_hours_ago,
+        SlowDirectory, ana, anonymous, code_secret, directory_user, sent_hours_ago,
     };
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
@@ -98,6 +120,7 @@ mod tests {
             Arc::new(FakeUserDirectory::with(users)),
             code_secret(),
         )
+        .with_answer_floor(Duration::ZERO)
     }
 
     fn request(contact: &str) -> RegisterLoginCodeRequest {
@@ -744,5 +767,100 @@ mod tests {
                 .unwrap();
             assert!(response.data.is_some(), "{contact}");
         }
+    }
+
+    async fn answered_after(
+        repository: &Arc<FakeLoginCodeRepository>,
+        directory: SlowDirectory,
+        contact: &str,
+    ) -> (Result<RegisterLoginCodeResponse, UseCaseError>, Duration) {
+        let usecase =
+            RegisterLoginCodeUseCase::new(repository.clone(), Arc::new(directory), code_secret());
+        let started = Instant::now();
+        let result = usecase.handle(&anonymous(), request(contact)).await;
+        (result, started.elapsed())
+    }
+
+    fn directory(users: Vec<DirectoryUser>, delay: u64, fails: bool) -> SlowDirectory {
+        SlowDirectory {
+            users: FakeUserDirectory::with(users),
+            delay: Duration::from_millis(delay),
+            fails,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn every_answer_comes_at_the_floor() {
+        let user = ana();
+        let limited = Arc::new(FakeLoginCodeRepository::with(vec![sent_seconds_ago(
+            user.id,
+            "ana@example.com",
+            10,
+        )]));
+        let capped = Arc::new(FakeLoginCodeRepository::default());
+        capped.add_failed_tries(user.id, 20, Utc::now() - TimeDelta::hours(1));
+        let empty = Arc::new(FakeLoginCodeRepository::default());
+        let unproven = jose(true, false, Channel::WhatsApp);
+
+        for (repository, user, contact, sent) in [
+            (&empty, user.clone(), "ninguem@example.com", false),
+            (&empty, unproven, "jose@exemplo.com", false),
+            (&limited, user.clone(), "ana@example.com", false),
+            (&capped, user.clone(), "ana@example.com", false),
+            (&empty, user, "ana@example.com", true),
+        ] {
+            let (result, elapsed) =
+                answered_after(repository, directory(vec![user], 0, false), contact).await;
+
+            assert_eq!(result.unwrap().data.is_some(), sent, "{contact}");
+            assert_eq!(elapsed, Duration::from_secs(1), "{contact}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_slower_than_the_floor_waits_until_its_next_whole_multiple() {
+        for (work, answered) in [(999, 1000), (1000, 1000), (1001, 2000), (2500, 3000)] {
+            for contact in ["ana@example.com", "ninguem@example.com"] {
+                let repository = Arc::new(FakeLoginCodeRepository::default());
+                let (result, elapsed) =
+                    answered_after(&repository, directory(vec![ana()], work, false), contact).await;
+
+                assert!(result.is_ok());
+                assert_eq!(
+                    elapsed,
+                    Duration::from_millis(answered),
+                    "{contact} {work} ms"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_repository_error_waits_like_any_answer_and_stays_a_500() {
+        use axum::response::IntoResponse;
+
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let (result, elapsed) = answered_after(
+            &repository,
+            directory(vec![ana()], 0, true),
+            "ana@example.com",
+        )
+        .await;
+
+        assert_eq!(
+            result.err().unwrap().into_response().status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(elapsed, Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_invalid_contact_is_answered_at_once() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let (result, elapsed) =
+            answered_after(&repository, directory(vec![ana()], 0, false), "ana@").await;
+
+        assert!(result.is_err());
+        assert_eq!(elapsed, Duration::ZERO);
     }
 }

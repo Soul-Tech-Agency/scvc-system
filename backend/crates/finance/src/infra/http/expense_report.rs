@@ -29,7 +29,8 @@ pub struct ExpenseRangeData {
     to: NaiveDate,
 }
 
-/// Cents. `offset_paid` is the part of `paid` that came from barter offsets.
+/// Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
+/// part paid with someone else's card that the company will not pay back (ADR 0053).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ExpenseAmountsData {
     #[schema(example = 18_540_000)]
@@ -39,6 +40,7 @@ pub struct ExpenseAmountsData {
     previous_paid: i64,
     year_before_paid: i64,
     offset_paid: i64,
+    paid_by_other: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,6 +53,7 @@ pub struct ExpenseCategoryData {
     previous_paid: i64,
     year_before_paid: i64,
     offset_paid: i64,
+    paid_by_other: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -174,7 +177,7 @@ pub struct ExpenseReportBody {
     security(("session" = []), ("integration_key" = [])),
     params(ExpenseReportQuery),
     responses(
-        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
+        (status = 200, description = "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there", body = ExpenseReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -221,6 +224,7 @@ fn data(response: ExpenseReportResponse) -> ExpenseReportData {
                 previous_paid: line.amounts.previous_paid,
                 year_before_paid: line.amounts.year_before_paid,
                 offset_paid: line.amounts.offset_paid,
+                paid_by_other: line.amounts.paid_by_other,
             })
             .collect(),
         personnel: response.personnel.map(amounts),
@@ -278,6 +282,7 @@ fn amounts(amounts: ExpenseAmounts) -> ExpenseAmountsData {
         previous_paid: amounts.previous_paid,
         year_before_paid: amounts.year_before_paid,
         offset_paid: amounts.offset_paid,
+        paid_by_other: amounts.paid_by_other,
     }
 }
 

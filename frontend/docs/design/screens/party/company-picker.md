@@ -30,7 +30,7 @@ The stored `active_company_id` that is no longer in `GET /companies` (the person
 
 ```
 +------------------------------------------------------------------+
-| [S] SCVC Sistemas                                    (LD) Luan v |  Bare header
+| [S] SCVC Sistemas                                   (LT) Lauro v |  Bare header
 +------------------------------------------------------------------+
 |                                                                  |
 |   Escolha a companhia                                            |
@@ -54,14 +54,17 @@ Empty (no company):
 ```
 |   +------------------------------------------------------------+ |
 |   |               (icon Building2)                             | |
-|   |   Você ainda não tem uma companhia                         | |
-|   |   Crie a sua ou peça a um dono para adicionar o seu        | |
-|   |   e-mail ou celular a uma que já existe.                   | |
+|   |   Sua conta está pronta                                    | |
+|   |   Se você vai bater o ponto, avise seu gestor que já se    | |
+|   |   cadastrou. Quando ele liberar, a companhia abre aqui     | |
+|   |   sozinha. Se a companhia é sua, crie agora.               | |
 |   |                     [ Criar companhia ]                    | |
 |   +------------------------------------------------------------+ |
 ```
 
-The dialog version has the same rows inside a `Dialog` titled "Escolha a companhia" with the description "Selecione a companhia para continuar.", and no "Criar" button (the person is in the middle of a task; the switcher and the picker page offer it).
+While the page is empty and visible it reads the companies again every 15 seconds and on focus; when the first one arrives, it opens by itself (time-clock-invite AC-4).
+
+The dialog version has the same rows inside a `Dialog` titled "Escolha a companhia" with the description "Selecione a companhia para continuar.", and no "Criar" button; with no company it says "Você ainda não tem uma companhia" and "Crie a sua ou peça a um dono para adicionar o seu e-mail ou celular a uma que já existe." (the person is in the middle of a task; the switcher and the picker page offer it).
 
 ## Components
 
@@ -78,7 +81,7 @@ None. Each row is a choice.
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the person's companies | `GET /companies?per_page=100` (`party_company_list`): the active companies the user is a member of, newest first, each with `id`, `name`, `document`, `kind`, `created_at`, `deleted_at`, and `membership { member_id, role, permissions }`. It takes only `page` and `per_page` |
-| Choose a row | stores the id in `localStorage` (`active_company_id`), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | none (the list is already loaded) |
+| Choose a row | makes it the company of this tab and the one a new tab opens (`frontend/CLAUDE.md`, "Active company"), clears the query cache, goes to `retorno` (if present and relative) or `/`; in the dialog, closes it and runs the failed requests again | none (the list is already loaded) |
 | Criar companhia / Criar outra companhia | goes to `/companhias/nova`, keeping `retorno` | none |
 | Sair (user menu in the Bare header) | ends the session | `DELETE /auth/sessions/current` |
 

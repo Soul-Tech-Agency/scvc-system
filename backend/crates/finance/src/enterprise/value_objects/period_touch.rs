@@ -3,6 +3,18 @@ use uuid::Uuid;
 
 use super::calendar::first_of_month;
 
+/// Which closes refuse a touch, under its month's key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PeriodCheck {
+    /// Any close of the account, or the company's month close without one.
+    Every,
+    /// ADR 0053 D4: only the closes of the account that compared a card's bill.
+    Bill,
+    /// ADR 0053 D7: none. The card's side of a bill's payment, or its undoing, takes the month's
+    /// key and may fall in a month the card already closed.
+    KeyOnly,
+}
+
 /// ADR 0045 R2.1: a month a write touches. With an account, the write is checked against that
 /// account's closed horizon; without one, against the company's month close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -13,6 +25,7 @@ pub struct PeriodTouch {
     /// ADR 0045 R9.4, bounded: the company's whole horizon from `month` on, under one company
     /// key instead of one key per month.
     pub from_month: bool,
+    pub check: PeriodCheck,
 }
 
 impl PeriodTouch {
@@ -22,6 +35,7 @@ impl PeriodTouch {
             month: first_of_month(date),
             account_id: Some(account_id),
             from_month: false,
+            check: PeriodCheck::Every,
         }
     }
 
@@ -31,6 +45,7 @@ impl PeriodTouch {
             month: first_of_month(date),
             account_id: None,
             from_month: false,
+            check: PeriodCheck::Every,
         }
     }
 
@@ -42,7 +57,34 @@ impl PeriodTouch {
             month: first_of_month(date),
             account_id: None,
             from_month: true,
+            check: PeriodCheck::Every,
         }
+    }
+
+    /// ADR 0053 D4: the month of a bill that something enters, leaves or is reversed in.
+    pub fn bill(company_id: Uuid, account_id: Uuid, month: NaiveDate) -> Self {
+        Self {
+            check: PeriodCheck::Bill,
+            ..Self::account(company_id, account_id, month)
+        }
+    }
+
+    /// The same touch with only its key: no close refuses it.
+    pub fn key_only(self) -> Self {
+        Self {
+            check: PeriodCheck::KeyOnly,
+            ..self
+        }
+    }
+
+    /// The account whose closes, whatever they compared, refuse this touch.
+    pub fn closable_account(&self) -> Option<Uuid> {
+        self.account_id.filter(|_| self.check == PeriodCheck::Every)
+    }
+
+    /// The account whose closes by bill refuse this touch.
+    pub fn billed_account(&self) -> Option<Uuid> {
+        self.account_id.filter(|_| self.check == PeriodCheck::Bill)
     }
 
     /// A touch of one month (with or without an account), locked with that month's key.
@@ -95,6 +137,25 @@ mod tests {
         assert_eq!(touch.month, date("2026-10-01"));
         assert_eq!(touch.account_id, Some(account_id));
         assert_eq!(touch.key(), (company_id, date("2026-10-01")));
+    }
+
+    #[test]
+    fn a_bill_touch_is_refused_only_by_the_closes_that_compared_a_bill() {
+        let (company_id, account_id) = (Uuid::now_v7(), Uuid::now_v7());
+
+        let bill = PeriodTouch::bill(company_id, account_id, date("2026-10-01"));
+        let account = PeriodTouch::account(company_id, account_id, date("2026-10-01"));
+
+        assert_eq!(bill.key(), account.key());
+        assert!(bill.is_month_key());
+        assert_eq!(
+            (bill.closable_account(), bill.billed_account()),
+            (None, Some(account_id))
+        );
+        assert_eq!(
+            (account.closable_account(), account.billed_account()),
+            (Some(account_id), None)
+        );
     }
 
     #[test]

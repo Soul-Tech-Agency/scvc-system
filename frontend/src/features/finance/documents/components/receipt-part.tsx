@@ -6,12 +6,19 @@ import { useEffect, useRef, useState } from "react";
 
 import { FileInput } from "@/components/shared/file-input";
 import { PendingButton } from "@/components/shared/pending-button";
+import { UploadFileRow } from "@/components/shared/upload-file-row";
+import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { UploadOptions } from "@/lib/api/upload";
 import type { FileFieldValue } from "@/lib/form-schemas";
 import { notify } from "@/lib/notify";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { mayBeStored } from "@/lib/upload-view";
+import { useFileUpload, type FileUpload } from "@/lib/use-file-upload";
+import { useUploadComeback } from "@/lib/use-upload-session";
 
 import { checkDuplicates, createDocument } from "../api/documents";
 import { refreshAfterDocumentChange, useLinkDocument } from "../api/hooks";
@@ -27,9 +34,9 @@ import {
   type FieldValueMap,
 } from "../lib/field-specs";
 import { useKeyRing, type KeyRing } from "../lib/idempotency";
-import { ACCEPT_NO_XML, FILE_MESSAGES, FILE_MESSAGES_NO_XML, MAX_BYTES, SETTLEMENT_DOCUMENT_TYPES, TYPE_LABELS } from "../lib/labels";
+import { ACCEPT_NO_XML, FILE_MESSAGES, FILE_MESSAGES_NO_XML, MAX_BYTES, SETTLEMENT_DOCUMENT_TYPES, TYPE_LABELS, kindLabelOf } from "../lib/labels";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
-import { sha256Hex } from "../lib/sha256";
+import { sha256Hex } from "@/lib/sha256";
 import { DocumentFields } from "./document-fields";
 import { DuplicateNotice, mergeHits } from "./duplicate-notice";
 import { FieldBox } from "./field-box";
@@ -51,6 +58,7 @@ export const RECEIPT_TEXTS = {
   retrying: "Enviando…",
   registered: "Baixa registrada",
   linked: "Comprovante vinculado.",
+  interrupted: (percent: number) => `O envio do comprovante foi interrompido em ${percent}%. A baixa está salva.`,
 } as const;
 
 export type ReceiptSnapshot = {
@@ -74,7 +82,7 @@ export type ReceiptDraft = ReceiptSnapshot & {
   validate: () => boolean;
 };
 
-export function useReceiptDraft(): ReceiptDraft {
+export function useReceiptDraft(companyId: string | undefined): ReceiptDraft {
   const [file, setFile] = useState<File | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
   const [sha256, setSha256] = useState<string | null>(null);
@@ -112,7 +120,7 @@ export function useReceiptDraft(): ReceiptDraft {
       setSha256(digest);
       if (digest) {
         try {
-          const found = await checkDuplicates({ sha256: digest });
+          const found = await checkDuplicates({ sha256: digest }, undefined, companyId);
           setHits(found.duplicates);
           setRestrictedCount(found.restricted_count);
         } catch {
@@ -158,7 +166,7 @@ export async function uploadReceipt(
   settlementId: string,
   snapshot: ReceiptSnapshot,
   idempotencyKey: string,
-  { signal, confirmDuplicate = false }: { signal?: AbortSignal; confirmDuplicate?: boolean } = {},
+  { signal, companyId, onUpload, confirmDuplicate = false }: Pick<UploadOptions, "signal" | "companyId" | "onUpload"> & { confirmDuplicate?: boolean } = {},
 ) {
   if (!snapshot.file) throw new Error("no file");
   return createDocument(
@@ -171,7 +179,37 @@ export async function uploadReceipt(
       confirmDuplicate,
       idempotencyKey,
     },
-    { signal },
+    { signal, companyId, onUpload },
+  );
+}
+
+export function ReceiptUploadRow({
+  file,
+  upload,
+}: {
+  file: File;
+  upload: FileUpload;
+}) {
+  const queryClient = useQueryClient();
+  const { view } = upload;
+  if (!view) return null;
+  const cancel = async () => {
+    await upload.cancel();
+    if (mayBeStored(view)) void refreshAfterDocumentChange(queryClient);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <UploadFileRow
+        as="div"
+        name={file.name}
+        kindLabel={kindLabelOf(file)}
+        view={view}
+        onCancel={cancel}
+        focusCancel
+      />
+      <p className="text-sm text-muted-foreground">{UPLOAD_TEXTS.waitToLeave}</p>
+      <UploadQueueFooter uploads={[{ key: "file", name: file.name, view }]} />
+    </div>
   );
 }
 
@@ -184,7 +222,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
   return (
     <Collapsible open={shown} onOpenChange={setOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
           <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
           {`${RECEIPT_TEXTS.toggle} (opcional)`}
         </Button>
@@ -238,6 +276,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
 }
 
 export type ReceiptFailure = {
+  companyId: string | undefined;
   settlementId: string;
   titleId: string;
   snapshot: ReceiptSnapshot;
@@ -267,7 +306,8 @@ export function ReceiptRetryView({
   const queryClient = useQueryClient();
   const link = useLinkDocument();
   const alert = useRef<HTMLDivElement>(null);
-  const controller = useRef<AbortController | null>(null);
+  const upload = useFileUpload("finance_document", failure.companyId);
+  const confirmed = useRef(false);
   const [pending, setPending] = useState(false);
   const [current, setCurrent] = useState<AttachFailure>(failure.failure);
   const [values, setValues] = useState<FieldValueMap>(failure.snapshot.values);
@@ -276,8 +316,6 @@ export function ReceiptRetryView({
   useEffect(() => {
     alert.current?.focus();
   }, [current]);
-
-  useEffect(() => () => controller.current?.abort(), []);
 
   const run = async (action: () => Promise<void>) => {
     if (pending) return;
@@ -289,6 +327,7 @@ export function ReceiptRetryView({
       onSuccess();
     } catch (error) {
       const next = classifyAttachError(error);
+      upload.reset();
       if (next.kind === "key_reused") failure.ring.reset();
       setErrors(fieldErrorOf(next));
       setCurrent(next);
@@ -304,18 +343,33 @@ export function ReceiptRetryView({
       setErrors(problems);
       return Promise.resolve();
     }
+    confirmed.current = confirmDuplicate;
     return run(async () => {
       const snapshot = { ...failure.snapshot, values };
       const key = failure.ring.keyFor(receiptSignature(snapshot, String(confirmDuplicate)));
-      controller.current = new AbortController();
-      await uploadReceipt(failure.settlementId, snapshot, key, { signal: controller.current.signal, confirmDuplicate });
+      const { signal } = upload.start(failure.snapshot.file?.size ?? 0);
+      await uploadReceipt(failure.settlementId, snapshot, key, {
+        signal,
+        companyId: upload.companyId,
+        onUpload: upload.onUpload,
+        confirmDuplicate,
+      });
       notify.success(RECEIPT_TEXTS.done);
     });
   };
 
+  const again = () => send(current.kind === "interrupted" && confirmed.current);
+
+  useUploadComeback(current.kind === "interrupted" && !pending, () => void again());
+
+  const giveUp = () => {
+    if (current.kind === "interrupted" && current.percent === 100) void refreshAfterDocumentChange(queryClient);
+    onGiveUp();
+  };
+
   const linkSame = (hit: DuplicateHit) =>
     run(async () => {
-      await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }] });
+      await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }], companyId: upload.companyId });
       notify.success(RECEIPT_TEXTS.linked);
     });
 
@@ -324,14 +378,24 @@ export function ReceiptRetryView({
 
   return (
     <div className="flex flex-col gap-4">
-      <Alert ref={alert} variant="warning" role="alert" tabIndex={-1}>
-        <TriangleAlert aria-hidden="true" />
-        <AlertDescription className="flex flex-col gap-1">
-          <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
-          <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
-          {current.kind !== "duplicate" && !editable ? <p>{current.message}</p> : null}
-        </AlertDescription>
-      </Alert>
+      {upload.view && failure.snapshot.file ? (
+        <ReceiptUploadRow file={failure.snapshot.file} upload={upload} />
+      ) : (
+        <Alert ref={alert} variant="warning" role="alert" tabIndex={-1}>
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-1">
+            {current.kind === "interrupted" ? (
+              <p className="font-medium">{RECEIPT_TEXTS.interrupted(current.percent)}</p>
+            ) : (
+              <>
+                <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
+                <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
+                {current.kind !== "duplicate" && current.kind !== "canceled" && !editable ? <p>{current.message}</p> : null}
+              </>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       {current.kind === "duplicate" ? (
         <DuplicateNotice
           hits={mergeHits(current.hits)}
@@ -355,11 +419,11 @@ export function ReceiptRetryView({
         />
       ) : null}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" disabled={pending} onClick={onGiveUp} className="max-sm:h-11">
+        <Button type="button" variant="outline" disabled={pending} onClick={giveUp}>
           {RECEIPT_TEXTS.close}
         </Button>
         {retry ? (
-          <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void send(false)} className="max-sm:h-11">
+          <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void again()}>
             {RECEIPT_TEXTS.retry}
           </PendingButton>
         ) : null}

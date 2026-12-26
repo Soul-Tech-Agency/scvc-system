@@ -27,7 +27,7 @@ fn made_payroll_warning(forgiven: ForgivenPayables) -> CategoryUpdateWarning {
         count: forgiven.count,
         amount: forgiven.amount,
         message: format!(
-            "Esta categoria tem {accounts} com {} perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.",
+            "Esta categoria tem {accounts} com {} perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado.",
             brl(forgiven.amount)
         ),
     }
@@ -262,7 +262,7 @@ mod tests {
                     code: "forgiven_category_made_payroll",
                     count: 2,
                     amount: 141_000,
-                    message: "Esta categoria tem 2 contas com R$ 1.410,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos.".to_string(),
+                    message: "Esta categoria tem 2 contas com R$ 1.410,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado.".to_string(),
                 }]
             );
         }
@@ -276,7 +276,7 @@ mod tests {
 
             assert_eq!(
                 response.warnings[0].message,
-                "Esta categoria tem 1 conta com R$ 1.405,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, mas o valor perdoado vai aparecer marcado no relatório de gastos."
+                "Esta categoria tem 1 conta com R$ 1.405,00 perdoados pelo credor, e contas de folha de pagamento não podem ser perdoadas. A mudança é permitida, e o valor perdoado continua registrado."
             );
         }
 

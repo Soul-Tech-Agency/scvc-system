@@ -9,6 +9,7 @@ use super::harvest_record_repository::PgHarvestRecordRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
+use crate::application::queries::planting::{PlantingCost, PlantingYield};
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::harvest_record_repository::{
@@ -22,6 +23,9 @@ use crate::enterprise::entities::harvest_record::{
 };
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
+use crate::infra::database::dashboard_queries::{
+    find_harvested_by_month, find_planting_costs, find_planting_yields,
+};
 use crate::infra::database::export::export_company;
 use crate::infra::database::queries::find_plantings;
 
@@ -298,7 +302,7 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     .unwrap();
     let record = harvest_record(&s, 30_000_500, 28_500_000);
     PgHarvestRecordRepository::new(pool.clone())
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
 
@@ -377,7 +381,7 @@ async fn colheitas_are_listed_summed_versioned_purged_and_keep_their_plantio_in_
     let mut removed = harvest_record(&s, 1_000, 1_000);
     for record in [&first, &second, &removed] {
         records
-            .register(record, &action(s.company_id, record.id()))
+            .register(record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -477,7 +481,7 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
     let records = PgHarvestRecordRepository::new(pool.clone());
     let kept = harvest_record(&s, 1_000, 900);
     records
-        .register(&kept, &action(s.company_id, kept.id()))
+        .register(&kept, &action(s.company_id, kept.id()), None)
         .await
         .unwrap();
     sqlx::query("UPDATE farming.plantings SET deleted_at = now() WHERE id = $1")
@@ -489,7 +493,7 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
 
     assert!(matches!(
         records
-            .register(&late, &action(s.company_id, late.id()))
+            .register(&late, &action(s.company_id, late.id()), None)
             .await,
         Err(RepositoryError::Conflict(what)) if what == "plantings_active"
     ));
@@ -592,7 +596,7 @@ async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool
         &on("2026-03-13", "XT-1"),
     ] {
         records
-            .register(record, &action(s.company_id, record.id()))
+            .register(record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -648,7 +652,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
         })
         .unwrap();
         records
-            .register(&record, &action(s.company_id, record.id()))
+            .register(&record, &action(s.company_id, record.id()), None)
             .await
             .unwrap();
     }
@@ -670,7 +674,7 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
     let records = PgHarvestRecordRepository::new(pool.clone());
     let record = harvest_record(&s, 1_000, 900);
     records
-        .register(&record, &action(s.company_id, record.id()))
+        .register(&record, &action(s.company_id, record.id()), None)
         .await
         .unwrap();
     let down =
@@ -704,4 +708,225 @@ async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_tab
         .await
         .unwrap();
     assert!(table_exists().await);
+}
+
+async fn remove_field(pool: &PgPool, field: &Field) {
+    sqlx::query("UPDATE farming.fields SET deleted_at = now() WHERE id = $1")
+        .bind(field.id())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_harvested_grams_equal_the_list_of_colheitas_even_on_a_removed_field(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = seed(&pool).await;
+    let date = |text: &str| -> chrono::NaiveDate { text.parse().unwrap() };
+    let (safra, second_safra) = (s.planting.harvest_id(), Uuid::now_v7());
+    let second = planting(&s.field, second_safra);
+    PgPlantingRepository::new(pool.clone())
+        .register(&second, &action(s.company_id, second.id()))
+        .await
+        .unwrap();
+    for (seed, planting_id, on, removed, final_grams) in [
+        (&s, s.planting.id(), "2026-01-31", false, 9_000),
+        (&s, s.planting.id(), "2026-02-01", false, 60_000),
+        (&s, s.planting.id(), "2026-02-28", false, 1_500),
+        (&s, s.planting.id(), "2026-04-30", false, 700),
+        (&s, s.planting.id(), "2026-05-01", false, 9_000),
+        (&s, s.planting.id(), "2026-02-10", true, 9_000),
+        (&s, second.id(), "2026-02-10", false, 20),
+        (&other, other.planting.id(), "2026-02-10", false, 9_000),
+    ] {
+        sqlx::query(
+            "INSERT INTO farming.harvest_records
+               (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at,
+                deleted_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 1000000, $4, now(),
+                     CASE WHEN $5 THEN now() END)",
+        )
+        .bind(seed.company_id)
+        .bind(planting_id)
+        .bind(date(on))
+        .bind(final_grams)
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    remove_field(&pool, &s.field).await;
+    let (from, until) = (date("2026-02-01"), date("2026-05-01"));
+    let mut conn = pool.acquire().await.unwrap();
+
+    let one = find_harvested_by_month(&mut conn, s.company_id, &[safra], from, until)
+        .await
+        .unwrap();
+    let both = [safra, second_safra, other.planting.harvest_id()];
+    let both = find_harvested_by_month(&mut conn, s.company_id, &both, from, until)
+        .await
+        .unwrap();
+    let none = find_harvested_by_month(&mut conn, s.company_id, &[], from, until)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        one,
+        [(date("2026-02-01"), 61_500), (date("2026-04-01"), 700)]
+    );
+    assert_eq!(both[0].1, 61_520);
+    assert!(none.is_empty());
+    let listed = PgHarvestRecordRepository::new(pool.clone())
+        .list(
+            s.company_id,
+            &HarvestRecordFilter {
+                harvest_id: Some(safra),
+                harvested_from: Some(from),
+                harvested_to: Some(date("2026-04-30")),
+                ..HarvestRecordFilter::default()
+            },
+            &shared_kernel::PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        one.iter().map(|(_, grams)| grams).sum::<i64>(),
+        listed
+            .items
+            .iter()
+            .map(HarvestRecord::final_grams)
+            .sum::<i64>()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_planting_costs_are_of_the_posted_applications_even_on_a_removed_field(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = seed(&pool).await;
+    for (seed, status, cost) in [
+        (&s, "posted", Some(1_000)),
+        (&s, "posted", Some(234)),
+        (&s, "requested", None),
+        (&s, "canceled", Some(9_000)),
+        (&other, "posted", Some(9_000)),
+    ] {
+        sqlx::query(
+            "WITH application AS (
+               INSERT INTO farming.applications
+                 (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at)
+               VALUES (gen_random_uuid(), $1, $2, '2026-01-10', 10000, $3, now()) RETURNING id
+             )
+             INSERT INTO farming.application_items
+               (application_id, product_id, position, dose_per_area, dose_area_unit, quantity,
+                movement_id, cost)
+             SELECT id, gen_random_uuid(), 0, 1, 'hectare', 1,
+                    CASE WHEN $4::bigint IS NOT NULL THEN gen_random_uuid() END, $4
+             FROM application",
+        )
+        .bind(seed.company_id)
+        .bind(seed.planting.id())
+        .bind(status)
+        .bind(cost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let safra = s.planting.harvest_id();
+    sqlx::query(
+        "INSERT INTO farming.plantings
+           (id, company_id, field_id, harvest_id, planted_area_m2, created_at, deleted_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, 10000, now(), now())",
+    )
+    .bind(s.company_id)
+    .bind(s.loose.id())
+    .bind(safra)
+    .execute(&pool)
+    .await
+    .unwrap();
+    remove_field(&pool, &s.field).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let costs = find_planting_costs(&mut conn, s.company_id, safra)
+        .await
+        .unwrap();
+    let elsewhere = find_planting_costs(&mut conn, other.company_id, safra)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        costs,
+        [PlantingCost {
+            planting_id: s.planting.id(),
+            field_name: "Talhão A".to_string(),
+            property_name: Some("Paraúna".to_string()),
+            planted_area_m2: 1_210_000,
+            applications: 1_234,
+        }]
+    );
+    assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_planting_yields_leave_out_a_field_without_a_colheita(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = seed(&pool).await;
+    let safra = s.planting.harvest_id();
+    let unharvested = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO farming.plantings
+           (id, company_id, field_id, harvest_id, planted_area_m2, created_at)
+         VALUES ($1, $2, $3, $4, 10000, now())",
+    )
+    .bind(unharvested)
+    .bind(s.company_id)
+    .bind(s.loose.id())
+    .bind(safra)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    for (seed, final_grams) in [(&s, 60_000), (&s, 1_500), (&other, 9_000)] {
+        let record = harvest_record(seed, 1_000_000, final_grams);
+        records
+            .register(&record, &action(seed.company_id, record.id()), None)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO farming.harvest_records
+           (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at,
+            deleted_at)
+         SELECT gen_random_uuid(), $1, planting_id, '2026-02-10', 9000, 9000, now(), now()
+         FROM unnest(ARRAY[$2, $3]::uuid[]) planting_id",
+    )
+    .bind(s.company_id)
+    .bind(s.planting.id())
+    .bind(unharvested)
+    .execute(&pool)
+    .await
+    .unwrap();
+    remove_field(&pool, &s.field).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let yields = find_planting_yields(&mut conn, s.company_id, safra)
+        .await
+        .unwrap();
+    let elsewhere = find_planting_yields(&mut conn, other.company_id, safra)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        yields,
+        [PlantingYield {
+            planting_id: s.planting.id(),
+            field_name: "Talhão A".to_string(),
+            property_name: Some("Paraúna".to_string()),
+            planted_area_m2: 1_210_000,
+            final_grams: 61_500,
+        }]
+    );
+    assert!(elsewhere.is_empty());
 }

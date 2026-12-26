@@ -45,7 +45,7 @@ describe("CategoriesPage", () => {
     expect(screen.getByText("3 categorias")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Para que serve cada conta e cada lançamento. O resumo por categoria mostra quanto foi para cada uma.",
+        "Para que serve cada conta e cada lançamento.",
       ),
     ).toBeInTheDocument();
     const rows = within(table).getAllByRole("row");

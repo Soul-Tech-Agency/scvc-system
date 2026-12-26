@@ -2,28 +2,26 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { FormField } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
-import { TwoStepDialog, type DialogStep } from "@/components/shared/two-step-dialog";
+import { TwoStepDialog } from "@/components/shared/two-step-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import { useMembers, useRemoveMember, useTerminateEmployee, type Employee } from "../api/employees";
+import { useTerminateEmployee, type Employee } from "../api/employees";
 import { firstName, isDayLaborer, nameOf } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { TERMINATION_TEXTS, accessLine, hasAccess, isLinkedOwner, terminatedToast } from "../lib/termination";
 import { todayIn } from "../lib/time";
 import { terminateSchema, type TerminateInput, type TerminateValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
-
-export const TERMINATED_TOAST = "Funcionário desligado.";
 
 function TerminateFlow({
   employee,
@@ -31,24 +29,17 @@ function TerminateFlow({
   onOpenChange,
   onGone,
   onRefresh,
+  onTerminated,
 }: {
   employee: Employee;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onGone: () => void;
   onRefresh: () => void;
+  onTerminated?: (employee: Employee) => void;
 }) {
-  const isOwner = useIsOwner();
-  const canReadMembers = useCan("member:read");
-  const canDeleteMembers = useCan("member:delete");
-  const canRemove = isOwner || (canReadMembers && canDeleteMembers);
-  const members = useMembers({ enabled: canRemove && employee.user_id !== null });
   const terminate = useTerminateEmployee(employee.id);
-  const removeMember = useRemoveMember();
-  const [step, setStep] = useState<DialogStep>(1);
-  const [savedOn, setSavedOn] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const keep = useRef<HTMLButtonElement>(null);
   const name = nameOf(employee);
   const dayLaborer = isDayLaborer(employee);
   const form = useForm<TerminateInput, unknown, TerminateValues>({
@@ -56,21 +47,11 @@ function TerminateFlow({
     mode: "onTouched",
     defaultValues: { terminated_on: todayIn() },
   });
-  const member = members.data?.find((item) => item.user_id === employee.user_id) ?? null;
-
-  useEffect(() => {
-    if (step === 2) keep.current?.focus();
-  }, [step]);
-
-  const close = (toast = TERMINATED_TOAST) => {
-    notify.success(toast);
-    onOpenChange(false);
-  };
+  const lastDay = useWatch({ control: form.control, name: "terminated_on" });
+  const linkedOwner = isLinkedOwner(employee);
 
   const changeOpen = (next: boolean) => {
-    if (terminate.isPending || removeMember.isPending) return;
-    if (!next && step === 2) return close();
-    onOpenChange(next);
+    if (!terminate.isPending) onOpenChange(next);
   };
 
   const submit = form.handleSubmit(async ({ terminated_on }) => {
@@ -92,76 +73,10 @@ function TerminateFlow({
       setProblem(problemOf(error));
       return;
     }
-    setSavedOn(terminated_on);
-    if (!saved.user_id || saved.user_is_member !== true || !canRemove) return close();
-    const list = members.data ?? (await members.refetch()).data ?? [];
-    const linked = list.find((item) => item.user_id === saved.user_id);
-    if (linked?.role === "owner") return close(`${TERMINATED_TOAST} ${name} é dono da companhia e continua com o acesso.`);
-    if (!linked) return close();
-    setStep(2);
+    notify.success(terminatedToast(saved));
+    onOpenChange(false);
+    onTerminated?.(saved);
   });
-
-  const removeAccess = async () => {
-    if (!member) return;
-    setProblem(null);
-    try {
-      await removeMember.mutateAsync(member.id);
-    } catch (error) {
-      if (isApiError(error) && isHandledByTheShell(error)) return;
-      setProblem(problemOf(error));
-      return;
-    }
-    close("Funcionário desligado. Acesso removido.");
-  };
-
-  const savedText = savedOn ? formatCalendarDate(savedOn) : "";
-  const stillWorking = savedOn !== null && savedOn >= todayIn();
-
-  if (step === 2) {
-    return (
-      <TwoStepDialog
-        open={open}
-        onOpenChange={changeOpen}
-        step={2}
-        title={`Remover o acesso de ${firstName(name)} à companhia?`}
-        description={`${firstName(name)} foi desligado em ${savedText}. Sem o acesso, ele deixa de abrir o sistema. A conta dele continua existindo.`}
-        footer={
-          <>
-            <Button
-              ref={keep}
-              type="button"
-              variant="outline"
-              className="max-sm:h-11"
-              disabled={removeMember.isPending}
-              onClick={() => close()}
-            >
-              Manter o acesso
-            </Button>
-            <PendingButton
-              type="button"
-              variant={problem ? "default" : "destructive"}
-              pending={removeMember.isPending}
-              pendingLabel="Removendo…"
-              className="max-sm:h-11"
-              onClick={() => void removeAccess()}
-            >
-              {problem ? "Tentar de novo" : "Remover o acesso"}
-            </PendingButton>
-          </>
-        }
-      >
-        {stillWorking ? (
-          <Alert variant="warning">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>
-              {`Ele ainda trabalha até ${savedText}. Sem o acesso, ele não registra o ponto nem vê o que é dele.`}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {problem ? <ProblemAlert problem={problem} /> : null}
-      </TwoStepDialog>
-    );
-  }
 
   const admitted = formatCalendarDate(employee.admitted_on);
   return (
@@ -175,7 +90,7 @@ function TerminateFlow({
       }`}
       footer={
         <>
-          <Button type="button" variant="outline" className="max-sm:h-11" disabled={terminate.isPending} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={terminate.isPending} onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
           <PendingButton
@@ -183,7 +98,6 @@ function TerminateFlow({
             form={`terminate-${employee.id}`}
             pending={terminate.isPending}
             pendingLabel="Desligando…"
-            className="max-sm:h-11"
           >
             Desligar
           </PendingButton>
@@ -210,6 +124,11 @@ function TerminateFlow({
                 ? `Início em ${admitted}. Vai ser registrado (CLT)? Desligue na véspera do registro e cadastre-o de novo como Registrado.`
                 : `Admitido em ${admitted}.`
             }
+            note={
+              hasAccess(employee) && !linkedOwner ? (
+                <span aria-live="polite">{accessLine(employee, lastDay, todayIn())}</span>
+              ) : undefined
+            }
             render={({ field, controlProps }) => (
               <DateInput
                 {...controlProps}
@@ -224,6 +143,12 @@ function TerminateFlow({
           />
         </fieldset>
       </form>
+      {linkedOwner ? (
+        <Alert variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{TERMINATION_TEXTS.ownerWarning(firstName(name))}</AlertDescription>
+        </Alert>
+      ) : null}
     </TwoStepDialog>
   );
 }
@@ -234,12 +159,14 @@ export function EmployeeTerminateDialog({
   onOpenChange,
   onGone,
   onRefresh,
+  onTerminated,
 }: {
   employee: Employee | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onGone: () => void;
   onRefresh: () => void;
+  onTerminated?: (employee: Employee) => void;
 }) {
   const [session, setSession] = useState({ open, count: 0 });
   if (session.open !== open) setSession({ open, count: open ? session.count + 1 : session.count });
@@ -252,6 +179,7 @@ export function EmployeeTerminateDialog({
       onOpenChange={onOpenChange}
       onGone={onGone}
       onRefresh={onRefresh}
+      onTerminated={onTerminated}
     />
   );
 }

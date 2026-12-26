@@ -11,11 +11,12 @@ mod middleware;
 mod openapi;
 mod router;
 mod server;
+mod upload_events;
 
 use std::error::Error;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use clap::{Args, Parser, Subcommand};
@@ -31,7 +32,8 @@ use uuid::Uuid;
 use crate::adapters::{
     FarmingPlantingDirectory, FinanceSalaryDirectory, InventoryHarvestCatalog,
     InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
-    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
+    PartyPartnerDirectory, PartyRecipientDirectory, ProcurementPurchaseRequestDirectory,
+    WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -42,6 +44,10 @@ type BoxError = Box<dyn Error + Send + Sync>;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 const CHECK_COMPILE_CAP: Duration = Duration::from_secs(30);
 const CHECK_MARGIN: TimeDelta = TimeDelta::minutes(5);
+const LOCK_PATIENCE: Duration = Duration::from_secs(150);
+const LOCK_RETRY_WAIT: Duration = Duration::from_secs(1);
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+const DEADLOCK_DETECTED: &str = "40P01";
 
 #[derive(Parser)]
 #[command(name = "app", about = "The Management API")]
@@ -142,8 +148,7 @@ fn init_tracing(to_stderr: bool) {
 async fn serve() -> Result<(), BoxError> {
     let config = Config::from_env()?;
     let gateways = Gateways::build(&config)?;
-    let pool = connect(&config.database_url, config.database_max_connections).await?;
-    migrate(&pool).await?;
+    let pool = connect_migrated(&config).await?;
 
     let messages = message_gateway(&config.messaging)?;
     let router = router::build(pool.clone(), &config, &gateways, openapi::spec())?;
@@ -230,6 +235,35 @@ async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool, sql
         .await
 }
 
+/// A migration that finds its table locked by an open session gives up after its `lock_timeout`,
+/// or at once when Postgres ends a deadlock with it.
+/// Exiting then would make Compose give up on the Deploy, so the migrations are tried again here.
+/// Each try has its own pool: a failed one leaves the migrator's advisory lock on its connection.
+async fn connect_migrated(config: &Config) -> Result<PgPool, BoxError> {
+    let started = Instant::now();
+    loop {
+        let pool = connect(&config.database_url, config.database_max_connections).await?;
+        match migrate(&pool).await {
+            Err(error) if is_lock_conflict(&*error) && started.elapsed() < LOCK_PATIENCE => {
+                tracing::warn!(error = %error, "a session holds a table the migrations need: trying again");
+                pool.close().await;
+                tokio::time::sleep(LOCK_RETRY_WAIT).await;
+            }
+            result => return result.map(|()| pool),
+        }
+    }
+}
+
+fn is_lock_conflict(error: &(dyn Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |&error| error.source()).any(|error| {
+        error
+            .downcast_ref::<sqlx::Error>()
+            .and_then(sqlx::Error::as_database_error)
+            .and_then(|error| error.code())
+            .is_some_and(|code| code == LOCK_NOT_AVAILABLE || code == DEADLOCK_DETECTED)
+    })
+}
+
 async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     sqlx::migrate!().run(pool).await?;
     party::migrate(pool).await?;
@@ -259,7 +293,8 @@ fn subscribers(
     messages: Arc<dyn notification::MessageGateway>,
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let mut subscribers = party::subscribers(pool.clone());
+    let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
+    subscribers.extend(party::subscribers(pool.clone()));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),
@@ -282,6 +317,7 @@ fn subscribers(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
         Arc::new(PartyMemberDirectory::new(pool.clone())),
         Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
         gateways.file_storage.clone(),
     ));
     subscribers.push(finance::fiscal_note_subscriber(pool.clone()));
@@ -299,7 +335,10 @@ fn subscribers(
         Arc::new(FinanceSalaryDirectory::new(pool.clone())),
         Arc::new(PartyCompanyDirectory::new(pool.clone())),
     ));
-    subscribers.extend(procurement::subscribers(pool.clone()));
+    subscribers.extend(procurement::subscribers(
+        pool.clone(),
+        gateways.file_storage.clone(),
+    ));
     subscribers.extend(drying::subscribers(pool.clone()));
     subscribers.extend(farming::subscribers(pool.clone()));
     subscribers.extend(payroll::subscribers(
@@ -504,6 +543,40 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("app").chain(arguments.iter().copied()))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_a_lock_conflict_makes_the_migrations_wait(pool: PgPool) {
+        sqlx::raw_sql("CREATE TABLE held (id INT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::raw_sql("LOCK TABLE held IN ACCESS SHARE MODE")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let migration =
+            |error| sqlx::Error::from(sqlx::migrate::MigrateError::ExecuteMigration(error, 1));
+
+        let locked =
+            sqlx::raw_sql("SET lock_timeout = '50ms'; ALTER TABLE held ADD COLUMN other INT")
+                .execute(&pool)
+                .await
+                .unwrap_err();
+        assert!(is_lock_conflict(&migration(locked)));
+
+        let deadlock = sqlx::raw_sql("DO $$ BEGIN RAISE deadlock_detected; END $$")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        assert!(is_lock_conflict(&migration(deadlock)));
+
+        let broken = sqlx::raw_sql("SELECT * FROM missing")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        assert!(!is_lock_conflict(&migration(broken)));
     }
 
     #[test]

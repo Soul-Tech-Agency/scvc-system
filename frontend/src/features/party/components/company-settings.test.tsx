@@ -270,7 +270,7 @@ describe("CompanySettings", () => {
         status: "scheduled",
         purge_at: "2026-10-17T17:30:00Z",
         requested_by: "u1",
-        requested_by_name: "Luan Dias",
+        requested_by_name: "Lauro Tavares",
       },
     });
     renderSettings(company);
@@ -294,7 +294,7 @@ describe("CompanySettings", () => {
     );
 
     expect(await screen.findByText("A companhia será apagada em 17/10/2026 às 14:30.")).toBeInTheDocument();
-    expect(screen.getByText("Pedido por Luan Dias.")).toBeInTheDocument();
+    expect(screen.getByText("Pedido por Lauro Tavares.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Apagar a companhia" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Cancelar o pedido" }));

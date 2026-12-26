@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
 import {
+  accountPageOf,
   ACCOUNT_ID,
   CASH_ID,
   aCashBox,
   aCategory,
-  aReportLine,
   aTransaction,
   anAccount,
   someSettings,
@@ -13,6 +14,7 @@ import {
 import { pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { followHeaderLink } from "./support/page-header";
 import {
   horizontalOverflow,
   mockApi,
@@ -55,16 +57,11 @@ const transactions = [
     category_name: "Outras receitas",
   }),
 ];
-const report = [
-  aReportLine({ category_id: "g", category_name: "Compra de grão", due: 4_392_000, done: 2_196_000 }),
-  aReportLine({ category_id: "e", category_name: "Energia", due: 184_000, done: 0 }),
-  aReportLine({ category_id: "s", category_name: "Venda de grão", kind: "income", due: 12_000_000, done: 7_800_000 }),
-];
 
 function finance(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": (_request, [id]) => ({
       status: 200,
       body: { data: accounts.find((account) => account.id === id) ?? anAccount() },
@@ -74,7 +71,6 @@ function finance(extra: Handlers = {}): Handlers {
       const kind = new URL(request.url()).searchParams.get("kind");
       return { status: 200, body: pageOf(kind ? categories.filter((each) => each.kind === kind) : categories) };
     },
-    "GET /finance/reports/categories": () => ({ status: 200, body: { data: report } }),
     "GET /finance/settings": () => ({
       status: 200,
       body: { data: someSettings({ drying_cleaning_fee_per_sack: null }) },
@@ -110,6 +106,87 @@ test.describe("Contas e caixa", () => {
     await page.getByRole("button", { name: "Ações da conta Caixa da balança" }).first().click();
     await expect(page.getByRole("menuitem", { name: /Remover/ })).toHaveAttribute("aria-disabled", "true");
     await page.keyboard.press("Escape");
+  });
+
+  test("restores a removed account", { tag: "@visual" }, async ({ page }) => {
+    let removed = [
+      { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+      { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
+    ];
+    let body: unknown = null;
+    await openAs(
+      page,
+      "/financeiro/contas",
+      finance({
+        "GET /accounts/*": (_request, [id]) => ({
+          status: 200,
+          body: id === "removed" ? pageOf(removed) : { data: anAccount() },
+        }),
+        "POST /accounts/*/restore": (request, [id]) => {
+          body = request.postDataJSON();
+          removed = removed.filter((account) => account.id !== id);
+          return { status: 200, body: { data: anAccount({ id, name: "Itaú Antigo", balance: 0 }) } };
+        },
+      }),
+    );
+
+    await followHeaderLink(page, "Contas removidas");
+    await expect(page).toHaveURL(/\/financeiro\/contas\/removidas$/);
+    await expect(page).toHaveTitle("Contas removidas · SCVC Sistemas");
+    await expect(page.getByText("2 contas")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Restaurar a conta Itaú Antigo" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Restaurar a conta Itaú Antigo?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/Se outra companhia usava esta conta, compartilhe de novo\.$/)).toBeVisible();
+    await expectAccessible(page);
+    await dialog.getByRole("button", { name: "Restaurar" }).click();
+
+    await expect(page.getByText("Conta restaurada.")).toBeVisible();
+    await expect(page.getByText("1 conta", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Contas removidas" })).toBeFocused();
+    expect(body).toEqual({ version: 4 });
+  });
+
+  for (const menu of ["closed", "open"] as const) {
+    test(`fits the accounts and the removed accounts at 768 px with the menu ${menu}`, async ({ page }) => {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      const removed = [
+        { ...anAccount({ id: "a4", name: "Itaú Antigo", balance: 0, deleted_at: "2026-12-20T15:00:00Z" }), version: 4, shared: true },
+        { ...aCashBox({ id: "a5", name: "Caixa antigo", balance: -480_000, deleted_at: "2026-11-03T15:00:00Z" }), version: 2, shared: false },
+      ];
+      await openAs(
+        page,
+        "/financeiro/contas",
+        finance({ "GET /accounts/*": () => ({ status: 200, body: pageOf(removed) }) }),
+      );
+      const rightEdges = (selector: string) =>
+        page.locator(selector).evaluateAll((all) => all.map((each) => Math.round(each.getBoundingClientRect().right)));
+
+      if (menu === "open") await page.getByRole("button", { name: "Abrir ou fechar o menu" }).click();
+      await expect(page.getByRole("link", { name: "Nova conta" })).toBeVisible();
+      await expect(page.locator("[data-slot=sidebar-gap]")).toHaveCSS("width", menu === "open" ? "256px" : "48px");
+      const actions = await rightEdges("main a[data-slot=button]");
+      expect(actions).toHaveLength(4);
+      expect.soft(Math.max(...actions), `header actions end at ${actions.join(", ")}`).toBeLessThanOrEqual(744);
+
+      await page.getByRole("link", { name: "Contas removidas" }).click();
+      await expect(page.getByText("2 contas")).toBeVisible();
+      const columns = await rightEdges("main thead th");
+      expect.soft(Math.max(...columns), `columns end at ${columns.join(", ")}`).toBeLessThanOrEqual(744);
+      expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test("offers only debit cards in the production build", async ({ page }) => {
+    test.skip(CREDIT_CARDS_OFFERED, "Credit cards are offered.");
+    await openAs(page, "/financeiro/contas/cartoes/novo");
+    await expect(page.getByRole("heading", { level: 1, name: "Novo cartão" })).toBeVisible();
+    await expect(page.getByText("Cartão de débito", { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.goto("/financeiro/contas/nova");
+    await expect(page.getByRole("radio", { name: "Cartão", exact: true })).toBeVisible();
   });
 
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
@@ -222,17 +299,6 @@ test.describe("Categorias", () => {
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Nova categoria" })).toBeFocused();
-  });
-});
-
-test.describe("Resumo por categoria", () => {
-  test("shows the despesas and receitas of the month", { tag: "@visual" }, async ({ page }) => {
-    await openAs(page, "/financeiro/resumo-por-categoria");
-
-    await expect(page).toHaveTitle("Resumo por categoria · SCVC Sistemas");
-    await expect(page.getByRole("heading", { level: 2, name: "Despesas" })).toBeVisible();
-    await expect(page.getByText("Recebido menos pago no período: R$ 56.040,00")).toBeVisible();
-    await expectAccessible(page);
   });
 });
 

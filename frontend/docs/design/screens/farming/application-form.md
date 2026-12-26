@@ -183,7 +183,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Registrar e repetir em outro talhão | registers, shows the toast "Aplicação registrada.", resets as said above and reopens on step 1 | `POST /field-applications` |
 | Usar {n} (link under a quantity) | puts the suggestion back in "Quantidade usada" | none |
 | Mudar área (step 2) | goes back to step 1 with "Mais detalhes" open and focus on "Área aplicada" | none |
-| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20) | none |
+| Cancelar | `ConfirmDialog` "Descartar as alterações?" when the form is dirty (6.20); a new one without `field_application:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 **The request.** `planting_id`, `started_on`, `ended_on` (only when filled), `applied_area_m2` (always sent, in square meters), `area_per_pump_m2` (only when filled), `operation` (only when chosen), `notes` (only when filled), and `items`: one per product with `product_id`, `dose_per_area` (integer, product's smallest unit per area unit), `dose_area_unit`, and `quantity` (integer, product's smallest unit). The answer (201) is the application as `Requested`, with its names (`field_name`, `property_name`, `harvest_name`, `stock_status`, `pumps`, and each item's `product_name`, `product_unit`, `dose_per_pump`).
 
@@ -211,10 +211,22 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | No talhão in the safra | the talhão field says "Nenhum talhão nesta safra." with the button "Adicionar plantio" (owner or `field:create`), which opens `PlantingDialog` with the safra chosen and selects the plantio on success |
 | A picker without permission | "Você não tem permissão para ver as safras." / "…os talhões." / "…os produtos."; a required one keeps `Continuar` disabled, with an `Alert` info (6.12) |
 | Submitting | "Registrando…" with `Spinner` on the button; the step disabled |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver aplicações", in another tab (only with `field_application:read`), and the button "Registrar outro"; what was typed stays |
 | Restored draft | the notice of 6.20 |
 | No permission | `ForbiddenState` |
 | Not available (grain merchant) | `NotAvailableState` |
-| Success | the toast above and the page of the application |
+| Success | the toast above and the page of the application; a member without `field_application:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/field-applications`. It is stored apart from the draft of the steps; both stay after a lost answer, also when the member leaves the form before it comes.
+- "Registrar outro" after "Registrar e repetir em outro talhão" clears the form for another, opened on the first step with a required question empty; otherwise it goes to the page of the application.
+- A repeated one after "Registrar e repetir em outro talhão" says "Este registro já tinha sido salvo. Nada foi duplicado. Escolha o próximo talhão."
+- After a lost answer or an earlier record the applications are read again.
 
 ## Responsive
 
@@ -227,6 +239,7 @@ As described under Layout. 360 px: one column, every field at 44 px, the dose an
 - The step changes announce "Etapa 2 de 2: Produtos" (6.20). A product added or removed is announced ("Item 2 adicionado." / "Item 2 removido. 1 item.").
 - After "Registrar e repetir em outro talhão" focus lands on "Talhão" and a polite status says "Aplicação registrada. Escolha o próximo talhão. Etapa 1 de 2."
 - "ml", "g", "L", "kg" are read as the units they are; "alq." has `title`/`abbr` (section 10).
+- After a lost answer or an earlier record, focus goes to the `Alert`, and "Ver aplicações" says that it opens in another tab.
 
 ## Acceptance criteria covered
 

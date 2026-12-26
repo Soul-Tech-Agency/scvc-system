@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::document::outcome_response;
 use super::documents_router;
-use crate::application::usecases::contract_attachment::preview::tests::photo;
+use crate::application::usecases::contract_attachment::test_photo::photo;
 use crate::application::usecases::document::create::CreateOutcome;
 use crate::application::usecases::document::read::{Bytes as Which, DocumentFileUseCase};
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
@@ -34,6 +34,7 @@ fn router(docs: &Docs) -> axum::Router {
         ports.stock,
         ports.members,
         ports.plantings,
+        ports.purchase_requests,
         docs.kit.storage.clone(),
         docs.fiscal.clone(),
         shared_kernel::nfe::TrustAnchors::empty(),

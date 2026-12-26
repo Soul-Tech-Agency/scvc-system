@@ -61,7 +61,7 @@ The transfer, desktop:
 | Label | Kinds | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Tipo de lançamento | all | `RadioGroup` | yes | the URL's `tipo`, else none | "Escolha o tipo de lançamento." | `direction` (`in`, `out`) or the transfer |
-| Conta | entrada, saída | `AccountSelect` | yes | the URL's `conta`, else the only account | "Escolha a conta." | `account_id` |
+| Conta (a saída of a company with cards: Pagar com) | entrada, saída | `AccountSelect`; on a saída also the cards (`cards.md`, "Where an account already paid") | yes | the URL's `conta`, else the only account | "Escolha a conta." | `account_id` |
 | Sai da conta | transferência | `AccountSelect` | yes | the URL's `conta` | "Escolha a conta de origem." | the origin account, in the path: `POST /accounts/{id}/transfer` |
 | Entra na conta | transferência | `AccountSelect` without the origin | yes | empty | "Escolha a conta de destino." · "Escolha uma conta diferente da de origem." (the API refuses the same account on both sides with a 422 `invalid`) | `to_account_id` |
 | Valor | all | `MoneyInput` | yes | empty | "Informe o valor." · "Informe um valor maior que zero." | `amount` |
@@ -72,6 +72,7 @@ The transfer, desktop:
 
 - **The category follows the direction:** an entrada takes a receita and a saída a despesa (the API refuses the other: `category_kind_mismatch`). Switching the kind clears the category with a polite status "Categoria limpa: ela é de outro tipo."
 - **Under "Valor"** the account's balance now is shown ("Saldo da conta: R$ 120.000,00"), with `account:read`; for a saída or a transfer that would take it below zero, nothing blocks (an account can be negative: the module has no such rule), and a plain line says "A conta ficará com saldo negativo." in `text-muted-foreground`.
+- **On a card:** a debit card shows the balance and the opening date of its bank account; a credit card shows the bills of the purchase in their place. Leaving Saída clears the card ("Cartão limpo: só uma saída é paga com cartão", announced). After saving, the extrato opens on the account that has the lançamento, the card's own for a credit card.
 - **The date** can not be before the account's opening date; the helper under it shows that date ("O saldo inicial desta conta é de 01/10/2026."). For a transfer, it applies to both accounts.
 - **A transfer needs two accounts**, so the option is disabled when the company has one, with the line "Cadastre outra conta para transferir." (and the link "Cadastrar conta" with `account:create`).
 - **Autofocus:** the account (or the origin of a transfer) when the company has more than one; otherwise the value.
@@ -82,7 +83,7 @@ The transfer, desktop:
 |---|---|---|
 | Registrar entrada, Registrar saída, Transferir (submit; Enter) | the button is named for the kind. On 201: toast "Entrada registrada." ("Saída registrada.", "Transferência registrada."), back to `/financeiro/lancamentos` with the account and the month of the lançamento | `POST /transactions` with `account_id`, `direction` (`in` or `out`), `amount`, `occurred_on` (`yyyy-MM-dd`), `description`, `category_id` (`finance_transaction_register`); a transfer is `POST /accounts/{origin id}/transfer` with `to_account_id`, `amount`, `occurred_on`, `description` (`finance_account_transfer`; 201 with the two sides, `outgoing` and `incoming`) |
 | Registrar e adicionar outro | registers, shows the toast, keeps the kind, the account, and the date, clears the value, the description, and the category, and puts the focus on "Valor" | same call |
-| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `transaction:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
@@ -96,10 +97,19 @@ The transfer, desktop:
 | 404 `not_found` (an account or category was removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed |
 | 409 `conflict` (the account or the category was removed at the same time) | toast with the API's message; the pickers are refreshed |
 | 403 `forbidden` | `Alert` destructive at the top with the API's message |
-| Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (`title-form.md`, "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab (only with `transaction:read`), and the button "Registrar outro" |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `transaction:read` goes to `/`, which opens the first page he can read |
+
+## Sending again
+
+The three kinds follow `title-form.md`, "Sending again", with one key for the form (`/transactions`): changing the kind or an account after a lost answer is an edit, and keeps it. A transfer is one record with two sides: one key covers both, and "Registrar outro" makes both again. After a lost answer, or when the record was already saved, the lançamentos and the accounts are read again, so both balances are current. If the form was left before the answer, the three tell it in a toast.
+
+- **A 200 in any other case** (the form was reloaded or opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't clear the form or leave it: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver lançamentos" and "Registrar outro". The key is kept until "Registrar outro".
+- **Known limit:** while a key is pending, a second lançamento identical to the first on purpose is taken as the first sent again. In the form that lost the first answer it gets the toast, and sending it once more registers it; in a form opened again, "Registrar outro" registers it.
 
 ## Responsive
 

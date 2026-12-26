@@ -23,6 +23,11 @@ impl CompanyDataRepository for FakeProcurement {
                 .iter()
                 .map(|request| request.quotes().len() as i64)
                 .sum(),
+            quote_files: 0,
+            request_marks: requests
+                .iter()
+                .filter(|request| request.mark().is_some())
+                .count() as i64,
             settings: state
                 .settings
                 .iter()
@@ -47,6 +52,9 @@ impl CompanyDataRepository for FakeProcurement {
         state
             .settings
             .retain(|settings| settings.company_id() != company_id);
+        state
+            .attempts
+            .retain(|(attempt, _)| attempt.company_id != company_id);
         state.actions.push(action.clone());
         Ok(true)
     }

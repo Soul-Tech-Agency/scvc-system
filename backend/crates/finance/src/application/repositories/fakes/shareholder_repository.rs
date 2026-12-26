@@ -12,7 +12,7 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::enterprise::entities::settlement::SettlementKind;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::title::{Installment, Title};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -29,9 +29,31 @@ fn counts(title: &Title) -> bool {
     }
 }
 
+/// What is open on the title and owed to the partner: the installments they paid, or, for the
+/// title's own partner, those nobody else paid.
+fn owed_to(title: &Title, partner_id: Uuid) -> Vec<&Installment> {
+    title
+        .installments()
+        .iter()
+        .filter(|installment| {
+            installment
+                .reimbursement()
+                .map(|owed| owed.partner_id)
+                .or(title.partner_id())
+                == Some(partner_id)
+        })
+        .collect()
+}
+
 fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
+    let owed = owed_to(title, partner_id);
+    let sum = |figure: fn(&Installment) -> i64| -> i128 {
+        owed.iter()
+            .map(|installment| i128::from(figure(installment)))
+            .sum()
+    };
     let purchase = match title.origin() {
-        TitleOrigin::Purchase(id) => state
+        TitleOrigin::Purchase(id) if title.partner_id() == Some(partner_id) => state
             .purchases
             .iter()
             .find(|purchase| purchase.id() == id && purchase.company_id() == title.company_id())
@@ -59,10 +81,14 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .iter()
             .find(|category| category.id() == title.category_id())
             .map(|category| category.name().to_string()),
-        next_due_on: title.next_due_on(),
-        amount: i128::from(title.amount()),
-        settled_amount: i128::from(title.settled()),
-        open_amount: i128::from(title.open_amount()),
+        next_due_on: owed
+            .iter()
+            .filter(|installment| installment.open() > 0)
+            .map(|installment| installment.due_on())
+            .min(),
+        amount: sum(Installment::amount),
+        settled_amount: sum(Installment::settled),
+        open_amount: sum(Installment::open),
         purchase,
     }
 }
@@ -121,9 +147,10 @@ fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize
         .iter()
         .filter(|title| {
             title.company_id() == company_id
-                && title.partner_id() == Some(partner_id)
                 && !title.is_removed()
-                && title.open_amount() > 0
+                && owed_to(title, partner_id)
+                    .iter()
+                    .any(|installment| installment.open() > 0)
                 && counts(title)
         })
         .collect();
@@ -217,6 +244,19 @@ impl ShareholderRepository for FakeFinance {
             lines,
             prices,
         })
+    }
+
+    async fn price(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ShareholderReferencePrice>, RepositoryError> {
+        Ok(self
+            .state()
+            .shareholder_prices
+            .iter()
+            .find(|price| price.company_id() == company_id && price.id() == id)
+            .cloned())
     }
 
     async fn current_price(

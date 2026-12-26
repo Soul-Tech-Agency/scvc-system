@@ -29,8 +29,18 @@ One per company. Until the owner first changes it, `get` answers the defaults wi
 
 The setting is read when a store is chosen or bought. A request already in `AwaitingApproval` or `Approved` keeps its status when the setting changes: once it is turned off, the approver may still decide, or the buyer undoes the choice and buys directly.
 
+## The mark
+
+A quote can be marked "Escolhida" before the purchase, with an optional `reason` (up to 200 characters), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
+
+- `Mark`: `quote_id` (one of the request's quotes), `reason` (`Option<String>`), `marked_by` (`Option<Uuid>`: `None` for a caller without a user), and `marked_at`. A request has at most one; the last one wins.
+- **`mark`** and **`unmark`**, for who has `quote:update` or is the task's responsible (see `docs/requests-and-quotes.md`), in `Quoting` or `Rejected` (a `Waiting` request has no quote to mark). A quote that isn't the request's answers 404 `not_found`; another status answers the codes of a quote change. The same quote with the same reason, and `unmark` without a mark, write nothing.
+- **It falls** when its quote is removed; when that quote's store or total changes, by any edit (the prices, the freight, the quote's quantity, or the request's); and when another quote is chosen or bought. An edit of the link, the model, or the notes keeps it, and so does an edit of another quote.
+- `choose` and `buy` never read it: the screen sends the marked quote and its reason. While there is a choice, the screens show the choice; after `undo-choice`, `undo-buy`, or `reject`, a mark that remained counts again.
+
 ## Choosing the store
 
+- **On a request with a task**, `choose` and `buy` require `version` (`invalid` on `version`: "Atualize o pedido e tente de novo."), so nobody buys a value changed after he read it.
 - **With quotes**, the store chosen is one of them: the body carries `quote_id` (another answers 404 `not_found`); a store typed instead answers `invalid` on `quote_id` ("Escolha uma das cotações do pedido."). To buy from a store that wasn't quoted, its quote is registered first.
 - **Without quotes**, the body carries `store_name` ("Informe a loja.") and `amount`, the value in cents, greater than 0 ("Informe o valor da compra."); a `quote_id` answers 404 `not_found`.
 - **`quote_id` wins:** when the body carries `quote_id`, its `store_name` and `amount` are ignored, and the store and value are the quote's.
@@ -60,7 +70,7 @@ The approval's notices go by WhatsApp, and also by e-mail to whoever has one (`n
   - From those, while it does: `approval_required`.
   - From `Approved`: buys the approved choice; the body need carry no store. A `quote_id` different from the approved one, or, without `quote_id`, a `store_name` or `amount` different from the approved choice, answers `choice_not_approved`.
   - From `AwaitingApproval`: `purchase_request_awaiting_approval`. From `Bought` or `Canceled`: `purchase_request_bought` or `purchase_request_canceled`.
-- `Bought`: `bought_on` and `bought_by`. What was bought is the choice: the quote used (its store and total) or the store and value typed without a quote; what was paid comes from the expense ("Pago", see The expense).
+- `Bought`: `bought_on` and `bought_by`. What was bought is the choice: the quote used (its store and total) or the store and value typed without a quote; what was paid comes from the expense (see The expense).
 - **`undo-buy`**, from `Bought` while it has no expense recorded (`purchase_request_has_expense`): moves to `Approved` when the request has an approval; otherwise it clears the choice and moves to `Quoting`, or to `Waiting` without quotes.
 
 ## Canceling
@@ -75,12 +85,14 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 - `ExpenseLink`: `origin` (`ExpenseOrigin`: `InputPurchase` or `Title`, stored as `input_purchase` / `title`), `origin_id`, `amount` (cents), `recorded` (`false` once undone in `finance`), and `changed_at` (the event's `occurred_at`).
 - **Order:** events don't arrive in order. For the same expense (`origin_id`), the newest event wins. An event about another expense replaces the stored one only when it records it (`recorded: true`) and is newer. With nothing stored, the event is stored, an undo too, so an older event recording the same expense is then ignored.
 - The expense is kept whatever the request's status: one recorded while the purchase was being undone stays visible on the request.
-- The screen shows "Pago R$ {expense.amount}" with a link to the payable or input purchase and, beside it, what was bought, from the choice: the quote used ("Loja B, cotação de R$ 410,00") or, without a quote, the store and value typed ("Agropecuária São José, R$ 380,00, sem cotação"); "Despesa desfeita" when `recorded` is `false`.
+- **Its payment** (`payment`: `open`, `partial`, or `paid`) is read from `finance` on each answer, through `ExpensePaymentDirectory`, and never stored or audited: `open` with nothing settled, `paid` only when the account is settled in full, `partial` in between. What was not charged or forgiven doesn't count, what was settled in a troca does. An input purchase answers for its payable, a reverted one included. It is `null` when `recorded` is `false`, and while `finance` has no live account for the expense. `finance` is asked once per answer (the general list and the list by task too), only about the requests whose prices the caller sees; it needs no `title:read`.
+- The screen shows "Despesa lançada: R$ {expense.amount}" while `payment` is `open` or `null`, "Pago em parte" when `partial`, and "Pago: R$ {expense.amount}" when `paid`, with a link to the payable or input purchase and, beside it, what was bought, from the choice: the quote used ("Loja B, cotação de R$ 410,00") or, without a quote, the store and value typed ("Agropecuária São José, R$ 380,00, sem cotação"); "Despesa desfeita" when `recorded` is `false`.
 
 ## Usecases
 
 | Usecase | Who can | Rules |
 |---|---|---|
+| mark / unmark | owner or `quote:update` | see The mark |
 | choose | owner or `quote:update` | see Choosing the store; publishes `PurchaseApprovalRequested` (see Notices) |
 | undo choice | owner or `quote:update` | see Choosing the store |
 | approve / reject | owner or `purchase_approval:create`, a logged user | see Approval; publishes `PurchaseApprovalDecided` (see Notices) |
@@ -92,8 +104,9 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 
 ## Routes
 
+- `POST /purchase-requests/{id}/mark` takes `quote_id` and `reason` (an unknown field answers 400 `bad_request`); `/unmark` takes nothing. Both take the optional `version` and answer the request.
 - `POST /purchase-requests/{id}/choose` takes `quote_id`, or `store_name` and `amount`, and `reason`; `/undo-choice` and `/undo-buy` take nothing; `/approve` and `/reject` take `note`; `/buy` takes `quote_id`, or `store_name` and `amount`, and `reason`, `bought_on`, and `bought_by`; `/cancel` takes `reason`. Each also takes the optional `version` and answers the request.
-- In a request: `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, where `quote_id` is `null` without a quote and `lowest` is `true` or `false` for a quote and `null` without one; `approval` is `{ decision, quote_id, store_name, amount, note, decided_by, decided_by_name, decided_at }`; `bought` is `{ bought_on, bought_by }`; `cancellation` is `{ reason, canceled_at }`; `expense` is `{ origin, origin_id, amount, recorded }`; each `null` when absent.
+- In a request: `mark` is `{ quote_id, reason, marked_by, marked_by_name, marked_at }`; `choice` is `{ quote_id, store_name, amount, lowest, reason, chosen_by, chosen_by_name, chosen_at }`, where `quote_id` is `null` without a quote and `lowest` is `true` or `false` for a quote and `null` without one; `approval` is `{ decision, quote_id, store_name, amount, note, decided_by, decided_by_name, decided_at }`; `bought` is `{ bought_on, bought_by }`; `cancellation` is `{ reason, canceled_at }`; `expense` is `{ origin, origin_id, amount, recorded, payment }`; each `null` when absent.
 - `GET /procurement/settings` answers `{ approval_required }`; `PATCH /procurement/settings` takes it.
 
 ## Errors
@@ -114,6 +127,7 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 
 | Table | Description |
 |---|---|
+| `procurement.request_marks` | the mark, 1:1 (primary key `request_id`): `quote_id` (`NOT NULL`, references `procurement.quotes`, indexed), `reason` (nullable), `marked_by` (nullable), `marked_at`; both references with `ON DELETE CASCADE` |
 | `procurement.request_choices` | the choice, 1:1 (primary key `request_id`): `quote_id` (nullable: `NULL` without a quote; references `procurement.quotes`), `store_name`, `amount` (`CHECK > 0`), `reason` (nullable), `chosen_by` (nullable), `chosen_at` |
 | `procurement.request_approvals` | the decision, 1:1: `decision` (`CHECK`), `quote_id` (nullable), `store_name`, `amount`, `note` (nullable), `decided_by`, `decided_at` |
 | `procurement.request_buys` | the purchase, 1:1: `bought_on`, `bought_by` |

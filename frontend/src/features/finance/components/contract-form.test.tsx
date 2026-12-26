@@ -20,6 +20,7 @@ import {
   fillFixedPrice,
   setupContractForm,
   stepHeading,
+  reachExtras,
 } from "../test/contract-form";
 import { renderPage } from "../test/helpers";
 import { ContractCreatePage } from "./contract-form";
@@ -231,7 +232,7 @@ describe("ContractCreatePage, in steps", () => {
 describe("ContractCreatePage, the broker", () => {
   async function openBroker() {
     await userEvent.click(screen.getByRole("button", { name: "Corretor (opcional)" }));
-    await choose(/^Corretor/, "Vinicius");
+    await choose(/^Corretor/, "Valdemar");
   }
 
   it("sends the broker with a commission per saca and a date, told in a sentence", async () => {
@@ -250,7 +251,7 @@ describe("ContractCreatePage, the broker", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ }), "30062026");
     await waitFor(() =>
       expect(
-        screen.getAllByText("O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.")[0],
+        screen.getAllByText("O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026.")[0],
       ).toBeInTheDocument(),
     );
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
@@ -283,7 +284,7 @@ describe("ContractCreatePage, the broker", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "O corretor Vinicius ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
+          "O corretor Valdemar ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
         )[0],
       ).toBeInTheDocument(),
     );
@@ -309,7 +310,7 @@ describe("ContractCreatePage, the broker", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "O corretor Vinicius ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
+          "O corretor Valdemar ganha R$ 500,00 por este contrato. Ainda não há data de pagamento: a comissão fica a pagar, sem data.",
         )[0],
       ).toBeInTheDocument(),
     );
@@ -320,78 +321,56 @@ describe("ContractCreatePage, the broker", () => {
 });
 
 describe("ContractCreatePage, the classification standard", () => {
-  it("starts from the product's standard and sends nothing while untouched", async () => {
-    const { aQualityStandard } = await import("../test/factories");
-    const { bodies } = setupContractForm({ standards: [aQualityStandard({ product_id: SOY_ID })] });
+  it("starts with no items, reads no standard of the company, and sends nothing while untouched", async () => {
+    const asked = vi.fn();
+    const { bodies } = setupContractForm();
+    server.use(
+      http.get("/quality-standards/{product_id}", ({ response }) => {
+        asked();
+        return response(500).json(errorBody("internal", "Erro interno. Tente novamente."));
+      }),
+    );
     renderPage(<ContractCreatePage />);
-    await fillAbout("Venda");
-    await continueTo(STEP_NAMES.price);
-    await fillFixedPrice();
-    await continueTo(STEP_NAMES.payment);
-    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
-    await continueTo(STEP_NAMES.delivery);
-    await continueTo(STEP_NAMES.saleExtras);
+    await reachExtras("Venda");
     const group = await screen.findByRole("group", { name: "Padrão de classificação" });
-    expect(within(group).getByText("Padrão da companhia aplicado. Você pode mudar só neste contrato.")).toBeInTheDocument();
-    expect(within(group).getByRole("textbox", { name: "Nome do item 1" })).toHaveValue("Umidade");
-    expect(within(group).getByRole("textbox", { name: "Limite do item 1" })).toHaveValue("14,00");
+    expect(within(group).getByText("Os itens valem só para este contrato.")).toBeInTheDocument();
+    expect(within(group).queryByRole("textbox")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).not.toHaveProperty("quality_items");
+    expect(asked).not.toHaveBeenCalled();
   });
 
-  it("sends the whole list once the person changes it", async () => {
-    const { aQualityStandard } = await import("../test/factories");
-    const { bodies } = setupContractForm({ standards: [aQualityStandard({ product_id: SOY_ID })] });
+  it("sends the items typed on the contract", async () => {
+    const { bodies } = setupContractForm();
     renderPage(<ContractCreatePage />);
-    await fillAbout("Venda");
-    await continueTo(STEP_NAMES.price);
-    await fillFixedPrice();
-    await continueTo(STEP_NAMES.payment);
-    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
-    await continueTo(STEP_NAMES.delivery);
-    await continueTo(STEP_NAMES.saleExtras);
-    const limit = await screen.findByRole("textbox", { name: "Limite do item 1" });
-    await userEvent.clear(limit);
-    await userEvent.type(limit, "13");
-    expect(screen.getByRole("button", { name: "Voltar ao padrão da companhia" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remover o item 2" }));
+    await reachExtras("Venda");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome do item 1" }), "Umidade");
+    await userEvent.type(screen.getByRole("textbox", { name: "Limite do item 1" }), "13");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]?.quality_items).toEqual([
       { name: "Umidade", limit: { kind: "maximum", value: "13.00", unit: "percent" } },
     ]);
   });
-
-  it("explains a product with no standard and a member who cannot read the standards", async () => {
-    setupContractForm();
-    const first = renderPage(<ContractCreatePage />);
-    await fillAbout("Venda");
+  it("never sends the items of a sale contract that became a purchase contract", async () => {
+    const { bodies } = setupContractForm();
+    renderPage(<ContractCreatePage />);
+    await reachExtras("Venda");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome do item 1" }), "Umidade");
+    await userEvent.type(screen.getByRole("textbox", { name: "Limite do item 1" }), "13");
+    for (let step = 0; step < 5; step += 1) await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Compra" }));
+    await choose("Produtor", "Produtor A");
     await continueTo(STEP_NAMES.price);
-    await fillFixedPrice();
     await continueTo(STEP_NAMES.payment);
-    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
     await continueTo(STEP_NAMES.delivery);
-    await continueTo(STEP_NAMES.saleExtras);
-    expect(
-      await screen.findByText("Este produto não tem padrão da companhia. Você pode digitar os itens deste contrato."),
-    ).toBeInTheDocument();
-    first.unmount();
-
-    renderPage(<ContractCreatePage />, {
-      membership: restrictedTo("contract:create", "partner:read", "product:read", "harvest:read"),
-    });
-    await fillAbout("Venda");
-    await continueTo(STEP_NAMES.price);
-    await fillFixedPrice();
-    await continueTo(STEP_NAMES.payment);
-    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
-    await continueTo(STEP_NAMES.delivery);
-    await continueTo(STEP_NAMES.saleExtras);
-    expect(
-      screen.getByText(
-        "Você não tem permissão para ver o padrão da companhia. Se o produto tiver um, o contrato começa com ele.",
-      ),
-    ).toBeInTheDocument();
+    await continueTo(STEP_NAMES.purchaseExtras);
+    expect(screen.queryByRole("group", { name: "Padrão de classificação" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("quality_items");
   });
 });

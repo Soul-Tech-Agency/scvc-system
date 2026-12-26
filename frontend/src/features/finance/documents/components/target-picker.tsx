@@ -48,14 +48,16 @@ function titleText(title: Pick<Title, "description" | "partner_name" | "amount" 
 
 function SettlementList({
   titleId,
+  companyId,
   taken,
   onAdd,
 }: {
   titleId: string;
+  companyId: string | undefined;
   taken: ReadonlySet<string>;
   onAdd: (choice: TargetChoice) => void;
 }) {
-  const title = useTitle(titleId);
+  const title = useTitle(titleId, { companyId });
   const settlements = title.data?.settlements ?? [];
   if (title.isPending) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   if (settlements.length === 0) return <p className="text-sm text-muted-foreground">{PICKER_TEXTS.noSettlements}</p>;
@@ -64,7 +66,7 @@ function SettlementList({
       {settlements.map((settlement) => {
         const label = `Baixa de ${formatCalendarDate(settlement.settled_on)}`;
         const full = (settlementInfoOf(settlement).documents_count ?? 0) >= MAX_DOCUMENTS;
-        const offset = settlement.offset !== null;
+        const offset = settlement.offset !== null || Boolean(settlement.card_label);
         const isTaken = taken.has(settlement.id);
         const reason = isTaken ? PICKER_TEXTS.alreadyLinked : offset ? PICKER_TEXTS.offset : full ? PICKER_TEXTS.full : null;
         return (
@@ -97,6 +99,7 @@ export function DocumentTargetPicker({
   kind,
   selected,
   originId,
+  companyId,
   disabled,
   onAdd,
   onRemove,
@@ -105,6 +108,7 @@ export function DocumentTargetPicker({
   kind: TargetKind | "either";
   selected: readonly TargetChoice[];
   originId: string;
+  companyId: string | undefined;
   disabled: boolean;
   onAdd: (choice: TargetChoice) => void;
   onRemove: (choice: TargetChoice) => void;
@@ -113,7 +117,7 @@ export function DocumentTargetPicker({
   const [mode, setMode] = useState<TargetKind>(kind === "either" ? "title" : kind);
   const [search, setSearch] = useState("");
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
-  const titles = useTitles({ page: 1, per_page: 100 });
+  const titles = useTitles({ page: 1, per_page: 100 }, { companyId });
   const rows = (titles.data?.data ?? []).filter((title) => !documentInfoOf(title).documents_restricted);
   const taken = new Set([originId, ...selected.map((choice) => choice.id)]);
   const needle = search.trim().toLocaleLowerCase("pt-BR");
@@ -186,6 +190,7 @@ export function DocumentTargetPicker({
       {mode === "settlement" && pickedTitle ? (
         <SettlementList
           titleId={pickedTitle}
+          companyId={companyId}
           taken={taken}
           onAdd={(choice) => {
             add(choice);

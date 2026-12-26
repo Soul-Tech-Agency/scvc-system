@@ -1,6 +1,10 @@
 mod account;
 mod attach_targets;
 mod board_price;
+mod card;
+mod card_bill;
+mod card_entry;
+mod card_label;
 mod category;
 mod commission;
 mod common;
@@ -18,8 +22,10 @@ mod harvest_position;
 mod input_purchase;
 mod intercompany;
 mod not_charged;
+mod paid_by_other;
 mod partner_contract;
 mod partner_contract_attachment;
+mod payable;
 mod period_close;
 mod period_month;
 mod purchase;
@@ -34,6 +40,7 @@ mod settlement;
 mod shareholder;
 mod sharing;
 mod shortfall_charge;
+mod staged_upload;
 mod statement;
 mod title;
 pub mod title_from_fiscal_note;
@@ -45,7 +52,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -57,17 +64,21 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::document::{DocumentPorts, Documents};
+use crate::application::usecases::staged_upload::{RoutePrecheck, StagedRoute};
 use crate::documents::nfe::KernelNfeReader;
 use crate::infra::database::repositories;
 use common::Finance;
 use shared_kernel::nfe::TrustAnchors;
+use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use sharing::sharing_router;
+pub use staged_upload::with_staged_uploads;
 pub use statement::statements_router;
 
 pub use crate::application::usecases::not_charged::token::PreviewKey as NotChargedPreviewKey;
@@ -82,6 +93,7 @@ pub fn router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -94,6 +106,7 @@ pub fn router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -101,7 +114,7 @@ pub fn router(
         )),
     };
 
-    Router::new()
+    let routes = Router::new()
         .route("/accounts", post(account::register).get(account::list))
         .route(
             "/accounts/{id}",
@@ -109,6 +122,43 @@ pub fn router(
                 .patch(account::update)
                 .delete(account::remove),
         )
+        .route("/accounts/removed", get(account::list_removed))
+        .route("/cards", post(card::register).get(card::list))
+        .route(
+            "/cards/{id}",
+            get(card::get).patch(card::update).delete(card::remove),
+        )
+        .route(
+            "/card-labels",
+            post(card_label::register).get(card_label::list),
+        )
+        .route(
+            "/card-labels/{id}",
+            patch(card_label::update).delete(card_label::remove),
+        )
+        .route("/titles/{id}/paid-by-other", post(paid_by_other::register))
+        .route(
+            "/titles/{id}/paid-by-other/{number}",
+            delete(paid_by_other::undo),
+        )
+        .route("/cards/{id}/bills", get(card_bill::list))
+        .route("/cards/{id}/purchase-bills", get(card_bill::purchase_bills))
+        .route("/cards/{id}/charges", post(card_entry::charge))
+        .route("/cards/{id}/refunds", post(card_entry::refund))
+        .route("/card-entries/{id}", delete(card_entry::remove))
+        .route("/card-entries/{id}/move", post(card_entry::move_entry))
+        .route("/card-bills/{id}", get(card_bill::get))
+        .route("/card-bills/{id}/carry", post(card_entry::carry))
+        .route("/card-bills/{id}/payments", post(card_bill::pay))
+        .route(
+            "/card-bill-payments/{id}",
+            delete(card_bill::remove_payment),
+        )
+        .route(
+            "/accounts/{id}/bill-to-close/{month}",
+            get(card_bill::to_close),
+        )
+        .route("/payables", get(payable::list))
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
         .route(
@@ -332,8 +382,13 @@ pub fn router(
         .route(
             "/quality-standards/{product_id}",
             get(quality_standard::get).patch(quality_standard::update),
-        )
-        .with_state(Arc::new(finance))
+        );
+    #[cfg(test)]
+    let routes = routes.route(
+        "/offered/titles/{id}/paid-by-other",
+        post(paid_by_other::register_offered),
+    );
+    routes.with_state(Arc::new(finance))
 }
 
 /// The service contracts' routes (ADR 0034 D2, D8). `app` mounts this router behind its
@@ -348,6 +403,7 @@ pub fn service_contracts_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -360,6 +416,7 @@ pub fn service_contracts_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -453,6 +510,7 @@ pub fn not_charged_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
     key: NotChargedPreviewKey,
 ) -> Router {
@@ -466,6 +524,7 @@ pub fn not_charged_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -494,6 +553,7 @@ pub fn shareholder_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
@@ -506,6 +566,7 @@ pub fn shareholder_router(
             stock,
             members,
             plantings,
+            purchase_requests,
         },
         file_storage,
         competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
@@ -530,6 +591,52 @@ pub fn shareholder_router(
         .with_state(Arc::new(finance))
 }
 
+/// The checks before the body of each route that takes a file sent in parts, one per purpose:
+/// `app` runs them when an upload is opened (ADR 0029 D2). The arguments are
+/// `documents_router`'s.
+#[allow(clippy::too_many_arguments)]
+pub fn upload_prechecks(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    trust_anchors: TrustAnchors,
+) -> Vec<(UploadPurpose, Arc<dyn UploadPrecheck>)> {
+    let documents = Documents {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+            purchase_requests,
+        },
+        file_storage,
+        document_ports: DocumentPorts {
+            fiscal_notes,
+            nfe: Arc::new(KernelNfeReader::new(trust_anchors)),
+        },
+    };
+    StagedRoute::ALL
+        .into_iter()
+        .map(|route| {
+            let precheck: Arc<dyn UploadPrecheck> =
+                Arc::new(RoutePrecheck::new(route, documents.clone()));
+            (route.purpose(), precheck)
+        })
+        .collect()
+}
+
 /// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
 /// upload limits and concurrency on `POST /documents` and `POST /documents/{id}/replace`
 /// (slice S3); the body limit is set here.
@@ -543,6 +650,7 @@ pub fn documents_router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
     fiscal_notes: Arc<dyn FiscalNoteDirectory>,
     trust_anchors: TrustAnchors,
@@ -558,6 +666,7 @@ pub fn documents_router(
                 stock,
                 members,
                 plantings,
+                purchase_requests,
             },
             file_storage,
             document_ports: DocumentPorts {
@@ -626,6 +735,7 @@ pub fn documents_router(
         document::DocumentMemberData,
         document::DocumentVersionData,
         document::DocumentLinkData,
+        document::DocumentCardBillPaymentData,
         document::DivergenceSettlementData,
         document::DivergenceData,
         document::DuplicateWarningData,
@@ -733,8 +843,33 @@ pub struct StatementsApiDoc;
         account::get,
         account::update,
         account::remove,
+        account::list_removed,
+        account::restore,
         account::purge,
         account::transfer,
+        card::register,
+        card::list,
+        card::get,
+        card::update,
+        card::remove,
+        card_bill::list,
+        card_bill::get,
+        card_bill::pay,
+        card_bill::remove_payment,
+        card_bill::to_close,
+        card_bill::purchase_bills,
+        card_entry::charge,
+        card_entry::refund,
+        card_entry::move_entry,
+        card_entry::remove,
+        card_entry::carry,
+        card_label::list,
+        card_label::register,
+        card_label::update,
+        card_label::remove,
+        paid_by_other::register,
+        paid_by_other::undo,
+        payable::list,
         transaction::register,
         transaction::list,
         transaction::get,
@@ -936,9 +1071,53 @@ pub struct StatementsApiDoc;
         account::AccountBody,
         account::AccountDetailData,
         account::AccountDetailBody,
+        account::AccountTotalsData,
+        account::AccountListMeta,
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
+        card::OpeningDebtBody,
+        card::RegisterCreditBody,
+        card::CardBillData,
+        card::CreditData,
+        card::RegisterCardBody,
+        card::UpdateCardBody,
+        card::CardData,
+        card::CardBody,
+        card::CardListBody,
+        card_bill::CardBillLineData,
+        card_bill::CardBillPaymentData,
+        card_bill::CardBillPaymentBody,
+        card_bill::PayCardBillBody,
+        card_bill::CardBillDetailData,
+        card_bill::CardBillDetailBody,
+        card_bill::CardBillListBody,
+        card_bill::CardBillToCloseData,
+        card_bill::CardBillToCloseBody,
+        card_bill::CardPurchaseBillData,
+        card_bill::CardPurchaseBillsData,
+        card_bill::CardPurchaseBillsBody,
+        card_bill::CardBillCarryData,
+        card_bill::CardReopenedBillData,
+        card_entry::RegisterCardChargeBody,
+        card_entry::RegisterCardRefundBody,
+        card_entry::MoveCardEntryBody,
+        card_entry::CarryCardBillBody,
+        card_entry::CardEntryData,
+        card_entry::CardEntryBody,
+        card_label::RegisterCardLabelBody,
+        card_label::UpdateCardLabelBody,
+        card_label::CardLabelData,
+        card_label::CardLabelBody,
+        card_label::CardLabelListBody,
+        paid_by_other::RegisterPaidByOtherBody,
+        paid_by_other::PaidByOtherData,
+        paid_by_other::PaidByOtherBody,
+        title::InstallmentReimbursementData,
+        settlement::SettlementCardLabelData,
+        payable::PayableData,
+        payable::PayableListBody,
+        common::PaymentCardData,
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,
         transaction::TransactionData,
@@ -992,6 +1171,7 @@ pub struct StatementsApiDoc;
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
         settlement::UpdateSettlementBody,
+        settlement::SettlementBillData,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
         settlement::SettlementIntercompanyData,
@@ -1291,20 +1471,28 @@ mod document_tests;
 #[cfg(test)]
 mod intercompany_tests;
 #[cfg(test)]
+mod money_retry_tests;
+#[cfg(test)]
 mod not_charged_http_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]
 mod qa_service_tests;
 #[cfg(test)]
+mod register_retry_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod shortfall_charge_tests;
+#[cfg(test)]
+mod staged_upload_tests;
 #[cfg(test)]
 mod statement_http_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod title_from_fiscal_note_tests;
+#[cfg(test)]
+mod title_retry_tests;
 #[cfg(test)]
 mod unsaved_commit_tests;

@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use async_trait::async_trait;
@@ -7,7 +8,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::account_repository::{
-    AccountCloseView, AccountRepository, AccountView,
+    AccountCloseView, AccountRepository, AccountTotals, AccountView, RemovedAccountView,
 };
 use crate::enterprise::entities::account::Account;
 
@@ -25,6 +26,7 @@ fn view(state: &State, account: &Account) -> AccountView {
                 .map(|transaction| transaction.signed_amount())
                 .sum::<i64>(),
         has_transactions: transactions.count() > 0,
+        has_bills: false,
         close: AccountCloseView {
             last_closed_month: state
                 .period_closes
@@ -97,6 +99,62 @@ impl AccountRepository for FakeFinance {
         ))
     }
 
+    async fn totals(&self, company_id: Uuid) -> Result<AccountTotals, RepositoryError> {
+        let state = self.state();
+        Ok(AccountTotals {
+            balance: state
+                .accounts
+                .iter()
+                .filter(|account| account.company_id() == company_id && !account.is_removed())
+                .map(|account| view(&state, account).balance)
+                .sum(),
+            cards_owed: 0,
+        })
+    }
+
+    async fn view_removed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<AccountView>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .accounts
+            .iter()
+            .find(|account| {
+                account.company_id() == company_id && account.id() == id && account.is_removed()
+            })
+            .map(|account| view(&state, account)))
+    }
+
+    async fn list_removed(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<RemovedAccountView>, RepositoryError> {
+        let state = self.state();
+        let mut accounts: Vec<&Account> = state
+            .accounts
+            .iter()
+            .filter(|account| account.company_id() == company_id && account.is_removed())
+            .collect();
+        accounts.sort_by_key(|account| (Reverse(account.deleted_at()), account.id()));
+        Ok(paginate(
+            accounts
+                .into_iter()
+                .map(|account| RemovedAccountView {
+                    view: view(&state, account),
+                    shared: state.account_offers.iter().any(|offer| {
+                        offer.account_company_id() == company_id
+                            && offer.account_id() == account.id()
+                            && !offer.is_withdrawn()
+                    }),
+                })
+                .collect(),
+            page,
+        ))
+    }
+
     async fn names(
         &self,
         company_id: Uuid,
@@ -127,6 +185,24 @@ impl AccountRepository for FakeFinance {
             *month = (*month).max(close.month);
         }
         Ok(closed)
+    }
+
+    async fn ever_removed_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .accounts
+            .iter()
+            .filter(|account| {
+                account.company_id() == company_id
+                    && ids.contains(&account.id())
+                    && (account.is_removed() || account.restored_at().is_some())
+            })
+            .map(Account::id)
+            .collect())
     }
 
     async fn live_month_closes(
@@ -177,11 +253,17 @@ impl AccountRepository for FakeFinance {
         name: &str,
         except: Option<Uuid>,
     ) -> Result<bool, RepositoryError> {
-        Ok(self.state().accounts.iter().any(|account| {
+        let state = self.state();
+        Ok(state.accounts.iter().any(|account| {
             account.company_id() == company_id
                 && !account.is_removed()
                 && account.name() == name
                 && Some(account.id()) != except
+        }) || state.cards.iter().any(|card| {
+            card.company_id() == company_id
+                && !card.is_removed()
+                && card.name() == name
+                && Some(card.id()) != except
         }))
     }
 }

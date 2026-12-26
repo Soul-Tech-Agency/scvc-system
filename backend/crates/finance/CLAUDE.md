@@ -15,6 +15,9 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 |---|---|---|
 | `docs/glossary.md` | pt-BR business terms and their code names | naming, or a user's term is unclear |
 | `docs/routes-and-permissions.md` | routes, response names, bodies, trimming, common errors, permission notes | a route, response, body, error, or permission |
+| `docs/cards.md` | `Card`, a payment's card (ADR 0053) | cards, `card_id` |
+| `docs/card-bills.md` | Credit cards, bills, `/payables`, paying a bill (ADR 0053) | credit cards, card bills |
+| `docs/paid-by-other.md` | labels of others' cards, bills to pay back (ADR 0053 C4) | `card_labels`, `reimbursement`, who is owed |
 | `docs/accounts-and-transactions.md` | `Account`, `Transaction`, transfers, balances | accounts, manual transactions, transfers |
 | `docs/titles-and-settlements.md` | `Title`, `Installment`, `Settlement` (baixa, estorno) | payables, receivables, their payments |
 | `docs/contracts.md` | `Contract`, `Fixation`, `ContractLink`, coverage, margin | contracts, fixations, links |
@@ -28,6 +31,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/partner-contracts.md` | `PartnerContract` (ADR 0019) | partner contracts, or anything that must never count them |
 | `docs/service-contracts.md` | `ServiceContract` and its tickets and statements (#84) | service contracts, or anything that must never count them |
 | `docs/contract-attachments.md` | `ContractAttachment`, the `signed` mark | a contract's signed copy |
+| `docs/staged-uploads.md` | files sent in parts (ADR 0029) on the five upload routes | `upload_id`, the prechecks, claim, settle and release |
 | `docs/documents.md` | `Document` on titles and settlements (ADR 0016) | documents, the titles' document filters, `categories.is_payroll` |
 | `docs/purchase-request-expenses.md` | expenses naming a `procurement` request | input purchases, manual payables, what `procurement` learns |
 | `docs/titles-from-fiscal-notes.md` | titles from a `fiscal` note's duplicatas (ADR 0018) | titles from notes, `fiscal_invoice_id` |

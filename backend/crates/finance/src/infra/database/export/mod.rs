@@ -1,6 +1,8 @@
 mod contract_attachments;
+mod credit_cards;
 mod documents;
 mod labels;
+mod paid_by_other;
 mod partner_attachments;
 mod sale_allocations;
 mod service;
@@ -25,6 +27,7 @@ use super::corrupt;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::format_month;
+use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -52,6 +55,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const ACCOUNTS: &str = "financeiro/contas.csv";
+const CARDS: &str = "financeiro/cartoes.csv";
 const TRANSACTIONS: &str = "financeiro/lancamentos.csv";
 const CATEGORIES: &str = "financeiro/categorias.csv";
 const TITLES: &str = "financeiro/titulos.csv";
@@ -89,26 +93,22 @@ const CONTRACT_BUYERS: &str = "financeiro/compradores_dos_contratos.csv";
 const PARTNER_CONTRACTS: &str = "financeiro/contratos_de_socios.csv";
 
 const PAGE_ROWS: i64 = 1_000;
-const TABLES_PAGE: u32 = 1;
+const ONLY_PAGE: u32 = 1;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
 
+/// The tables and the files kept, from one reading: a removal during the build leaves no other file
+/// out and moves no path the CSVs name.
 pub async fn export_company(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<ExportEntry>, RepositoryError> {
-    Ok(tables(pool, company_id).await?.0)
-}
-
-async fn tables(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
     let files = vec![
         accounts(&mut tx, company_id).await?,
+        cards(&mut tx, company_id).await?,
         transactions(&mut tx, company_id).await?,
         categories(&mut tx, company_id).await?,
         titles(&mut tx, company_id).await?,
@@ -155,6 +155,15 @@ async fn tables(
         waiver::reductions(&mut tx, company_id).await?,
         shareholder::reference_prices(&mut tx, company_id).await?,
         shareholder::bill_marks(&mut tx, company_id).await?,
+        credit_cards::terms(&mut tx, company_id).await?,
+        credit_cards::bills(&mut tx, company_id).await?,
+        credit_cards::entries(&mut tx, company_id).await?,
+        credit_cards::payments(&mut tx, company_id).await?,
+        credit_cards::carries(&mut tx, company_id).await?,
+        credit_cards::refunds(&mut tx, company_id).await?,
+        paid_by_other::labels(&mut tx, company_id).await?,
+        paid_by_other::uses(&mut tx, company_id).await?,
+        paid_by_other::reimbursements(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
@@ -167,13 +176,15 @@ async fn tables(
     files.extend(documents::csvs(&documents)?);
     files.extend(statements::csvs(&mut tx, company_id).await?);
     tx.commit().await?;
-    Ok((
-        files,
-        contract_attachments::has_files(&attachments)
-            || partner_attachments::has_files(&partner_attachments)
-            || service_attachments::has_files(&service_attachments)
-            || !documents::files(&documents).is_empty(),
-    ))
+    let mut stored = contract_attachments::files(&attachments);
+    stored.extend(partner_attachments::files(&partner_attachments));
+    stored.extend(service_attachments::files(&service_attachments));
+    stored.extend(documents::files(&documents));
+    stored.sort();
+    for (path, key) in stored {
+        files.push(ExportEntry::stored(path, key).map_err(corrupt)?);
+    }
+    Ok(files)
 }
 
 pub async fn export_company_page(
@@ -182,26 +193,12 @@ pub async fn export_company_page(
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page {
+        ONLY_PAGE => Ok((export_company(pool, company_id).await?, false)),
         0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
         })),
-        TABLES_PAGE => tables(pool, company_id).await,
-        page => {
-            let mut conn = pool.acquire().await?;
-            let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
-            let partner_attachments =
-                partner_attachments::attachments(&mut conn, company_id).await?;
-            let service_attachments =
-                service_attachments::attachments(&mut conn, company_id).await?;
-            let documents = documents::documents(&mut conn, company_id).await?;
-            let mut files = contract_attachments::files(&attachments);
-            files.extend(partner_attachments::files(&partner_attachments));
-            files.extend(service_attachments::files(&service_attachments));
-            files.extend(documents::files(&documents));
-            let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            contract_attachments::files_page(files, files_page)
-        }
+        _ => Ok((Vec::new(), false)),
     }
 }
 
@@ -300,6 +297,7 @@ struct AccountRow {
     opening_on: NaiveDate,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    restored_at: Option<DateTime<Utc>>,
 }
 
 async fn accounts(
@@ -317,11 +315,12 @@ async fn accounts(
         "Data do saldo inicial",
         "Criada em",
         "Removida em",
+        "Restaurada em",
     ]);
     each_row(
         conn,
         "SELECT a.id, a.name, a.kind, b.bank_code, b.branch, b.number, a.opening_balance,
-                a.opening_on, a.created_at, a.deleted_at
+                a.opening_on, a.created_at, a.deleted_at, a.restored_at
          FROM finance.accounts a
          LEFT JOIN finance.bank_accounts b ON b.account_id = a.id
          WHERE a.company_id = $1 AND a.id > $2
@@ -343,12 +342,78 @@ async fn accounts(
                 CsvField::date(row.opening_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                row.restored_at.map(CsvField::date_time).unwrap_or_default(),
             ]);
             Ok(())
         },
     )
     .await?;
     csv.finish(ACCOUNTS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct CardRow {
+    id: Uuid,
+    kind: String,
+    name: String,
+    brand: String,
+    last_digits: String,
+    bank_account_id: Uuid,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    account_id: Option<Uuid>,
+    controlled_from: Option<NaiveDate>,
+    limit_amount: Option<i64>,
+}
+
+async fn cards(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Bandeira",
+        "Últimos dígitos",
+        "Id da conta do banco",
+        "Criado em",
+        "Removido em",
+        "Id da conta do cartão",
+        "Controlado desde",
+        "Limite",
+    ]);
+    each_row(
+        conn,
+        "SELECT c.id, c.kind, COALESCE(c.name, a.name) AS name, c.brand, c.last_digits,
+                c.bank_account_id, c.created_at, c.deleted_at, k.account_id, k.controlled_from,
+                k.limit_amount
+         FROM finance.cards c
+         LEFT JOIN finance.credit_cards k ON k.card_id = c.id
+         LEFT JOIN finance.accounts a ON a.id = k.account_id
+         WHERE c.company_id = $1 AND c.id > $2
+         ORDER BY c.id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &CardRow| row.id,
+        |row: CardRow| {
+            let kind: CardKind = row.kind.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.name),
+                CsvField::text(labels::card_kind(kind)),
+                CsvField::text(row.brand),
+                CsvField::text(row.last_digits),
+                CsvField::uuid(row.bank_account_id),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+                row.account_id.map(CsvField::uuid).unwrap_or_default(),
+                row.controlled_from.map(CsvField::date).unwrap_or_default(),
+                row.limit_amount.map(CsvField::money).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(CARDS).map_err(corrupt)
 }
 
 #[derive(FromRow)]
@@ -488,6 +553,7 @@ struct TitleRow {
     origin: String,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -502,13 +568,14 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Origem",
         "Id da origem",
         "Id do plantio",
+        "Id do pedido de compra",
         "Criado em",
         "Removido em",
     ]);
     each_row(
         conn,
         "SELECT id, kind, partner_id, description, category_id, origin, origin_id, planting_id,
-                created_at, deleted_at
+                purchase_request_id, created_at, deleted_at
          FROM finance.titles
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -528,6 +595,9 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 CsvField::text(labels::title_origin(origin)),
                 row.origin_id.map(CsvField::uuid).unwrap_or_default(),
                 row.planting_id.map(CsvField::uuid).unwrap_or_default(),
+                row.purchase_request_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
             ]);
@@ -597,6 +667,7 @@ enum ExportPurpose {
     Reversal,
     TransactionLink,
     Ledger,
+    PaidByOther,
 }
 
 impl ExportPurpose {
@@ -611,6 +682,7 @@ impl ExportPurpose {
             "reversal" => Self::Reversal,
             "transaction_link" => Self::TransactionLink,
             "ledger" => Self::Ledger,
+            "paid_by_other" => Self::PaidByOther,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -632,6 +704,7 @@ impl ExportPurpose {
             Self::Reversal => "Estorno",
             Self::TransactionLink => "Lançamento",
             Self::Ledger => "Conta corrente de sócios",
+            Self::PaidByOther => "Pago com cartão de outra pessoa",
         }
     }
 
@@ -669,6 +742,7 @@ struct SettlementRow {
     offset_id: Option<Uuid>,
     purpose: Option<String>,
     title_kind: String,
+    card_id: Option<Uuid>,
     title_id: Uuid,
     installment_number: i16,
     account_id: Option<Uuid>,
@@ -697,12 +771,19 @@ async fn settlements(
         "Estornada em",
         "Tipo",
         "Id da compensação",
+        "Id do cartão",
     ]);
     each_row(
         conn,
         "SELECT s.id, s.title_id, s.installment_number, s.account_id, s.amount, s.interest,
                 s.discount, s.settled_on, s.created_at, s.deleted_at, s.kind, s.offset_id,
-                o.purpose, t.kind AS title_kind
+                o.purpose, t.kind AS title_kind,
+                (SELECT COALESCE(m.card_id, e.card_id) FROM finance.transactions x
+                 LEFT JOIN finance.transaction_cards m
+                   ON m.transaction_id = x.id AND m.account_id = x.account_id
+                 LEFT JOIN finance.card_entries e ON e.transaction_id = x.id
+                 WHERE x.company_id = s.company_id AND x.origin = 'settlement'
+                   AND x.origin_id = s.id) AS card_id
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -730,6 +811,7 @@ async fn settlements(
                     &row.title_kind,
                 )?),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
+                row.card_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -1314,6 +1396,7 @@ struct InputPurchaseRow {
     purchased_on: NaiveDate,
     category_id: Uuid,
     status: String,
+    purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -1328,11 +1411,13 @@ async fn input_purchases(
         "Data da compra",
         "Id da categoria",
         "Situação",
+        "Id do pedido de compra",
         "Criada em",
     ]);
     each_row(
         conn,
-        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status, created_at
+        "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
+                purchase_request_id, created_at
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1349,6 +1434,9 @@ async fn input_purchases(
                 CsvField::date(row.purchased_on),
                 CsvField::uuid(row.category_id),
                 CsvField::text(labels::input_purchase_status(status)),
+                row.purchase_request_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
             ]);
             Ok(())

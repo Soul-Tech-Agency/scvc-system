@@ -1,12 +1,13 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::time_punch_repository::{
-    PunchFilter, TimePunchRepository, ValidSpan,
+    PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
@@ -106,6 +107,23 @@ impl TimePunchRepository for FakeStore {
             }))
     }
 
+    async fn last_valid(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(self
+            .punches()
+            .iter()
+            .filter(|punch| {
+                punch.company_id() == company_id
+                    && punch.employee_id() == employee_id
+                    && !punch.disregarded()
+            })
+            .max_by_key(|punch| (punch.punched_at(), punch.id()))
+            .map(TimePunch::id))
+    }
+
     async fn for_pairing(
         &self,
         company_id: Uuid,
@@ -184,15 +202,61 @@ impl TimePunchRepository for FakeStore {
         punch: &TimePunch,
         adjustment: Option<&TimePunchAdjustment>,
         closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         self.guard(punch.company_id(), punch.employee_id(), closed_months)?;
+        if let Some(expected) = last_punch
+            && self
+                .last_valid(punch.company_id(), punch.employee_id())
+                .await?
+                != expected
+        {
+            return Err(conflict(PUNCHES_CHANGED));
+        }
         self.add_punch(punch.clone());
         if let Some(adjustment) = adjustment {
             self.add_adjustment(adjustment.clone());
         }
         self.record(action);
         Ok(())
+    }
+
+    async fn register_attempt(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        last_punch: Option<Option<Uuid>>,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+    ) -> Result<(), RepositoryError> {
+        if self.find_attempt(attempt).await?.is_some() {
+            return Err(conflict(CLAIMED));
+        }
+        TimePunchRepository::register(self, punch, adjustment, closed_months, last_punch, action)
+            .await?;
+        self.attempts
+            .lock()
+            .unwrap()
+            .push((attempt.clone(), punch.id()));
+        Ok(())
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .attempts
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
     }
 
     async fn save(
