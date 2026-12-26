@@ -287,7 +287,7 @@ export function DocumentWorkbench({
   grainMerchant: boolean;
   readOnly: boolean;
   seePrintRef: RefObject<(() => void) | null>;
-  onFresh: (fresh: Template) => void;
+  onFresh: (fresh: Template, wasMarked: boolean) => void;
   onReload: () => void;
 }) {
   const router = useRouter();
@@ -329,6 +329,7 @@ export function DocumentWorkbench({
   const [name, setName] = useState(template.name);
   const [failedOnce, setFailedOnce] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [wasMarked] = useState(template.draft?.edited_by_assistant === true);
   const [detached, setDetached] = useState(false);
   const [selected, setSelected] = useState<SurfacePart | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -479,7 +480,7 @@ export function DocumentWorkbench({
         return;
       }
       left.current = true;
-      onFresh(fresh);
+      onFresh(fresh, wasMarked);
     };
     const onFocus = () => void compare();
     if (missedFocus.current && !typingElsewhere) {
@@ -488,7 +489,7 @@ export function DocumentWorkbench({
     }
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [autosave, conflicting, designed, onFresh, readOnly, template.id, typingElsewhere]);
+  }, [autosave, conflicting, designed, onFresh, readOnly, template.id, typingElsewhere, wasMarked]);
 
   const changed = (next: Partial<{ dataSource: DataSource; partnerRole: PartnerRole | null; freeFields: FreeField[]; signatures: { lines: SignatureLine[] } | null }>) => {
     if (readOnly) return;

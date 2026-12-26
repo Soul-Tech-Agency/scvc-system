@@ -10,7 +10,7 @@ import { resetNavigation } from "@/test/navigation";
 import type { DocumentDefinition, Template } from "../../api/types";
 import { PRESETS } from "../../lib/design";
 import { LIMITS, TEMPLATE_ID, aDefinition, aTemplate } from "../../test/factories";
-import { MANAGER, errorJson, renderForms, serveBasics, serveBuilderPreview, serveDraftSave, serveTemplate, url } from "../../test/helpers";
+import { MANAGER, errorJson, renderForms, serveBasics, serveBuilderPreview, serveDraftSave, serveTemplate, serveTemplateError, url } from "../../test/helpers";
 import { DocumentEditorPage } from "../workbench/document-editor-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -116,8 +116,52 @@ describe("coming back from Claude", () => {
     await waitFor(() => expect(style(FORMAL)).toBeChecked());
     expect(success).toHaveBeenCalledExactlyOnceWith("O Claude mudou este rascunho.", expect.objectContaining({ action: expect.objectContaining({ label: "Ver como imprime" }) }));
     expect(screen.getByText(MARK)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: NAME })).toHaveFocus());
     act(() => success.mock.lastCall?.[1]?.action?.onClick());
     expect(await screen.findByRole("button", { name: "Voltar a editar" })).toBeInTheDocument();
+  });
+
+  it("doesn't say Claude changed a draft that already had the mark", async () => {
+    const success = vi.spyOn(notify, "success");
+    await openEditor(draftOf(designed(), 1, true));
+    serveTemplate(byClaude());
+    fireEvent.focus(window);
+    await waitFor(() => expect(style(FORMAL)).toBeChecked());
+    expect(success).toHaveBeenCalledExactlyOnceWith("Rascunho atualizado.", expect.objectContaining({ action: expect.objectContaining({ label: "Ver como imprime" }) }));
+  });
+
+  it("keeps the unsaved text when the reload asked in the conflict fails", async () => {
+    const user = userEvent.setup();
+    const failed = vi.spyOn(notify, "error");
+    await openEditor();
+    serveDraftSave(() => HttpResponse.json(errorJson("conflict", "Este rascunho foi alterado por outra pessoa."), { status: 409 }));
+    await user.click(style(FORMAL));
+    const dialog = await screen.findByRole("alertdialog", { name: "Este rascunho mudou" }, { timeout: 8000 });
+    serveTemplateError(500, "internal", "Erro interno.");
+    await user.click(within(dialog).getByRole("button", { name: "Recarregar" }));
+    await waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    await user.click(within(dialog).getByRole("button", { name: "Ver meu texto" }));
+    expect(style(FORMAL)).toBeChecked();
+  });
+
+  it("keeps the unsaved text when the save fails and then the background read fails", async () => {
+    const user = userEvent.setup();
+    await openEditor();
+    serveDraftSave(() => HttpResponse.json(errorJson("internal", "Erro interno."), { status: 500 }));
+    await user.click(style(FORMAL));
+    expect(await screen.findByText("Não salvo", {}, { timeout: 8000 })).toBeInTheDocument();
+    const read = vi.fn();
+    server.use(
+      http.get(url("/printable-forms/templates/:id"), () => {
+        read();
+        return HttpResponse.json(errorJson("internal", "Erro interno."), { status: 500 });
+      }),
+    );
+    fireEvent(window, new Event("visibilitychange"));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(style(FORMAL)).toBeChecked();
+    expect(screen.getByText("Não salvo")).toBeInTheDocument();
   });
 
   it("asks instead of reloading when something changed here while the draft was read", async () => {

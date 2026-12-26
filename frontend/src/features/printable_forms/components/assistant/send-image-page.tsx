@@ -5,18 +5,19 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { LeaveUploadDialog } from "@/components/shared/leave-upload-dialog";
 import { LoadingState } from "@/components/shared/loading-state";
 import { Button } from "@/components/ui/button";
 import { useCompanies } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import { hasPermission } from "@/lib/permissions";
 import { HOME_PATH } from "@/lib/routes";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 
 import { useImageTarget } from "../../api/image-target";
 import type { TemplateImage } from "../../api/images";
@@ -39,6 +40,7 @@ export const SEND_IMAGE_TEXTS = {
   copyName: "Copiar nome",
   nameCopied: "Nome copiado.",
   another: "Enviar outra imagem",
+  leaveBody: "O envio da imagem será cancelado.",
 };
 
 const FORM_TEXTS = {
@@ -147,7 +149,16 @@ function SendImage({ companyId, companyName, templateName }: { companyId: string
           }}
         />
       )}
-      <LeaveUploadDialog open={guard.open} onOpenChange={(open) => !open && guard.cancel()} uploads={[]} onLeave={guard.leave} />
+      <ConfirmDialog
+        open={guard.open}
+        onOpenChange={(open) => !open && guard.cancel()}
+        title={UPLOAD_TEXTS.leaveTitle}
+        description={SEND_IMAGE_TEXTS.leaveBody}
+        confirmLabel={UPLOAD_TEXTS.leave}
+        cancelLabel={UPLOAD_TEXTS.back}
+        variant="default"
+        onConfirm={guard.leave}
+      />
     </Frame>
   );
 }

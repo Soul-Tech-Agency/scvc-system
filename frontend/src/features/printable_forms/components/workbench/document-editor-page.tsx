@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FilePen } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -67,20 +67,31 @@ function Editor({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const seePrint = useRef<(() => void) | null>(null);
 
-  const showFresh = (fresh: Template) => {
+  useEffect(() => {
+    if (reloads === 0) return;
+    const timer = window.setTimeout(() => {
+      const heading = document.querySelector<HTMLElement>("h1");
+      if (!heading || document.activeElement !== document.body) return;
+      heading.tabIndex = -1;
+      heading.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [reloads]);
+
+  const showFresh = (fresh: Template, wasMarked: boolean) => {
     queryClient.setQueryData(formsKeys.template(id), fresh);
     setReloads((value) => value + 1);
     if (!fresh.draft?.edited_by_assistant) {
       notify.info(EDITOR_TEXTS.refreshed);
       return;
     }
-    notify.success(CLAUDE_TEXTS.changed, {
+    notify.success(wasMarked ? EDITOR_TEXTS.refreshed : CLAUDE_TEXTS.changed, {
       duration: LONG_TOAST_DURATION,
       action: { label: EDITOR_TEXTS.seePrint, onClick: () => seePrint.current?.() },
     });
   };
 
-  const error = template.error ?? limits.error ?? catalog.error;
+  const error = (template.data ? null : template.error) ?? (limits.data ? null : limits.error) ?? (catalog.data ? null : catalog.error);
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
   if (isApiError(error) && error.status === 403) return <ForbiddenState />;
   if (isApiError(error) && error.code === "template_newer_format") {
@@ -162,7 +173,10 @@ function Editor({ id }: { id: string }) {
       seePrintRef={seePrint}
       onFresh={showFresh}
       onReload={() => {
-        void template.refetch().then(() => setReloads((value) => value + 1));
+        void template.refetch().then(({ error: failure }) => {
+          if (failure) notify.error(errorMessage(failure));
+          else setReloads((value) => value + 1);
+        });
         router.refresh();
       }}
     />

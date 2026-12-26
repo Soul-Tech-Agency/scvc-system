@@ -70,6 +70,7 @@ test.describe("Asking Claude for a change", () => {
     changed = true;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.getByText("O Claude mudou este rascunho.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     await expect(page.getByText(MARK)).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
