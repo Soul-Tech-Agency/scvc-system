@@ -337,7 +337,7 @@ function NewRequestForm({ me }: { me: string }) {
       onClick={() => {
         again.current = true;
       }}
-      className="max-md:h-11 max-md:w-full"
+      className="max-md:w-full"
     >
       {FORM_TEXTS.registerAnother}
     </PendingButton>
@@ -434,7 +434,7 @@ function ReadOnlyRequest({ request, canceled }: { request: PurchaseRequest; canc
         <LabeledValue label="Observações" value={request.notes} />
       </LabeledValueList>
       <div>
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={requestHref(request.id)}>Voltar</Link>
         </Button>
       </div>

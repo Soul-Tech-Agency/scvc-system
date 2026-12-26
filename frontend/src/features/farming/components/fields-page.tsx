@@ -169,7 +169,7 @@ function FieldsList() {
 
   const createLink = (label: string) =>
     canCreate ? (
-      <Button asChild className="max-sm:h-11 max-sm:w-full">
+      <Button asChild className="max-sm:w-full">
         <Link href={newFieldPath(values.propriedade && values.propriedade !== WITHOUT_PROPERTY ? values.propriedade : null)}>
           {label}
         </Link>

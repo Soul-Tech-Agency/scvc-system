@@ -108,7 +108,7 @@ function ApprovalForm({ current }: { current: boolean }) {
         {status}
       </p>
       <div className="flex md:justify-end">
-        <PendingButton type="submit" pending={update.isPending} pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
+        <PendingButton type="submit" pending={update.isPending} pendingLabel="Salvando…" className="max-md:w-full">
           Salvar
         </PendingButton>
       </div>

@@ -281,7 +281,7 @@ export function LivePlayer({
         ref={container}
         role="region"
         aria-label={PLAYER_TEXTS.region(cameraName)}
-        className="relative aspect-video max-h-[70dvh] w-full overflow-hidden bg-black sm:rounded-lg"
+        className="relative grid aspect-video max-h-[70dvh] w-full overflow-clip bg-black sm:rounded-lg"
       >
         {[0, 1].map((slot) => (
           <video
@@ -305,7 +305,7 @@ export function LivePlayer({
           </span>
         ) : null}
         {overlay ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 p-4 text-center text-white">
+          <div className="relative flex flex-col items-center justify-center gap-2 bg-black/60 p-4 text-center text-white max-sm:pt-2 max-sm:pb-16">
             {overlay.icon === "spinner" ? <Spinner aria-hidden="true" className="size-8" /> : OverlayIcon ? <OverlayIcon aria-hidden="true" className="size-8" /> : null}
             <p className="text-base font-semibold">{overlay.title}</p>
             {overlay.text ? <p className="max-w-prose text-sm text-white/80">{overlay.text}</p> : null}
@@ -315,7 +315,6 @@ export function LivePlayer({
                 type="button"
                 variant="secondary"
                 autoFocus={reconnectPressed}
-                className="max-sm:h-11"
                 onClick={() => {
                   setReconnectPressed(true);
                   controller.reconnect();

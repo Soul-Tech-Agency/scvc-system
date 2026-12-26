@@ -58,7 +58,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
               type="button"
               variant="secondary"
               size="sm"
-              className="md:max-w-48 max-md:min-h-11 max-md:max-w-56"
+              className="rounded-full md:max-w-48 max-md:min-h-11 max-md:max-w-56"
               title={text}
               aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
               onClick={() => remove(chip, index)}

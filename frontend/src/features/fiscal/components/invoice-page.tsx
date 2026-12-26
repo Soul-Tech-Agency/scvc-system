@@ -318,7 +318,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   );
 
   const suggestion = canUpdate || isOwner ? noteImportFields(invoice).linkSuggestion : null;
-  const wide = "max-sm:h-11 max-sm:w-full";
+  const wide = "max-sm:w-full";
   let primary: ReactNode = null;
   let primaryKind: "danfe" | "xml" | "pdf" | null = null;
   if (issued) {
@@ -458,7 +458,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         return (
           <StatusBlock variant="info" icon={Hourglass} title={INVOICE_STATUS_BADGES.processing.label} headingRef={statusHeading}>
             <p>{INVOICE_TEXTS.processing}</p>
-            {refreshButton("text-foreground max-md:h-11 max-md:w-full")}
+            {refreshButton("text-foreground max-md:w-full")}
           </StatusBlock>
         );
       case "authorized":

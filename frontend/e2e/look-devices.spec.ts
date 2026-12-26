@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+
+import { CONTRACT_ID, SHORT, open } from "./finance-commerce-world";
+import { openAs } from "./weighing-mock";
+
+const inOneProject = () =>
+  test.skip(() => test.info().project.name !== "desktop", "the test sets its own screen");
+
+test.describe("a touch screen", () => {
+  inOneProject();
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 820, height: 1180 } });
+
+  test("keeps the text of a field at 16 px on a tablet, so the page never zooms", async ({ page }) => {
+    await openAs(page, "/balanca/tickets");
+    await expect(page.getByRole("search").getByRole("textbox")).toHaveCSS("font-size", "16px");
+    await open(page, "/comercial/contratos/novo", SHORT);
+    await expect(page.getByRole("textbox", { name: /Número do contrato/ })).toHaveCSS("font-size", "16px");
+  });
+});
+
+test.describe("a computer and a phone", () => {
+  inOneProject();
+
+  test("keeps the text of a field at 14 px with a mouse", async ({ page }) => {
+    await openAs(page, "/balanca/tickets");
+    await expect(page.getByRole("search").getByRole("textbox")).toHaveCSS("font-size", "14px");
+  });
+
+  test("keeps the action bar of a form at the edge of the phone at the end of the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 660 });
+    await open(page, "/comercial/contratos/novo", SHORT);
+    const gap = () =>
+      page.locator("main [data-bottom-actions]").evaluate((bar) => window.innerHeight - bar.getBoundingClientRect().bottom);
+    expect(await gap()).toBeCloseTo(0, 0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    expect(await gap()).toBeCloseTo(0, 0);
+  });
+
+  test("draws a link button as an underlined text in forced colors, with no box", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page, `/comercial/contratos/${CONTRACT_ID}`, SHORT);
+    const link = page.getByRole("button", { name: "Dar um número" });
+    await expect(link).toHaveCSS("border-top-style", "none");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+  });
+
+  test("prints a list with its title, notices and rows, and without filters, menus and actions", async ({ page }) => {
+    await openAs(page, "/balanca/tickets");
+    const menu = page.getByRole("button", { name: /^Ações do ticket/ }).first();
+    const filters = page.getByRole("group", { name: "Filtros da lista" });
+    const create = page.getByRole("link", { name: "Novo ticket manual" });
+    for (const each of [menu, filters, create]) await expect(each).toBeVisible();
+
+    await page.emulateMedia({ media: "print" });
+
+    for (const each of [menu, filters, create]) await expect(each).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tickets que precisam de você" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "48213" })).toHaveCSS("break-inside", "avoid");
+  });
+
+  test("prints the value chosen in a form", async ({ page }) => {
+    await open(page, "/comercial/contratos/novo", SHORT);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator("main [role=combobox]").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continuar" })).toBeHidden();
+  });
+});

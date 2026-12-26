@@ -145,7 +145,7 @@ function OwnersBalances({
   const noShareholder = house.every((owner) => owner.owner_id === null);
   return (
     <>
-      <div className="rounded-lg border">
+      <div className="surface">
         <Table role="table" className="max-sm:block">
           <caption className="sr-only">{`De quem é o grão de ${name} no silo`}</caption>
           <OwnerGroup
@@ -258,7 +258,7 @@ export function HarvestProductFigures({
       </h2>
       <div className="flex flex-col gap-2">
         <h3 className="sr-only">Resultado</h3>
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table role="table" className={STACKED}>
             <caption className="sr-only">{`Resultado de ${name} na safra ${harvestName}`}</caption>
             <TableHeader role="rowgroup">
@@ -364,7 +364,7 @@ export function HarvestProductFigures({
       </div>
       <div className="flex flex-col gap-2">
         <h3 className="font-semibold">{HARVEST_FIGURES_TEXTS.coverage}</h3>
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table role="table" className={STACKED}>
             <caption className="sr-only">{`Cobertura das vendas de ${name}`}</caption>
             <TableBody role="rowgroup">

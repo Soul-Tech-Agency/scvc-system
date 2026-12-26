@@ -265,7 +265,6 @@ export function RepostTicketDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               Cancelar
             </Button>
@@ -274,7 +273,6 @@ export function RepostTicketDialog({
               pending={pending}
               pendingLabel="Relançando…"
               disabled={problem !== null}
-              className="max-sm:h-11"
             >
               Relançar no estoque
             </PendingButton>

@@ -147,10 +147,10 @@ export function ContactChangeStatus({
             {`Confirmamos o código, mas o ${noun} continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de ${noun} depois desta: peça a confirmação de novo.`}
           </p>
           <span className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRetry}>
+            <Button type="button" variant="outline" className="text-foreground" onClick={onRetry}>
               Atualizar
             </Button>
-            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRestart}>
+            <Button type="button" variant="outline" className="text-foreground" onClick={onRestart}>
               {`Confirmar ${noun}`}
             </Button>
           </span>
@@ -169,10 +169,10 @@ export function ContactChangeStatus({
             Confirmamos o código, mas a conta continua sem e-mail. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o e-mail no meio do caminho, ou você pediu outra troca depois desta: peça de novo.
           </p>
           <span className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRetry}>
+            <Button type="button" variant="outline" className="text-foreground" onClick={onRetry}>
               Atualizar
             </Button>
-            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRestart}>
+            <Button type="button" variant="outline" className="text-foreground" onClick={onRestart}>
               Adicionar e-mail
             </Button>
           </span>
@@ -193,7 +193,7 @@ export function ContactChangeStatus({
           <Button
             type="button"
             variant="outline"
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRetry}
           >
             Atualizar
@@ -201,7 +201,7 @@ export function ContactChangeStatus({
           <Button
             type="button"
             variant="outline"
-            className="text-foreground max-sm:h-11"
+            className="text-foreground"
             onClick={onRestart}
           >
             {`Alterar ${noun}`}

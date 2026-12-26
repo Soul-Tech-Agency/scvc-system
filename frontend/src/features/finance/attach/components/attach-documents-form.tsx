@@ -147,7 +147,7 @@ function Row({
         <Alert variant="warning" role="group" aria-label="Possível duplicidade">
           <AlertDescription className="flex flex-col items-start gap-2">
             <p className="font-medium">Possível duplicidade.</p>
-            <Button type="button" variant="outline" disabled={disabled} className="max-sm:h-11" onClick={() => onAnyway(row.key)}>
+            <Button type="button" variant="outline" disabled={disabled} onClick={() => onAnyway(row.key)}>
               {ATTACH_TEXTS.attachAnyway}
             </Button>
           </AlertDescription>
@@ -185,7 +185,7 @@ function Row({
       {kind && editable ? (
         <Collapsible open={open} onOpenChange={(next) => onPatch(row.key, { open: next })} className="flex flex-col gap-2">
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" className="group -ml-2.5 w-fit max-md:h-11">
+            <Button type="button" variant="ghost" className="group -ml-2.5 w-fit">
               <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
               {`Dados do documento (opcional) — ${name}`}
             </Button>
@@ -390,7 +390,7 @@ export function AttachDocumentsForm({
         </Alert>
       ) : null}
 
-      <div className="sticky bottom-0 -mx-4 border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0 [@media(max-height:480px)]:static">
+      <div data-bottom-actions className="sticky bottom-0 -mx-4 border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0 [@media(max-height:480px)]:static">
         <PendingButton type="submit" pending={busy} disabled={preparing} pendingLabel={ATTACH_TEXTS.attaching} className="h-11 w-full md:w-auto">
           {label}
         </PendingButton>

@@ -267,7 +267,7 @@ function TemplatesList() {
   ]);
 
   const createButton = canManage ? (
-    <Button type="button" onClick={() => setCreating(true)} className="max-sm:h-11 max-sm:w-full">
+    <Button type="button" onClick={() => setCreating(true)} className="max-sm:w-full">
       <Plus aria-hidden="true" data-icon="inline-start" />
       {TEMPLATES_TEXTS.create}
     </Button>

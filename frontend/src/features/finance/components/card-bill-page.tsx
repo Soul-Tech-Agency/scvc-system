@@ -311,7 +311,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         badges={<CardBillStateBadge state={bill.state} />}
         actions={
           canPay && bill.open_amount > 0 ? (
-            <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setPaying(true)}>
+            <Button type="button" className="max-sm:w-full" onClick={() => setPaying(true)}>
               {CARD_BILL_TEXTS.pay}
             </Button>
           ) : null

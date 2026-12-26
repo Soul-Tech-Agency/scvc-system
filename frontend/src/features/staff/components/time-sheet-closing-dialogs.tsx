@@ -121,15 +121,15 @@ function CloseForm({ employeeId, employeeName, month, onOpenChange, onReload }: 
       </fieldset>
       <DialogFooter>
         {alreadyClosed ? (
-          <Button type="button" className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+          <Button type="button" onClick={() => onOpenChange(false)}>
             Fechar
           </Button>
         ) : (
           <>
-            <Button type="button" variant="outline" disabled={close.isPending} className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" disabled={close.isPending} onClick={() => onOpenChange(false)}>
               Voltar
             </Button>
-            <PendingButton type="submit" pending={close.isPending} pendingLabel="Fechando…" className="max-sm:h-11">
+            <PendingButton type="submit" pending={close.isPending} pendingLabel="Fechando…">
               Fechar mês
             </PendingButton>
           </>
@@ -200,10 +200,10 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
         </InfoLine>
       </fieldset>
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={reopen.isPending} className="max-sm:h-11" onClick={() => onOpenChange(false)}>
+        <Button type="button" variant="outline" disabled={reopen.isPending} onClick={() => onOpenChange(false)}>
           Voltar
         </Button>
-        <PendingButton type="submit" pending={reopen.isPending} pendingLabel="Reabrindo…" className="max-sm:h-11">
+        <PendingButton type="submit" pending={reopen.isPending} pendingLabel="Reabrindo…">
           Reabrir mês
         </PendingButton>
       </DialogFooter>

@@ -180,7 +180,7 @@ function Choices({
     );
   }
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

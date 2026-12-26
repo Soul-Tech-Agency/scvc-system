@@ -199,10 +199,10 @@ function DateForm({
         {polite}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={BROKER_DATE_TEXTS.pending} className="max-sm:h-11">
+        <SubmitButton pendingLabel={BROKER_DATE_TEXTS.pending}>
           {BROKER_DATE_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>

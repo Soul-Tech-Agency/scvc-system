@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { wcagViolations } from "./support/axe";
+import { followHeaderLink } from "./support/page-header";
 import { horizontalOverflow, mockApi, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { skipToContent } from "./support/keyboard";
 import { LINK_ID, OFFERED_ID, OTHER, SICREDI, baseHandlers, failure, farmOwned, link, memberOf, ownerCompany } from "./shared-accounts-world";
@@ -204,7 +205,7 @@ test.describe("Contas entre companhias — owner page (AC-8, AC-9, AC-21, AC-22,
 
   test("owner sees the entry link on Contas e caixa", async ({ page }) => {
     await open(page, world([]), "/financeiro/contas");
-    await page.getByRole("link", { name: "Contas entre companhias" }).click();
+    await followHeaderLink(page, "Contas entre companhias");
     await expect(page).toHaveURL(/entre-companhias$/);
   });
 

@@ -194,12 +194,12 @@ function PrintView({ id, month }: { id: string; month: string }) {
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             {sheet.error ? null : (
-              <Button type="button" className="max-sm:h-11" disabled={!data} onClick={() => window.print()}>
+              <Button type="button" disabled={!data} onClick={() => window.print()}>
                 <Printer aria-hidden="true" data-icon="inline-start" />
                 Imprimir
               </Button>
             )}
-            <Button asChild variant="outline" className="max-sm:h-11">
+            <Button asChild variant="outline">
               <Link href={employeeTimeHref(id, month)}>Voltar ao ponto</Link>
             </Button>
           </div>

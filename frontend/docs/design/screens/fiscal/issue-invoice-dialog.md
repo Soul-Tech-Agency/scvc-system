@@ -208,7 +208,7 @@ The dialog does not guess which rule would have been chosen, and it does not off
 
 ## Responsive
 
-360 px: the block's table becomes list items; the buttons are full width at 44 px. The dialog is full width with 16 px margins and a stacked footer, the confirm on top (6.4). While it sends, the page behind does not move.
+360 px: the block's table becomes list items; the buttons are full width at 44 px. The dialog is full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4). While it sends, the page behind does not move.
 
 ## Accessibility
 

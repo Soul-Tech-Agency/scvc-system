@@ -429,7 +429,7 @@ function InvoicesList() {
           renderFilters={(values, change) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={values.period} onChange={(next) => change({ period: next })} allowAll />
+                <PeriodFilter value={values.period} active={values.period.preset !== "30d"} onChange={(next) => change({ period: next })} allowAll />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect

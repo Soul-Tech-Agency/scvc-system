@@ -314,7 +314,7 @@ function InstallmentsSection({
         {TITLE_PAGE_TEXTS.installments}
       </SectionHeading>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{TITLE_PAGE_TEXTS.installmentsCaption}</caption>
             <TableHeader>
@@ -380,7 +380,7 @@ function InstallmentsSection({
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.installmentsCaption} className="flex flex-col gap-3">
           {title.installments.map((installment) => (
-            <li key={installment.number} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={installment.number} className="flex flex-col gap-2 surface p-3">
               <h3 className={cn("font-medium", installment.overdue && "text-destructive")}>
                 {`${installment.number} · `}
                 <DateTime value={installment.due_on} format="date" />
@@ -552,7 +552,7 @@ function SettlementsSection({
           role="region"
           tabIndex={0}
           aria-label={TITLE_PAGE_TEXTS.settlementsCaption}
-          className="overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="overflow-x-auto surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <table data-slot="table" className="w-full caption-bottom text-sm">
             <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
@@ -638,7 +638,7 @@ function SettlementsSection({
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
           {title.settlements.map((settlement) => (
-            <li key={settlement.id} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={settlement.id} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-medium">
                 <DateTime value={settlement.settled_on} format="date" />
                 {` · Parcela ${settlement.installment_number}`}
@@ -796,14 +796,14 @@ function TitleView({
             {canSettle && title.status !== "settled" && title.status !== "not_charged" ? (
               <Button
                 type="button"
-                className="max-sm:h-11 max-sm:w-full"
+                className="max-sm:w-full"
                 onClick={() => setSettling({ number: null })}
               >
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
             {canUpdate ? (
-              <Button asChild variant="outline" className="max-sm:h-11">
+              <Button asChild variant="outline">
                 <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
               </Button>
             ) : null}

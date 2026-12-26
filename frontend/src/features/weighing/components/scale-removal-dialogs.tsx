@@ -352,7 +352,7 @@ export function ScaleRemovalDecisionDialog({
             )}
           </fieldset>
           <DialogFooter className="max-sm:flex-col-reverse">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} className="max-sm:h-11">
+            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
             <PendingButton
@@ -360,7 +360,6 @@ export function ScaleRemovalDecisionDialog({
               variant={texts.destructive ? "destructive" : "default"}
               pending={pending}
               pendingLabel={texts.pending}
-              className="max-sm:h-11"
             >
               {texts.confirm}
             </PendingButton>
@@ -521,7 +520,7 @@ export function ScaleRemovalReasonDialog({
             ) : null}
           </fieldset>
           <DialogFooter className="max-sm:flex-col-reverse">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} className="max-sm:h-11">
+            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
             {onNext ? (
@@ -529,13 +528,12 @@ export function ScaleRemovalReasonDialog({
                 type="button"
                 variant="outline"
                 disabled={pending}
-                className="max-sm:h-11"
                 onClick={(event) => void run(true)(event)}
               >
                 Salvar e próximo
               </Button>
             ) : null}
-            <PendingButton type="submit" pending={pending} pendingLabel="Salvando…" className="max-sm:h-11">
+            <PendingButton type="submit" pending={pending} pendingLabel="Salvando…">
               Salvar motivo
             </PendingButton>
           </DialogFooter>

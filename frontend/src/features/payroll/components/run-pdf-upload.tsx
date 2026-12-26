@@ -142,7 +142,6 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
           </div>
           <PendingButton
             type="button"
-            className="max-sm:h-11"
             pending={percent !== null}
             pendingLabel={RUN_PDF_TEXTS.sending(percent ?? 0)}
             onClick={() => void send()}

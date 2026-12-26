@@ -434,7 +434,6 @@ function ContactChangeFlow({
           <Button
             type="button"
             variant="outline"
-            className="max-sm:h-11"
             onClick={() => onOpenChange(false)}
           >
             Cancelar
@@ -447,7 +446,6 @@ function ContactChangeFlow({
               pending={requesting}
               pendingLabel="Pedindo código…"
               ref={confirmingCurrent ? setRequestButton : undefined}
-              className="max-sm:h-11"
             >
               Receber código
             </PendingButton>
@@ -458,7 +456,6 @@ function ContactChangeFlow({
               form={confirmFormId}
               pending={confirming}
               pendingLabel="Confirmando…"
-              className="max-sm:h-11"
             >
               {texts.confirm}
             </PendingButton>

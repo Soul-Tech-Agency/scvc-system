@@ -248,7 +248,7 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
   if (!isOwner) return null;
   if (detail.state === "closed") {
     return (
-      <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => onOpen({ kind: "reopenMonth" })}>
+      <Button type="button" variant="outline" onClick={() => onOpen({ kind: "reopenMonth" })}>
         <LockOpen aria-hidden="true" data-icon="inline-start" />
         {MONTH_TEXTS.reopenMonth}
       </Button>
@@ -260,7 +260,6 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
     <div className="flex flex-col items-end gap-1 max-sm:items-stretch">
       <Button
         type="button"
-        className="max-sm:h-11"
         disabled={open.length > 0}
         aria-describedby={open.length > 0 ? reasonId : undefined}
         onClick={() => onOpen({ kind: "closeMonth" })}
@@ -359,7 +358,7 @@ function History({ detail }: { detail: MonthDetail }) {
       {detail.history.length === 0 ? (
         <p className="text-sm text-muted-foreground">{MONTH_TEXTS.historyEmpty}</p>
       ) : (
-        <ol className="flex flex-col divide-y rounded-lg border">
+        <ol className="flex flex-col divide-y surface">
           {detail.history.map((entry, index) => (
             <li key={`${entry.kind}-${entry.at}-${index}`} className="flex flex-col gap-1 px-4 py-3 text-sm">
               <span className="font-medium">{historyText(entry)}</span>

@@ -132,7 +132,7 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 
 ## Responsive
 
-360 px as above. The dialog is full width with 16 px margins and a stacked footer.
+360 px as above. The dialog is full width at the bottom, with rounded top corners and a stacked footer.
 
 ## Accessibility
 

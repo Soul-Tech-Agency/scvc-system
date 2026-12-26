@@ -113,7 +113,7 @@ export function CompanyGoneDialog({
           <AlertDialogDescription>{COMPANY_GONE_TEXTS.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <Button type="button" autoFocus onClick={onChoose} className="max-sm:h-11">
+          <Button type="button" autoFocus onClick={onChoose}>
             {COMPANY_GONE_TEXTS.action}
           </Button>
         </AlertDialogFooter>

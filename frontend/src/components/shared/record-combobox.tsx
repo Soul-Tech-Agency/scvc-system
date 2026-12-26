@@ -195,6 +195,7 @@ export function RecordCombobox<TRecord>({
       id={id}
       ref={ref}
       value={value ?? (allOption ? ALL_VALUE : null)}
+      active={isFilter && value !== null}
       selectedLabel={triggerLabel}
       selectedAdornment={selectedAdornment}
       selectedLoading={value !== null && name === null && detail.isPending}

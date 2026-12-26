@@ -409,10 +409,10 @@ function LinkForm({
       />
       <MarginLine preview={preview} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={link ? LINK_TEXTS.editing : LINK_TEXTS.creating} disabled={blocked} className="max-sm:h-11">
+        <SubmitButton pendingLabel={link ? LINK_TEXTS.editing : LINK_TEXTS.creating} disabled={blocked}>
           {link ? LINK_TEXTS.edit : LINK_TEXTS.create}
         </SubmitButton>
       </DialogFooter>
