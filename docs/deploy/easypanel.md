@@ -264,7 +264,15 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 | 400 s | O Deploy falhou depois de 5 min 30 s. Fechada a sessão, a `api` voltou sozinha, mas `mcp` e `web` ficaram desligados até o mesmo Deploy ser feito de novo. |
 
 - **Antes do Deploy:** feche toda sessão aberta no banco.
-- **Se o site não voltar:** feche a sessão e faça o **mesmo Deploy** de novo. Não volte a versão: parte das migrações pode já ter sido aplicada, e nada fica pela metade dentro de cada uma.
+- **Se o site não voltar:** feche a sessão e faça o **mesmo Deploy** de novo. Não volte a versão: parte das migrações pode já ter sido aplicada. Cada migração entra inteira ou não entra, com uma exceção: os índices criados sem transação (`CREATE INDEX CONCURRENTLY`). Se a criação for interrompida no meio, sobra um índice inválido, e a tentativa seguinte o pula porque o nome já existe. Duas migrações não conferem isso sozinhas: finance `20261216130100` e weighing `20261031120000`. As do inventory conferem: a `api` não inicia e o log diz o que fazer.
+- **Depois de um Deploy interrompido, confira os índices.** A consulta só lê, e pode ser feita com o usuário `leitura` (veja "Console do banco"):
+
+  ```
+  SELECT i.indexrelid::regclass AS indice, i.indrelid::regclass AS tabela
+  FROM pg_index i WHERE NOT i.indisvalid;
+  ```
+
+  Nenhuma linha: está tudo certo. Se aparecer um índice, nenhum dado se perdeu: o banco só não o usa nas buscas, que podem ficar mais lentas. Repita a consulta alguns minutos depois, porque um índice ainda em criação também aparece. Se continuar na lista, mande o nome ao Maestro. O conserto refaz o índice sem parar o sistema, como administrador (`scvc`) e fora de um Deploy: `REINDEX INDEX CONCURRENTLY <indice>;`. Depois, a consulta tem de voltar vazia.
 - **Uma `api` com defeito continua sendo avisada:** a que sai logo ao iniciar fez o Deploy falhar em cerca de 20 s; a que trava sem responder, em 4 min 20 s.
 - **Quem está usando o sistema:** o site, a `api` e o `mcp` ficam fora do ar juntos, desde que os contêineres antigos param, no começo do Deploy, até a `api` nova ficar saudável. Nesse tempo as páginas não abrem e nada é gravado; a espera pela trava soma a esse tempo.
 

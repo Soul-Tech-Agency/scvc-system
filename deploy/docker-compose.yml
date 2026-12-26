@@ -67,6 +67,7 @@ services:
 
   api:
     <<: [*restart, *hardening]
+    init: true
     build:
       context: ../backend
       dockerfile: Dockerfile
