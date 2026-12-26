@@ -94,6 +94,7 @@ export const NOT_CHARGED_TEXTS = {
   close: "Fechar",
   refresh: "Atualizar",
   recheck: "Conferir de novo",
+  resend: "Enviar de novo",
   rowTitle: "Conta",
   rowTitleAmount: "Valor da conta",
   rowOpenNow: "Em aberto agora",
