@@ -31,6 +31,8 @@ const designed = (overrides: Partial<DocumentDefinition> = {}) => aDefinition({ 
 const draftOf = (definition: DocumentDefinition, rowVersion = 1) => aTemplate({ draft: { number: 1, row_version: rowVersion, updated_at: "", definition } });
 
 beforeEach(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
   resetNavigation();
   serveBasics();
   server.use(http.get(url("/printable-forms/limits"), () => HttpResponse.json({ data: { ...LIMITS, designed_format: true } })));
@@ -126,7 +128,9 @@ describe("the designed editor", () => {
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Continuar" }));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Moderno: Azul, Liberation Sans" })).toBeChecked());
     expect(calls.count).toBe(1);
+    expect(screen.getByText("Estas são as páginas como vão sair no PDF.")).toBeInTheDocument();
     await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ format: 2, style: PRESETS.moderno }), { timeout: 8000 });
+    await user.click(screen.getByRole("button", { name: "Voltar a editar" }));
     await user.click(screen.getByRole("button", { name: "Desfazer" }));
     await waitFor(() => expect(lastDefinition(saves).format).toBe(1), { timeout: 8000 });
     expect(lastDefinition(saves)).not.toHaveProperty("style");
@@ -153,6 +157,7 @@ describe("the designed editor", () => {
       ),
     );
     await openEditor(designed({ header: { logo: { source: "none" }, title: "", subtitle: null } }));
+    await user.click(screen.getByRole("button", { name: "Ver como imprime" }));
     await user.click(screen.getByRole("button", { name: "Publicar" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Publicar" }));
     await user.click(await screen.findByRole("button", { name: "Cabeçalho: Escreva o título do cabeçalho." }));

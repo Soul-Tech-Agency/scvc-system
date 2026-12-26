@@ -425,7 +425,7 @@ export function DocumentWorkbench({
     setTab(target);
   };
 
-  const showPrint = (print: boolean) => {
+  const showPrint = (print: boolean, focusText = true) => {
     if (print === printing) return;
     if (print) scroll.current = { region: region.current?.scrollTop ?? 0, page: window.scrollY };
     setPrinting(print);
@@ -433,7 +433,7 @@ export function DocumentWorkbench({
     window.setTimeout(() => {
       if (region.current) region.current.scrollTop = scroll.current.region;
       window.scrollTo?.(0, scroll.current.page);
-      if (!phone) editor.current?.focus();
+      if (focusText && !phone) editor.current?.focus();
     }, 0);
   };
 
@@ -451,6 +451,7 @@ export function DocumentWorkbench({
     const converted = designFrom(await convertDefinition(latest));
     if (!converted) return;
     editor.current?.setDesign(change(converted));
+    showPrint(true);
     notify.success(EDITOR_TEXTS.converted, { action: { label: EDITOR_TEXTS.undo, onClick: () => editor.current?.setDesign(null) } });
   };
 
@@ -554,7 +555,7 @@ export function DocumentWorkbench({
         key,
         text: `${label}: ${detail.message}`,
         onSelect: () => {
-          showPrint(false);
+          showPrint(false, false);
           if (part === "style") setDesignTab("style");
           else setSelected(part as SurfacePart);
           focusCard(detail.path);

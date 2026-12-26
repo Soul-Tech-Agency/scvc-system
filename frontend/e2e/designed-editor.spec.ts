@@ -107,7 +107,7 @@ test.describe("The designed editor", () => {
     }
     await page.getByRole("button", { name: /^Cabeçalho:/ }).click();
     await openSettings(page);
-    await page.getByRole("textbox", { name: "Título" }).fill("CONTRATO");
+    await page.getByRole("textbox", { name: "Título", exact: true }).fill("CONTRATO");
     await expect(page.locator('[data-page-part="header"]')).toContainText("CONTRATO");
   });
 

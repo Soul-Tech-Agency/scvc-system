@@ -57,6 +57,24 @@
   margin-top: calc(8 * var(--gap) - var(--trim));
 }
 
+.document-body .ProseMirror > [data-closing] {
+  margin-top: calc(max(12 * var(--page), 6 * var(--gap)) - var(--trim));
+}
+
+.document-boxed .ProseMirror > [data-box] + :not([data-box]) {
+  margin-top: calc(max(12 * var(--page), 12 * var(--gap)) - var(--trim-top) * 1em);
+}
+
+.document-body .ProseMirror [data-chip] {
+  padding-inline: 0.35em;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.document-body .ProseMirror img.ProseMirror-separator {
+  display: inline;
+}
+
 .document-body .ProseMirror > :first-child {
   margin-top: 0;
 }

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
-import { pageEndText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
+import { closingStart, pageEndText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { documentSchema, lineSchema } from "../../lib/editor/schema";
 
@@ -208,6 +208,12 @@ function pagePlugin(): Plugin<PageLook | null> {
         for (const [pos, part] of sectionBoxes(state.doc, look.signed)) {
           const node = state.doc.nodeAt(pos);
           if (node) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-box": part }));
+        }
+        const closing = closingStart(state.doc, look.signed);
+        const first = closing < state.doc.childCount ? state.doc.child(closing) : null;
+        if (first && first.content.size > 0) {
+          const pos = state.doc.children.slice(0, closing).reduce((sum, node) => sum + node.nodeSize, 0);
+          decorations.push(Decoration.node(pos, pos + first.nodeSize, { "data-closing": "true" }));
         }
         for (const { pos, page, crossing } of look.marks) {
           if (state.doc.resolve(pos).depth !== 0) continue;
