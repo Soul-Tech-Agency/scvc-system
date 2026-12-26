@@ -301,7 +301,8 @@ describe("CompanyLogoSection", () => {
     server.use(
       http.get("/assistant-connections", ({ response }) => response(200).json(pageOf([]))),
       http.put("/company/assistant", ({ response }) => {
-        const { logo: _logo, ...answered } = { ...state.company, assistant_enabled: false };
+        const answered = { ...state.company, assistant_enabled: false };
+        delete answered.logo;
         return response(200).json({ data: answered });
       }),
     );
