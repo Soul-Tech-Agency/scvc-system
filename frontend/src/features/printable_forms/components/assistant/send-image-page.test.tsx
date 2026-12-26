@@ -97,7 +97,7 @@ describe("Enviar imagem para o modelo", () => {
     away.href = "/painel";
     document.body.append(away);
     act(() => away.click());
-    expect(await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" })).toHaveAccessibleDescription("O envio da imagem será cancelado.");
     away.remove();
     await user.click(screen.getByRole("button", { name: "Voltar" }));
     act(() => finish());

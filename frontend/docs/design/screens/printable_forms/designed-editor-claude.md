@@ -66,17 +66,18 @@ Fields, validation and upload call as "Enviar imagem" in `designed-editor-blocks
 | Template or company not found | "Modelo não encontrado." · "Peça um novo link ao assistente." |
 | No permission | `ForbiddenState`: "Você não pode enviar imagens para modelos desta companhia." |
 | Archived template | "Este modelo está arquivado. Reative-o para editar." |
-| Sending | button "Enviando…", progress, fields locked; leaving asks `LeaveUploadDialog` |
+| Sending | button "Enviando…", progress, fields locked; leaving asks "Sair sem terminar o envio?" · "O envio da imagem será cancelado." |
 | Error | the message under the field; file and name kept; "Tentar de novo" |
 | Company at 200 | the limit message of `designed-editor-blocks.md` |
 | Success | "Imagem enviada. Volte à conversa e diga ao Claude onde colocar." with the name (and "Copiar nome") and "Enviar outra imagem". Focus on the message |
 
-**Reuse:** the attach page's frame and "Link incompleto" state, `FileInput`, `upload-file-row`, `leave-upload-dialog`, `ForbiddenState`, the shell's "Abrir o Claude". New, local: `AskClaudePopover`, `AssistantMarkAlert`.
+**Reuse:** the attach page's frame and "Link incompleto" state, `FileInput`, `upload-file-row`, `ConfirmDialog`, `ForbiddenState`, the shell's "Abrir o Claude". New, local: `AskClaudePopover`, `AssistantMarkAlert`.
 
 ## As built
 
 - "Pedir ao Claude" is drawn only in the designed editor: while the new layout is off, the server refuses Claude's changes.
-- The draft doesn't say who saved it last. "O Claude mudou este rascunho." shows whenever a draft with Claude's mark was changed elsewhere, even when a person made the last change; without the mark, "Rascunho atualizado."
+- The draft doesn't say who saved it last. "O Claude mudou este rascunho." shows only when the draft had no mark when the editor loaded it and has it in the fresh read; otherwise "Rascunho atualizado.", with "Ver como imprime" when the draft has the mark.
+- After a fresh load, the focus goes to the page's heading. A read or a reload that fails keeps the editor and the text that is there.
 - While a window with something typed is open (rename, copy, free field, table, image), the draft isn't read on focus: it is read when the window closes.
 - The page of the image answers "Modelo não encontrado." for a company the person isn't in, and asks the server nothing.
 - The page has the Bare layout of `/anexar`: no menu, and no name of the active company. "Ir para o sistema" is above the title.
