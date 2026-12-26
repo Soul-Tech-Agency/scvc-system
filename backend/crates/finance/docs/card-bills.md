@@ -22,7 +22,7 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 |---|---|---|
 | register a credit card | owner or `account:create` | creates its account of kind `card` with the same name; closing day, due day, the day the bills start (`controlled_from`), an optional limit, and what each bill already owed |
 | change or remove it | owner or `account:update` / `account:delete` | only by `/cards`; new days start at the bill after the current one; removed only with nothing owed |
-| receive a title on it | owner or `settlement:create` | `card_id` in `POST /settlements` of a receivable: an `In` on the card and an entry `credit` in the bill of its date, whole (no `installments`); the income counts once, by the settlement, with no row of `expense_refunds`; reversed only by its settlement |
+| receive a title on it | owner or `settlement:create` | `card_id` in `POST /settlements` of a receivable: an `In` on the card and an entry `credit` in the bill of its date, whole (no `installments`); the income counts once, by the settlement, with no row of `expense_refunds`; reversed only by its settlement, also when its surplus credit already lowered the payment of a later bill: that bill shows open again, as with a refund |
 | record a lançamento on it | owner or `transaction:create` | `card_id` and `installments` in `POST /transactions`, only `out`: a purchase with its own category and no title; never corrected; reversed by `DELETE /card-entries/{id}`; refunded as any purchase |
 | an input purchase or an employee payment already paid with it | owner or the permission of the register | `card_id` and `installments` in `paid_from`, with the rules of a payment |
 | pay a title with it | owner or `settlement:create` | `card_id` with `installments` (1 to 99) in `POST /settlements`; never dated before `controlled_from`; reversed only while none of its bills has a payment, and never corrected |
@@ -34,7 +34,7 @@ A credit card, its bills, what is bought with it, and paying a bill (ADR 0053, D
 | record a refund | owner or `transaction:create` | `POST /cards/{id}/refunds`: see Refunds |
 | move a purchase, a charge or a refund | owner or `settlement:update` | `POST /card-entries/{id}/move`: `shift` -1, 0 or 1 bill from the ones its date gives, all installments together; the same `shift` again writes nothing; refused when a bill it leaves has a payment |
 | take the rest of a bill to the next ones | owner or `settlement:update` | `POST /card-bills/{id}/carry`: all that a closed bill has open (`expected_open_amount`), in 1 to 99 equal parts; no transaction and no expense |
-| reverse an entry | owner or `transaction:delete` (charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement |
+| reverse an entry | owner or `transaction:delete` (lançamento, charge, refund) or `settlement:update` (the rest) | `DELETE /card-entries/{id}`: all its parts together, while none of its bills has a payment. What pays or receives a title is reversed by its settlement |
 | bill to close | the owner's session | `GET /accounts/{id}/bill-to-close/{month}`: the total to compare with the printed bill, and what isn't in it |
 
 Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `card_bill_payment`); `finance.card_entry.charge`, `.refund`, `.move` and `.reverse`, and `finance.card_bill.carry` (entity `card_entry`).
@@ -71,7 +71,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 | `card_before_start` | 422 | Este cartão tem faturas a partir de {data}. Para acertar algo de antes, lance um encargo ou um reembolso na fatura. |
 | `card_has_bills` | 422 | Este cartão tem faturas. Para usar o cartão, estorne e lance de novo escolhendo o cartão. |
 | `card_has_bills` | 422 | Esta conta é de um cartão de crédito. Altere ou remova pelo cartão. |
-| `card_has_bills` | 422 | Um cartão de crédito não recebe entrada de dinheiro. Lance um reembolso na fatura ou pague a fatura. (proposed) |
+| `invalid` on `card_id` | 422 | `POST /transactions` with `in` and a card, credit or debit: "Uma entrada de dinheiro não usa cartão. Escolha a conta que recebeu ou, no cartão de crédito, lance um reembolso ou pague a fatura." (proposed) |
 | `card_has_balance` | 422 | O cartão ainda tem valor em fatura. Quite as faturas antes de remover. |
 | `card_bill_has_payment` | 422 | A fatura que vence em {data} já tem pagamento. Estorne o pagamento da fatura antes. |
 | `card_bill_overpaid` | 422 | O valor passa do que falta pagar desta fatura. |

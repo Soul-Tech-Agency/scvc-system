@@ -137,6 +137,9 @@ impl RegisterTransactionUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         direction.check_category(category.kind())?;
+        if direction == CashDirection::In && request.card_id.is_some() {
+            return Err(no_money_in());
+        }
         let card = UsedCard::find(
             &self.repositories,
             actor.company_id(),
@@ -149,9 +152,6 @@ impl RegisterTransactionUseCase {
             },
         )
         .await?;
-        if direction == CashDirection::In && card.as_ref().is_some_and(UsedCard::is_credit) {
-            return Err(no_money_in());
-        }
         account.check_date(request.occurred_on, "occurred_on")?;
         let transaction = request.transaction(actor.company_id(), direction)?;
         require_planting(&self.ports, actor.company_id(), request.planting_id).await?;

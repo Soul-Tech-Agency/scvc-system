@@ -128,11 +128,11 @@ pub fn transaction_on_card() -> UseCaseError {
     )
 }
 
-/// ADR 0053 AC-26: what comes into a credit card is a refund, a credit or a bill's payment.
+/// ADR 0053 AC-26: a manual entry of money names no card, credit or debit.
 pub fn no_money_in() -> UseCaseError {
-    rule(
-        "card_has_bills",
-        "Um cartão de crédito não recebe entrada de dinheiro. Lance um reembolso na fatura ou pague a fatura.",
+    invalid(
+        "card_id",
+        "Uma entrada de dinheiro não usa cartão. Escolha a conta que recebeu ou, no cartão de crédito, lance um reembolso ou pague a fatura.",
     )
 }
 
