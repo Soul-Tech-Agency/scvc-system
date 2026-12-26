@@ -384,9 +384,16 @@ describe("Não cobrar from the list", () => {
 });
 
 describe("Não cobrar: retries", () => {
+  let readsAfterSaving = 0;
+
   function serve(previews: Parameters<typeof serveNotCharged>[0]["previews"], after: Partial<TitleData>) {
     const world = { register: null as ReturnType<typeof serveRegister> | null };
-    const title = () => receivable(world.register?.saved.size ? { version: 4, ...after } : {});
+    readsAfterSaving = 0;
+    const title = () => {
+      if (!world.register?.saved.size) return receivable();
+      readsAfterSaving += 1;
+      return receivable({ version: 4, ...after });
+    };
     serveTitle(title);
     serveNotCharged({ title, previews });
     world.register = serveRegister("/titles/{id}/not-charged", { data: receivable() });
@@ -420,6 +427,18 @@ describe("Não cobrar: retries", () => {
     expect(register.sent).toHaveLength(2);
     expect(register.sent[1]).toEqual(register.sent[0]);
     expect(register.saved.size).toBe(1);
+  });
+
+  it("keeps the open amount of when it was opened while the answer is unknown", async () => {
+    const register = serve([aPreview()], WHOLE);
+    const { queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await loseTheAnswer(register, dialog);
+    await waitFor(() => expect(readsAfterSaving).toBeGreaterThan(0));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    expect(within(dialog).getByText(/Parceiro A · em aberto R\$\s1\.405,00$/)).toBeInTheDocument();
   });
 
   it("tells the person their own register was saved when the new preview says the conta changed", async () => {

@@ -478,7 +478,7 @@ function NotChargedFlow({
         <DialogTitle className="wrap-anywhere">{step === 1 ? kindTexts.fillTitle : NOT_CHARGED_TEXTS.reviewTitle}</DialogTitle>
         <DialogDescription asChild>
           <div className="flex flex-col gap-4 wrap-anywhere">
-            <span>{notChargedDescription(title)}</span>
+            <span>{notChargedDescription({ ...title, open_amount: openAmount })}</span>
             {step === 2 && shown ? (
               <div className="text-foreground">
                 <PreviewView preview={shown} kind={kind} id={previewId} />

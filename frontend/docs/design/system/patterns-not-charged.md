@@ -37,7 +37,7 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | 1 | "Não cobrar esta conta" | `Cancelar` · **`Conferir`** (`default`) | `POST .../preview` on "Conferir" |
 | 2 | "Confira antes de confirmar" | `Voltar` · **`Confirmar`** (`destructive`) | `POST ...` (register) with the `preview_token` |
 
-- The description line is the conta: "{descrição} · {parceiro} · em aberto {R$}".
+- The description line is the conta: "{descrição} · {parceiro} · em aberto {R$}", with the open amount of when the dialog opened, also after a lost answer reads the conta again.
 - Step 2 is announced by a visually hidden `aria-live="polite"` text, "Passo 2 de 2"; focus goes to `Voltar` (the safe first control); `Enter` there goes back. "Confirmar" is never the focus on arrival.
 - **Fields of step 1** (order and rules are the same everywhere):
 
