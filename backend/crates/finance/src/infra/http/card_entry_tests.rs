@@ -1346,16 +1346,24 @@ async fn the_dashboards_receiving_capacity_equals_the_report_with_a_card(pool: P
         let report = api
             .ok(Method::GET, "/finance/reports/receiving-capacity", None)
             .await;
-        let total = crate::find_receiving_capacity_totals(
-            &mut conn,
-            api.company_id,
-            &[],
-            chrono::Utc::now(),
-        )
-        .await
-        .unwrap()
-        .total;
-        assert_eq!(json!(total), report["data"]["capacity"]);
+        let balance = crate::find_account_balance_total(&mut conn, api.company_id, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut total = None;
+        for known in [Some(balance), None] {
+            total = crate::find_receiving_capacity_totals(
+                &mut conn,
+                api.company_id,
+                known,
+                &[],
+                chrono::Utc::now(),
+            )
+            .await
+            .unwrap()
+            .total;
+            assert_eq!(json!(total), report["data"]["capacity"]);
+        }
         total.unwrap()
     };
 

@@ -9,13 +9,10 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_own_category,
+    is_open, is_own_category, is_past_due, open_amount,
 };
-use super::title_repository::filtered_sql;
-use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
-use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
@@ -120,15 +117,27 @@ const CATEGORY_NAMES: &str = concat!(
     " ORDER BY c.name, c.id"
 );
 
-const TITLE_TOTALS_TAIL: &str = concat!(
+const TITLE_TOTALS: &str = concat!(
+    "WITH owed AS (
+       SELECT t.kind, ",
+    open_amount!(),
+    " AS amount, ",
+    is_past_due!("$3"),
+    " AS overdue
+       FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
+    is_open!(),
+    "
+         AND ($2::date IS NULL OR EXISTS (
+           SELECT 1 FROM finance.installments d WHERE d.title_id = t.id AND d.due_on <= $2))
+     )",
     company_bills!(),
-    " SELECT t.kind, SUM(f.open_amount)::bigint, SUM(f.overdue_amount)::bigint
-      FROM filtered f JOIN finance.titles t ON t.id = f.id
-      GROUP BY t.kind
+    " SELECT kind, SUM(amount)::bigint, COALESCE(SUM(amount) FILTER (WHERE overdue), 0)::bigint
+      FROM owed GROUP BY kind
       UNION ALL
       SELECT 'payable', COALESCE(SUM(open_amount), 0)::bigint,
-             COALESCE(SUM(open_amount) FILTER (WHERE due_on < $9), 0)::bigint
-      FROM bills WHERE $8::date IS NULL OR due_on <= $8"
+             COALESCE(SUM(open_amount) FILTER (WHERE due_on < $3), 0)::bigint
+      FROM bills WHERE $2::date IS NULL OR due_on <= $2"
 );
 
 const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
@@ -180,18 +189,20 @@ const HARVEST_TRADE_TOTALS: &str = concat!(
      FROM trades GROUP BY harvest_id, product_id, bought"
 );
 
-const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
-       SELECT COALESCE(SUM(CASE WHEN has_bills THEN LEAST(balance, 0) ELSE balance END), 0)
-                AS amount
-       FROM (
-         SELECT k.card_id IS NOT NULL AS has_bills, a.opening_balance + COALESCE((
-                  SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-                  FROM finance.transactions t
-                  WHERE t.account_id = a.id AND t.deleted_at IS NULL), 0) AS balance
-         FROM finance.accounts a
-         LEFT JOIN finance.credit_cards k ON k.account_id = a.id
-         WHERE a.company_id = $1 AND a.deleted_at IS NULL
-       ) balances
+const RECEIVING_CAPACITY_TOTALS: &str = concat!(
+    "WITH cash AS (
+       SELECT COALESCE($6::bigint, (
+                SELECT SUM(",
+    account_balance!(),
+    ") FROM (",
+    counted_accounts!(),
+    ") a WHERE a.deleted_at IS NULL), 0)
+              + COALESCE((
+                SELECT SUM(LEAST(",
+    account_balance!(),
+    ", 0))
+                FROM finance.credit_cards k JOIN finance.accounts a ON a.id = k.account_id
+                WHERE a.company_id = $1 AND a.deleted_at IS NULL), 0) AS amount
      ), titles AS (
        SELECT COALESCE(SUM(CASE WHEN t.kind = 'receivable' THEN i.amount - i.settled
                                 ELSE i.settled - i.amount END), 0) AS amount
@@ -254,7 +265,8 @@ const RECEIVING_CAPACITY_TOTALS: &str = "WITH cash AS (
                   WHERE o.product_id NOT IN (SELECT product_id FROM board)
                   ORDER BY o.product_id) AS missing,
             ARRAY(SELECT product_id FROM board ORDER BY product_id) AS products,
-            ARRAY(SELECT price_per_sack FROM board ORDER BY product_id) AS prices";
+            ARRAY(SELECT price_per_sack FROM board ORDER BY product_id) AS prices"
+);
 
 pub async fn find_account_names(
     pool: &PgPool,
@@ -348,28 +360,12 @@ pub async fn find_title_totals(
     due_until: Option<NaiveDate>,
     today: NaiveDate,
 ) -> Result<DashboardTitleTotals, RepositoryError> {
-    let filter = TitleFilter {
-        due: DatePeriod::new(None, due_until).map_err(corrupt)?,
-        ..TitleFilter::default()
-    };
-    let rows: Vec<(String, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(filtered_sql(
-        &filter,
-        TITLE_TOTALS_TAIL,
-        12,
-    )))
-    .bind(company_id)
-    .bind(None::<&str>)
-    .bind(None::<Uuid>)
-    .bind(None::<Uuid>)
-    .bind(None::<&str>)
-    .bind(None::<Uuid>)
-    .bind(filter.due.from())
-    .bind(filter.due.to())
-    .bind(today)
-    .bind(None::<&str>)
-    .bind(None::<Uuid>)
-    .fetch_all(conn)
-    .await?;
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(TITLE_TOTALS)
+        .bind(company_id)
+        .bind(due_until)
+        .bind(today)
+        .fetch_all(conn)
+        .await?;
     let mut totals = DashboardTitleTotals::default();
     for (kind, open_amount, overdue_amount) in rows {
         let amounts = match kind.parse::<TitleKind>().map_err(corrupt)? {
@@ -446,9 +442,12 @@ pub async fn find_harvest_trade_totals(
     Ok(totals)
 }
 
+/// `accounts_balance` is `find_account_balance_total` of every account when the caller has it from
+/// the same snapshot; without it, it is read here.
 pub async fn find_receiving_capacity_totals(
     conn: &mut PgConnection,
     company_id: Uuid,
+    accounts_balance: Option<i64>,
     third_party: &[ThirdPartyBalance],
     at: DateTime<Utc>,
 ) -> Result<ReceivingCapacityTotals, RepositoryError> {
@@ -462,6 +461,7 @@ pub async fn find_receiving_capacity_totals(
             .bind(product_ids)
             .bind(owner_ids)
             .bind(quantities)
+            .bind(accounts_balance)
             .fetch_one(conn)
             .await?;
     if !missing.is_empty() {
