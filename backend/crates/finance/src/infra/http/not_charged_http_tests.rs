@@ -813,10 +813,10 @@ impl Http {
         .unwrap();
     }
 
-    async fn preview_token(&self, amount: i64) -> Value {
+    async fn previewed(&self, owner: &Actor, amount: i64) -> Value {
         let (status, preview) = self
             .call(
-                self.kit.owner(),
+                owner.clone(),
                 &self.preview_uri(),
                 self.body(amount).to_string(),
             )
@@ -845,7 +845,7 @@ async fn a_closed_month_refuses_not_charging_and_its_reversal_until_it_is_reopen
     let http = Http::new(&pool, &[100_000]).await;
     let owner = http.kit.owner();
     http.close(&pool, Uuid::now_v7()).await;
-    let register = http.preview_token(40_000).await;
+    let register = http.previewed(&owner, 40_000).await;
     http.close(&pool, http.kit.company_id).await;
 
     let preview = http.body(40_000).to_string();
@@ -883,7 +883,8 @@ async fn a_closed_month_refuses_not_charging_and_its_reversal_until_it_is_reopen
 #[sqlx::test(migrations = false)]
 async fn a_month_closed_while_the_register_waits_refuses_it(pool: PgPool) {
     let http = Http::new(&pool, &[100_000]).await;
-    let register = http.preview_token(40_000).await.to_string();
+    let owner = http.kit.owner();
+    let register = http.previewed(&owner, 40_000).await.to_string();
     let month = first_of_month(today());
     let mut closing = pool.begin().await.unwrap();
     hold_periods(&mut closing, &[(http.kit.company_id, month)])
@@ -892,7 +893,7 @@ async fn a_month_closed_while_the_register_waits_refuses_it(pool: PgPool) {
     http.close(&mut *closing, http.kit.company_id).await;
 
     let uri = http.register_uri();
-    let (answer, ()) = tokio::join!(http.call(http.kit.owner(), &uri, register), async {
+    let (answer, ()) = tokio::join!(http.call(owner, &uri, register), async {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         closing.commit().await.unwrap();
     });
