@@ -167,7 +167,7 @@ export function ContractBuyersEditor({
               <Button
                 type="button"
                 variant="ghost"
-                className="self-end max-md:h-11 md:self-center"
+                className="self-end md:self-center"
                 ref={(element) => {
                   removers.current[row.id] = element;
                   if (index === 0 && !canAdd) pickerRef?.(element);

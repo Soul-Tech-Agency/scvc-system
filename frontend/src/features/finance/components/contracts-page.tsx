@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterField } from "@/components/shared/filter-field";
@@ -136,6 +136,7 @@ function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: st
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
   const [synced, setSynced] = useState(value);
+  useFilterOnPaper("Busca", value ? `“${value}”` : null);
 
   if (value !== synced) {
     setSynced(value);

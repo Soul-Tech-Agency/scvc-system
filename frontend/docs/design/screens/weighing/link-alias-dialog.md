@@ -52,7 +52,7 @@ Product: the title is "Vincular o produto «MILHO EM GRAO»", the pairs are "Na 
 
 For a participant that is not a producer (a customer, a carrier, a driver, a grain merchant) the dialog is the same without the "Estoque da companhia" option and its helper, and the info line is only "O vínculo vale para todos os tickets deste código, os de agora e os próximos."
 
-Phone (360 px): full width with 16 px margins; the pairs stack; the picker opens as a bottom sheet with the search at the top (6.12); the footer stacks with the confirm on top (6.4).
+Phone (360 px): full width at the bottom, with rounded top corners; the pairs stack; the picker opens as a bottom sheet with the search at the top (6.12); the footer stacks with the confirm on top (6.4).
 
 ## Components
 

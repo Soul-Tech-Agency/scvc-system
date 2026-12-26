@@ -354,13 +354,12 @@ function SalePriceForm({
         {announcement}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
         <SubmitButton
           pendingLabel={SALE_PRICE_TEXTS.pending}
           disabled={blocking?.refresh === "close"}
-          className="max-sm:h-11"
         >
           {SALE_PRICE_TEXTS.submit}
         </SubmitButton>

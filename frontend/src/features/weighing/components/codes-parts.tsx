@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { SectionNav } from "@/components/shared/section-nav";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,9 @@ export function linkedParam(value: LinkFilter): { linked?: boolean } {
 }
 
 export function LinkFilterSelect({ value, onChange }: { value: LinkFilter; onChange: (value: LinkFilter) => void }) {
-  const text = `Vínculo: ${LINK_OPTIONS.find((option) => option.value === value)?.label ?? ""}`;
+  const name = LINK_OPTIONS.find((option) => option.value === value)?.label ?? "";
+  const text = `Vínculo: ${name}`;
+  useFilterOnPaper("Vínculo", narrowedTo(null, name));
   return (
     <Select
       value={value}
@@ -174,7 +177,9 @@ export function ProductLinkFilterSelect({
   value: ProductLinkFilter;
   onChange: (value: ProductLinkFilter) => void;
 }) {
-  const text = `Vínculo: ${PRODUCT_LINK_OPTIONS.find((option) => option.value === value)?.label ?? ""}`;
+  const name = PRODUCT_LINK_OPTIONS.find((option) => option.value === value)?.label ?? "";
+  const text = `Vínculo: ${name}`;
+  useFilterOnPaper("Vínculo", narrowedTo(null, name));
   return (
     <Select
       value={value}

@@ -108,7 +108,7 @@ The confirm is `default` (the action is the owner's deliberate choice, not a des
 
 ## Responsive
 
-360 px as in Layout. The confirmation is full width with 16 px margins and a stacked footer, the confirm on top.
+360 px as in Layout. The confirmation stays in the center, 16 px from the edges, with a stacked footer, the confirm on top.
 
 ## Accessibility
 

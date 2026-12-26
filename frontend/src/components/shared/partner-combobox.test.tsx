@@ -113,6 +113,7 @@ describe("PartnerCombobox", () => {
       />,
     );
 
+    expect(screen.getByRole("combobox", { name: "Dono: Todos" })).toHaveAttribute("data-active", "false");
     await userEvent.click(screen.getByRole("combobox", { name: "Dono: Todos" }));
     await screen.findByRole("option", { name: /João da Silva/ });
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([

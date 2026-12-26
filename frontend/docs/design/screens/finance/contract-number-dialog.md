@@ -29,7 +29,7 @@ Two cases, told apart by whether the contract has a number:
 +--------------------------------------------------------------+
 ```
 
-`sm:max-w-md`. Focus starts on the field, with its text selected. The title is **"Mudar o número do contrato"** when the contract has one and **"Dar um número ao contrato"** when it has none (then the line under the contract reads "Contrato de venda · Empresa B · Soja 2025/26: sem número" and the helper "Digite o número que ele tem no papel."). Phone (360 px): full width with 16 px margins, a stacked footer with the confirm on top (6.4), the field at 44 px.
+`sm:max-w-md`. Focus starts on the field, with its text selected. The title is **"Mudar o número do contrato"** when the contract has one and **"Dar um número ao contrato"** when it has none (then the line under the contract reads "Contrato de venda · Empresa B · Soja 2025/26: sem número" and the helper "Digite o número que ele tem no papel."). Phone (360 px): full width at the bottom, with rounded top corners, a stacked footer with the confirm on top (6.4), the field at 44 px.
 
 ## Components
 

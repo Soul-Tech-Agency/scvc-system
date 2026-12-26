@@ -30,6 +30,7 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 | `patterns-history.md` | 6.27 The history of a record: `ChangeHistory`, change entries and event entries, before → after per field, origin, outcome, phone form | the screen shows what changed in a record, by whom, when, and the values before and after |
 | `patterns-not-charged.md` | 6.29 "Não cobrar" (#140): the words, who sees it, the two-step dialog with the preview, the line "Não cobrado", the badge and the selo (status vs selo, W-8), the estorno with a reason | the screen gives up a charge or a debt, shows a "Não cobrado" status, line, or filter, or reverses one |
 | `patterns-phone-first.md` | 6.22 Phone-first screens: which screens are designed at 360 px first, the work item card, the sticky bar, confirmations, one-tap writes, focus after an action | the spec of the screen says "Phone-first" |
+| `bottom-bar.md` | 3.9 The phone's bottom bar: destinations, "Mais", when it is hidden, safe area | a phone screen has a fixed bottom bar, or the shell changes |
 | `patterns-print.md` | 6.23 Printed documents: the page that is printed and signed, `@page`, what prints, row and block breaks | the spec of the screen says it is printed |
 | `inputs-numbers-dates.md` | 7 intro, 7.1 Money, 7.2 Quantities (weights, doses, decimal mode, days), 7.3 Percent and counts, 7.4 Dates and times, 7.5 Date and month input, 7.13 Area and doses, 7.14 A decimal with a unit | the screen shows or types money, a quantity, an area, a date, a month, or a time |
 | `inputs-documents-contacts.md` | 7.6 Documents (CPF and CNPJ), 7.7 Phone, 7.8 E-mail, CEP, contact, 7.9 Access code, 7.10 Display components (including `Duration`), 7.11 Fiscal and file formats, 7.12 A value too large to show | the screen has a document, a phone, an e-mail, a CEP, a contact, an NCM, an access key, hours worked, or a blank name from the scale |
@@ -48,9 +49,9 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 The product is an instrument, not a showcase: the clerk reads tables for hours, the scale operator reads a ticket in the sun, the farm manager types with one thumb. The look follows the work.
 
 - **Field green and grain amber.** The primary color is a deep silo-and-lavoura green. The only second color of the brand is a grain amber, used in one place: the marker of the active item in the sidebar, and the brand mark. Everything else is green-tinted gray, white, and the status colors.
-- **Firm edges.** Inputs have visible borders (3:1 against the page, on purpose): a field must be findable in sunlight. Dividers are light; controls are not.
+- **Firm fields.** Inputs have visible borders (3:1 against the page, on purpose): a field must be findable in sunlight. Dividers are light; the edge of a field is not.
 - **Numbers first.** Plex Sans has clean tabular figures. Money, weights, and dates are always right-aligned and tabular; units always follow the number.
-- **Quiet chrome.** No gradients, no decorative shadows, no cards inside cards. Borders do the structuring; shadows exist only on layers that float (menus, dialogs, sheets, toasts).
+- **The look of an app** (approved by the user, 2026-12-24). Rounded cards on a quiet page, with a soft shadow in the light theme and a thin line in the dark one, in place of borders everywhere. No gradients, no cards inside cards. The colors are the ones of 2.1, unchanged. On the computer a list never shows fewer rows than before.
 - **One memorable thing:** the amber marker. Nothing else competes with the data.
 
 ---

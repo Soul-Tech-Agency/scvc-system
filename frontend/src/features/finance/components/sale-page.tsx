@@ -262,12 +262,12 @@ function SaleStatus({
         {timedOut ? <StillWaitingNotice who="O financeiro" onRefresh={onRefresh} /> : null}
         <div className="flex w-full flex-wrap gap-2">
           {canUpdate ? (
-            <Button type="button" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+            <Button type="button" onClick={onDefine} className="max-sm:w-full">
               {SALE_TEXTS.define}
             </Button>
           ) : null}
           {waitsFixation && canReadContracts && sale.contract_id ? (
-            <Button asChild variant="outline" className="text-foreground max-sm:h-11 max-sm:w-full">
+            <Button asChild variant="outline" className="text-foreground max-sm:w-full">
               <Link href={contractPath(sale.contract_id)}>{SALE_TEXTS.registerFixation}</Link>
             </Button>
           ) : null}
@@ -276,7 +276,7 @@ function SaleStatus({
               type="button"
               variant="outline"
               onClick={onPostBoardPrice}
-              className="text-foreground max-sm:h-11 max-sm:w-full"
+              className="text-foreground max-sm:w-full"
             >
               {SALE_TEXTS.postBoardPrice}
             </Button>
@@ -343,7 +343,7 @@ function ValuesSection({ sale }: { sale: Sale }) {
   return (
     <DetailSection id="valores" title={SALE_TEXTS.values}>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table className="text-base">
             <caption className="sr-only">{SALE_TEXTS.valuesCaption}</caption>
             <TableHeader>
@@ -395,7 +395,7 @@ function ValuesSection({ sale }: { sale: Sale }) {
       ) : (
         <ul aria-label={SALE_TEXTS.valuesCaption} className="flex flex-col gap-3 text-base">
           {items.map((item, index) => (
-            <li key={`${item.fixation_id ?? "item"}-${index}`} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={`${item.fixation_id ?? "item"}-${index}`} className="flex flex-col gap-2 surface p-3">
               <p className="flex flex-wrap justify-between gap-2 tabular-nums">
                 <Quantity value={item.quantity} unit="sc" abbr={index === 0} />
                 <Money value={item.price_per_sack} per="sc" />
@@ -505,14 +505,14 @@ function FixSection({
         <p className="max-w-prose text-sm">{SALE_TEXTS.fixPending}</p>
         {canUpdate ? (
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="outline" onClick={onDefine} className="max-sm:h-11 max-sm:w-full">
+            <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
               {SALE_TEXTS.define}
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={onCancel}
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
             >
               {SALE_TEXTS.cancel}
             </Button>
@@ -534,7 +534,7 @@ function FixSection({
           type="button"
           variant="outline"
           onClick={onReverse}
-          className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+          className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
         >
           {SALE_TEXTS.reverse}
         </Button>
@@ -644,7 +644,7 @@ function SaleView({
         actions={
           <>
             {pending && canUpdate ? (
-              <Button type="button" onClick={() => setDialog("define")} className="max-sm:h-11 md:hidden">
+              <Button type="button" onClick={() => setDialog("define")} className="md:hidden">
                 {SALE_TEXTS.define}
               </Button>
             ) : null}

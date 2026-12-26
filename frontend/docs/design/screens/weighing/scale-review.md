@@ -284,7 +284,7 @@ After any success: the item leaves the list (or updates in place in "Sem motivo"
 
 ## Responsive
 
-360 px as in Layout. From 768 px the item has two columns (facts on the left, "Por que está aqui" and the reason on the right) and the buttons sit at the bottom right in a row; below 768 px one column. The "Filtros" sheet appears below 768 px. Dialogs are full width with 16 px margins and stacked footers. No horizontal scroll at 360 px: a chip wraps to the next line, a long product name wraps.
+360 px as in Layout. From 768 px the item has two columns (facts on the left, "Por que está aqui" and the reason on the right) and the buttons sit at the bottom right in a row; below 768 px one column. The "Filtros" sheet appears below 768 px. Dialogs are full width at the bottom, with rounded top corners and stacked footers. No horizontal scroll at 360 px: a chip wraps to the next line, a long product name wraps.
 
 ## Accessibility
 

@@ -127,7 +127,7 @@ States of the sheet: loading (3 skeleton blocks), error (`Alert` destructive wit
 
 ## Responsive
 
-The sheet is a bottom sheet on a phone; its buttons are 44 px and full width when alone on a line. The dialogs are full width with 16 px margins and a stacked footer (confirm on top). The time field opens the numeric keypad.
+The sheet is a bottom sheet on a phone; its buttons are 44 px and full width when alone on a line. The dialogs are full width at the bottom, with rounded top corners and a stacked footer (confirm on top). The time field opens the numeric keypad.
 
 ## Accessibility
 

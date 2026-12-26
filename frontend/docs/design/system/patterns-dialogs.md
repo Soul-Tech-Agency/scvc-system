@@ -9,6 +9,7 @@
 | Filters and pickers on phones | `Sheet` side `bottom` |
 | Everything else (long forms, anything with a permissions matrix or an address) | its own page; a new record with 6 questions or more has steps (6.20) |
 
+- **Below 640 px a `Dialog` slides up from the bottom**, full width, with its top corners rounded, and scrolls inside. An `AlertDialog` stays in the center on every width: a confirmation asks for a pause. There is no drag handle, because dragging does not close it.
 - Every dialog has a title, a one-line description (`DialogDescription`), content, and a footer. Footer buttons: the dismiss on the left or top (`outline`), the confirm on the right or bottom (`default`, or `destructive`). Below 640 px the footer stacks and the confirm is on top.
 - Esc and the close button close a `Dialog`; an `AlertDialog` closes only by its buttons and Esc. A dialog whose closing loses something that cannot be recovered (the new integration key) closes only by its explicit button.
 - Focus goes to the first control (or to `Cancelar` in an `AlertDialog`, which is Radix's default), stays inside, and returns to the button that opened it.

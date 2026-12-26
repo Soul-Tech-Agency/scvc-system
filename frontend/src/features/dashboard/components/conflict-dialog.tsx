@@ -64,14 +64,13 @@ export function ConflictDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           {onBack ? (
-            <Button type="button" variant="outline" className="max-md:h-11" disabled={pending} onClick={onBack}>
+            <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
               {CONFLICT.back}
             </Button>
           ) : null}
           <PendingButton
             ref={reloadButton}
             type="button"
-            className="max-md:h-11"
             pending={pending}
             pendingLabel={CONFLICT.reloading}
             onClick={() => void reload()}

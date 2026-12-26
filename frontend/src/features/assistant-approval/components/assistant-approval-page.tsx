@@ -39,7 +39,7 @@ export function companyLine(approval: Pick<Approval, "company_name">): string {
 
 function ApprovalCard({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:rounded-xl sm:border sm:p-6">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-6 sm:surface sm:p-6">
       {children}
     </div>
   );
@@ -212,7 +212,6 @@ function Decide({ approval, id }: { approval: Approval; id: string }) {
               pending={refuse.isPending}
               pendingLabel="Recusando…"
               disabled={busy}
-              className="max-sm:h-11"
               onClick={() => setRefusing(true)}
             >
               Recusar
@@ -222,7 +221,6 @@ function Decide({ approval, id }: { approval: Approval; id: string }) {
               pending={approve.isPending}
               pendingLabel="Aprovando…"
               disabled={busy || !online}
-              className="max-sm:h-11"
               onClick={() => void handleApprove()}
             >
               Aprovar

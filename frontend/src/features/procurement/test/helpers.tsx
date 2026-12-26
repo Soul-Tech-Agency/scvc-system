@@ -105,7 +105,7 @@ export function servePost(action: Action, answer: PurchaseRequestData | { status
     mswHttp.post(`${API_URL}/purchase-requests/:id/${action}`, async ({ request }) => {
       recorded.bodies.push(await request.json());
       if ("body" in answer) return HttpResponse.json(answer.body as object, { status: answer.status });
-      return HttpResponse.json({ data: answer });
+      return HttpResponse.json({ data: answer }, { status: action === "quotes" ? 201 : 200 });
     }),
   );
   return recorded;

@@ -140,12 +140,11 @@ export function ImportColumnsStep({
         </ScrollTable>
       </section>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onBack} disabled={pending}>
+        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
           Voltar
         </Button>
         <PendingButton
           type="button"
-          className="max-sm:h-11"
           pending={pending}
           pendingLabel={IMPORT_COLUMNS_TEXTS.validating}
           onClick={proceed}

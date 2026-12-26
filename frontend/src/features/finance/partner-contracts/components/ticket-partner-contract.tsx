@@ -85,7 +85,7 @@ function TicketPartnerContractLine({ ticketId }: { ticketId: string }) {
             <Button
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               aria-label={`Ligar a carga de ${seller} a contrato de sócio`}
               onClick={() => dialog.open({ kind: "link", withdrawal: target })}
             >

@@ -132,7 +132,7 @@ function PurchaseBlock({ purchase }: { purchase: NonNullable<ShareholderPayableL
 }
 
 function ListRows({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col divide-y rounded-md border">{children}</ul>;
+  return <ul className="flex flex-col divide-y surface">{children}</ul>;
 }
 
 function TotalLabel({ truncated }: { truncated: boolean }) {
@@ -455,7 +455,7 @@ export function GrainDebtList({
 }) {
   if (lines.length === 0) return <p className="text-sm text-muted-foreground">{t.noGrain}</p>;
   return (
-    <ul className="flex flex-col divide-y rounded-md border">
+    <ul className="flex flex-col divide-y surface">
       {lines.map((line) => {
         const name = grainLineName(line);
         const price = line.reference_price;
@@ -504,7 +504,7 @@ export function GrainDebtList({
 
 export function NotChargedList({ lines }: { lines: readonly ShareholderNotChargedLine[] }) {
   return (
-    <ul className="flex flex-col divide-y rounded-md border">
+    <ul className="flex flex-col divide-y surface">
       {lines.map((line, index) => (
         <li key={index} className="flex flex-col gap-1 p-4 text-sm">
           <span className="flex flex-wrap justify-between gap-2 font-medium">

@@ -66,7 +66,7 @@ When the person has no account yet (`user_not_found`), the dialog keeps the fiel
 |                [ Cancelar ] [ Dar acesso ]       |
 ```
 
-`sm:max-w-lg` (a dialog with a form, 2.3). Phone: full width with 16 px margins; the footer stacks with "Dar acesso" on top; the two helper buttons are full width at 44 px.
+`sm:max-w-lg` (a dialog with a form, 2.3). Phone: full width at the bottom, with rounded top corners; the footer stacks with "Dar acesso" on top; the two helper buttons are full width at 44 px.
 
 **Modes.** The dialog is the same for three entries, and only its texts change:
 

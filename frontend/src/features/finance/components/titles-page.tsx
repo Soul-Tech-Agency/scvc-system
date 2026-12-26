@@ -164,6 +164,8 @@ function nextInstallment(title: Title) {
   return title.installments.find((installment) => installment.open > 0) ?? null;
 }
 
+const totalOf = ({ bill, title }: TitleRow) => (bill ? printedTotal(bill) : title?.amount);
+
 function rowContent(row: TitleRow, ofTitle: (title: Title) => ReactNode, ofBill: (bill: CardBill) => ReactNode) {
   if (row.bill) return ofBill(row.bill);
   return row.title ? ofTitle(row.title) : null;
@@ -457,24 +459,28 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     helper.display({
       id: "amount",
       header: "Total",
-      meta: { align: "right" },
-      cell: (info) => {
-        const { title, bill } = info.row.original;
-        return (
-          <span className="flex flex-col items-end">
-            <Money value={bill ? printedTotal(bill) : title?.amount} />
-            <span className="text-sm text-muted-foreground lg:hidden">
-              <Money value={(bill ?? title)?.open_amount} />
-            </span>
-          </span>
-        );
-      },
+      meta: { align: "right", className: "max-[90rem]:hidden" },
+      cell: (info) => <Money value={totalOf(info.row.original)} />,
     }),
     helper.display({
       id: "open",
       header: "Em aberto",
-      meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={(info.row.original.bill ?? info.row.original.title)?.open_amount} />,
+      meta: { align: "right" },
+      cell: ({ row: { original } }) => {
+        const open = (original.bill ?? original.title)?.open_amount;
+        const total = totalOf(original);
+        return (
+          <span className="flex flex-col items-end">
+            <Money value={open} />
+            {total === open ? null : (
+              <span className="text-sm text-muted-foreground min-[90rem]:hidden">
+                {"de "}
+                <Money value={total} />
+              </span>
+            )}
+          </span>
+        );
+      },
     }),
     ...(notChargedOnly
       ? [

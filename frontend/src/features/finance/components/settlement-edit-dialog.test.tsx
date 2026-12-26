@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -359,15 +359,21 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
     const notice =
       "A conta Banco do Brasil PF foi removida. Você pode corrigir a data, e juros e desconto sem mudar o total. Para mudar o valor ou a conta, restaure a conta antes.";
 
-    async function openRemoved() {
+    let queryClient: ReturnType<typeof renderPage>["queryClient"];
+
+    function serveRemovedAccount() {
       serveAccounts([sicredi]);
       server.use(
         http.get("/accounts/{id}", ({ response }) =>
           response(200).json({ data: { ...bb, deleted_at: "2026-10-20T12:00:00Z", first_transaction_on: "2026-09-25" } }),
         ),
       );
+    }
+
+    async function openRemoved() {
+      serveRemovedAccount();
       serveTitle(() => rk({ settlements: [removed] }));
-      renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+      ({ queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />));
       await userEvent.click(await screen.findByRole("button", { name: "Editar a baixa de 25/09/2026" }));
       const dialog = await screen.findByRole("dialog", { name: "Editar a baixa de 25/09/2026" });
       await within(dialog).findByText(notice);
@@ -387,6 +393,37 @@ describe("Editar a baixa (finance-entry-correction S2)", () => {
       await save(dialog);
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       expect(served.bodies).toEqual([{ settled_on: "2026-10-03", version: 4 }]);
+    });
+
+    it("keeps the person in the field being typed when the account is restored meanwhile", async () => {
+      const dialog = await openRemoved();
+      const interest = within(dialog).getByRole("textbox", { name: "Juros e multa" });
+      await retype(interest, "200");
+      serveAccounts([bb, sicredi]);
+      await act(() => queryClient.invalidateQueries());
+      expect(await within(dialog).findByRole("textbox", { name: "Valor recebido" })).toBeInTheDocument();
+      expect(interest).toHaveFocus();
+      await userEvent.keyboard("00");
+      expect(interest).toHaveValue("200,00");
+    });
+
+    it("keeps what was typed when the account is removed meanwhile, and says so", async () => {
+      const served = serveSettlementUpdate(() => ({ status: 422, code: "invalid", field: "account_id", message }));
+      serveAccounts([bb, sicredi]);
+      serveTitle(() => rk());
+      ({ queryClient } = renderPage(<TitlePage id={TITLE_ID} kind="receivable" />));
+      const dialog = await openDialog();
+      const date = within(dialog).getByRole("textbox", { name: "Data da baixa" });
+      await retype(date, "03/10/2026");
+      serveRemovedAccount();
+      await act(() => queryClient.invalidateQueries());
+      expect(await within(dialog).findByText(notice)).toBeInTheDocument();
+      expect(within(dialog).getByRole("textbox", { name: "Data da baixa" })).toHaveValue("03/10/2026");
+      expect(date).toHaveFocus();
+      await save(dialog);
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+      expect(served.bodies).toEqual([{ settled_on: "2026-10-03", version: 4 }]);
+      expect(date).toHaveValue("03/10/2026");
     });
 
     it("lets juros and desconto change only when the net stays the same", async () => {

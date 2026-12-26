@@ -531,7 +531,7 @@ function FilesList({ invoice }: { invoice: Invoice }) {
             <span>
               {ATTACH_TEXTS.receivedXml} <span className="text-muted-foreground">(<FileSize bytes={xml.size} />)</span>
             </span>
-            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "xml")} className="max-md:h-11 max-md:w-full">
+            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "xml")} className="max-md:w-full">
               {ATTACH_TEXTS.downloadXml}
             </DownloadButton>
           </li>
@@ -541,7 +541,7 @@ function FilesList({ invoice }: { invoice: Invoice }) {
             <span>
               {ATTACH_TEXTS.receivedPdf} <span className="text-muted-foreground">(<FileSize bytes={pdf.size} />)</span>
             </span>
-            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} className="max-md:h-11 max-md:w-full">
+            <DownloadButton fetchFile={() => downloadInvoiceFile(invoice, "pdf")} className="max-md:w-full">
               {ATTACH_TEXTS.downloadPdf}
             </DownloadButton>
           </li>
@@ -654,7 +654,7 @@ function EditReadOnly({ invoice }: { invoice: Invoice }) {
         <LabeledValue label={ATTACH_TEXTS.operation} value={<OperationText target={operationTarget(invoice)} />} />
       </LabeledValueList>
       <div className="flex md:justify-end">
-        <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+        <Button asChild variant="outline" className="max-md:w-full">
           <Link href={invoiceHref(invoice)}>Voltar</Link>
         </Button>
       </div>

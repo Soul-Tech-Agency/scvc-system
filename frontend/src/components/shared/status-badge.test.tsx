@@ -19,7 +19,7 @@ describe("StatusBadge", () => {
     ["info", "bg-info-soft"],
     ["secondary", "bg-secondary"],
     ["default", "bg-primary"],
-    ["outline", "border-border"],
+    ["outline", "bg-secondary"],
   ])("uses the %s look from the theme", (variant, token) => {
     render(<StatusBadge variant={variant} icon={Info} label="Situação" />);
 
@@ -45,7 +45,7 @@ describe("StatusBadge", () => {
 
     for (const badge of container.querySelectorAll('[data-slot="badge"]')) {
       expect(badge.className).toContain("[&>svg]:size-4!");
-      expect(badge.className).toContain("rounded-md");
+      expect(badge.className).toContain("rounded-full");
     }
   });
 });

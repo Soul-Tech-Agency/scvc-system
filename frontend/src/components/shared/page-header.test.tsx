@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { PageHeader } from "./page-header";
@@ -115,5 +116,29 @@ describe("PageHeader with a long name", () => {
 
     rerender(<PageHeader title={name} badges={<span>Estornado</span>} />);
     expect(screen.getByRole("heading", { level: 1, name })).toHaveClass("wrap-anywhere");
+  });
+});
+
+describe("PageHeader links", () => {
+  const links = [
+    { label: "Contas removidas", href: "/removidas" },
+    { label: "Novo cartão", href: "/novo-cartao" },
+  ];
+
+  it("puts them in Mais ações on a phone, beside the primary action", async () => {
+    render(<PageHeader title="Contas" links={links} primaryAction={<button type="button">Nova conta</button>} />);
+
+    for (const { label } of links) expect(screen.getByRole("link", { name: label })).toHaveClass("max-sm:hidden");
+    const menu = screen.getByRole("button", { name: "Mais ações" });
+    expect(menu).toHaveClass("sm:hidden");
+    await userEvent.click(menu);
+    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("href"))).toEqual(["/removidas", "/novo-cartao"]);
+  });
+
+  it("keeps them as buttons when there is no primary action", () => {
+    render(<PageHeader title="Contas" links={links} />);
+
+    expect(screen.getByRole("link", { name: "Novo cartão" })).not.toHaveClass("max-sm:hidden");
+    expect(screen.queryByRole("button", { name: "Mais ações" })).not.toBeInTheDocument();
   });
 });

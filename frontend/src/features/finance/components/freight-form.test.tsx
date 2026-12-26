@@ -128,6 +128,20 @@ describe("FreightCreatePage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${TICKET_ID}`));
   });
 
+  it("keeps the person in the field when the page is drawn again", async () => {
+    setup();
+    const { rerender } = renderPage(<FreightCreatePage />);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Código do ticket" })).toHaveFocus());
+    const fob = screen.getByRole("radio", { name: /^FOB/ });
+    await userEvent.click(fob);
+    rerender(
+      <NuqsTestingAdapter searchParams="" hasMemory>
+        <FreightCreatePage />
+      </NuqsTestingAdapter>,
+    );
+    expect(fob).toHaveFocus();
+  });
+
   it("goes to the list, and not to the ticket, when another tab changed the company", async () => {
     setup();
     renderPage(<FreightCreatePage />, { searchParams: `?ticket=${TICKET_ID}` });

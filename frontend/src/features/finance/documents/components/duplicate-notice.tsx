@@ -97,12 +97,12 @@ export function DuplicateNotice({
         {first && (onLinkSame || onAttachAnyway) ? (
           <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
             {onLinkSame ? (
-              <Button type="button" variant="outline" disabled={disabled} className="max-sm:h-11" onClick={() => onLinkSame(first)}>
+              <Button type="button" variant="outline" disabled={disabled} onClick={() => onLinkSame(first)}>
                 {DUPLICATE_TEXTS.linkSame}
               </Button>
             ) : null}
             {onAttachAnyway ? (
-              <Button type="button" variant="outline" disabled={disabled} className="max-sm:h-11" onClick={onAttachAnyway}>
+              <Button type="button" variant="outline" disabled={disabled} onClick={onAttachAnyway}>
                 {DUPLICATE_TEXTS.attachAnyway}
               </Button>
             ) : null}

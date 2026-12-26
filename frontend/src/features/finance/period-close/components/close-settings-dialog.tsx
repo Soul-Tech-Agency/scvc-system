@@ -211,14 +211,12 @@ export function CloseSettingsDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {DIALOG_TEXTS.cancel}
             </Button>
             <SubmitButton
               pendingLabel={DIALOG_TEXTS.saving}
               disabled={locked}
-              className="max-sm:h-11"
             >
               {DIALOG_TEXTS.save}
             </SubmitButton>

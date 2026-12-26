@@ -72,7 +72,7 @@ function OpeningBills({ control }: FieldsProps) {
           key={row.id}
           role="group"
           aria-label={`Fatura ${index + 1}`}
-          className="flex flex-col gap-3 rounded-lg border p-3 md:flex-row md:items-start"
+          className="flex flex-col gap-3 surface p-3 md:flex-row md:items-start"
         >
           <FormField
             control={control}
@@ -95,7 +95,7 @@ function OpeningBills({ control }: FieldsProps) {
             type="button"
             variant="ghost"
             aria-label={`Remover a fatura ${index + 1}`}
-            className="max-md:h-11 max-md:w-full md:mt-8"
+            className="max-md:w-full md:mt-8"
             onClick={() => remove(index)}
           >
             {CARD_TEXTS.removeOpening}
@@ -107,7 +107,7 @@ function OpeningBills({ control }: FieldsProps) {
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
             onClick={() =>
               append({ month: "", amount: null }, { focusName: `opening.${fields.length}.month` })
             }

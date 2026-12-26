@@ -319,10 +319,10 @@ function FixationForm({
       />
       <InfoLine lines={lines} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={FIXATION_TEXTS.pending} disabled={locked} className="max-sm:h-11">
+        <SubmitButton pendingLabel={FIXATION_TEXTS.pending} disabled={locked}>
           {FIXATION_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>

@@ -110,7 +110,7 @@ function ChangeContactButton({
       onClick={() => {
         if (!waiting) onChangeContact(channel);
       }}
-      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11"
+      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
     >
       {adding ? "Adicionar e-mail" : "Alterar"}
     </Button>
@@ -392,7 +392,7 @@ export function ProfilePage() {
             <Button
               type="button"
               variant="destructive"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={() => setConfirming(true)}
             >
               Remover minha conta

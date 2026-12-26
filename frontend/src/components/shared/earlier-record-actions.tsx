@@ -20,7 +20,7 @@ export function EarlierRecordActions({
   return (
     <div className="flex flex-wrap gap-2">
       {href ? (
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={href} target="_blank" rel="noopener">
             {label} <span className="sr-only">(abre em outra aba)</span>
           </Link>
@@ -29,7 +29,7 @@ export function EarlierRecordActions({
       <Button
         type="button"
         variant="outline"
-        className="max-md:h-11"
+       
         onClick={(event) => {
           onRegisterAsNew();
           event.currentTarget.form?.requestSubmit();

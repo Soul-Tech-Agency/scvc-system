@@ -163,10 +163,10 @@ function ShellDialog({
 function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
   return (
     <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
-      <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11 max-sm:w-full">
+      <Button type="button" variant="outline" onClick={onCancel} className="max-sm:w-full">
         {CANCEL_LABEL}
       </Button>
-      <SubmitButton pendingLabel={pending} className="max-sm:h-11 max-sm:w-full">
+      <SubmitButton pendingLabel={pending} className="max-sm:w-full">
         {submit}
       </SubmitButton>
     </DialogFooter>
@@ -558,13 +558,13 @@ function UnmarkBillForm({
         )}
       />
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11 max-sm:w-full">
+        <Button type="button" variant="outline" onClick={onClose} className="max-sm:w-full">
           {CANCEL_LABEL}
         </Button>
         <SubmitButton
           variant="destructive"
           pendingLabel={SHAREHOLDER_DIALOG_TEXTS.unmarking}
-          className="max-sm:h-11 max-sm:w-full"
+          className="max-sm:w-full"
         >
           {SHAREHOLDER_DIALOG_TEXTS.unmark}
         </SubmitButton>

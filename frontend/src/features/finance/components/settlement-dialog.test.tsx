@@ -101,6 +101,20 @@ describe("SettlementDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("keeps the person in the field being filled when the accounts arrive", async () => {
+    serveAccounts([anAccount()]);
+    const loaded = Promise.withResolvers<void>();
+    server.use(http.get("/accounts", () => loaded.promise));
+    const dialog = await open(aTitle());
+    const date = within(dialog).getByRole("textbox", { name: "Data da baixa" });
+    await userEvent.click(date);
+    loaded.resolve();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal"),
+    );
+    expect(date).toHaveFocus();
+  });
+
   it("lets the card be picked as the account of a baixa and sends its id", async () => {
     serveAccounts([anAccount(), aCard()]);
     const bodies = captureSettlements();

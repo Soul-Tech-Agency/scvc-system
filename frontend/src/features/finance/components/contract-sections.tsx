@@ -112,7 +112,7 @@ function Section({
 
 function EmptyBox({ text, help, action }: { text: string; help?: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-lg border p-4">
+    <div className="flex flex-col items-start gap-2 surface p-4">
       <p className="font-medium">{text}</p>
       {help ? <p className="text-sm text-muted-foreground">{help}</p> : null}
       {action}
@@ -150,7 +150,7 @@ function RowsTable<TRow>({
     return (
       <ul aria-label={caption} className="flex flex-col gap-3">
         {rows.map((row) => (
-          <li key={rowKey(row)} className="flex flex-col gap-2 rounded-lg border p-3">
+          <li key={rowKey(row)} className="flex flex-col gap-2 surface p-3">
             {block(row)}
           </li>
         ))}
@@ -158,7 +158,7 @@ function RowsTable<TRow>({
     );
   }
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table>
         <caption className="sr-only">{caption}</caption>
         <TableHeader>
@@ -293,7 +293,7 @@ export function SaleFixationsSection({
   onRemove: (fixation: Fixation) => void;
 }) {
   const registerButton = canRegister ? (
-    <Button type="button" variant="outline" onClick={onRegister} className="max-sm:h-11">
+    <Button type="button" variant="outline" onClick={onRegister}>
       {SECTION_TEXTS.register}
     </Button>
   ) : null;
@@ -394,7 +394,7 @@ export function DeliveriesSection({
   const title = purchaseFixations ? SECTION_TEXTS.fixations : `Entregas (${texts.operations})`;
   const caption = purchaseFixations ? SECTION_TEXTS.fixationsCaption : SECTION_TEXTS.deliveriesCaption;
   const registerLink = canRegister ? (
-    <Button asChild variant="outline" className="max-sm:h-11">
+    <Button asChild variant="outline">
       <Link href={contractPurchasePath(contract.id)}>
         {purchaseFixations ? SECTION_TEXTS.register : "Registrar compra"}
       </Link>
@@ -648,7 +648,7 @@ export function LinksSection({
   const canOpenContracts = useCan("contract:read");
   const createLabel = `Ligar a contrato de ${otherWord}`;
   const createButton = canCreate ? (
-    <Button type="button" variant="outline" onClick={onCreate} className="self-start max-sm:h-11">
+    <Button type="button" variant="outline" onClick={onCreate} className="self-start">
       {createLabel}
     </Button>
   ) : null;

@@ -38,7 +38,7 @@ export function PdfActions({
           pendingLabel={PDF_TEXTS.preparing}
           aria-describedby={describedBy}
           onClick={() => void pdf.print()}
-          className="max-sm:h-11 max-sm:w-full"
+          className="max-sm:w-full"
         >
           <Printer aria-hidden="true" data-icon="inline-start" />
           {reprint ? PDF_TEXTS.reprint : PDF_TEXTS.print}
@@ -49,7 +49,7 @@ export function PdfActions({
           pending={pdf.pending === "download"}
           pendingLabel={PDF_TEXTS.downloading}
           onClick={() => void pdf.download()}
-          className="max-sm:h-11 max-sm:w-full"
+          className="max-sm:w-full"
         >
           <Download aria-hidden="true" data-icon="inline-start" />
           {PDF_TEXTS.download}

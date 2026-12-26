@@ -41,6 +41,10 @@ type RegisterPath =
   | "/service-contracts"
   | "/shareholder-reference-prices"
   | "/partners"
+  | "/purchase-requests"
+  | "/purchase-requests/{id}/quotes"
+  | "/tasks"
+  | "/observations"
   | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 
