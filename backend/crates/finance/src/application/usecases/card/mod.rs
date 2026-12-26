@@ -38,7 +38,7 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/name", "/last_digits"];
 
-/// ADR 0053 D2: credit cards, and the labels of other people's cards, are offered only when C2 to C5 are in the same release.
+/// ADR 0053 D2: credit cards, and what other people pay, are offered only when C2 to C5 are in the same release.
 pub const CREDIT_CARDS_OFFERED: bool = false;
 
 pub fn card_json(card: &Card) -> serde_json::Value {
@@ -133,6 +133,14 @@ pub fn no_money_in() -> UseCaseError {
     invalid(
         "card_id",
         "Uma entrada de dinheiro não usa cartão. Escolha a conta que recebeu ou, no cartão de crédito, lance um reembolso ou pague a fatura.",
+    )
+}
+
+/// What only exists beside credit cards, asked while they are not offered.
+pub fn credit_not_offered() -> UseCaseError {
+    rule(
+        "credit_cards_not_offered",
+        "O cartão de crédito ainda não está disponível no sistema.",
     )
 }
 
