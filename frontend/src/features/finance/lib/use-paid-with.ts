@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
@@ -24,22 +24,30 @@ export function paidWithOf(choice: string, card: Card | null, installments?: num
 
 export function useSentPayment() {
   const queryClient = useQueryClient();
-  const [sent, setSent] = useState<{ choice: string; paid: PaidWith; card: Card | null } | null>(null);
+  const sent = useRef<{ choice: string; paid: PaidWith } | null>(null);
+  const [card, setCard] = useState<Card | null>(null);
+  const forget = () => {
+    sent.current = null;
+    setCard(null);
+  };
   return {
-    card: sent?.card ?? null,
+    card,
     of: (choice: string, paid: PaidWith): PaidWith =>
-      sent?.choice === choice
-        ? { ...sent.paid, ...(paid.installments === undefined ? {} : { installments: paid.installments }) }
+      sent.current?.choice === choice
+        ? { ...sent.current.paid, ...(paid.installments === undefined ? {} : { installments: paid.installments }) }
         : paid,
-    refused: (error: unknown, choice: string, paid: PaidWith, card: Card | null) => {
+    refused: (error: unknown, choice: string, paid: PaidWith, paidCard: Card | null) => {
       if (!isApiError(error)) return;
-      if (error.code === LOST_ANSWER_CODE) setSent({ choice, paid, card });
+      if (error.code === LOST_ANSWER_CODE) {
+        sent.current = { choice, paid };
+        setCard(paidCard);
+      }
       if (error.code === "card_account_changed" || error.status === 404) {
-        setSent(null);
+        forget();
         void queryClient.invalidateQueries({ queryKey: cardKeys.all });
       }
     },
-    forget: () => setSent(null),
+    forget,
   };
 }
 

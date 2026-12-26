@@ -468,6 +468,28 @@ describe("SettlementDialog: sending again", () => {
     expect(world.paid).toBe(TOTAL);
   });
 
+  it("sends the card as it is now with 'Registrar outro'", async () => {
+    const world = serveSettlements();
+    serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
+    serveCards([aDebitCard()]);
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openWithCard();
+    await typeAmount(dialog, "50000");
+    await lose(world, dialog);
+    serveCards([MOVED]);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    await typeAmount(dialog, "60000");
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
+    await closed();
+
+    expect(world.sent).toHaveLength(3);
+    expect(world.sent[2].key).not.toBe(world.sent[0].key);
+    expect(world.sent[2].body).toMatchObject({ account_id: CASH_ID, card_id: MOVED.id });
+    expect(world.paid).toBe(110_000);
+  });
+
   it("asks after a lost answer when another card is chosen", async () => {
     const world = serveSettlements();
     serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
