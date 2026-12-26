@@ -62,7 +62,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::pdf_store::FakePdfStore;
-    use crate::application::ports::pdf_store::pdf_key;
+    use crate::application::ports::pdf_store::{StoredPdf, pdf_key};
     use crate::application::repositories::fakes::issued_form_repository::FakeIssuedFormRepository;
     use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
     use crate::application::usecases::template::testing::{company, other_company};

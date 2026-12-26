@@ -1647,10 +1647,14 @@ async fn the_purge_deletes_the_pdfs_then_the_rows_once_and_only_of_that_company(
     assert_eq!(world.rows().await, 2);
     assert_eq!(world.pdfs.inner.keys().len(), 2);
 
-    let subscriber = super::super::events::subscribers(pool.clone(), world.pdfs.clone())
-        .into_iter()
-        .next()
-        .unwrap();
+    let subscriber = super::super::events::subscribers(
+        pool.clone(),
+        world.pdfs.clone(),
+        Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+    )
+    .into_iter()
+    .next()
+    .unwrap();
     assert_eq!(subscriber.event_type(), "CompanyPurged");
     let event = purge_event();
 
