@@ -403,6 +403,8 @@ async fn a_card_payment_made_before_a_reimbursement_mark_is_not_reversed(pool: P
 
 const NOT_REFUNDED_NOW: &str =
     "Este reembolso não pode ser lançado agora. Fale com um dono da Fazenda São Carlos.";
+const REFUND_NOT_UNDONE_NOW: &str =
+    "Este reembolso não pode ser estornado agora. Fale com um dono da Fazenda São Carlos.";
 
 impl Api {
     async fn refund_with(
@@ -773,7 +775,7 @@ async fn a_refund_reads_b_s_month_first_and_hides_why_a_s_card_refuses(pool: PgP
     );
     assert_unavailable(
         &api.undo_refund(api.grain, REVERSER, &refund).await,
-        "Este reembolso não pode ser estornado agora. Fale com um dono da Fazenda São Carlos.",
+        REFUND_NOT_UNDONE_NOW,
     );
     let (_, to_a) = api.refund(api.farm, Who::Owner, &payment, 100, on).await;
     assert_eq!(code(&to_a), "period_closed", "{to_a}");
@@ -787,6 +789,121 @@ async fn a_refund_reads_b_s_month_first_and_hides_why_a_s_card_refuses(pool: PgP
         assert_eq!(code(&body), "period_closed");
         let message = body["error"]["message"].as_str().unwrap();
         assert!(message.starts_with("O mês 02/2026 está fechado na empresa Cerealista Pioneiro."));
+    }
+    assert_eq!(api.rows().await, before);
+}
+
+impl Api {
+    /// Closes the month of these companies while the request waits, after its own checks.
+    async fn closed_meanwhile(
+        &self,
+        companies: &[Uuid],
+        month: &str,
+        request: impl Future<Output = (StatusCode, Value)>,
+    ) -> (StatusCode, Value) {
+        let month = date(month);
+        let mut closer = self.pool.begin().await.unwrap();
+        for company_id in companies {
+            shared_kernel::period_lock::hold_periods(&mut closer, &[(*company_id, month)])
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO finance.month_closes
+                   (id, company_id, month, closed_by, closed_at, close_cause)
+                 VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+            )
+            .bind(company_id)
+            .bind(month)
+            .execute(&mut *closer)
+            .await
+            .unwrap();
+        }
+        let close = async {
+            let waiting = "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'";
+            for _ in 0..400 {
+                if self.scalar(waiting).await > 0 {
+                    closer.commit().await.unwrap();
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("nothing waited for the closing");
+        };
+        let (answer, ()) = tokio::join!(request, close);
+        sqlx::query(
+            "UPDATE finance.month_closes
+             SET reopened_by = gen_random_uuid(), reopened_at = now(),
+                 reopen_reason = 'Fechado para o teste', reopen_cause = 'month_reopen'
+             WHERE reopened_at IS NULL",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        answer
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_meanwhile_is_named_only_when_it_is_b_s(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let refunded = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let on = "2026-01-21";
+    let (status, refund) = api.refund(api.grain, PAYER, &refunded, 100, on).await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    let title = api.payable(9_000).await;
+    sqlx::query("UPDATE finance.accounts SET restored_at = now() WHERE id = $1")
+        .bind(card.account_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = api.rows().await;
+    let paid = || purchase(title, &card, 9_000, "2026-01-20", 1);
+    let named = |answer: &(StatusCode, Value), company: &str| {
+        let (status, body) = answer;
+        assert_eq!(*status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(code(body), "period_closed");
+        let message = body["error"]["message"].as_str().unwrap();
+        let expected = format!("O mês 01/2026 está fechado na empresa {company}.");
+        assert!(message.starts_with(&expected), "{message}");
+    };
+    let month = "2026-01-01";
+
+    let of_a = [api.farm];
+    let answer = api.closed_meanwhile(&of_a, month, api.pay_as(PAYER, paid()));
+    assert_unavailable(&answer.await, NOT_NOW);
+    let answer = api.closed_meanwhile(
+        &of_a,
+        month,
+        api.reverse(api.grain, REVERSER, &payment["id"]),
+    );
+    assert_unavailable(&answer.await, NOT_REVERSED_NOW);
+    let answer = api.closed_meanwhile(
+        &of_a,
+        month,
+        api.reverse(api.farm, Who::Owner, &payment["id"]),
+    );
+    named(&answer.await, "Fazenda São Carlos");
+    let again = api.refund(api.grain, PAYER, &refunded, 100, on);
+    let answer = api.closed_meanwhile(&of_a, month, again);
+    assert_unavailable(&answer.await, NOT_REFUNDED_NOW);
+    let undone = api.undo_refund(api.grain, REVERSER, &refund);
+    let answer = api.closed_meanwhile(&of_a, month, undone);
+    assert_unavailable(&answer.await, REFUND_NOT_UNDONE_NOW);
+
+    let mut both = [api.farm, api.grain];
+    both.sort();
+    for companies in [&[api.grain][..], &both[..]] {
+        let answer = api.closed_meanwhile(companies, month, api.pay_as(PAYER, paid()));
+        named(&answer.await, "Cerealista Pioneiro");
+        let again = api.refund(api.grain, PAYER, &refunded, 100, on);
+        let answer = api.closed_meanwhile(companies, month, again);
+        named(&answer.await, "Cerealista Pioneiro");
+        let undone = api.undo_refund(api.grain, REVERSER, &refund);
+        let answer = api.closed_meanwhile(companies, month, undone);
+        named(&answer.await, "Cerealista Pioneiro");
     }
     assert_eq!(api.rows().await, before);
 }

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{
-    INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
+    Changes, INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
     PAYMENT_SETTLED, closed_period_of,
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
@@ -253,14 +253,27 @@ impl Counterparties<'_> {
         }
     }
 
-    pub(crate) fn commit_error(&self, error: RepositoryError) -> UseCaseError {
-        match closed_period_of(&error) {
-            Some(ClosedPeriod::Month { month }) if self.card.is_some() => {
-                intercompany_closed(self.expense_company_name, month)
-            }
-            Some(closed) => self.refusal(closed),
-            None => commit_error(error),
+    /// Saves the flow's changes. The refusal names the month of the company that pays only when it
+    /// is its own: the commit may also find a month that A closed since the check.
+    pub(crate) async fn commit(
+        &self,
+        repositories: &crate::application::usecases::Repositories,
+        changes: Changes,
+    ) -> Result<(), UseCaseError> {
+        let touched = Changes {
+            periods: changes.periods.clone(),
+            ..Changes::default()
+        };
+        let Err(error) = repositories.unit_of_work.commit(changes).await else {
+            return Ok(());
+        };
+        let Some(closed) = closed_period_of(&error) else {
+            return Err(commit_error(error));
+        };
+        if self.card.is_some() && matches!(closed, ClosedPeriod::Month { .. }) {
+            self.check_expense_month(repositories, &touched).await?;
         }
+        Err(self.refusal(closed))
     }
 }
 

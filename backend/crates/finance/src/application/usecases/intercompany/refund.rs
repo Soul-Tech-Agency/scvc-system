@@ -369,11 +369,7 @@ impl RegisterIntercompanyRefundUseCase {
             .intercompany_refunds
             .push(Stored::New(refund.clone()));
         counterparties.check(repositories, &changes).await?;
-        repositories
-            .unit_of_work
-            .commit(changes)
-            .await
-            .map_err(|error| counterparties.commit_error(error))?;
+        counterparties.commit(repositories, changes).await?;
         Ok(refund)
     }
 }
