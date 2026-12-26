@@ -412,7 +412,7 @@ async fn only_an_owner_in_their_own_session_sees_it(pool: PgPool) {
     );
     assert!(matches!(
         usecase.handle(&by_a_key, asked()).await,
-        Err(shared_kernel::UseCaseError::Forbidden)
+        Err(shared_kernel::UseCaseError::Forbidden(_))
     ));
     let by_the_assistant = owner.with_assistant_connection(Uuid::now_v7());
     assert!(matches!(
