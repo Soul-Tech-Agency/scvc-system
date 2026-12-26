@@ -1174,15 +1174,18 @@ mod tests {
         let key = Uuid::now_v7().to_string();
         let parts = typed_note(b"%PDF-1.4 nota", b"123");
 
-        let (first, second) = tokio::join!(
+        let (mut first, mut second) = tokio::join!(
             api.attach(None, &key, &parts),
             api.attach(None, &key, &parts)
         );
-        let (later, repeated) = api.attach(None, &key, &parts).await;
+        let (later, mut repeated) = api.attach(None, &key, &parts).await;
 
         let mut statuses = [first.0, second.0];
         statuses.sort();
         assert_eq!(statuses, [StatusCode::OK, StatusCode::CREATED]);
+        for answer in [&mut first.1, &mut second.1, &mut repeated] {
+            assert!(answer["data"]["created_at"].take().is_string());
+        }
         assert_eq!(first.1, second.1);
         assert_eq!((later, &repeated), (StatusCode::OK, &first.1));
         assert_eq!(repeated["restored"], false);
