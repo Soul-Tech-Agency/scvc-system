@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, INTERNAL_ERROR_MESSAGE } from "@/lib/api/api-error";
-import { dataOf } from "@/lib/api/client";
+import { ApiError, INTERNAL_ERROR_MESSAGE, isApiError } from "@/lib/api/api-error";
+import { companyHeaders, dataOf } from "@/lib/api/client";
+import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { fileNameFromDisposition } from "@/lib/files";
 
@@ -22,6 +23,7 @@ import type {
 } from "./types";
 
 export const ISSUED_PAGE_SIZE = 20;
+export const ISSUE_DOCUMENT_PATH = "/printable-forms/issued";
 
 import type { PdfFile } from "@/lib/use-pdf-file";
 
@@ -78,9 +80,7 @@ export async function fetchContractPicks(
   return { ...picks, items: picks.items.map(contractPick) };
 }
 
-export async function issueDocument(issue: IssueBody): Promise<IssuedForm> {
-  return issuedForm(body(await formsApi.POST("/printable-forms/issued", { body: { ...issue, free_values: wire<WireObject>(issue.free_values) } })));
-}
+type IssueRequest = Omit<IssueBody, "request_id" | "template_id"> & { answerLost: boolean };
 
 export async function fetchIssuedForms(query: IssuedListQuery, signal?: AbortSignal): Promise<Page<IssuedFormRow>> {
   const rows = page<IssuedRowWire>(await formsApi.GET("/printable-forms/issued", { params: { query }, signal }));
@@ -114,11 +114,30 @@ export function useIssuedForm(id: string) {
   return useQuery({ queryKey: formsKeys.issuedForm(id), queryFn: ({ signal }) => fetchIssuedForm(id, signal) });
 }
 
-export function useIssueDocument() {
+export function useIssueDocument(templateId: string) {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(ISSUE_DOCUMENT_PATH, templateId);
   return useMutation({
-    mutationFn: issueDocument,
-    onSuccess: (form) => {
+    mutationFn: async ({ answerLost, ...issue }: IssueRequest) => {
+      let busy: ApiError | null = null;
+      try {
+        return await send(async (key) => {
+          const result = await formsApi
+            .POST(ISSUE_DOCUMENT_PATH, {
+              body: { ...issue, request_id: key, template_id: templateId, free_values: wire<WireObject>(issue.free_values) },
+              headers: companyHeaders(companyId),
+            })
+            .catch((error: unknown) => {
+              if (isApiError(error) && error.code === "render_busy") busy = error;
+              throw error;
+            });
+          return refuseUnexpectedRepeat({ form: issuedForm(body(result)), alreadySaved: result.response.status === 200 }, answerLost);
+        });
+      } catch (error) {
+        throw busy ?? error;
+      }
+    },
+    onSuccess: ({ form }) => {
       queryClient.setQueryData(formsKeys.issuedForm(form.id), form);
       void queryClient.invalidateQueries({ queryKey: formsKeys.issuedLists() });
       return queryClient.invalidateQueries({ queryKey: formsKeys.templateLists() });

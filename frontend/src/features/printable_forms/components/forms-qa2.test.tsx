@@ -69,7 +69,7 @@ describe("issuing, API failures", () => {
     expect(second.request_id).toBe(first.request_id);
   });
 
-  it("renews the request_id when the values change after a failure", async () => {
+  it("keeps the request_id when the values change after 503 render_busy", async () => {
     const user = userEvent.setup();
     serveIssueScreen();
     const posts = recorder();
@@ -86,7 +86,7 @@ describe("issuing, API failures", () => {
     await user.click(screen.getByRole("button", { name: "Emitir" }));
     await waitFor(() => expect(posts.bodies).toHaveLength(2));
     const [first, second] = posts.bodies as IssueBody[];
-    expect(second.request_id).not.toBe(first.request_id);
+    expect(second.request_id).toBe(first.request_id);
   });
 
   it("shows the no-permission state when the issue answers 403", async () => {

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ALREADY_SAVED_MESSAGE, LOST_ANSWER_MESSAGE } from "@/lib/api/register-key";
+import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 
@@ -69,6 +71,7 @@ const TWO_FIELDS = aDefinition({
 });
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   resetNavigation();
   serveBasics();
   serveContracts();
@@ -223,5 +226,99 @@ describe("DocumentIssuePage", () => {
   it("is forbidden without printable_form:issue", () => {
     renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: member(["printable_form:read"]) });
     expect(screen.queryByRole("button", { name: "Emitir" })).not.toBeInTheDocument();
+  });
+});
+
+describe("DocumentIssuePage, sending again", () => {
+  const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+  const DOCUMENT = `/formularios/emitidos/${ISSUED_ID}`;
+
+  function serveIssue() {
+    const world = { answers: true, sent: [] as IssueBody[], saved: new Map<string, string>() };
+    setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    server.use(
+      http.post(url("/printable-forms/issued"), async ({ request }) => {
+        const sent = (await request.json()) as IssueBody;
+        world.sent.push(sent);
+        const text = JSON.stringify(sent);
+        const earlier = world.saved.get(sent.request_id);
+        if (earlier !== undefined && earlier !== text) return HttpResponse.json(errorJson("idempotency_key_reused", REUSED), { status: 422 });
+        world.saved.set(sent.request_id, text);
+        if (!world.answers) return HttpResponse.error();
+        return HttpResponse.json({ data: anIssuedForm() }, { status: earlier === undefined ? 201 : 200 });
+      }),
+    );
+    return world;
+  }
+
+  const open = () => renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+  const issue = () => userEvent.click(screen.getByRole("button", { name: "Emitir" }));
+  const alertSays = (text: string) =>
+    waitFor(() => {
+      const alert = document.querySelector("[data-form-alert]");
+      expect(alert).toHaveTextContent(text);
+      expect(alert).toHaveFocus();
+    });
+
+  async function fill(text = "Armazém 3") {
+    await screen.findByRole("img", { name: /Prévia da página 1/ });
+    const field = screen.getByRole("textbox", { name: /Local de entrega/ });
+    await userEvent.clear(field);
+    await userEvent.type(field, text);
+  }
+
+  async function lose(world: ReturnType<typeof serveIssue>) {
+    world.answers = false;
+    await issue();
+    await alertSays(LOST_ANSWER_MESSAGE);
+    world.answers = true;
+  }
+
+  it("says it was already saved when the same form is sent again", async () => {
+    const info = vi.spyOn(notify, "info");
+    const world = serveIssue();
+    open();
+    await fill();
+    await lose(world);
+    await issue();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${DOCUMENT}?contrato=${CONTRACT_ID}`));
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED_MESSAGE);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("asks in a page opened again, and issues another only when asked", async () => {
+    const world = serveIssue();
+    const first = open();
+    await fill();
+    await lose(world);
+    first.unmount();
+
+    open();
+    await fill();
+    await issue();
+    await alertSays(ALREADY_SAVED_MESSAGE);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Ver formulários emitidos (abre em outra aba)" })).toHaveAttribute("href", "/formularios/emitidos");
+    expect(world.saved.size).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar outro" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${DOCUMENT}?emitida=1&contrato=${CONTRACT_ID}`));
+    expect(world.saved.size).toBe(2);
+  });
+
+  it("asks when the earlier document was issued with other data", async () => {
+    const world = serveIssue();
+    open();
+    await fill();
+    await lose(world);
+    await fill("Armazém 4");
+    await issue();
+    await alertSays(REUSED);
+    expect(world.sent[1].request_id).toBe(world.sent[0].request_id);
+    expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
   });
 });
