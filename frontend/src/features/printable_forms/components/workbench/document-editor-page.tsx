@@ -1,6 +1,7 @@
 "use client";
 
 import { FilePen } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -10,6 +11,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PendingButton } from "@/components/shared/pending-button";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
@@ -26,6 +28,7 @@ export const EDITOR_PAGE_TEXTS = {
   publishedText: "Para mudar, crie uma nova versão. A versão publicada continua valendo até você publicar a nova.",
   newVersion: "Criar nova versão",
   creating: "Criando…",
+  newerText: "Ele volta a abrir quando o sistema for atualizado.",
 };
 
 function EditorSkeleton({ name }: { name?: string }) {
@@ -62,6 +65,21 @@ function Editor({ id }: { id: string }) {
   const error = template.error ?? limits.error ?? catalog.error;
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
   if (isApiError(error) && error.status === 403) return <ForbiddenState />;
+  if (isApiError(error) && error.code === "template_newer_format") {
+    return (
+      <EmptyState
+        icon={FilePen}
+        headingLevel={1}
+        title={error.message}
+        description={EDITOR_PAGE_TEXTS.newerText}
+        action={
+          <Button asChild variant="outline">
+            <Link href={TEMPLATES_PATH}>{TEXTS.backToTemplates}</Link>
+          </Button>
+        }
+      />
+    );
+  }
   if (error) {
     return (
       <ErrorState
@@ -119,6 +137,7 @@ function Editor({ id }: { id: string }) {
       rowVersion={draft?.row_version ?? 0}
       catalog={catalog.data}
       limits={limits.data.document}
+      designed={limits.data.designed_format === true}
       grainMerchant={company?.kind === "grain_merchant"}
       readOnly={data.archived || !draft}
       onReload={() => {

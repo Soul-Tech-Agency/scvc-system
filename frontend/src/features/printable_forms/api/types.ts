@@ -42,8 +42,22 @@ export type FreeField = {
 
 export type SignatureLine = { label: PlainInline[]; caption: PlainInline[] };
 
+export type StylePreset = "classico" | "moderno" | "campo" | "formal";
+export type DocumentFont = "dejavu_sans" | "liberation_sans" | "liberation_serif";
+export type SectionLook = "plain" | "ruled" | "boxed";
+export type Spacing = "compact" | "normal" | "wide";
+export type FooterCompanyItem = "name" | "document" | "state_registration" | "address";
+
+export type DocumentStyle = { preset: StylePreset; accent: string; font: DocumentFont; section: SectionLook; spacing: Spacing };
+export type HeaderLogo = { source: "company" } | { source: "template"; logo_id: string } | { source: "none" };
+export type DocumentHeader = { logo: HeaderLogo; title: string; subtitle: string | null };
+export type DocumentFooter = { company: FooterCompanyItem[]; text: string | null };
+
 export type DocumentDefinition = {
-  format: 1;
+  format: 1 | 2;
+  style?: DocumentStyle;
+  header?: DocumentHeader;
+  footer?: DocumentFooter;
   kind: "document";
   data_source: DataSource;
   partner_role: PartnerRole | null;
@@ -105,7 +119,7 @@ export type DocumentLimits = {
   signature_caption: number;
 };
 
-export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits } & Record<string, unknown>;
+export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed_format?: boolean } & Record<string, unknown>;
 
 export type CatalogVariable = { key: string; label: string; sample?: string; sources: DataSource[] };
 export type CatalogGroup = { key: CatalogGroupKey; label: string | null; variables: CatalogVariable[] };
@@ -120,6 +134,7 @@ export type DocumentBuilderPreview = {
   page_count: number | null;
   too_long: boolean;
   details: PathMessage[];
+  page_starts?: (string | null)[];
 };
 
 export type DocumentIssuePreview = {

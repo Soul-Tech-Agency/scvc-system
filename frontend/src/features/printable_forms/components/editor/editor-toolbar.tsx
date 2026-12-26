@@ -91,6 +91,7 @@ export function EditorToolbar({
   controls,
   phone,
   disabled = false,
+  insertMenu,
   ref,
 }: {
   state: ToolbarState;
@@ -100,6 +101,7 @@ export function EditorToolbar({
   controls: string;
   phone: boolean;
   disabled?: boolean;
+  insertMenu?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 }) {
   const marks = (["bold", "italic", "underline"] as const).map((mark) => {
@@ -257,6 +259,7 @@ export function EditorToolbar({
         </>
       )}
       <Toolbar.Separator className="mx-1 h-6 w-px bg-border max-md:hidden" />
+      {insertMenu}
       <Toolbar.Button asChild>
         <Button
           type="button"

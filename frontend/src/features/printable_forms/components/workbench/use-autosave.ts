@@ -15,17 +15,19 @@ export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
   | { kind: "saved"; at: Date }
-  | { kind: "failed"; invalid: boolean }
+  | { kind: "failed"; invalid: boolean; forbidden?: boolean }
   | { kind: "conflict" };
 
 export function useAutosave({
   templateId,
   rowVersion,
+  stopWhenForbidden = false,
   onSaved,
   onInvalid,
 }: {
   templateId: string;
   rowVersion: number;
+  stopWhenForbidden?: boolean;
   onSaved: (template: Template) => void;
   onInvalid: (details: PathMessage[]) => void;
 }) {
@@ -79,6 +81,10 @@ export function useAutosave({
           return false;
         }
         pending.current = pending.current ?? definition;
+        if (stopWhenForbidden && isApiError(error) && error.status === 403) {
+          setState({ kind: "failed", invalid: false, forbidden: true });
+          return false;
+        }
         setState({ kind: "failed", invalid: false });
         const delay = RETRY_DELAYS_MS[attempts.current];
         attempts.current += 1;
@@ -95,7 +101,7 @@ export function useAutosave({
       });
     running.current = attempt;
     return attempt;
-  }, [templateId]);
+  }, [stopWhenForbidden, templateId]);
 
   useEffect(() => {
     runRef.current = run;
@@ -134,5 +140,5 @@ export function useAutosave({
     [clearTimers],
   );
 
-  return { state, schedule, flush, reset, rowVersion: () => version.current, hasPending: () => pending.current !== null || timer.current !== null };
+  return { state, schedule, flush, reset, rowVersion: () => version.current, isSaving: () => running.current !== null, hasPending: () => pending.current !== null || timer.current !== null };
 }

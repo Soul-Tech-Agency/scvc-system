@@ -57,6 +57,19 @@ describe("third-party licenses page", () => {
     expect(screen.getByRole("link", { name: /Aviso completo em inglês/ })).toHaveAttribute("href", "/licenses/heic-to.txt");
   });
 
+  it("links the license of each font of the printed documents", async () => {
+    renderRoute();
+
+    const fonts = screen.getByRole("region", { name: "Fontes dos documentos" });
+    for (const [name, file] of [
+      [/^Licença de DejaVu Sans/, "dejavu-fonts.txt"],
+      [/^Licença de Liberation Sans/, "liberation-fonts.txt"],
+    ] as const) {
+      expect(within(fonts).getByRole("link", { name })).toHaveAttribute("href", `/licenses/${file}`);
+      expect(read("public", "licenses", file)).toMatch(/copyright/i);
+    }
+  });
+
   it("shows the full LGPL 3 and GPL 3 texts", async () => {
     renderRoute();
 

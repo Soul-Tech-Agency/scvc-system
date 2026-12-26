@@ -22,6 +22,10 @@ Language: this file is in English; every text the user reads is in pt-BR and is 
 | **v6 slice 1** Um documento emitido | `/formularios/emitidos/{id}` (a document) | `issued-document.md` | App, Detail | yes |
 | **v6 slice 1** Formulários emitidos with "Tipo" and "Dados" | `/formularios/emitidos` | `issued-forms.md` ("Documents (v6, slice 1)") | App, List | yes |
 | **v6 slice 1** Imprimir contrato and "Qual modelo?" | `/comercial/contratos/{id}` | `../finance/contract-print.md` (and a row in `../finance/contract.md`) | the contract's header | yes |
+| **Designed documents** Editor on the A4 page: layout, header, footer, states | `/formularios/modelos/{id}/editar` (a Documento) | `designed-editor.md` | App, full width workbench | desktop-first; the page fits the width |
+| **Designed documents** The style panel | the same screen | `designed-editor-style.md` | the panel "Estilo" | in a `Sheet` |
+| **Designed documents** Tables and images | the same screen | `designed-editor-blocks.md` | blocks of the page | see the file |
+| **Designed documents** Asking Claude, and the page that receives an image | see the file | `designed-editor-claude.md` | see the file | yes |
 | Logotipo da companhia (a section of Dados da companhia) | `/companhia#logotipo` | `../party/company-logo.md` | App, Settings | yes |
 | The Ficha de Aplicação recreated (acceptance walkthrough, AC-45) | none | `ficha-aplicacao-walkthrough.md` | | |
 | Every new text, with its source | none | `texts.md` | | |

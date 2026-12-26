@@ -469,7 +469,7 @@ fn the_room_kept_for_the_signatures_leaves_no_gap_after_the_text() {
             };
             let (end, date, signature) = (top("ULTIMA"), top("Rio Verde"), top("VENDEDOR"));
             assert!(
-                (10.0..45.0).contains(&(date - end)),
+                (18.5..45.0).contains(&(date - end)),
                 "{preset:?} {end} {date}"
             );
             assert!(

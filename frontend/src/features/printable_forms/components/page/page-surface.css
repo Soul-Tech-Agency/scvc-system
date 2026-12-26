@@ -1,0 +1,222 @@
+.document-region {
+  container-type: inline-size;
+}
+
+.document-sheet {
+  --page: calc(var(--sheet) / 595.276);
+  --lead: calc(var(--leading) + var(--cap));
+  --trim-top: calc((var(--lead) + var(--rise)) / 2 - var(--cap));
+  --trim-bottom: calc((var(--lead) - var(--rise)) / 2);
+  --trim: calc((var(--trim-top) + var(--trim-bottom)) * 1em);
+  --gap: calc(var(--factor) * var(--page));
+  width: var(--sheet);
+  min-height: calc(var(--sheet) * 297 / 210);
+  padding: calc(70.866 * var(--page)) calc(70.866 * var(--page)) calc(28.346 * var(--page));
+  font-family: var(--family);
+  font-size: calc(10.5 * var(--page));
+  line-height: var(--lead);
+  overflow-wrap: anywhere;
+}
+
+.document-fit {
+  --sheet: min(100cqw, 315mm);
+}
+
+.document-full {
+  --sheet: 210mm;
+}
+
+.document-large {
+  --sheet: 315mm;
+}
+
+.document-body .ProseMirror > * {
+  position: relative;
+  margin: calc(6 * var(--gap) - var(--trim)) 0 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.document-body .ProseMirror > [data-heading] {
+  color: var(--accent-print);
+}
+
+.document-body .ProseMirror > [data-heading="1"] {
+  margin-top: calc(12 * var(--gap) - var(--trim));
+  font-size: calc(14 * var(--page));
+}
+
+.document-body .ProseMirror > [data-heading="2"] {
+  margin-top: calc(10 * var(--gap) - var(--trim));
+  font-size: calc(11.5 * var(--page));
+}
+
+.document-body .ProseMirror > [data-heading="1"] + :not([data-heading]) {
+  margin-top: calc(8 * var(--gap) - var(--trim));
+}
+
+.document-body .ProseMirror > [data-closing] {
+  margin-top: calc(max(12 * var(--page), 6 * var(--gap)) - var(--trim));
+}
+
+.document-boxed .ProseMirror > [data-box] + :not([data-box]) {
+  margin-top: calc(max(12 * var(--page), 12 * var(--gap)) - var(--trim-top) * 1em);
+}
+
+.document-body .ProseMirror [data-chip] {
+  padding-inline: 0.35em;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.document-body .ProseMirror img.ProseMirror-separator {
+  display: inline;
+}
+
+.document-body .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.document-body .ProseMirror > [data-list] {
+  padding-left: calc(23 * var(--page));
+}
+
+.document-body .ProseMirror > [data-list]::before {
+  left: 0;
+}
+
+.document-body .ProseMirror > [data-page-break] {
+  margin-block: calc(8 * var(--page));
+  padding-block: calc(4 * var(--page));
+  font-size: calc(8 * var(--page));
+}
+
+.document-ruled .ProseMirror > [data-heading="1"] {
+  border-bottom: max(1px, calc(0.75 * var(--page))) solid var(--accent-print);
+}
+
+.document-boxed .ProseMirror > [data-box] {
+  --edge: max(1px, calc(0.75 * var(--page))) solid var(--accent-print);
+  border-inline: var(--edge);
+  padding-inline: calc(8 * var(--page));
+}
+
+.document-boxed .ProseMirror > [data-box][data-list] {
+  padding-left: calc(31 * var(--page));
+}
+
+.document-boxed .ProseMirror > [data-box][data-list]::before {
+  left: calc(8 * var(--page));
+}
+
+.document-boxed .ProseMirror > [data-box="middle"],
+.document-boxed .ProseMirror > [data-box="end"] {
+  margin-top: min(0px, calc(6 * var(--gap) - var(--trim)));
+  padding-top: max(0px, calc(6 * var(--gap) - var(--trim)));
+}
+
+.document-boxed .ProseMirror > [data-heading="1"] + [data-box] {
+  margin-top: min(0px, calc(8 * var(--gap) - var(--trim)));
+  padding-top: max(0px, calc(8 * var(--gap) - var(--trim)));
+}
+
+.document-boxed .ProseMirror > [data-heading="2"][data-box="middle"],
+.document-boxed .ProseMirror > [data-heading="2"][data-box="end"] {
+  margin-top: 0;
+  padding-top: max(0px, calc(10 * var(--gap) - var(--trim)));
+}
+
+.document-boxed .ProseMirror > [data-box="start"],
+.document-boxed .ProseMirror > [data-box="only"] {
+  margin-top: calc(12 * var(--gap));
+  border-top: var(--edge);
+  padding-top: max(0px, calc(8 * var(--page) - var(--trim-top) * 1em));
+}
+
+.document-boxed .ProseMirror > [data-box="start"]:first-child,
+.document-boxed .ProseMirror > [data-box="only"]:first-child {
+  margin-top: 0;
+}
+
+.document-boxed .ProseMirror > [data-box="end"],
+.document-boxed .ProseMirror > [data-box="only"] {
+  border-bottom: var(--edge);
+  padding-bottom: max(0px, calc(8 * var(--page) - var(--trim-bottom) * 1em));
+}
+
+.document-body .ProseMirror > [data-page-end-rule] {
+  margin-block: calc(6 * var(--page));
+  border-top: 1px dashed currentColor;
+  font-family: var(--font-sans);
+  font-size: calc(7.5 * var(--page));
+  text-align: center;
+  user-select: none;
+}
+
+.document-body .ProseMirror > [data-page-end]::after {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + 6 * var(--page));
+  width: calc(58 * var(--page));
+  border-bottom: 1px dashed currentColor;
+  font-family: var(--font-sans);
+  font-size: calc(7.5 * var(--page));
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: left;
+  content: attr(data-page-end);
+  content: attr(data-page-end) / "";
+}
+
+.document-dimmed .ProseMirror > [data-page-end-rule],
+.document-dimmed .ProseMirror > [data-page-end]::after {
+  opacity: 0.6;
+}
+
+.document-header {
+  margin-bottom: calc(14 * var(--page));
+}
+
+.document-header-filled {
+  border-bottom: max(1px, var(--page)) solid var(--accent-print);
+  padding-bottom: calc(8 * var(--page));
+}
+
+.document-title {
+  color: var(--accent-print);
+  font-size: calc(16 * var(--page));
+  font-weight: 700;
+}
+
+.document-subtitle {
+  font-size: calc(10 * var(--page));
+}
+
+.document-signatures {
+  gap: calc(20 * var(--page));
+  margin-top: calc(24 * var(--page));
+}
+
+.document-signature {
+  border-top: 1px solid currentColor;
+  margin-top: calc(28 * var(--page));
+  font-size: calc(8.5 * var(--page));
+}
+
+.document-caption {
+  font-size: calc(7 * var(--page));
+}
+
+.document-footer {
+  padding-top: calc(24 * var(--page));
+  font-size: calc(8 * var(--page));
+}
+
+.document-absent {
+  min-height: 1.5rem;
+  padding: calc(6 * var(--page));
+  font-family: var(--font-sans);
+  font-size: max(0.75rem, calc(9 * var(--page)));
+}
