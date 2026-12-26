@@ -152,7 +152,7 @@ test("payable without a payee: create, list, settle, clear refused, partner filt
   if (phone) {
     await page.getByRole("button", { name: /^Filtros/ }).click();
   }
-  await expect(page.getByText("Contas sem favorecido não aparecem quando você escolhe um parceiro.")).toBeVisible();
+  await expect(page.getByText("Contas sem favorecido e faturas de cartão não aparecem quando você escolhe um parceiro.")).toBeVisible();
   if (phone) {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);

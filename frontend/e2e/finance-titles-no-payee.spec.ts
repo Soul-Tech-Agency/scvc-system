@@ -113,7 +113,7 @@ test.describe("Conta a pagar sem favorecido", () => {
 
   test("tells that a partner filter leaves payee-less contas out", async ({ page }) => {
     await openAs(page, `/financeiro/contas-a-pagar?parceiro=${PARTNER_ID}`);
-    const note = "Contas sem favorecido não aparecem quando você escolhe um parceiro.";
+    const note = "Contas sem favorecido e faturas de cartão não aparecem quando você escolhe um parceiro.";
     if ((page.viewportSize()?.width ?? 1280) < 768) {
       await page.getByRole("button", { name: /^Filtros/ }).click();
     }

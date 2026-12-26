@@ -19,6 +19,7 @@ import {
   memberOf,
   ownerCompany,
 } from "./shared-accounts-world";
+import { aCardPayment } from "@/features/finance/shared-accounts/test/card-payment";
 
 const PAYABLE_PATH = `/financeiro/contas-a-pagar/${TITLE_ID}`;
 const RECEIVABLE_PATH = `/financeiro/contas-a-receber/${TITLE_ID}`;
@@ -366,7 +367,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
       baseHandlers([ownerCompany, farmOwned], {
         "GET /sharing-links": () => ({ status: 200, body: { data: [link()] } }),
         "GET /titles/*": () => ({ status: 200, body: { data: acerto("intercompany_payable", { settlements: [baixa()], has_settlements: true }) } }),
-        "GET /intercompany-payments/*": () => ({ status: 200, body: { data: { ...PAYMENT, side: "expense", credit_card: false } } }),
+        "GET /intercompany-payments/*": () => ({ status: 200, body: { data: aCardPayment({ credit_card: false }) } }),
         "DELETE /intercompany-payments/*": () => failure(422, "intercompany_payment_side_purged", "A outra companhia foi excluída; este pagamento não pode mais ser estornado."),
       }),
       "/financeiro/contas/entre-companhias",
