@@ -61,6 +61,46 @@ test.describe("a computer and a phone", () => {
     await expect(page.getByRole("row").filter({ hasText: "48213" })).toHaveCSS("break-inside", "avoid");
   });
 
+  test("prints one line with the filters and the search that narrow a list", async ({ page }) => {
+    const line = page.locator("[data-slot=filters-on-paper]");
+    await openAs(
+      page,
+      "/balanca/tickets?periodo=personalizado&de=2026-12-01&ate=2026-12-31&situacao=posted&origem=manual&busca=48213",
+    );
+    await expect(line).toHaveCount(1);
+    await expect(line).toBeHidden();
+
+    await page.emulateMedia({ media: "print" });
+
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute(
+      "data-text",
+      "Filtros: Busca “48213”, Período 01/12/2026 a 31/12/2026, Situação No estoque, Origem Manual",
+    );
+    await expect(page.getByRole("group", { name: "Filtros da lista" })).toBeHidden();
+  });
+
+  test("prints no line of filters when the list is whole", async ({ page }) => {
+    await openAs(page, "/balanca/tickets?periodo=todos");
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
+    await expect(page.locator("[data-slot=filters-on-paper]")).toHaveCount(0);
+  });
+
+  test("prints the pressed toggle that narrows a list, and not the others", async ({ page }) => {
+    await openAs(page, "/balanca/revisao");
+    const shown = page.getByRole("group", { name: "Mostrar" });
+    const pressed = shown.getByRole("button", { name: /^Para revisar/ });
+    const other = shown.getByRole("button", { name: /^Sem motivo/ });
+    await expect(pressed).toBeVisible();
+    await expect(other).toBeVisible();
+
+    await page.emulateMedia({ media: "print" });
+
+    await expect(pressed).toBeVisible();
+    await expect(other).toBeHidden();
+  });
+
   test("prints the value chosen in a form", async ({ page }) => {
     await open(page, "/comercial/contratos/novo", SHORT);
     await page.emulateMedia({ media: "print" });

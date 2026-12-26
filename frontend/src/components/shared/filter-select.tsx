@@ -2,6 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import {
   Select,
   SelectContent,
@@ -44,6 +45,7 @@ export function FilterSelect({
 }: FilterSelectProps) {
   const descriptionId = useId();
   const selected = options.find((option) => option.value === value);
+  useFilterOnPaper(label, narrowedTo(selected?.label ?? null, allLabel));
   const text = `${label}: ${selected?.label ?? allLabel}`;
   const select = (
     <Select

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode, type Ref } from "react";
 
+import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { NoPermissionText, type PickerOption } from "@/components/shared/record-combobox";
 import { Button } from "@/components/ui/button";
 import {
@@ -154,11 +155,13 @@ export function HarvestSelect({
     onChange(fallback.id, fallback);
   }, [fallback, onChange]);
 
+  const isFilter = variant === "filter";
+  const name = value === null ? null : (specialLabel ?? listed?.name ?? detail.data?.name ?? null);
+  useFilterOnPaper(label ?? "", isFilter ? narrowedTo(value === null ? null : (name ?? ""), allLabel) : null);
+
   if (!canRead) return <NoPermissionText id={id} text={HARVESTS_NO_PERMISSION} />;
 
-  const isFilter = variant === "filter";
   const hasAll = !required && (isFilter || Boolean(allOptionLabel));
-  const name = value === null ? null : (specialLabel ?? listed?.name ?? detail.data?.name ?? null);
   const loadingName = value !== null && name === null && (list.isPending || detail.isPending);
   const shown = isFilter ? `${label ?? ""}: ${name ?? (value === null ? allLabel : "")}` : name;
 

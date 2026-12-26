@@ -229,7 +229,7 @@
 
 @utility action-off-paper {
   @media print {
-    &:not([data-variant="link"], [role="combobox"], [aria-expanded]:not([aria-haspopup="menu"])) {
+    &:not([data-variant="link"], [role="combobox"], [aria-pressed="true"], [aria-expanded]:not([aria-haspopup="menu"])) {
       display: none;
     }
   }
