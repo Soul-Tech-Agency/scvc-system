@@ -15,6 +15,9 @@ export const notify = {
   info(message: string, options: { duration?: number } = {}) {
     return toast.info(message, { duration: options.duration ?? SUCCESS_TOAST_DURATION });
   },
+  dismiss(id: string | number) {
+    toast.dismiss(id);
+  },
   error(message: string) {
     return toast.error(message, {
       duration: Number.POSITIVE_INFINITY,

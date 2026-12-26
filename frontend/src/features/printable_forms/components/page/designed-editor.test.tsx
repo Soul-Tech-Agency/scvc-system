@@ -139,7 +139,7 @@ describe("the designed editor", () => {
   it("draws where each page ends and swaps the sheet for the printed pages", async () => {
     const user = userEvent.setup();
     const { editor } = await openEditor(designed(), previewOf({ page_count: 2, page_starts: ["body.0", "body.1"] }));
-    await waitFor(() => expect(within(editor).getByText("Fim da página 1")).toHaveAttribute("aria-hidden", "true"));
+    await waitFor(() => expect(within(editor).getByText("A página 2 começa por aqui")).toHaveAttribute("aria-hidden", "true"));
     expect(screen.getByText("2 páginas")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Ver como imprime" }));
     expect(screen.getByText("Estas são as páginas como vão sair no PDF.")).toBeInTheDocument();
@@ -197,5 +197,56 @@ describe("the designed editor", () => {
     serveTemplateError(422, "template_newer_format", "Este modelo foi feito em uma versão mais nova do sistema.");
     renderForms(<DocumentEditorPage id={TEMPLATE_ID} />, { membership: MANAGER });
     expect(await screen.findByRole("heading", { name: "Este modelo foi feito em uma versão mais nova do sistema." })).toBeInTheDocument();
+  });
+
+  it("asks before leaving while the text to copy is open", async () => {
+    const user = userEvent.setup();
+    await openEditor(designed());
+    serveDraftSave(() => HttpResponse.json(errorJson("conflict", "Este rascunho foi alterado por outra pessoa."), { status: 409 }));
+    await user.click(screen.getByRole("radio", { name: "Com linha" }));
+    await user.click(await screen.findByRole("button", { name: "Ver meu texto" }, { timeout: 8000 }));
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await user.click(screen.getAllByRole("link", { name: "Modelos" })[0]);
+    expect(await screen.findByRole("alertdialog", { name: "Sair sem salvar?" })).toBeInTheDocument();
+  });
+
+  it("brings a deleted clause back after a long title and a long footer were typed", async () => {
+    const user = userEvent.setup();
+    const { editor } = await openEditor(designed({ header: { logo: { source: "none" }, title: "", subtitle: null }, footer: { company: ["name"], text: null } }));
+    fireEvent.keyDown(editor, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(editor, { key: "Backspace" });
+    expect(editor).not.toHaveTextContent("CONTRATO Nº");
+    await user.click(screen.getByRole("button", { name: /^Cabeçalho:/ }));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), "T".repeat(60));
+    await user.click(screen.getByRole("button", { name: /^Rodapé:/ }));
+    await user.type(await screen.findByRole("textbox", { name: "Texto do rodapé (opcional)" }), "R".repeat(60));
+    for (let step = 0; step < 3; step += 1) await user.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(editor).toHaveTextContent("CONTRATO Nº");
+    expect(screen.getByRole("button", { name: "Cabeçalho: (sem título)" })).toBeInTheDocument();
+  });
+
+  it("returns the focus to Ajustes when the settings close", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    await openEditor(designed());
+    await user.click(screen.getByRole("button", { name: "Ajustes" }));
+    await screen.findByRole("dialog", { name: "Ajustes" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajustes" })).toHaveFocus());
+    vi.unstubAllGlobals();
+  });
+
+  it("changes an empty draft that was never published without a question", async () => {
+    const user = userEvent.setup();
+    const calls = serveConversion();
+    const { saves } = await openEditor(aDefinition({ body: [] }));
+    await user.click(screen.getByRole("tab", { name: "Estilo" }));
+    await user.click(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" })).toBeChecked());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.count).toBe(1);
+    await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ format: 2, style: PRESETS.campo }), { timeout: 8000 });
   });
 });

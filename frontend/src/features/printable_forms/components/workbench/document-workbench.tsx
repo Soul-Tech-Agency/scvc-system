@@ -37,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 
 import { fetchDocumentPreview } from "../../api/issued";
@@ -63,7 +64,7 @@ import {
   toolbarState,
   type ToolbarState,
 } from "../../lib/editor/commands";
-import { bodyToDoc, chipsOf, countDoc, docToBody, pathToRange, plainChipCount } from "../../lib/editor/convert";
+import { bodyToDoc, chipsOf, countDoc, docToBody, isDocEmpty, pathToRange, plainChipCount } from "../../lib/editor/convert";
 import { PRESETS, designFields, designFrom, designOf, newFooter, newHeader, type Design } from "../../lib/design";
 import { pageMarks, type PageLook } from "../../lib/editor/page-look";
 import { TEMPLATES_PATH } from "../../lib/paths";
@@ -159,6 +160,7 @@ export const EDITOR_TEXTS = {
   convertConfirm: "Continuar",
   converting: "Mudando…",
   converted: "Modelo no novo visual.",
+  convertFailed: "Não foi possível usar o novo visual. Tente de novo.",
   undo: "Desfazer",
   seeMyText: "Ver meu texto",
   detached: "Suas mudanças não estão sendo salvas. Copie o que precisar e recarregue.",
@@ -274,6 +276,9 @@ export function DocumentWorkbench({
   const [seen, setSeen] = useState<{ status: string; data: unknown; signed: boolean } | null>(null);
   const region = useRef<HTMLElement>(null);
   const scroll = useRef({ region: 0, page: 0 });
+  const typingSession = useRef(0);
+  const conversionToast = useRef<string | number | null>(null);
+  const settingsFocus = useReturnFocus();
   const signaturesBox = useRef<HTMLDivElement>(null);
   const editor = useRef<ProseEditorHandle>(null);
   const focusProblems = useRef(false);
@@ -287,6 +292,7 @@ export function DocumentWorkbench({
   const autosave = useAutosave({
     templateId: template.id,
     rowVersion,
+    stopWhenForbidden: designed,
     onSaved: (saved) => {
       setSaveErrors([]);
       queryClient.setQueryData(formsKeys.template(template.id), saved);
@@ -300,7 +306,7 @@ export function DocumentWorkbench({
   const readOnly = closed || detached || forbidden;
 
   const leaveGuard = useLeaveGuard(
-    () => (autosave.state.kind === "failed" ? "ask" : autosave.hasPending() || autosave.state.kind === "saving" ? "flush" : "leave"),
+    () => (detached || autosave.state.kind === "failed" ? "ask" : autosave.hasPending() || autosave.state.kind === "saving" ? "flush" : "leave"),
     () => autosave.flush(),
   );
 
@@ -313,7 +319,7 @@ export function DocumentWorkbench({
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (autosave.state.kind === "failed" || autosave.hasPending()) event.preventDefault();
+      if (detached || autosave.state.kind === "failed" || autosave.hasPending()) event.preventDefault();
     };
     const hide = () => {
       if (document.visibilityState === "hidden") void autosave.flush();
@@ -324,11 +330,17 @@ export function DocumentWorkbench({
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("visibilitychange", hide);
     };
-  }, [autosave]);
+  }, [autosave, detached]);
+
+  const expireConversionToast = () => {
+    if (conversionToast.current !== null) notify.dismiss(conversionToast.current);
+    conversionToast.current = null;
+  };
 
   useEffect(
     () => () => {
       if (previewTimer.current) clearTimeout(previewTimer.current);
+      if (conversionToast.current !== null) notify.dismiss(conversionToast.current);
     },
     [],
   );
@@ -452,13 +464,22 @@ export function DocumentWorkbench({
     if (!converted) return;
     editor.current?.setDesign(change(converted));
     showPrint(true);
-    notify.success(EDITOR_TEXTS.converted, { action: { label: EDITOR_TEXTS.undo, onClick: () => editor.current?.setDesign(null) } });
+    conversionToast.current = notify.success(EDITOR_TEXTS.converted, {
+      action: { label: EDITOR_TEXTS.undo, onClick: () => conversionToast.current !== null && editor.current?.undo() },
+    });
   };
 
-  const changeDesign = (change: DesignChange) => {
+  const changeDesign = (change: DesignChange, typing = false) => {
     if (readOnly) return;
     const current = designOf(doc.current);
-    if (current) editor.current?.setDesign(change(current));
+    if (current) editor.current?.setDesign(change(current), typing ? `design-${typingSession.current}` : undefined);
+    else if (template.published_version === null && isDocEmpty(doc.current))
+      void convertDefinition(latest)
+        .then((converted) => {
+          const value = designFrom(converted);
+          if (value) editor.current?.setDesign(change(designOf(doc.current) ?? value));
+        })
+        .catch((error: unknown) => notify.error(isApiError(error) ? error.message : EDITOR_TEXTS.convertFailed));
     else setConverting({ change });
   };
 
@@ -707,6 +728,7 @@ export function DocumentWorkbench({
               ariaDescribedBy={counts.chips === 0 ? `${counterId} ${hintId}` : counterId}
               onChange={(next) => {
                 doc.current = next;
+                expireConversionToast();
                 setPasteNotice(false);
                 changed({});
               }}
@@ -845,20 +867,23 @@ export function DocumentWorkbench({
         errors={designErrors}
         disabled={readOnly}
         onShow={(show) => changeDesign((value) => ({ ...value, header: show ? newHeader(name) : null }))}
-        onChange={(header) => changeDesign((value) => ({ ...value, header }))}
+        onChange={(header) => changeDesign((value) => ({ ...value, header }), true)}
       />
     ) : selected === "footer" ? (
       <FooterCard
         footer={design?.footer ?? null}
         errors={designErrors}
         disabled={readOnly}
-        onChange={(footer) => changeDesign((value) => ({ ...value, footer }))}
+        onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), typing)}
       />
     ) : null;
 
   const settings = (
     <div
       className="flex flex-col gap-4"
+      onBlur={() => {
+        typingSession.current += 1;
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !selected || !desktop || event.defaultPrevented) return;
         event.preventDefault();
@@ -965,7 +990,9 @@ export function DocumentWorkbench({
           {textBox}
         </PageSurface>
         {textNotes}
-        {preview.data?.page_count ? <p className="text-sm text-muted-foreground tabular-nums">{pagesText(preview.data.page_count)}</p> : null}
+        <p role="status" className="text-sm text-muted-foreground tabular-nums empty:hidden">
+          {preview.data?.page_count ? pagesText(preview.data.page_count) : null}
+        </p>
         {tooLong && !printing ? (
           <Alert variant="destructive" id={tooLongId} tabIndex={-1}>
             <TriangleAlert aria-hidden="true" />
@@ -1095,7 +1122,7 @@ export function DocumentWorkbench({
             </section>
           ) : (
             <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-              <SheetContent side={phone ? "bottom" : "right"} className="overflow-y-auto max-md:max-h-[85dvh]">
+              <SheetContent {...settingsFocus} side={phone ? "bottom" : "right"} className="overflow-y-auto max-md:max-h-[85dvh]">
                 <SheetHeader>
                   <SheetTitle>{EDITOR_TEXTS.settings}</SheetTitle>
                   <SheetDescription>{EDITOR_TEXTS.settingsHelp}</SheetDescription>

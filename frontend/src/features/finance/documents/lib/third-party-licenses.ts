@@ -41,3 +41,20 @@ export const HEIC_COMPONENTS: readonly ThirdPartyComponent[] = [
     source: "https://github.com/strukturag/libde265/tree/v1.0.16",
   },
 ];
+
+export const DOCUMENT_FONT_LICENSES: readonly { name: string; role: string; license: string; file: string; source: string }[] = [
+  {
+    name: "DejaVu Sans 2.37",
+    role: "Fonte dos documentos impressos.",
+    license: "Bitstream Vera e Arev Fonts",
+    file: "/licenses/dejavu-fonts.txt",
+    source: "https://dejavu-fonts.github.io/",
+  },
+  {
+    name: "Liberation Sans e Liberation Serif",
+    role: "Fontes dos documentos impressos.",
+    license: "SIL Open Font License 1.1",
+    file: "/licenses/liberation-fonts.txt",
+    source: "https://github.com/liberationfonts/liberation-fonts",
+  },
+];

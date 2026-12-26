@@ -12,6 +12,7 @@ import type {
   StylePreset,
 } from "../api/types";
 import { scalarLength } from "./editor/convert";
+import { cleanText } from "./editor/paste";
 
 export type Design = { style: DocumentStyle; header: DocumentHeader | null; footer: DocumentFooter | null };
 
@@ -99,7 +100,7 @@ export function designFields(design: Design | null): Pick<DocumentDefinition, "f
 }
 
 export function newHeader(templateName: string): DocumentHeader {
-  return { logo: { source: "none" }, title: [...templateName].slice(0, HEADER_TITLE_MAX).join("").trim(), subtitle: null };
+  return { logo: { source: "none" }, title: limited(templateName, HEADER_TITLE_MAX).trim(), subtitle: null };
 }
 
 export function newFooter(): DocumentFooter {
@@ -107,6 +108,6 @@ export function newFooter(): DocumentFooter {
 }
 
 export function limited(text: string, max: number): string {
-  const line = text.replace(/\s*[\r\n]+\s*/g, " ");
+  const line = cleanText(text).replace(/\s*\n\s*/g, " ");
   return scalarLength(line) > max ? [...line].slice(0, max).join("") : line;
 }

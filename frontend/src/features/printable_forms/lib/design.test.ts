@@ -38,6 +38,7 @@ describe("the design of a document", () => {
 
   it("keeps a line inside its limit and starts the title from the template's name", () => {
     expect(limited("uma\r\nlinha", 60)).toBe("uma linha");
+    expect(limited("com\ttab\u200b e\u00ad marca\ufeff", 60)).toBe("com tab e marca");
     expect(limited("é".repeat(61), 60)).toHaveLength(60);
     expect(newHeader("N".repeat(80)).title).toHaveLength(60);
   });

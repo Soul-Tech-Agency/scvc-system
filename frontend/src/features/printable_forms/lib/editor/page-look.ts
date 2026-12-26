@@ -6,7 +6,7 @@ export type PageMark = { pos: number; page: number; crossing: boolean };
 export type PageLook = { signed: boolean; marks: readonly PageMark[] };
 export type BoxPart = "only" | "start" | "middle" | "end";
 
-export const pageEndText = (page: number) => `Fim da página ${page}`;
+export const pageStartText = (page: number) => `A página ${page + 1} começa por aqui`;
 
 function isBlank(node: PmNode): boolean {
   let blank = true;

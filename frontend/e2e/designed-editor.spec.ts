@@ -63,7 +63,7 @@ async function openDesigned(page: Page, definition = aDesigned()) {
   await page.goto(`/formularios/modelos/${TEMPLATE_ID}/editar`);
   await waitForHydration(page);
   await expect(page.locator("[data-sheet]")).toBeVisible();
-  await expect(page.getByText("Fim da página 1")).toBeVisible();
+  await expect(page.getByText("A página 2 começa por aqui")).toBeVisible();
 }
 
 async function openSettings(page: Page) {
