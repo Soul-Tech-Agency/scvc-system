@@ -52,8 +52,12 @@ pub fn direction(direction: CashDirection) -> &'static str {
     }
 }
 
-pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
+/// What enters an account from another company's payment is its refund.
+pub fn transaction_origin(origin: TransactionOrigin, direction: CashDirection) -> &'static str {
     match origin {
+        TransactionOrigin::Intercompany(_) if direction == CashDirection::In => {
+            "Reembolso entre companhias"
+        }
         TransactionOrigin::Manual(_) => "Manual",
         TransactionOrigin::Settlement(_) => "Baixa",
         TransactionOrigin::Transfer(_) => "Transferência",
@@ -316,8 +320,18 @@ mod tests {
                 TransactionOrigin::Settlement(id),
                 TransactionOrigin::Transfer(id),
             ]
-            .map(transaction_origin),
+            .map(|origin| transaction_origin(origin, CashDirection::Out)),
             ["Manual", "Baixa", "Transferência"]
+        );
+        assert_eq!(
+            [CashDirection::Out, CashDirection::In].map(|direction| transaction_origin(
+                TransactionOrigin::Intercompany(id),
+                direction
+            )),
+            [
+                "Pagamento com conta de outra companhia",
+                "Reembolso entre companhias"
+            ]
         );
     }
 

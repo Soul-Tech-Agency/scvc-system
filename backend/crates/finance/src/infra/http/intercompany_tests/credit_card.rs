@@ -905,6 +905,179 @@ async fn the_payment_s_lock_refuses_what_was_decided_before_another_refund(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn each_side_reads_the_ids_that_open_a_refund_and_its_payment(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    api.settle_the_debt(9_000).await;
+    let mut refunds = Vec::new();
+    for _ in 0..2 {
+        let (status, refund) = api
+            .refund(api.grain, PAYER, &payment, 1_000, "2026-01-21")
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{refund}");
+        refunds.push(refund);
+    }
+    let bill: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_bills WHERE card_id = $1")
+        .bind(card.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let of_a = async |refunded: Vec<Uuid>| {
+        let statement = api
+            .read(
+                api.farm,
+                &format!("/transactions?account_id={}", card.account_id),
+            )
+            .await;
+        let bill = api.read(api.farm, &format!("/card-bills/{bill}")).await;
+        for rows in [&statement["data"], &bill["data"]["lines"]] {
+            let rows = rows.as_array().unwrap();
+            let mut found: Vec<Uuid> = rows
+                .iter()
+                .filter(|row| !row["intercompany"]["refund_id"].is_null())
+                .map(|row| id(&row["intercompany"]["refund_id"]))
+                .collect();
+            found.sort();
+            assert_eq!(found, refunded, "{rows:?}");
+            assert!(
+                rows.iter()
+                    .all(|row| row["intercompany"]["payment_id"] == payment["id"])
+            );
+        }
+    };
+    let ids: Vec<Uuid> = refunds
+        .iter()
+        .map(|refund| id(&refund["data"]["id"]))
+        .collect();
+    of_a(ids.clone()).await;
+
+    for (company_id, origin) in [
+        (api.grain, "intercompany_refund_receivable"),
+        (api.farm, "intercompany_refund_payable"),
+        (api.grain, "intercompany_payable"),
+        (api.farm, "intercompany_receivable"),
+    ] {
+        let titles = api
+            .read(company_id, &format!("/titles?origin={origin}"))
+            .await;
+        let titles = titles["data"].as_array().unwrap();
+        assert!(!titles.is_empty());
+        for title in titles {
+            assert_eq!(title["intercompany_payment_id"], payment["id"], "{origin}");
+        }
+    }
+
+    let (status, body) = api.undo_refund(api.farm, Who::Owner, &refunds[0]).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    of_a(vec![ids[1]]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_is_a_line_of_the_planting_s_expenses(pool: PgPool) {
+    use crate::infra::database::queries::find_planting_expenses;
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let planting = Uuid::now_v7();
+    sqlx::query("UPDATE finance.titles SET planting_id = $2 WHERE id = $1")
+        .bind(title)
+        .bind(planting)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &paid["data"], 3_000, "2026-02-10")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+
+    let lines = find_planting_expenses(&pool, api.grain, &[planting])
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let totals = crate::find_totals_of_plantings(&mut conn, api.grain, &[planting])
+        .await
+        .unwrap();
+
+    let refunded = lines.iter().find(|line| line.amount == -3_000).unwrap();
+    assert_eq!(refunded.description, "Reembolso no cartão");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        totals,
+        [(planting, lines.iter().map(|line| line.amount).sum())]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_refund_or_its_undo_that_waited_for_a_purge_finds_no_payment(pool: PgPool) {
+    use crate::application::repositories::traits::unit_of_work::PAYMENT_GONE;
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    for side in [
+        "expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL",
+        "account_company_id = NULL, account_id = NULL, transaction_id = NULL,
+         receivable_title_id = NULL",
+    ] {
+        for undo in [false, true] {
+            let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+            let (_, body) = api
+                .refund(api.grain, PAYER, &payment, 100, "2026-01-21")
+                .await;
+            let mut refund = repositories(&pool)
+                .sharing
+                .intercompany_refund(api.grain, id(&body["data"]["id"]))
+                .await
+                .unwrap()
+                .unwrap();
+            let mut changes = Api::audited();
+            changes.intercompany_refunds.push(if undo {
+                refund.reverse(Uuid::now_v7());
+                Stored::Changed(refund)
+            } else {
+                refund.id = Uuid::now_v7();
+                Stored::New(refund)
+            });
+            let mut purge = pool.begin().await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE finance.intercompany_payments SET {side}, link_id = NULL WHERE id = $1"
+            )))
+            .bind(id(&payment["id"]))
+            .execute(&mut *purge)
+            .await
+            .unwrap();
+            let unit = PgUnitOfWork::new(pool.clone());
+            let waiting = tokio::spawn(async move { unit.commit(changes).await });
+            let waits = async {
+                while api
+                    .scalar(
+                        "SELECT count(*) FROM pg_stat_activity
+                         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                    )
+                    .await
+                    == 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(10), waits)
+                .await
+                .unwrap();
+            purge.commit().await.unwrap();
+
+            match waiting.await.unwrap() {
+                Err(shared_kernel::RepositoryError::Conflict(name)) => {
+                    assert_eq!(name, PAYMENT_GONE, "{side} {undo}")
+                }
+                other => panic!("{side} {undo}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn each_company_s_purge_leaves_the_refund_to_the_other_until_the_last(pool: PgPool) {
     for grain_first in [true, false] {
         let api = Api::new(&pool).await;
@@ -1122,4 +1295,19 @@ async fn the_receipt_of_a_bill_with_b_s_payroll_is_restricted_in_a(pool: PgPool)
         assert!(!seen(docs.clerk()).await, "{mark}");
         assert!(seen(docs.owner()).await, "{mark}");
     }
+
+    sqlx::raw_sql(
+        "UPDATE finance.intercompany_payments SET payroll = false;
+         UPDATE finance.categories SET is_payroll = true
+         WHERE id IN (SELECT t.category_id FROM finance.titles t
+                      JOIN finance.settlements s ON s.title_id = t.id
+                      JOIN finance.intercompany_payments p ON p.settlement_id = s.id)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!seen(docs.clerk()).await);
+    api.purge(api.grain).await;
+    assert!(!seen(docs.clerk()).await);
+    assert!(seen(docs.owner()).await);
 }

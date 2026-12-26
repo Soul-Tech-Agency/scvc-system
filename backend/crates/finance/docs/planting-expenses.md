@@ -18,7 +18,7 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 
 ## Public query
 
-`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`).
+`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`). Each live refund on a card is a line of its own, `kind` `transaction`, with `amount` below zero; one of a payment with another company's card has no transaction here, so its `id` is the refund's and its `description` is "Reembolso no cartão".
 
 ## Audit
 

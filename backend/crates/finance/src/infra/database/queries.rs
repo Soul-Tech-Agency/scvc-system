@@ -351,9 +351,10 @@ pub async fn find_planting_expenses(
          WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
            AND x.origin = 'manual'
          UNION ALL
-         SELECT r.planting_id, 'transaction', x.id, x.description, c.name, r.refunded_on, -r.amount
+         SELECT r.planting_id, 'transaction', COALESCE(x.id, r.id),
+                COALESCE(x.description, 'Reembolso no cartão'), c.name, r.refunded_on, -r.amount
          FROM refunds r
-         JOIN finance.transactions x
+         LEFT JOIN finance.transactions x
            ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
          LEFT JOIN finance.categories c ON c.id = r.category_id
          WHERE r.planting_id = ANY($2) AND r.reversed_at IS NULL

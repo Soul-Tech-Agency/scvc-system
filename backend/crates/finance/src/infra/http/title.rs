@@ -180,6 +180,8 @@ pub struct TitleData {
     /// Origins `intercompany_receivable`/`intercompany_payable` (ADR 0025) and `intercompany_refund_receivable`/`intercompany_refund_payable` (ADR 0053) only: the other company's name as it was at the payment; `partner_id` is then `null`
     #[schema(required = true, example = "Fazenda São Carlos")]
     counterpart_company_name: Option<String>,
+    /// The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds
+    intercompany_payment_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
     #[schema(required = true, example = "Energia")]
@@ -241,6 +243,7 @@ impl TitleData {
             kind: title.kind().as_str().to_string(),
             partner_id: title.partner_id(),
             counterpart_company_name: labels.title_company(title.origin()).map(str::to_string),
+            intercompany_payment_id: labels.title_payment(title.origin()),
             partner_name: title
                 .partner_id()
                 .and_then(|id| labels.partner(id))

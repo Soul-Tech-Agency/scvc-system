@@ -376,7 +376,8 @@ async fn lock_refunded_payments(
         let refund = change.entity();
         let payment: Option<(i64, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT net_amount, deleted_at FROM finance.intercompany_payments
-             WHERE id = $1 FOR UPDATE",
+             WHERE id = $1 AND expense_company_id IS NOT NULL AND account_company_id IS NOT NULL
+             FOR UPDATE",
         )
         .bind(refund.payment_id)
         .fetch_optional(&mut *conn)
@@ -644,13 +645,13 @@ pub(super) async fn refunds_of(
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-pub(super) async fn refund_companies(
+pub(super) async fn refund_payments(
     pool: &PgPool,
     company_id: Uuid,
     ids: &[Uuid],
-) -> Result<HashMap<Uuid, String>, RepositoryError> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.id, CASE WHEN r.expense_company_id = $1 THEN p.account_company_name
+) -> Result<HashMap<Uuid, (Uuid, String)>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT r.id, p.id, CASE WHEN r.expense_company_id = $1 THEN p.account_company_name
                            ELSE p.expense_company_name END
          FROM finance.intercompany_refunds r
          JOIN finance.intercompany_payments p ON p.id = r.payment_id
@@ -660,7 +661,10 @@ pub(super) async fn refund_companies(
     .bind(ids)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().collect())
+    Ok(rows
+        .into_iter()
+        .map(|(id, payment_id, name)| (id, (payment_id, name)))
+        .collect())
 }
 
 /// Written under the payment's lock, which the start of the commit took.

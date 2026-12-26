@@ -488,7 +488,8 @@ pub struct Labels {
     offsets: HashMap<Uuid, Offset>,
     offset_labels: HashMap<Uuid, OffsetLabel>,
     intercompany: HashMap<Uuid, PaymentView>,
-    refund_companies: HashMap<Uuid, String>,
+    refund_payments: HashMap<Uuid, (Uuid, String)>,
+    refunds_by_transaction: HashMap<Uuid, Uuid>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
     partner_contracts: HashMap<Uuid, String>,
@@ -631,8 +632,21 @@ impl Labels {
             .map(|view| view.other_company_name.as_str())
             .or_else(|| {
                 let id = origin.intercompany_refund_id()?;
-                self.refund_companies.get(&id).map(String::as_str)
+                self.refund_payments.get(&id).map(|(_, name)| name.as_str())
             })
+    }
+
+    /// The payment behind an inter-company title, a refund's included.
+    pub fn title_payment(&self, origin: TitleOrigin) -> Option<Uuid> {
+        origin.intercompany_payment_id().or_else(|| {
+            let id = origin.intercompany_refund_id()?;
+            self.refund_payments.get(&id).map(|(payment, _)| *payment)
+        })
+    }
+
+    /// The live refund that entered the company's credit card by this transaction.
+    pub fn intercompany_refund(&self, transaction_id: Uuid) -> Option<Uuid> {
+        self.refunds_by_transaction.get(&transaction_id).copied()
     }
 
     pub fn intercompany(&self, payment_id: Uuid) -> Option<&PaymentView> {
@@ -961,12 +975,19 @@ pub async fn load_labels(
         {
             labels.intercompany.insert(view.id, view);
         }
+        labels.refunds_by_transaction = repositories
+            .sharing
+            .intercompany_refunds_of(company_id, &payment_ids)
+            .await?
+            .into_iter()
+            .filter_map(|refund| Some((refund.account?.transaction_id, refund.id)))
+            .collect();
     }
     let refund_ids = unique(ids.intercompany_refunds);
     if !refund_ids.is_empty() {
-        labels.refund_companies = repositories
+        labels.refund_payments = repositories
             .sharing
-            .intercompany_refund_companies(company_id, &refund_ids)
+            .intercompany_refund_payments(company_id, &refund_ids)
             .await?;
     }
     let mut members = ids.members;

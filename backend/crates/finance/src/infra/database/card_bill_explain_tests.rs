@@ -329,6 +329,44 @@ async fn seed_refunds(conn: &mut PgConnection, company_id: Uuid) {
     }
 }
 
+/// A thousand payments of the company $2 with the card of the company $1.
+async fn seed_shared_card(conn: &mut PgConnection, company_id: Uuid, other: Uuid) {
+    for sql in [
+        "INSERT INTO finance.transactions
+           (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+            origin_id, created_at)
+         SELECT id, $1, md5($1::text || 'card')::uuid, 'out', 10000, settled_on, 'Conta',
+                'intercompany', id, now()
+         FROM finance.settlements WHERE company_id = $2 ORDER BY id LIMIT 1000",
+        "INSERT INTO finance.card_entries (id, company_id, card_id, kind, transaction_id, created_at)
+         SELECT id, $1, account_id, 'purchase', id, now() FROM finance.transactions
+         WHERE company_id = $1 AND origin = 'intercompany'",
+        "INSERT INTO finance.card_installments (entry_id, number, company_id, bill_id, amount)
+         SELECT t.id, 1, $1, b.id, t.amount
+         FROM finance.transactions t
+         JOIN finance.card_bills b ON b.card_id = t.account_id
+           AND b.month = date_trunc('month', t.occurred_on)::date
+         WHERE t.company_id = $1 AND t.origin = 'intercompany'",
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
+            account_id, transaction_id, receivable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at, payroll)
+         SELECT id, $2, id, gen_random_uuid(), $1, account_id, id, gen_random_uuid(),
+                'Companhia B', 'Companhia A', 'Cartão Exemplo', 'Conta', amount, occurred_on, $1,
+                now(), false
+         FROM finance.transactions WHERE company_id = $1 AND origin = 'intercompany'",
+    ] {
+        sqlx::raw_sql(AssertSqlSafe(
+            sql.replace("$1", &format!("'{company_id}'::uuid"))
+                .replace("$2", &format!("'{other}'::uuid")),
+        ))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+}
+
 /// The plans of the reads that subtract the refunds go to the server's log, from the statements the
 /// application runs.
 #[sqlx::test(migrations = false)]
@@ -341,7 +379,9 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
         .await
         .unwrap();
     seed_refunds(&mut conn, company_id).await;
-    seed_refunds(&mut conn, Uuid::now_v7()).await;
+    let other = Uuid::now_v7();
+    seed_refunds(&mut conn, other).await;
+    seed_shared_card(&mut conn, company_id, other).await;
     sqlx::raw_sql("SET session_replication_role = origin; ANALYZE")
         .execute(&mut conn)
         .await
@@ -427,6 +467,16 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
     let mut conn = logged.acquire().await.unwrap();
     let restricted = restricted_in(&mut conn, company_id, &bills).await.unwrap();
     println!("restricted {:?}", start.elapsed());
+    let start = Instant::now();
+    let in_view: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT document_id FROM finance.restricted_documents WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    println!("restricted by the view {:?}", start.elapsed());
+    assert!(!in_view.is_empty());
     let start = Instant::now();
     let position = repositories
         .shareholders

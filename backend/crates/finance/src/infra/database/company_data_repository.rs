@@ -31,11 +31,18 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 97] = [
+const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET payroll = true
+     FROM finance.settlements s
+     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+     WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
+       AND pay.payroll IS FALSE";
+
+const PURGE_ORDER: [&str; 98] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
      WHERE expense_company_id = $1 OR account_company_id = $1 ORDER BY id FOR UPDATE",
+    PAYMENT_PAYROLL_KEPT,
     // ADR 0025 (DBA Addendum 2): the links where the company is a side first; their offers, of
     // either company, follow by the link's cascade; never offers, then links; before the accounts.
     "SELECT id FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1

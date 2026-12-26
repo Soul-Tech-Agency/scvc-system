@@ -110,11 +110,12 @@ A payment with a credit card, and its reversal by either side, is refused when B
 - Refused: more than what is left of the payment (`card_refund_over_purchase`), a date before it, a payment without a credit card (`intercompany_refund_card_only`), B's closed month, then what A's card refuses. While it stands the payment isn't reversed (`card_purchase_has_refund`), and its own reductions leave only with it (`settlement_of_intercompany_refund`). It isn't undone once A paid any of what it owes.
 - Payroll: a payment whose mark is true or absent, or whose title is a payroll one now, and its refunds follow the payroll rule on both sides (`find_payroll_record_ids`, the bill's lines, `restricted_documents`).
 - Export: `financeiro/reembolsos_entre_companhias.csv`, each company with its own ids and the other one by name.
+- To open it: `intercompany.refund_id` in A's transaction and bill line is the live refund's id, and `intercompany_payment_id` in every inter-company title, a refund's included, is the payment's. Each company reads them only where it is a side.
 - Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
 
 ## Purge (D4.3)
 
-The company's side of `intercompany_refunds` leaves by the same rule, always just before `intercompany_payments`.
+The company's side of `intercompany_refunds` leaves by the same rule, always just before `intercompany_payments`. Before the expense's company loses its titles, its payments of a title that is payroll at that moment get `payroll = true`: the other company reads that mark once the title is gone.
 
 
 `PURGE_ORDER`: the company's payment rows `FOR UPDATE` in id order first; after the settlements, transactions and titles: rows whose other side is already gone are deleted, then this company's side and `link_id` are nulled (one `UPDATE` per side); the links (offers by cascade) before the accounts; the same delete-and-null last as a sweep. The other company keeps its rows, readable by the snapshot names (`other_company_purged: true`), and the reversal answers 422 `intercompany_payment_side_purged` (AC-28). `created_by`/`deleted_by` stay until the row is deleted (I-3). `CompanyFinanceCounts` appends `sharing_links`, `account_offers`, `intercompany_payments`.
@@ -125,4 +126,4 @@ The company's side of `intercompany_refunds` leaves by the same rule, always jus
 
 ## Not here
 
-The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.
+The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove`, and `finance_intercompany_refund_register`/`_remove`, are `closed` in `assistant-operations.txt`, so the assistant uses no other company's credit card. Whoever opens them makes the preview refuse an offered account with `credit_card` while `CREDIT_CARDS_OFFERED` is false. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.

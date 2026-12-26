@@ -47,6 +47,9 @@ impl RemoveCardEntryUseCase {
             .entry(company_id, request.id)
             .await?
             .ok_or(UseCaseError::NotFound("card_entry"))?;
+        if matches!(view.origin, Some(TransactionOrigin::Intercompany(_))) {
+            return Err(transaction_from_payment());
+        }
         match view.entry.kind {
             CardEntryKind::Carry => actor.require(OF_THE_REST)?,
             CardEntryKind::Opening => return Err(UseCaseError::NotFound("card_entry")),
@@ -59,9 +62,6 @@ impl RemoveCardEntryUseCase {
                 }
                 actor.require(OF_MONEY)?;
             }
-        }
-        if matches!(view.origin, Some(TransactionOrigin::Intercompany(_))) {
-            return Err(transaction_from_payment());
         }
         check_not_refunded(&view)?;
         check_unpaid(&self.repositories, &view.entry).await?;
