@@ -44,7 +44,8 @@ test.describe("The browser's Back with a dialog open", () => {
   test("closes the filters of the phone and stays", async ({ page }) => {
     test.skip(!isPhone(page), "phone sheet");
     await openBalancesByMenu(page);
-    const sheet = await openFilters(page);
+    await openFilters(page);
+    const sheet = page.getByRole("dialog", { name: "Filtros" });
     await expect(sheet).toBeVisible();
 
     await pressBack(page);
