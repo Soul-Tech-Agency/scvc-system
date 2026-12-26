@@ -50,7 +50,7 @@ The lines of each kind:
 | Variant | `origin` | `origin_id` | Kinds |
 |---|---|---|---|
 | `Manual` | `manual` | `NULL` | any but `Reversal`; registered through the API |
-| `Ticket(ticket_id)` | `ticket` | the `weighing` ticket | `Entry` and `Exit` (see Tickets in `docs/tickets-and-purchases.md`); not unique, because a ticket can be posted, reversed, and posted again |
+| `Ticket(ticket_id)` | `ticket` | the `weighing` ticket | `Entry` and `Exit` (see Tickets in `docs/tickets-and-purchases.md`); not unique, because a ticket can be posted, reversed, and posted again, and one posting may have an `Exit` per harvest, all with the same `created_at` (ADR 0055) |
 | `Purchase(purchase_id)` | `purchase` | the `finance` purchase | a `Transfer` with purpose `Purchase` (see Purchases in `docs/tickets-and-purchases.md`); unique |
 | `InputPurchase(input_purchase_id)` | `input_purchase` | the `finance` input purchase | `Entry`, one per item (see Input purchases in `docs/tickets-and-purchases.md`) |
 | `FieldApplication(application_id)` | `field_application` | the `farming` application | `Exit`, one per item, with `used_in_harvest_id` (see Field applications in `docs/tickets-and-purchases.md`) |

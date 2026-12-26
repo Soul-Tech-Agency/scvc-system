@@ -25,10 +25,10 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 
 ## Acceptance criteria
 
-- **AC-1** Given João has 100 sacas in soja 2024/25 and 300 in 2025/26, when an outbound ticket of 250 sacas is posted, then the movement has two lines: 100 from 2024/25 and 150 from 2025/26. ([inventory, Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets))
-- **AC-2** Given João has 100 sacas in 2024/25 and 50 in 2025/26 (the current harvest), when an outbound ticket of 200 sacas is posted, then 100 leave 2024/25, 50 leave 2025/26, and the remaining 50 leave 2025/26 too, leaving it at −50. ([inventory, Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets))
-- **AC-3** Given João has 30 sacas sem safra and 100 in 2024/25, when an outbound ticket of 50 sacas is posted, then 30 leave sem safra and 20 leave 2024/25. (Q-H1)
-- **AC-4** Given the company's own stock has 40 sacas in 2024/25 and 200 in 2025/26, when an own-stock outbound ticket of 100 sacas is posted, then 40 leave 2024/25 and 60 leave 2025/26; beyond the whole own balance it is refused with `insufficient_stock`, as today (the sobra técnica). (Q-H3)
+- **AC-1** Given João has 100 sacas in soja 2024/25 and 300 in 2025/26, when an outbound ticket of 250 sacas is posted, then it makes two movements of one line each, 100 from 2024/25 and 150 from 2025/26. Reversing the ticket undoes both or none, and its screen shows both before the rule is turned on. ([inventory, Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets))
+- **AC-2** Given João has 100 sacas in 2024/25 and 50 in 2025/26 (the current harvest), when an outbound ticket of 200 sacas is posted, then it makes two movements of one line each: 100 leave 2024/25 and 100 leave 2025/26 (its 50 and the 50 that no harvest covers), leaving it at −50. ([inventory, Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets))
+- **AC-3** Given João has 30 sacas sem safra and 100 in 2024/25, when an outbound ticket of 50 sacas is posted, then 30 leave sem safra and 20 leave 2024/25, in two movements of one line each. (Q-H1)
+- **AC-4** Given the company's own stock has 40 sacas in 2024/25 and 200 in 2025/26, when an own-stock outbound ticket of 100 sacas is posted, then 40 leave 2024/25 and 60 leave 2025/26, in two movements of one line each; beyond the whole own balance it is refused with `insufficient_stock`, as today (the sobra técnica). (Q-H3)
 - **AC-5** Given a harvest closing of 2024/25 records a sobra, when `weighing` reposts the sobra's tickets, then they are posted in 2024/25 (the closed harvest), not by FIFO. (Q-H3; [finance, The sobra técnica](../../../backend/crates/finance/docs/harvest-position.md#the-sobra-técnica))
 - **AC-6** Given an outbound ticket, then its screens and the user's `repost` offer no harvest choice; the system's own reposts pin a harvest (the sobra técnica's, AC-5; the automatic redo, AC-9). Given a member with `ticket:update`, when he corrects the ticket's harvest with a reason, then it is applied and audited with the reason; without the reason: 422 `invalid` on `reason`; without the permission: 403 `forbidden`. (Q-H5; [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock))
 - **AC-7** Given the movement left two harvests, then `finance` records the withdrawal (or sale) per harvest, so each harvest's position stays right.
@@ -42,7 +42,9 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 
 ## Open questions
 
-None for the user. For the Architect (found when porting to main, 2026-12-03):
+None for the user on the harvest order. [ADR 0055](../../adr/0055-outbound-oldest-harvest-first.md) answers the points below: one `Exit` of one line per harvest (AC-1 to AC-4), and the redo in its slice 2. A truck whose own grain leaves two harvests has one fiscal note.
+
+For the Architect (found when porting to main, 2026-12-03):
 
 - The automatic redo of a ticket changed at the scale (ADR 0008 Delta 1, §R2 "Safra is pinned" and §R11; ticket-correction AC-26; user, 2026-12-03, answer 4) **keeps the original lines' harvests**: it never re-runs FIFO (AC-9). Only the technical part is open: today the pin is one `posted_harvest_id`, while an outbound ticket under FIFO can have several harvest lines; how the redo pins several lines (and what it does when the corrected quantity differs from the original) is for the Architect.
 - `stock_negative_balance` on a ticket carries one `harvest_id`; with several lines only the current harvest can end negative (AC-2), so one stays enough; to confirm.
