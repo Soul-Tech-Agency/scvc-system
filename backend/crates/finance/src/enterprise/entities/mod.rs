@@ -4,6 +4,7 @@ pub mod bank_statement;
 pub mod board_price;
 pub mod brokerage;
 pub mod card;
+pub mod card_conversion;
 pub mod category;
 pub mod commission;
 pub mod contract;

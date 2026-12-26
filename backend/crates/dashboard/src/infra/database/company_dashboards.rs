@@ -26,3 +26,27 @@ pub async fn find_company_dashboards(
         })
         .collect())
 }
+
+/// How many saved cards of each member name each account, in a formula or in a chart. A card
+/// this version can't read counts too.
+pub async fn find_cards_naming_accounts(
+    pool: &PgPool,
+    company_id: Uuid,
+    account_ids: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT d.user_id, a.id, count(*)
+         FROM dashboard.dashboards d
+         CROSS JOIN unnest($2::uuid[]) a (id)
+         CROSS JOIN LATERAL jsonb_path_query(
+           d.layout, '$.cards[*] ? (exists(@.**.account_id ? (@ == $id)))',
+           jsonb_build_object('id', a.id::text)) card
+         WHERE d.company_id = $1
+         GROUP BY d.user_id, a.id
+         ORDER BY d.user_id, a.id",
+    )
+    .bind(company_id)
+    .bind(account_ids)
+    .fetch_all(pool)
+    .await?)
+}

@@ -17,7 +17,7 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
+    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
@@ -459,6 +459,13 @@ fn api_routes(
                     fiscal::signature_anchors()?,
                 ),
                 staged.clone(),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::card_preview_router(
+                pool.clone(),
+                Arc::new(DashboardSavedCards::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))

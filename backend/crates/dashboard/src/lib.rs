@@ -27,7 +27,9 @@ pub use application::queries::company_dashboard::CompanyDashboard;
 pub use enterprise::value_objects::crop::CROPS;
 pub use enterprise::value_objects::formula::StockOwner;
 pub use enterprise::value_objects::month_window::MonthWindow;
-pub use infra::database::company_dashboards::find_company_dashboards;
+pub use infra::database::company_dashboards::{
+    find_cards_naming_accounts, find_company_dashboards,
+};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 
@@ -102,6 +104,38 @@ mod tests {
         insert(&pool, Uuid::now_v7(), Uuid::now_v7(), 1, r#"{"cards":[]}"#)
             .await
             .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn counts_the_saved_cards_that_name_an_account(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        let (company_id, one, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (named, unnamed) = (Uuid::now_v7(), Uuid::now_v7());
+        let balance = |account: Uuid| {
+            format!(
+                r#"{{"metric":"finance.account_balance","params":{{"account_id":"{account}"}}}}"#
+            )
+        };
+        let twice_in_a_formula = format!(
+            r#"{{"kind":"number","formula":{{"op":"subtract","left":{0},"right":{0}}}}}"#,
+            balance(named)
+        );
+        let chart =
+            format!(r#"{{"kind":"chart","ready":{{"options":{{"account_id":"{named}"}}}}}}"#);
+        let titled = format!(r#"{{"kind":"number","title":"{named}"}}"#);
+        let layout = format!(r#"{{"cards":[{twice_in_a_formula},{chart},{titled}]}}"#);
+        insert(&pool, company_id, one, 1, &layout).await.unwrap();
+        let single = format!(r#"{{"cards":[{chart}]}}"#);
+        insert(&pool, company_id, other, 1, &single).await.unwrap();
+        insert(&pool, Uuid::now_v7(), Uuid::now_v7(), 1, &single)
+            .await
+            .unwrap();
+
+        let found = find_cards_naming_accounts(&pool, company_id, &[named, unnamed])
+            .await
+            .unwrap();
+
+        assert_eq!(found, [(one, named, 2), (other, named, 1)]);
     }
 
     #[sqlx::test(migrations = false)]

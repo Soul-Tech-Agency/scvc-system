@@ -23,7 +23,7 @@ use crate::application::usecases::period_close::settings::{
     UpdateCloseSettingsRequest, UpdateCloseSettingsResponse, UpdateCloseSettingsUseCase,
 };
 
-fn yyyy_mm(month: NaiveDate) -> String {
+pub(super) fn yyyy_mm(month: NaiveDate) -> String {
     month.format("%Y-%m").to_string()
 }
 

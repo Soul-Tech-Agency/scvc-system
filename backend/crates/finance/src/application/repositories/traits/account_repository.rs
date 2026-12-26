@@ -69,9 +69,11 @@ pub trait AccountRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<AccountView>, RepositoryError>;
 
+    /// The accounts not removed, by name; all of them, or only those of `kind`.
     async fn list(
         &self,
         company_id: Uuid,
+        kind: Option<AccountKind>,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError>;
 

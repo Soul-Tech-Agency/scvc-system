@@ -166,6 +166,14 @@ impl UserRateLimit {
                 },
                 RouteLimit {
                     method: Method::POST,
+                    path: Path::Exact("/card-accounts/preview"),
+                    limiter: RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW),
+                    retry_after: PREVIEW_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: true,
+                },
+                RouteLimit {
+                    method: Method::POST,
                     path: Path::Exact("/purchase-requests"),
                     limiter: quoting.clone(),
                     retry_after: QUOTING_WINDOW.as_secs(),
@@ -286,6 +294,7 @@ mod tests {
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
+            .route("/card-accounts/preview", post(|| async { "ok" }))
             .route(
                 "/printable-forms/templates/document-preview",
                 post(|| async { "ok" }),
@@ -695,6 +704,33 @@ mod tests {
         assert_eq!(refused.headers()[RETRY_AFTER], "600");
         assert_eq!(other_user, [StatusCode::OK]);
         assert_eq!(archive, [StatusCode::OK]);
+    }
+
+    #[tokio::test]
+    async fn the_preview_of_the_card_accounts_has_the_limit_of_the_previews_on_its_own_counter() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let preview = "/card-accounts/preview";
+
+        let allowed = statuses(&router, Method::POST, preview, user, 120).await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, preview, user))
+            .await
+            .unwrap();
+        let document = statuses(
+            &router,
+            Method::POST,
+            "/printable-forms/templates/document-preview",
+            user,
+            1,
+        )
+        .await;
+
+        assert!(allowed.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        assert_eq!(document, [StatusCode::OK]);
     }
 
     fn answering(status: StatusCode, no_render: bool) -> Router {

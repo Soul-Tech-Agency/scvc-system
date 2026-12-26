@@ -20,6 +20,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::purchase_request_directory::FakePurchaseRequestDirectory;
+use crate::application::ports::fakes::saved_dashboard_cards::FakeSavedDashboardCards;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
 use crate::application::ports::harvest_catalog::HarvestInfo;
@@ -168,6 +169,10 @@ async fn api(pool: &PgPool) -> Api {
         .merge(sharing_router(
             pool.clone(),
             Arc::new(FakeOwnerDirectory::default()),
+        ))
+        .merge(super::card_preview_router(
+            pool.clone(),
+            Arc::new(FakeSavedDashboardCards),
         )),
         shareholders: shareholder_router(
             pool.clone(),
@@ -2081,6 +2086,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/service-statements/preview"
                 && path != "/service-statements/{id}/reverse"
                 && path != "/titles/{id}/not-charged/preview"
+                && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
@@ -2205,7 +2211,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 193);
+    assert_eq!(total, 194);
 }
 
 impl Api {

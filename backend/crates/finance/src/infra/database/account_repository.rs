@@ -178,25 +178,31 @@ impl AccountRepository for PgAccountRepository {
     async fn list(
         &self,
         company_id: Uuid,
+        kind: Option<AccountKind>,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError> {
+        let kind = kind.map(|kind| kind.as_str());
         let items = sqlx::query_as::<_, AccountRow>(concat!(
             select_accounts!(),
             " WHERE a.company_id = $1 AND a.deleted_at IS NULL
+                AND ($4::text IS NULL OR a.kind = $4)
               ORDER BY a.name, a.id LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
         .bind(page.limit())
         .bind(page.offset())
+        .bind(kind)
         .fetch_all(&self.pool)
         .await?
         .into_iter()
         .map(AccountRow::into_view)
         .collect::<Result<_, _>>()?;
         let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM finance.accounts WHERE company_id = $1 AND deleted_at IS NULL",
+            "SELECT count(*) FROM finance.accounts
+             WHERE company_id = $1 AND deleted_at IS NULL AND ($2::text IS NULL OR kind = $2)",
         )
         .bind(company_id)
+        .bind(kind)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { randomCpf } from "./documents";
 import { waitForHydration } from "./hydration";
 import { API_URL } from "./mock-api";
-import { logInViaApi, newPerson, registerViaApi } from "./real-backend";
+import { logInViaApi, newPerson, registerViaApi, skipUntilCreditCardsOffered } from "./real-backend";
 
 const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3100";
 
@@ -112,6 +112,7 @@ export async function shareACard(page: Page) {
   await logInViaApi(request, person, person.email, "sign_up");
   const b = await newCompany(page, PAYER, "grain_merchant");
   const a = await newCompany(await page.context().newPage(), CARD_OWNER, "farm");
+  await skipUntilCreditCardsOffered(request, a.id);
   const card = await a.create<{ id: string }>("/cards", {
     kind: "credit",
     name: CARD,

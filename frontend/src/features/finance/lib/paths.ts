@@ -4,6 +4,7 @@ export const FINANCE_PATHS = {
   accounts: "/financeiro/contas",
   newAccount: "/financeiro/contas/nova",
   removedAccounts: "/financeiro/contas/removidas",
+  cardPreview: "/financeiro/contas/conferir-cartoes",
   newCard: "/financeiro/contas/cartoes/novo",
   transactions: "/financeiro/lancamentos",
   newTransaction: "/financeiro/lancamentos/novo",
@@ -44,6 +45,10 @@ export function transactionEditPath(id: string, back?: string): string {
 
 export function statementPath(accountId: string): string {
   return `${FINANCE_PATHS.transactions}?conta=${accountId}`;
+}
+
+export function statementPeriodPath(accountId: string, from: string, to: string): string {
+  return `${statementPath(accountId)}&periodo=personalizado&de=${from}&ate=${to}`;
 }
 
 export function categoryTitlesPath(id: string, kind: string): string {

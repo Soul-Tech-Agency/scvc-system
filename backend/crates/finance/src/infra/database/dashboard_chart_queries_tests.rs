@@ -694,6 +694,7 @@ async fn the_months_close_and_reach_the_balance_of_the_number_card(pool: PgPool)
         .handle(
             &kit.owner(),
             ListAccountsRequest {
+                kind: None,
                 page: Some(1),
                 per_page: Some(100),
             },

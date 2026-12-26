@@ -127,6 +127,7 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_account_preview               closed     -        -
 finance_card_bill_carry                    closed     -        Levar saldo para a próxima fatura
 finance_card_bill_get                      read       -        Consultar fatura do cartão
 finance_card_bill_list                     read       -        Listar faturas do cartão

@@ -7,6 +7,7 @@ pub mod list;
 pub mod list_bills;
 pub mod move_entry;
 pub mod pay_bill;
+pub mod preview;
 pub mod purchase_bills;
 pub mod refund;
 pub mod register;
@@ -406,6 +407,10 @@ pub fn bills_of(card: &CreditCard, months: impl Iterator<Item = NaiveDate>) -> V
     months.map(|month| card.bill(month)).collect()
 }
 
+fn not_a_bank() -> UseCaseError {
+    invalid("bank_account_id", "Escolha uma conta do tipo Banco.")
+}
+
 async fn bank_account(
     repositories: &Repositories,
     company_id: Uuid,
@@ -417,10 +422,7 @@ async fn bank_account(
         .await?
         .ok_or(UseCaseError::NotFound("account"))?;
     if account.kind() != AccountKind::Bank {
-        return Err(invalid(
-            "bank_account_id",
-            "Escolha uma conta do tipo Banco.",
-        ));
+        return Err(not_a_bank());
     }
     Ok(account)
 }

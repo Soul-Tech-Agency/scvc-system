@@ -11,6 +11,7 @@ use crate::application::repositories::traits::account_repository::{
     AccountCloseView, AccountRepository, AccountTotals, AccountView, RemovedAccountView,
 };
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::value_objects::account_kind::AccountKind;
 
 fn view(state: &State, account: &Account) -> AccountView {
     let transactions = state
@@ -81,6 +82,7 @@ impl AccountRepository for FakeFinance {
     async fn list(
         &self,
         company_id: Uuid,
+        kind: Option<AccountKind>,
         page: &PageRequest,
     ) -> Result<Page<AccountView>, RepositoryError> {
         let state = self.state();
@@ -88,6 +90,7 @@ impl AccountRepository for FakeFinance {
             .accounts
             .iter()
             .filter(|account| account.company_id() == company_id && !account.is_removed())
+            .filter(|account| kind.is_none_or(|kind| account.kind() == kind))
             .collect();
         accounts.sort_by(|a, b| (a.name(), a.id()).cmp(&(b.name(), b.id())));
         Ok(paginate(

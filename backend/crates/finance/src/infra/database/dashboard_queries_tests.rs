@@ -366,6 +366,7 @@ async fn figures(
 
 fn accounts_page(page: u32) -> ListAccountsRequest {
     ListAccountsRequest {
+        kind: None,
         page: Some(page),
         per_page: Some(100),
     }

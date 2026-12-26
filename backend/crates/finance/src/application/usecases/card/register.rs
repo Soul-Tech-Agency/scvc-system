@@ -223,7 +223,7 @@ fn as_registered(view: &CardView, request: &RegisterCardRequest) -> bool {
 
 /// The card's own account, which opens owing the starting debt, its days and one entry for each
 /// bill already owed.
-fn credit_parts(
+pub(super) fn credit_parts(
     card: &Card,
     request: &RegisterCredit,
 ) -> Result<(Account, CreditCard, Vec<CardEntry>), UseCaseError> {
