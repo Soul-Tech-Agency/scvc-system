@@ -1144,7 +1144,7 @@ BEGIN
 END $$;
 ```
 
-**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`:
+**M5, with C5** (D10). `titles_origin_check` and `titles_partner_check` also gain `intercompany_refund_receivable` and `intercompany_refund_payable`, and `offsets_purpose_check` gains `intercompany_refund`, with the same recognition by content and the same replacement of `assert_offsets_checks_known()`. The three `CHECK`s enter `NOT VALID`, after the table below, and the next migration validates them:
 
 ```sql
 SET LOCAL lock_timeout = '5s';
