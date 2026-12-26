@@ -249,8 +249,10 @@ describe("images in the designed editor", () => {
     const clipboardData = { getData: (type: string) => (type === "text/html" ? html : ""), setData: () => undefined, clearData: () => undefined, files: [], items: [] };
     fireEvent.copy(editor, { clipboardData });
     fireEvent.paste(editor, { clipboardData });
-    expect(await screen.findByText(/imagens ficaram de fora/)).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText(/Colado só/)).not.toBeInTheDocument();
     fireEvent.cut(editor, { clipboardData });
+    expect(await screen.findByText("Para tirar, use Remover imagem do documento.")).toBeInTheDocument();
     expect(within(editor).getByRole("img", { name: "Fachada" })).toBeInTheDocument();
     fireEvent.keyDown(editor, { key: "Delete", keyCode: 46 });
     expect(within(editor).queryByRole("img", { name: "Fachada" })).not.toBeInTheDocument();

@@ -165,6 +165,7 @@ describe("images", () => {
     expect(dropsSelectedBlock(state, state.tr.replaceSelection(Slice.empty))).toBe(true);
     expect(dropsSelectedBlock(state, state.tr.insertText("a"))).toBe(true);
     expect(dropsSelectedBlock(state, state.tr.insertText("a", 1))).toBe(false);
+    expect(dropsSelectedBlock(state, state.tr.deleteSelection().setMeta("uiEvent", "cut"))).toBe(fixed.type !== "page_break");
     for (const command of [moveSelectedBlock(1), moveSelectedBlock(-1), setImage({ width_mm: 40 }), removeSelectedBlock]) {
       command(state, (tr) => expect(dropsSelectedBlock(state, tr)).toBe(false));
     }

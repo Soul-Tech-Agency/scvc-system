@@ -388,6 +388,20 @@ test.describe("The designed editor", () => {
     await expect.poll(blocks).not.toContain("image");
   });
 
+  test("cuts a page break and pastes it back once", async ({ page }) => {
+    const [title, ...rest] = aDesigned().body;
+    await openDesigned(page, aDesigned({ body: [title, { type: "page_break" }, ...rest] }));
+    const breaks = page.getByRole("textbox", { name: "Texto do documento" }).locator("[data-page-break]");
+    await breaks.click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(breaks).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+x");
+    await expect(breaks).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(breaks).toHaveCount(1);
+  });
+
   test("selects the image before Backspace removes it", async ({ page }) => {
     const { text, image, blocks, first, last } = await openWithImage(page);
     await image.click();

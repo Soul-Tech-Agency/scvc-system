@@ -16,7 +16,7 @@ import type { TableLimits, TableLook } from "../../api/types";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
-import { dropsSelectedBlock, dropsUnknownBlock, eraseBeside, imageAt, moveSelectedBlock, removeSelectedBlock, startAfterBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
+import { dropsSelectedBlock, dropsUnknownBlock, eraseBeside, imageAt, moveSelectedBlock, pastesSameBreak, removeSelectedBlock, startAfterBlock, type ImageAt } from "../../lib/editor/fixed-blocks";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { UNKNOWN_BLOCK_LABEL, documentSchema, lineSchema } from "../../lib/editor/schema";
@@ -67,7 +67,7 @@ export type ProseEditorProps = {
   onCard?: () => void;
   onUnknownBlock?: (event: "kept" | "removed") => void;
   images?: EditorImages;
-  onImage?: (action: "replace" | "remove") => void;
+  onImage?: (action: "replace" | "remove" | "kept") => void;
   tables?: { limits: TableLimits; look: TableLook } | null;
   onToolbar?: () => void;
   onAnnounce?: (text: string) => void;
@@ -641,6 +641,7 @@ export function ProseEditor({
           if (pasted.current === found) pasted.current = { dropped: false, over: false };
           if (found.dropped || found.over) props.current.onPasteNotice?.(found);
         }, 0);
+        if (pastesSameBreak(pasteView.state, slice)) return true;
         if (slice.size > 0) startAfterBlock(pasteView.state, pasteView.dispatch);
         return inCell !== null && inCell.command(pasteView.state, pasteView.dispatch);
       },
@@ -665,6 +666,8 @@ export function ProseEditor({
         }
         if (dropsSelectedBlock(before, tr)) {
           view.updateState(before);
+          Object.assign(pasted.current, { dropped: false, over: false });
+          if (tr.getMeta("uiEvent") === "cut" && imageAt(before)) props.current.onImage?.("kept");
           return;
         }
         const next = before.apply(tr);

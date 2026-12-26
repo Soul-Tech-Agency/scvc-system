@@ -1,5 +1,5 @@
 import { closeHistory, isHistoryTransaction } from "prosemirror-history";
-import type { Node as PmNode } from "prosemirror-model";
+import type { Node as PmNode, Slice } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 
 import type { ImageBlock } from "../../api/types";
@@ -28,7 +28,12 @@ function selectedBlock({ selection }: EditorState): NodeSelection | null {
 export function dropsSelectedBlock(before: EditorState, tr: Transaction): boolean {
   const selection = selectedBlock(before);
   if (!selection || !tr.docChanged || tr.getMeta(REMOVAL) || isHistoryTransaction(tr)) return false;
+  if (selection.node.type === schema.nodes.page_break && tr.getMeta("uiEvent") === "cut") return false;
   return tr.mapping.mapResult(selection.from).deletedAfter && !tr.doc.children.includes(selection.node);
+}
+
+export function pastesSameBreak(state: EditorState, { content }: Slice): boolean {
+  return selectedBlock(state)?.node.type === schema.nodes.page_break && content.childCount === 1 && content.firstChild?.type === schema.nodes.page_break;
 }
 
 export const startAfterBlock: Command = (state, dispatch) => {

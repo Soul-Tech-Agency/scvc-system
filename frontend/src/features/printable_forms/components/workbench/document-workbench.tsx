@@ -200,6 +200,7 @@ export const EDITOR_TEXTS = {
   insertImage: "Inserir imagem",
   imagesLimit: `O documento pode ter no máximo ${MAX_IMAGES} imagens.`,
   imageRemoved: "Imagem removida do documento.",
+  imageKept: `Para tirar, use ${IMAGE_TEXTS.remove}.`,
   imageProblem: (name: string) => `Imagem ${name}`,
   goToImage: "Ir à imagem",
   insertTable: "Inserir tabela",
@@ -640,7 +641,8 @@ export function DocumentWorkbench({
     else insertBlock(insertImage(chosen.id));
   };
 
-  const onImage = (action: "replace" | "remove") => {
+  const onImage = (action: "replace" | "remove" | "kept") => {
+    if (action === "kept") return setPasteNotice(EDITOR_TEXTS.imageKept);
     const selectedImage = editor.current?.selectedImage();
     if (!selectedImage) return;
     if (action === "replace") {
