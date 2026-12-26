@@ -23,6 +23,7 @@ import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
+import { CardLabelsSection } from "./card-labels-section";
 import { CardsSection } from "./cards-section";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
@@ -229,6 +230,7 @@ function AccountsList() {
         />
       )}
       <CardsSection />
+      <CardLabelsSection />
       <RemoveAccountDialog
         target={removing}
         open={confirming}

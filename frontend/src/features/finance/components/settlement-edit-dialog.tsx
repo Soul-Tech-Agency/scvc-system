@@ -72,6 +72,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
   codes: {
     settlement_exceeds_installment: "amount",
     settlement_is_offset: "none",
+    installment_marked_for_reimbursement: "alert",
     card_account_changed: "account",
     conflict: "none",
     not_found: "none",

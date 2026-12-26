@@ -39,6 +39,10 @@ Above the debit cards, only when there is one. Table "Lista de cartões de créd
 
 On a phone each card is a row with the same figures as pairs of label and value; the limit left is hidden without a limit, and the credit when it is zero. The row menu is the debit card's, with "Ver faturas" first, for `title:read` (`card-bills.md`); the card's page has the same link.
 
+## Section "Cartões de outras pessoas"
+
+The labels of what someone else paid and the company will not pay back: `paid-by-other.md`.
+
 ## Form
 
 | Label | Type | Required | Validation message | API field |
@@ -83,6 +87,22 @@ Registering carries the company of the page and an `Idempotency-Key`; after a lo
 - 409 `card_account_changed` lands under the field, and the cards are read again.
 - If the cards can't be read, the group shows "Não foi possível carregar os cartões." and the accounts are still offered.
 - The conta's payments show "Com {nome}" under the account, and the extrato shows it after the origin ("Baixa de conta a pagar · Com {nome}"), also when the card was removed since.
+
+## Where an account already paid
+
+The card is chosen in the account's picker, with the texts and the errors above, also in:
+
+| Form | Label with cards · without them | Cards |
+|---|---|---|
+| Novo lançamento, Saída (`transaction-form.md`) | "Pagar com" · "Conta" | debit and credit |
+| Compra de insumos, "Já foi pago" (`input-purchase-form.md`) | "Pago com" · "Pago com a conta" | debit and credit |
+| Pagamento a funcionário, "Já foi pago" (`employee-payment-form.md`) | "Pago com" · "Pago com a conta" | debit and credit |
+
+- An entrada, a transfer and "Pagar fatura" offer no card, and a lançamento on a credit card is never edited.
+- Credit cards appear while they are offered (`CREDIT_CARDS_OFFERED`). With one, "Parcelas no cartão" and the bills of the purchase come as in `settlement-dialog.md`, "With a credit card".
+- With cards in the company nothing is chosen by itself; without them the only account is, as before. An account that Novo lançamento had filled by itself leaves the field when the kind becomes Saída; one that the member picked, or that came in the address, stays.
+- A card that leaves the list leaves the field, and the member chooses again.
+- **Sending again:** after a lost answer the three, and the baixa, send the card, its account and the rest as in the first try, also when the card was read again with another account or left the list, until another choice, a refusal `card_account_changed` or `not_found`, or "Registrar outro".
 
 ## Accessibility
 

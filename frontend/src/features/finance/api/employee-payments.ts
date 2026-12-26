@@ -12,6 +12,8 @@ import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/
 import type { components } from "@/lib/api/schema";
 
 import {
+  cardBillKeys,
+  cardKeys,
   employeePaymentKeys,
   employeePaymentSummaryKeys,
   employmentKindKeys,
@@ -147,6 +149,8 @@ function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
   ]);
 }
 

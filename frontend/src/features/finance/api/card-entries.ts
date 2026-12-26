@@ -20,7 +20,7 @@ type Bodies = {
   [CARRY_CARD_BILL_PATH]: components["schemas"]["CarryCardBillBody"];
 };
 
-type EntryRequest<TBody> = {
+export type RegisterRequest<TBody> = {
   id: string;
   keyForm: string;
   companyId?: string;
@@ -28,14 +28,14 @@ type EntryRequest<TBody> = {
   body: TBody;
 };
 
-function useRegisterEntry<TPath extends keyof Bodies>(
-  path: TPath,
-  send: (id: string, body: Bodies[TPath], headers: { "Idempotency-Key": string }) => Promise<SavedEntry>,
+export function useRegisterWithKey<TBody, TSaved extends { alreadySaved: boolean }>(
+  path: string,
+  send: (id: string, body: TBody, headers: { "Idempotency-Key": string }) => Promise<TSaved>,
 ) {
   const queryClient = useQueryClient();
   const keyOf = useRegisterKeys(path);
   return useMutation({
-    mutationFn: ({ id, keyForm, companyId, answerLost, body }: EntryRequest<Bodies[TPath]>) => {
+    mutationFn: ({ id, keyForm, companyId, answerLost, body }: RegisterRequest<TBody>) => {
       const key = keyOf(keyForm, companyId);
       return key.send(async (value) =>
         refuseUnexpectedRepeat(
@@ -53,7 +53,7 @@ function useRegisterEntry<TPath extends keyof Bodies>(
 }
 
 export function useRegisterCharge() {
-  return useRegisterEntry(CARD_CHARGE_PATH, async (id, body, headers) => {
+  return useRegisterWithKey<Bodies[typeof CARD_CHARGE_PATH], SavedEntry>(CARD_CHARGE_PATH, async (id, body, headers) => {
     const result = await api.POST(CARD_CHARGE_PATH, { params: { path: { id }, header: headers }, body, headers });
     const status: number = result.response.status;
     return { entry: dataOf(result).data, alreadySaved: status === 200 };
@@ -61,7 +61,7 @@ export function useRegisterCharge() {
 }
 
 export function useRegisterRefund() {
-  return useRegisterEntry(CARD_REFUND_PATH, async (id, body, headers) => {
+  return useRegisterWithKey<Bodies[typeof CARD_REFUND_PATH], SavedEntry>(CARD_REFUND_PATH, async (id, body, headers) => {
     const result = await api.POST(CARD_REFUND_PATH, { params: { path: { id }, header: headers }, body, headers });
     const status: number = result.response.status;
     return { entry: dataOf(result).data, alreadySaved: status === 200 };
@@ -69,7 +69,7 @@ export function useRegisterRefund() {
 }
 
 export function useCarryCardBill() {
-  return useRegisterEntry(CARRY_CARD_BILL_PATH, async (id, body, headers) => {
+  return useRegisterWithKey<Bodies[typeof CARRY_CARD_BILL_PATH], SavedEntry>(CARRY_CARD_BILL_PATH, async (id, body, headers) => {
     const result = await api.POST(CARRY_CARD_BILL_PATH, { params: { path: { id } }, body, headers });
     const status: number = result.response.status;
     return { entry: dataOf(result).data, alreadySaved: status === 200 };

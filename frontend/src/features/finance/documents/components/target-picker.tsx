@@ -66,7 +66,7 @@ function SettlementList({
       {settlements.map((settlement) => {
         const label = `Baixa de ${formatCalendarDate(settlement.settled_on)}`;
         const full = (settlementInfoOf(settlement).documents_count ?? 0) >= MAX_DOCUMENTS;
-        const offset = settlement.offset !== null;
+        const offset = settlement.offset !== null || Boolean(settlement.card_label);
         const isTaken = taken.has(settlement.id);
         const reason = isTaken ? PICKER_TEXTS.alreadyLinked : offset ? PICKER_TEXTS.offset : full ? PICKER_TEXTS.full : null;
         return (

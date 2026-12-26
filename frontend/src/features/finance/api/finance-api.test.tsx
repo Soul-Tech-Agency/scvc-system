@@ -41,6 +41,8 @@ import {
   useRenameCategory,
 } from "./categories";
 import {
+  cardBillKeys,
+  cardKeys,
   categoryKeys,
   financeAccountKeys,
   financeSettingsKeys,
@@ -232,6 +234,8 @@ describe("accounts api", () => {
       body: { to_account_id: "a2", amount: 1, occurred_on: "2026-10-10", description: "x" },
     });
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
     ]);
@@ -302,6 +306,8 @@ describe("transactions api", () => {
     await register.result.current.mutateAsync(body);
     expect(bodies).toEqual([body]);
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
     ]);
@@ -310,6 +316,8 @@ describe("transactions api", () => {
     const remove = renderHook(() => useRemoveTransaction(), { wrapper });
     await remove.result.current.mutateAsync("t1");
     expect(invalidatedKeys(invalidate)).toEqual([
+      cardKeys.all,
+      cardBillKeys.all,
       transactionKeys.all,
       financeAccountKeys.all,
     ]);

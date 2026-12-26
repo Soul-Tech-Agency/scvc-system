@@ -171,6 +171,10 @@ Under the table: "O que sai da conta é o valor, mais juros e multa, menos o des
 
 For the owner, with `can_not_charge` `true`, "Mais ações" gains **Não cobrar** (a payable: **Dívida perdoada pelo credor**); "A conta" gains the row "Não cobrado" ("Pago"/"Recebido" are never reduced by it: `settled_amount` is money only); "Parcelas" gains the column "Não cobrado" and its footnote when there is one; the badges gain the status or the selo; after "Baixas" comes the section "Não cobrado" with its lines and "Estornar"; "Remover" is disabled with "Estorne o Não cobrado antes." while a live one exists. A Não cobrado is never a row of "Baixas". All of it, with the dialogs: `not-charged-dialog.md` (one company) and `not-charged-pair.md` (an inter-company conta).
 
+### Pago por outra pessoa
+
+The action in "Mais ações", the mark "A reembolsar: {pessoa}" on a parcela, and the baixa "Pago com cartão de outra pessoa: {rótulo}": `paid-by-other.md`.
+
 ### Ver o histórico desta conta
 
 A link, for an owner or `change_record:read`, to `/auditoria/alteracoes?entidade=title&registro={id}`.

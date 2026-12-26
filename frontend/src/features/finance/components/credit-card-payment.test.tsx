@@ -185,7 +185,8 @@ describe("paying an account with a credit card", () => {
     expect(screen.queryByRole("option", { name: /Cartão Exemplo/ })).not.toBeInTheDocument();
   });
 
-  it("offers only debit cards to receive", async () => {
+  it("offers only debit cards to receive while credit cards are not offered", async () => {
+    offered.value = false;
     await openWithCard("receivable");
     expect(await screen.findByRole("option", { name: /Cartão da oficina/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Cartão Exemplo/ })).not.toBeInTheDocument();

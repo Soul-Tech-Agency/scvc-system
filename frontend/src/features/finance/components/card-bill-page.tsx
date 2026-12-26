@@ -159,7 +159,7 @@ function LineDescription({ line }: { line: CardBillLine }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
       {line.title_id ? (
-        <TextLink href={titlePath(line.title_id, "out")}>{line.description}</TextLink>
+        <TextLink href={titlePath(line.title_id, line.kind === "credit" ? "in" : "out")}>{line.description}</TextLink>
       ) : (
         line.description
       )}
@@ -413,7 +413,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
     const bought = line.kind === "purchase" || line.kind === "charge";
     const hiddenPayroll = line.payroll && !canSeePayroll;
     const movable = canMove && (bought || line.kind === "credit");
-    const reversible = line.kind === "carry" ? canMove : canReverseMoney && (line.kind === "charge" || line.kind === "credit");
+    const reversible = line.kind === "carry" ? canMove : canReverseMoney && line.settlement_id === null && (bought || line.kind === "credit");
     return [
       ...(canRefund && bought && !hiddenPayroll
         ? [
