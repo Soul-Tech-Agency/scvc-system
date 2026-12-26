@@ -1,4 +1,6 @@
 mod grain_debt;
+#[cfg(test)]
+mod grain_debt_retry_tests;
 mod harvest;
 mod movement;
 #[cfg(test)]

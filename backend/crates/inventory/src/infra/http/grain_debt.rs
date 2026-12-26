@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody, error_response};
+use shared_kernel::http::{ApiQuery, ErrorBody, IdempotentJson, error_response};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -423,25 +423,27 @@ pub struct GrainDebtActionBody {
     operation_id = "inventory_grain_debt_charge",
     tag = "inventory",
     security(("session" = [])),
+    params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per charge, sent again with every retry of the same request. For 7 days, the same key and body answer the charge the first request saved, and save nothing")),
     request_body(
         content = ChargeGrainDebtBody,
         description = "Charges part or all of one open grain debt in money (\"Cobrar\"): `quantity` in grams, at most the open quantity; `price_per_sack` in cents per 60 kg sack; `expected_open_quantity` is the open quantity the screen showed; `due_on` (optional, from the charge date to a year after) is the receivable's due date, the charge date when absent; `confirmed` must be `true`: the charge cannot be reversed for now. Any other field answers 400"
     ),
     responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the charge the first request saved; nothing is saved", body = GrainDebtActionBody),
         (status = 201, description = "The charge, as a history entry: one `Sale` transfer of the company's own stock to the partner (same product and harvest), which `finance` prices at `price_per_sack` with no markup; the board price in effect, if any, is recorded as `reference_price_per_sack`", body = GrainDebtActionBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
         (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn charge(
     State(usecases): InventoryState,
     actor: Actor,
-    ApiJson(body): ApiJson<ChargeGrainDebtBody>,
+    IdempotentJson(body, retry): IdempotentJson<ChargeGrainDebtBody>,
 ) -> Response {
     let result = usecases
         .charge_grain_debt
@@ -456,6 +458,7 @@ pub async fn charge(
                 expected_open_quantity: body.expected_open_quantity,
                 due_on: body.due_on,
                 confirmed: body.confirmed,
+                retry,
             },
         )
         .await;
@@ -470,9 +473,14 @@ pub async fn charge(
         }
         Err(other) => return other.into_response(),
     };
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     match response.data.data.first() {
         Some(action) => (
-            StatusCode::CREATED,
+            status,
             Json(GrainDebtActionBody {
                 data: GrainDebtHistoryEntryData::new(action, &response.data),
             }),
