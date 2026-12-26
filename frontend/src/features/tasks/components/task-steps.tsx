@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
@@ -19,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS } from "@/lib/api/register-key";
 import { formatDateTimeText } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -84,6 +86,8 @@ export function StepsLeft({ taskId }: { taskId: string }) {
   );
 }
 
+const ADD_ERRORS = { codes: REGISTER_KEY_ERRORS };
+
 type Change = (change: StepChange) => Promise<TaskStep[]>;
 
 function useStepForm(text: string) {
@@ -94,7 +98,7 @@ function useStepForm(text: string) {
   });
 }
 
-function AddStep({ onChange }: { onChange: Change }) {
+function AddStep({ onChange, onRegisterAsNew }: { onChange: Change; onRegisterAsNew: () => void }) {
   const form = useStepForm("");
   const added = useRef(false);
   const { isSubmitting } = form.formState;
@@ -109,26 +113,30 @@ function AddStep({ onChange }: { onChange: Change }) {
     <Form
       form={form}
       warnOnLeave={false}
-      className="gap-2 sm:flex-row sm:items-end"
+      className="gap-2"
+      apiErrors={ADD_ERRORS}
       onSubmit={async ({ text }) => {
         await onChange({ kind: "add", text });
         form.reset({ text: "" });
         added.current = true;
       }}
     >
-      <div className="min-w-0 flex-1">
-        <FormField
-          control={form.control}
-          name="text"
-          label={STEPS_TEXTS.add}
-          render={({ field, controlProps }) => (
-            <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} />
-          )}
-        />
+      <EarlierRecordActions onRegisterAsNew={onRegisterAsNew} />
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1">
+          <FormField
+            control={form.control}
+            name="text"
+            label={STEPS_TEXTS.add}
+            render={({ field, controlProps }) => (
+              <Input {...controlProps} {...field} autoComplete="off" maxLength={TEXT_MAX} />
+            )}
+          />
+        </div>
+        <SubmitButton variant="outline" pendingLabel="Adicionando…">
+          Adicionar
+        </SubmitButton>
       </div>
-      <SubmitButton variant="outline" pendingLabel="Adicionando…">
-        Adicionar
-      </SubmitButton>
     </Form>
   );
 }
@@ -207,7 +215,7 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const steps = useTaskSteps(taskId);
-  const change = useChangeSteps(taskId);
+  const { change, registerAsNew } = useChangeSteps(taskId);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const [renaming, setRenaming] = useState<TaskStep | null>(null);
   const [removing, setRemoving] = useState<TaskStep | null>(null);
@@ -296,7 +304,7 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
       )}
       {canWork && !steps.isPending ? (
         <div hidden={steps.isError}>
-          <AddStep onChange={run} />
+          <AddStep onChange={run} onRegisterAsNew={registerAsNew} />
         </div>
       ) : null}
       <Dialog open={renaming !== null} onOpenChange={(open) => (open ? undefined : setRenaming(null))}>

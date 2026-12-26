@@ -264,7 +264,7 @@ export function PartnerContractLinkDialog({
             {linkable.data ? describe(linkable.data) : "Buscando os contratos do sócio…"}
           </DialogDescription>
         </DialogHeader>
-        {linkable.isError ? (
+        {linkable.isLoadingError ? (
           <>
             <Alert variant="destructive" role="alert">
               <AlertDescription className="flex flex-col items-start gap-2">

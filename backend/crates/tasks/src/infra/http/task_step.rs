@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -130,15 +130,19 @@ pub async fn list(
     operation_id = "tasks_task_step_register",
     tag = "tasks",
     security(("session" = [])),
-    params(("id" = Uuid, Path, description = "The task's id")),
+    params(
+        ("id" = Uuid, Path, description = "The task's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per step, sent again with every retry of the same request. For 7 days, the same key and body answer the task's steps as they are now, and save nothing"),
+    ),
     request_body(content = RegisterTaskStepBody, description = "The new step, which goes last"),
     responses(
+        (status = 200, description = "The same `Idempotency-Key`, task and body again: every step of the task as it is now, with the one the first request saved; nothing is saved", body = TaskStepListBody),
         (status = 201, description = "Every step of the task, in order, with the new one", body = TaskStepListBody),
-        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key", body = ErrorBody),
         (status = 404, description = "With `task:read` or `task:update`, no such task in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Invalid text (`invalid`, with `field`) or the task already has 50 steps (`task_step_limit`)", body = ErrorBody),
+        (status = 422, description = "Invalid text (`invalid`, with `field`), the task already has 50 steps (`task_step_limit`), the `Idempotency-Key` already saved a step with another body (`idempotency_key_reused`), or that step was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -146,7 +150,7 @@ pub async fn register(
     State(usecases): TasksState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<RegisterTaskStepBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterTaskStepBody>,
 ) -> Result<Response, UseCaseError> {
     let response = usecases
         .register_task_step
@@ -155,10 +159,16 @@ pub async fn register(
             RegisterTaskStepRequest {
                 task_id: id,
                 text: body.text,
+                retry,
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(TaskStepListBody::new(&response))).into_response())
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(TaskStepListBody::new(&response.steps))).into_response())
 }
 
 #[utoipa::path(

@@ -1,10 +1,11 @@
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http as mswHttp, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aHarvest } from "@/test/factories";
-import { http } from "@/test/msw/http";
+import { aHarvest, errorBody } from "@/test/factories";
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
@@ -354,6 +355,24 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     await retype("Descrição", "Energia");
     await save();
     await waitFor(() => expect(served.bodies).toEqual([{ version: 1, description: "Energia" }]));
+  });
+
+  it("keeps the form and says the error when Atualizar fails", async () => {
+    setup(() => tx());
+    serveTransactionUpdate(() => ({ status: 409, code: "conflict", message: CONTRACT_MESSAGES.conflict }));
+    const said = vi.spyOn(notify, "error");
+    renderPage(<TransactionEditPage id={TX_ID} />);
+    await ready();
+    await retype("Valor", "1000");
+    await save();
+    const alert = await screen.findByRole("alert");
+    server.use(
+      mswHttp.get(`${API_URL}/transactions/:id`, () => HttpResponse.json(errorBody("internal", "Erro interno."), { status: 500 })),
+    );
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Erro interno."));
+    expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("10,00");
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("selects the refilled value after a conflict, so what is typed replaces it", async () => {

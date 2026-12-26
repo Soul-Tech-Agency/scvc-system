@@ -448,8 +448,8 @@ function FieldEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isApiError(field.error) && field.error.status === 403) return <ForbiddenState />;
-  if (isApiError(field.error) && field.error.status === 404) {
+  if (field.isLoadingError && isApiError(field.error) && field.error.status === 403) return <ForbiddenState />;
+  if (field.isLoadingError && isApiError(field.error) && field.error.status === 404) {
     return <NotFoundState listName="talhões" listHref={FARMING_PATHS.fields} />;
   }
   if (!field.data) {

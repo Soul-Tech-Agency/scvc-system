@@ -148,6 +148,27 @@ describe("ProducerWithholdingsPage", () => {
     );
   });
 
+  it("keeps the choices and says the error when Atualizar fails", async () => {
+    setup({ reply: { status: 409, code: "conflict", message: "O registro mudou ao mesmo tempo." } });
+    const said = vi.spyOn(notify, "error");
+    renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
+    const groups = await screen.findAllByRole("group", { name: TAX });
+    const choice = within(groups[0]).getByRole("radio", { name: "Na folha" });
+    await userEvent.click(choice);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    const alert = await screen.findByRole("alert");
+    server.use(
+      http.get("/producer-withholdings/{producer_id}", ({ response }) =>
+        response(500).json(errorBody("internal", "Erro interno.")),
+      ),
+    );
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Erro interno."));
+    expect(choice).toBeInTheDocument();
+    expect(choice).toBeChecked();
+    expect(alert).toBeInTheDocument();
+  });
+
   it("shows a removed tax's refusal and reads the taxes again", async () => {
     const { reads } = setup({ reply: { status: 404, code: "not_found", message: "Registro não encontrado." } });
     renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);

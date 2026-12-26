@@ -9,6 +9,7 @@ import { aDraftEmployee, aRubric, aRunData, aRunEmployee } from "@/test/payroll/
 import { anError, serveRubrics, serveRunEntry } from "@/test/payroll/handlers";
 import { renderPayrollPage } from "@/test/payroll/render";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { RunEntryPage } from "./run-entry-page";
 
@@ -341,5 +342,17 @@ describe("RunEntryPage, correction", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar para a folha" })).toHaveAttribute("href", `/folha/${run.id}`);
     expect(screen.getByRole("link", { name: "Nova folha" })).toHaveAttribute("href", "/folha/nova");
+  });
+
+  it("keeps the typed values when reading the lists again fails", async () => {
+    serveRubrics(RUBRICS);
+    serveRunEntry({ draft: [ana] });
+    const { queryClient } = renderPayrollPage(<RunEntryPage />);
+    await screen.findByRole("region", { name: "Ana Souza" });
+    await typeMoney("Proventos do contador", "310000");
+    const typed = screen.getByRole("textbox", { name: "Proventos do contador" });
+    await failTheReread(queryClient, "/payroll/rubrics");
+    expect(typed).toBeInTheDocument();
+    expect(typed).toHaveDisplayValue(/3\.100,00/);
   });
 });

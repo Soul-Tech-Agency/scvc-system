@@ -21,9 +21,17 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 | `POST /invoice-imports/{id}/confirm`, `GET …/summary.csv` | confirm with `analysis_sha256` and one item per row; the per-file summary |
 | `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `link_suggestion` (owner or `invoice:update`, only on a note with no operation), `purge_on_removal` |
 | `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
-| `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10) |
+| `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10); a retry with the same `Idempotency-Key`: 200, see Hand attach retries |
 
 `Idempotency-Key` (a UUID header) on the upload is kept in `fiscal.invoice_import_idempotency`, keyed by `(company_id, import_id, caller_kind, caller_id, key)` with the file's SHA-256 as `request_hash`. The same key with the same file in the same batch answers that row; the same key with another file in the same batch answers 409 `idempotency_key_reused`. Keys are per batch (K-I L1, ADR 0018 Note 1): the same key in another batch is a new request, and an answer never returns a file of another batch.
+
+## Hand attach retries
+
+`POST /invoices` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `fiscal.write_idempotency` for 7 days. The request's hash is of the typed fields and the SHA-256 of each file, not of the multipart body; it is never logged, audited or exported.
+
+- The same key, fields and files again answer 200 with the note the first request attached or restored, as it is now, always `restored: false` and `ignored: []`, and save nothing. Removed since: 422 `idempotency_record_removed`.
+- A refusal (`AttachRefusal` or any other error) keeps no key.
+- A caller without `invoice:read` gets the note only while its data and its operation are the ones he sent; otherwise 422 `idempotency_key_reused`. So a note he restored whose own data or operation differ from what he sent gets that answer too.
 
 ## Stored objects
 
@@ -60,7 +68,7 @@ The upload and the zip job store an object before its row. When the save answers
 
 ## Tables
 
-`invoice_imports`, `invoice_import_files`, `invoice_import_idempotency`, `received_invoice_details`, `invoice_duplicatas`, `pending_object_deletions` (migration `20261107120000_add_invoice_import`). The company purge deletes the idempotency rows first, then the batches, then the notes.
+`invoice_imports`, `invoice_import_files`, `invoice_import_idempotency`, `received_invoice_details`, `invoice_duplicatas`, `pending_object_deletions` (migration `20261107120000_add_invoice_import`). `write_idempotency` (migration `20270101120000_add_write_idempotency`) holds the keys of the hand attach. The company purge deletes the idempotency rows first, then the batches, then the notes.
 
 ## Errors
 

@@ -133,7 +133,7 @@ function CompanyCardEditor({ cardId }: { cardId: string | null }) {
   const isNew = cardId === null;
   const title = isNew ? EDITOR.newTitle : EDITOR.editTitle;
 
-  if (forbidden || isForbidden(layout.error) || isForbidden(catalog.error)) return <ForbiddenState />;
+  if (forbidden || [layout, catalog].some((query) => query.isLoadingError && isForbidden(query.error))) return <ForbiddenState />;
 
   const body = () => {
     if (catalog.isError && !catalog.data) {

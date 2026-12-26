@@ -363,8 +363,8 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(purchase.error)) return <ForbiddenState />;
-  if (isNotFound(purchase.error)) return <NotFoundState listName={texts.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
+  if (purchase.isLoadingError && isForbidden(purchase.error)) return <ForbiddenState />;
+  if (purchase.isLoadingError && isNotFound(purchase.error)) return <NotFoundState listName={texts.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">
@@ -379,11 +379,16 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
   const description = `${data.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(data.purchased_on)}`;
 
   const refresh = async () => {
-    await Promise.all([
-      queryClient.refetchQueries({ queryKey: purchaseKeys.detail(id) }),
-      queryClient.refetchQueries({ queryKey: producerWithholdingKeys.all }),
-      queryClient.refetchQueries({ queryKey: titleKeys.details() }),
-    ]);
+    try {
+      await Promise.all(
+        [purchaseKeys.detail(id), producerWithholdingKeys.all, titleKeys.details()].map((queryKey) =>
+          queryClient.refetchQueries({ queryKey }, { throwOnError: true }),
+        ),
+      );
+    } catch (error) {
+      notify.error(errorMessage(error));
+      return;
+    }
     setVersion((current) => current + 1);
   };
 

@@ -251,7 +251,7 @@ mod tests {
         migrate(&pool).await;
         let note = received(Uuid::now_v7(), None);
         PgInvoiceRepository::new(pool.clone())
-            .register_received(&note, &[], &action(note.id()))
+            .register_received(&note, &[], &action(note.id()), None)
             .await
             .unwrap();
 
@@ -278,7 +278,7 @@ mod tests {
         let repository = PgInvoiceRepository::new(pool.clone());
         let mut note = received(Uuid::now_v7(), None);
         repository
-            .register_received(&note, &[], &action(note.id()))
+            .register_received(&note, &[], &action(note.id()), None)
             .await
             .unwrap();
         note.retype(ReceivedData {
@@ -304,7 +304,7 @@ mod tests {
         migrate(&pool).await;
         let note = received(Uuid::now_v7(), None);
         PgInvoiceRepository::new(pool.clone())
-            .register_received(&note, &[], &action(note.id()))
+            .register_received(&note, &[], &action(note.id()), None)
             .await
             .unwrap();
         sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
@@ -335,7 +335,7 @@ mod tests {
         migrate(&pool).await;
         let note = received(Uuid::now_v7(), None);
         PgInvoiceRepository::new(pool.clone())
-            .register_received(&note, &[], &action(note.id()))
+            .register_received(&note, &[], &action(note.id()), None)
             .await
             .unwrap();
         let maintenance = PgNoteMaintenance::new(pool.clone());

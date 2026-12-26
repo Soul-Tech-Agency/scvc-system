@@ -122,8 +122,8 @@ function ProductTaxesList() {
   const [target, setTarget] = useState<ProductTaxTarget | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const error = taxes.error ?? catalog.error;
-  if (isForbidden(taxes.error)) return <ForbiddenState />;
+  const error = [taxes, catalog].find((query) => query.isLoadingError)?.error;
+  if (taxes.isLoadingError && isForbidden(taxes.error)) return <ForbiddenState />;
 
   const header = (count: string | null) => (
     <PageHeader

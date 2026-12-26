@@ -36,6 +36,7 @@ pub use infra::database::public_queries::{
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
     find_profile_for_print,
 };
+pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,

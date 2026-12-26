@@ -1,12 +1,11 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
-import { isApiError } from "@/lib/api/api-error";
-import { OLD_ATTEMPT_CODE, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { taskKeys } from "./keys";
 import { responsibleSchema, type Responsible } from "./people";
+import { useSendOnce, type SendOnce } from "./send-once";
 
 type TimelineEntryData = components["schemas"]["TimelineEntryData"];
 
@@ -27,25 +26,7 @@ async function fetchTimeline(taskId: string, after: string | null, signal: Abort
   return { entries: data.map(toEntry), next_cursor };
 }
 
-type RetryKey = ReturnType<typeof useRegisterKey>;
-
-async function sendComment(taskId: string, text: string, { send, renew }: RetryKey): Promise<void> {
-  try {
-    await send(async (key) =>
-      dataOf(
-        await api.POST(COMMENTS_PATH, {
-          params: { path: { id: taskId }, header: { "Idempotency-Key": key } },
-          body: { text },
-        }),
-      ),
-    );
-  } catch (error) {
-    if (isApiError(error) && (error.code === "idempotency_key_reused" || error.code === OLD_ATTEMPT_CODE)) renew();
-    throw error;
-  }
-}
-
-async function saveComment(taskId: string, { text, correcting }: CommentChange, key: RetryKey): Promise<void> {
+async function saveComment(taskId: string, { text, correcting }: CommentChange, sendOnce: SendOnce): Promise<void> {
   if (correcting) {
     const params = { path: { id: taskId, comment_id: correcting.id } };
     dataOf(
@@ -53,7 +34,11 @@ async function saveComment(taskId: string, { text, correcting }: CommentChange, 
     );
     return;
   }
-  await sendComment(taskId, text, key);
+  await sendOnce(text, async (header) => {
+    const result = await api.POST(COMMENTS_PATH, { params: { path: { id: taskId }, header }, body: { text } });
+    dataOf(result);
+    return { alreadySaved: result.response.status === 200 };
+  });
 }
 
 export function useTaskTimeline(taskId: string) {
@@ -67,9 +52,10 @@ export function useTaskTimeline(taskId: string) {
 
 export function useSaveComment(taskId: string) {
   const queryClient = useQueryClient();
-  const key = useRegisterKey(COMMENTS_PATH, taskId);
-  return useMutation({
-    mutationFn: (change: CommentChange) => saveComment(taskId, change, key),
+  const { sendOnce, registerAsNew } = useSendOnce(COMMENTS_PATH, taskId);
+  const saving = useMutation({
+    mutationFn: (change: CommentChange) => saveComment(taskId, change, sendOnce),
     onSettled: () => queryClient.invalidateQueries({ queryKey: taskKeys.timeline(taskId) }),
   });
+  return { saving, registerAsNew };
 }

@@ -41,7 +41,7 @@ function UnknownRoute() {
 function FeatureGate({ children }: { children: ReactNode }) {
   const catalog = usePermissionCatalog();
   if (catalog.isPending) return <LoadingState rows={3} mobileRows={2} />;
-  if (catalog.isError) return <ErrorState onRetry={() => void catalog.refetch()} />;
+  if (catalog.isLoadingError) return <ErrorState onRetry={() => void catalog.refetch()} />;
   const feature = cameraFeature(catalog.data);
   if (feature === "off") return <UnknownRoute />;
   if (feature === "not_configured") return <CamerasUnavailableState />;

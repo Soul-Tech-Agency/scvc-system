@@ -7,6 +7,7 @@ import { anInvoice, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { LOST } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
 import { aPurchase } from "../test/factories";
@@ -314,16 +315,13 @@ describe("InvoiceAttachPage answers", () => {
   });
 
   it("keeps the files and the typed data after a network failure", async () => {
-    const error = vi.spyOn(notify, "error");
     server.use(http.post("/invoices", () => Response.error()));
     renderPage(<InvoiceAttachPage />);
 
     await typeTheWholeNote("nf-4821.pdf");
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("O envio foi interrompido. Verifique a conexão e envie o arquivo de novo."),
-    );
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Anexar nota" })).toBeEnabled();
     await goBackTo("Emitente e valor");
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("21.960,00");
@@ -333,54 +331,21 @@ describe("InvoiceAttachPage answers", () => {
     expect(screen.getByText("nf-4821.pdf")).toBeInTheDocument();
   });
 
-  it("shows the busy answer of too many uploads in a toast and keeps what was chosen", async () => {
-    const error = vi.spyOn(notify, "error");
-    serveAttach(() =>
-      Response.json(errorBody("busy", "Muitos arquivos sendo enviados agora. Tente novamente em instantes."), {
-        status: 503,
-      }),
-    );
+  it.each([
+    ["busy", 503],
+    ["timeout", 503],
+    ["gateway_error", 502],
+  ])("says the note may have been saved after %s and keeps what was chosen", async (code, status) => {
+    serveAttach(() => Response.json(errorBody(code, "Tente novamente."), { status }));
     renderPage(<InvoiceAttachPage />);
 
     await sendXml("nf-4821.xml");
 
-    await waitFor(() =>
-      expect(error).toHaveBeenCalledWith("Muitos arquivos sendo enviados agora. Tente novamente em instantes."),
-    );
+    expect(await screen.findByText(LOST)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Anexar nota" })).toBeEnabled();
     expect(router.push).not.toHaveBeenCalled();
     await goBackTo("Arquivos");
     expect(screen.getByText("nf-4821.xml")).toBeInTheDocument();
-  });
-
-  it("shows the timeout answer in a toast and keeps what was chosen", async () => {
-    const error = vi.spyOn(notify, "error");
-    serveAttach(() =>
-      Response.json(errorBody("timeout", "A requisição demorou demais. Tente novamente em instantes."), {
-        status: 503,
-      }),
-    );
-    renderPage(<InvoiceAttachPage />);
-
-    await sendXml("nf-4821.xml");
-
-    await waitFor(() => expect(error).toHaveBeenCalledWith("A requisição demorou demais. Tente novamente em instantes."));
-    await goBackTo("Arquivos");
-    expect(screen.getByText("nf-4821.xml")).toBeInTheDocument();
-  });
-
-  it("shows the gateway failure in a toast, once", async () => {
-    const error = vi.spyOn(notify, "error");
-    serveAttach(() =>
-      Response.json(errorBody("gateway_error", "Não foi possível ler o financeiro."), { status: 502 }),
-    );
-    renderPage(<InvoiceAttachPage />);
-
-    await sendXml();
-
-    await waitFor(() => expect(error).toHaveBeenCalledWith("Não foi possível ler o financeiro."));
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("puts the repeated key under the field with the way to the list, back on the step of the note", async () => {

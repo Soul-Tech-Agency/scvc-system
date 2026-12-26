@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 
 import { AccessKeyInput } from "@/components/shared/fiscal-inputs";
@@ -12,6 +12,7 @@ import { DateInput } from "@/components/shared/date-input";
 import { DocumentInput } from "@/components/shared/document-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { DownloadButton } from "@/components/shared/download-button";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FileInput } from "@/components/shared/file-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -25,8 +26,11 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
+import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -34,8 +38,15 @@ import { notify } from "@/lib/notify";
 import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { safeReturnPath } from "@/lib/return-path";
 import { useFormRouter } from "@/lib/use-form-router";
+import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { invoiceQueryOptions, useAttachInvoice, useUpdateInvoice, type UpdateInvoiceBody } from "../api/invoices";
+import {
+  ATTACH_INVOICE_PATH,
+  invoiceQueryOptions,
+  useAttachInvoice,
+  useUpdateInvoice,
+  type UpdateInvoiceBody,
+} from "../api/invoices";
 import { operationKeys } from "../api/operations";
 import { fileOf, hasReceivedXml, invoiceHref, isIssued } from "../lib/invoice-view";
 import { INVOICE_KINDS, INVOICE_KIND_LABELS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
@@ -91,6 +102,7 @@ export const ATTACH_TEXTS = {
   saved: "Alterações salvas.",
   duplicate: "Já existe uma nota com esta chave de acesso.",
   searchList: "Procurar na lista de notas",
+  seeList: "Ver notas",
   filesFixed: "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo.",
   receivedXml: "XML recebido",
   receivedPdf: "PDF recebido",
@@ -110,12 +122,12 @@ const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
 function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
   return {
     codes: {
+      ...REGISTER_KEY_ERRORS,
       conflict: withXml ? "none" : "access_key",
       not_found: "alert",
       invoice_read_from_xml: "alert",
       invoice_issued: "alert",
       invoice_link_not_allowed: "alert",
-      gateway_error: "toast",
     },
   };
 }
@@ -330,6 +342,10 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const attach = useAttachInvoice();
+  const { companyId, renew: renewKey } = useRegisterKey(ATTACH_INVOICE_PATH);
+  const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
+  const canReadNotes = useCan("invoice:read");
   const filesHelpId = useId();
   const canLink = useCan("invoice:create");
   const presetOperation = canLink ? asInvoiceOperation(operation) : null;
@@ -359,10 +375,17 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         : {}),
     };
     try {
-      const invoice = await attach.mutateAsync({ xml: values.xml, pdf: values.pdf, fields });
-      notify.success(ATTACH_TEXTS.attached);
+      const { invoice, alreadySaved } = await attach.mutateAsync({
+        xml: values.xml,
+        pdf: values.pdf,
+        fields,
+        answerLost: answerLost.current,
+      });
+      answerLost.current = false;
+      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) outcome.saved(alreadySaved, ATTACH_TEXTS.attached);
       router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.code === "conflict" && values.typed === null) {
         setDuplicate(error.message || ATTACH_TEXTS.duplicate);
       } else if (isApiError(error) && error.code === "not_found") {
@@ -467,7 +490,22 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       />
       <StepForm
         form={form}
-        steps={steps}
+        steps={steps.map((step) => ({
+          ...step,
+          render: (context) => (
+            <>
+              <EarlierRecordActions
+                href={canReadNotes ? LIST_PATH : undefined}
+                label={ATTACH_TEXTS.seeList}
+                onRegisterAsNew={() => {
+                  renewKey();
+                  answerLost.current = false;
+                }}
+              />
+              {step.render(context)}
+            </>
+          ),
+        }))}
         mode="steps"
         formId={FORM_ID}
         draftVersion={DRAFT_VERSION}
@@ -589,7 +627,8 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   };
 
   const refresh = async () => {
-    const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 });
+    const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 }).catch(sayReadError);
+    if (!fresh) return;
     form.reset(inputOf(fresh));
     top.setAlert(null);
   };
@@ -684,8 +723,8 @@ function InvoiceEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
+  if (query.isLoadingError && isForbidden(query.error)) return <ForbiddenState />;
+  if (query.isLoadingError && isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
   if (!invoice) {
     return (
       <div className="mx-auto w-full max-w-2xl">
@@ -715,8 +754,10 @@ export function InvoiceAttachPage({
   returnPath?: string | null;
 }) {
   const canCreate = useCanAny(["invoice:create", "invoice_import:create"]);
+  const companyId = useActiveCompany()?.company.id;
   return canCreate ? (
     <AttachForm
+      key={companyId}
       operation={operation ?? null}
       operationId={operationId ?? null}
       returnPath={safeReturnPath(returnPath)}
