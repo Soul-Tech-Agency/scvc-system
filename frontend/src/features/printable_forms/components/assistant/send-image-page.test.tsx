@@ -13,7 +13,7 @@ import { resetNavigation, setLocation } from "@/test/navigation";
 
 import type { Template } from "../../api/types";
 import { TEMPLATE_ID, aPublishedTemplate, anImage } from "../../test/factories";
-import { errorJson, member, renderForms, url } from "../../test/helpers";
+import { errorJson, renderForms, url } from "../../test/helpers";
 import { SendImagePage } from "./send-image-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -24,7 +24,8 @@ vi.setConfig({ testTimeout: 30_000 });
 const upload = vi.mocked(uploadWithProgress);
 const LINKED = "0193a000-0000-7000-8000-0000000000d2";
 const FILE = new File(["x"], "Fachada nova.jpg", { type: "image/jpeg" });
-const linked = (membership = member(["printable_form_template:manage"])) => aCompany({ id: LINKED, name: "Cerealista Rio Verde", membership: { ...membership, member_id: "m1" } });
+const linked = (permissions = ["printable_form_template:manage"]) =>
+  aCompany({ id: LINKED, name: "Cerealista Rio Verde", membership: { member_id: "m1", role: "restricted", permissions, effective_permissions: permissions } });
 
 function open({ company = linked(), template = aPublishedTemplate(), id = TEMPLATE_ID, search = `empresa=${LINKED}` }: { company?: Company; template?: Template | Response; id?: string; search?: string } = {}) {
   const asked: (string | null)[] = [];
@@ -126,7 +127,7 @@ describe("Enviar imagem para o modelo", () => {
   });
 
   it("asks for the permission in the link's company, not in the active one", async () => {
-    const asked = open({ company: linked(member(["printable_form:read"])) });
+    const asked = open({ company: linked(["printable_form:read"]) });
     expect(await screen.findByText("Você não pode enviar imagens para modelos desta companhia.")).toBeInTheDocument();
     expect(asked).toEqual([]);
   });
