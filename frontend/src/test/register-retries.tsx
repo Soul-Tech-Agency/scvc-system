@@ -35,6 +35,7 @@ type RegisterPath =
   | "/movements"
   | "/grain-debts/charge"
   | "/invoices"
+  | "/titles/{id}/not-charged"
   | "/manual-tickets"
   | "/field-applications"
   | "/harvest-records"

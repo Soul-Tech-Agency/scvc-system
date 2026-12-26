@@ -101,6 +101,7 @@ async fn register(
             RegisterNotChargedRequest {
                 input,
                 preview_token,
+                retry: None,
             },
         )
         .await

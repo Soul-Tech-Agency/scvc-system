@@ -93,6 +93,7 @@ pub mod testing {
                 RegisterNotChargedRequest {
                     input: input(),
                     preview_token,
+                    retry: None,
                 },
             )
             .await
