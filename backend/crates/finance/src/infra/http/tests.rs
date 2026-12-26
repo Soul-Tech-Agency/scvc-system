@@ -8207,6 +8207,66 @@ async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_position_uses_the_personnel_description_without_payroll_read(pool: PgPool) {
+    let ShareholderCase { api, title } = shareholder_case(&pool).await;
+    api.created(
+        "/shareholder-bill-marks",
+        json!({ "title_id": title, "partner_id": api.producer }),
+    )
+    .await;
+    for (category, description, due_on) in [
+        ("Energia", "Conta dele", "2026-05-10"),
+        ("Impostos", "Guia dele", "2026-05-11"),
+    ] {
+        api.created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.producer, "description": description,
+                "category_id": api.category(category).await,
+                "installments": [{ "due_on": due_on, "amount": 1_000 }]
+            }),
+        )
+        .await;
+    }
+    let uri = format!("/shareholder-positions/{}", api.producer);
+    let read = async |granted: Option<&'static [&'static str]>| {
+        let (status, body) = api.call(granted, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].clone()
+    };
+    let clerk: Option<&'static [&'static str]> = Some(&["shareholder_account:read"]);
+    let before = read(clerk).await;
+    assert_eq!(
+        before["company_owes"]["open_payables"][0]["description"],
+        "Conta dele"
+    );
+
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true
+         WHERE company_id = $1 AND name = 'Energia'",
+    )
+    .bind(api.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut expected = before.clone();
+    let line = &mut expected["company_owes"]["open_payables"][0];
+    line["description"] = json!("Pagamento de pessoal");
+    line["category_name"] = Value::Null;
+    let bill = &mut expected["shareholder_owes"]["paid_bills"]["items"][0];
+    assert_eq!(bill["description"], "Energia de março");
+    bill["description"] = json!("Pagamento de pessoal");
+    bill["payee_name"] = Value::Null;
+    assert_eq!(read(clerk).await, expected);
+    assert_eq!(
+        read(Some(&["shareholder_account:read", "payroll:read"])).await,
+        before
+    );
+    assert_eq!(read(None).await, before);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
 

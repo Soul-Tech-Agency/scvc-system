@@ -142,7 +142,7 @@ pub struct EntryView {
     pub occurred_on: Option<NaiveDate>,
     pub description: Option<String>,
     pub origin: Option<TransactionOrigin>,
-    /// A purchase of a payroll title, or a charge of a payroll category.
+    /// Of a payroll title or category, a refund of one included.
     pub payroll: bool,
     /// The live refunds of a purchase or a charge.
     pub refunded: i64,

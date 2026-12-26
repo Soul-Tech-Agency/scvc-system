@@ -1229,6 +1229,52 @@ async fn a_payroll_refund_names_nothing_and_keeps_its_mark(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn b_s_payroll_purchase_and_its_refund_are_payroll_entries_of_a(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &payment, 100, "2026-01-21")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    let entries: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM finance.card_entries")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    let answers = async |granted: &'static [&'static str], entry: Uuid| {
+        let send = async |method: Method, uri: String, body: Option<Value>| {
+            let who = Who::Member(granted);
+            api.send(&api.finance, api.farm, who, method, &uri, body)
+                .await
+        };
+        let shift = Some(json!({ "shift": 0 }));
+        let (moved, _) = send(Method::POST, format!("/card-entries/{entry}/move"), shift).await;
+        let (removed, _) = send(Method::DELETE, format!("/card-entries/{entry}"), None).await;
+        (moved, removed)
+    };
+    const CLERK: &[&str] = &["settlement:update", "transaction:delete"];
+    const PAYROLL: &[&str] = &["settlement:update", "transaction:delete", "payroll:read"];
+    let seen = (StatusCode::OK, StatusCode::UNPROCESSABLE_ENTITY);
+    let unseen = (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND);
+
+    for entry in &entries {
+        assert_eq!(answers(CLERK, *entry).await, seen);
+    }
+    for mark in ["true", "NULL"] {
+        let change = format!("UPDATE finance.intercompany_payments SET payroll = {mark}");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(change))
+            .execute(&pool)
+            .await
+            .unwrap();
+        for entry in &entries {
+            assert_eq!(answers(CLERK, *entry).await, unseen);
+            assert_eq!(answers(PAYROLL, *entry).await, seen);
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn both_sides_of_a_payroll_payment_and_refund_follow_the_payroll_rule(pool: PgPool) {
     use crate::infra::database::export::export_company;
     use crate::infra::database::queries::find_payroll_record_ids;
