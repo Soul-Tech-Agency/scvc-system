@@ -11,7 +11,7 @@ use crate::application::repositories::traits::company_data_repository::CompanyDa
 use crate::application::repositories::traits::unit_of_work::{
     Changes, Stored, UnitOfWork, closed_period_of,
 };
-use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::fixtures::{date, inbox, unique_name};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -1105,7 +1105,7 @@ impl Pg {
             .handle(
                 &crate::application::usecases::fixtures::owner(self.company_id),
                 RegisterAccountRequest {
-                    name: format!("Conta {}", &Uuid::now_v7().simple().to_string()[20..]),
+                    name: unique_name("Conta"),
                     kind: "cash".to_string(),
                     bank: None,
                     opening_balance: 0,
