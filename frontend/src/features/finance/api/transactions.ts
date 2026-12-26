@@ -11,6 +11,8 @@ import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/
 import type { components } from "@/lib/api/schema";
 
 import {
+  cardBillKeys,
+  cardKeys,
   financeAccountKeys,
   transactionKeys,
   type TransactionListParams,
@@ -103,6 +105,8 @@ export function useTransactions(
 
 export function refreshAfterMoney(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
   ]);

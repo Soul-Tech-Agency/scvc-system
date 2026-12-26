@@ -86,12 +86,14 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 
 ### With a credit card
 
-On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber and "Editar a baixa" offer debit cards only, and a card's own account is in no account picker. When a credit card is chosen:
+On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), "Cartões" also has the credit cards, with "Crédito · total devido {valor}". A conta a receber offers them too (AC-27); "Editar a baixa" offers debit cards only, and a card's own account is in no account picker. When a credit card pays:
 
 - "Parcelas no cartão" (1 to 99, starts at 1; "Informe de 1 a 99 parcelas.") comes under the picker, `installments`; the payment sends the card's own account as `account_id`.
 - The bills it enters come from `GET /cards/{id}/purchase-bills`, never from a rule of the screen: "Entra na fatura que vence em {data}.", or one line per installment, "1 de 3 · fatura que vence em {data} · {valor}". On a paid bill: "Esta fatura já foi paga. A compra vai deixar {valor} em aberto nela.", with the bill's `open_amount`; nothing when it is zero, and "Esta fatura já foi paga, e a compra entra nela." when the API sends none. With `refused`: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.". Without `refused`, one warning per bill of `reopened`: "A fatura que vence em {data} volta a ter {valor} em aberto.". Above the limit left: "Esta compra passa do limite do cartão.". They warn and don't block: the server decides.
 - The last line is "Compra com {cartão}: {valor}".
 - In the baixas of the conta: "Com {cartão}", "Com {cartão}, em {n} parcelas", with "{valor} " before it when the card paid only part of the conta, and one link per bill. There is no "Editar". "Estornar" says "A compra sai das faturas de {cartão} e continua nelas como estornada, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.", and shows the API's refusal in the dialog (`card_bill_has_payment`, `card_purchase_has_refund`, `period_closed`).
+
+When a credit card receives (AC-27), the value is a credit in the bill of the date, whole: there is no "Parcelas no cartão" and no preview of the bill. A note says "Este valor vira crédito na fatura de {cartão} e diminui o que há para pagar nela. Nenhum dinheiro entra em conta bancária.", and the last line is "Crédito em {cartão}: {valor}". "Estornar" says "O crédito sai da fatura de {cartão} e continua nela como estornado, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.".
 
 ## Actions
 
@@ -147,7 +149,7 @@ On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `car
 The same rules as in `title-form.md`, "Sending again". What is particular to a baixa:
 
 - The pending key is of the conta (`/settlements` and the conta's id), in the company the dialog opened with. Another conta has its own, and the payment from another company's account shares the key of the conta.
-- The dialog sends the `version` of the conta it opened with. Only "Atualizar" replaces it.
+- The dialog sends the `version` of the conta it opened with. Only "Atualizar" replaces it. When it can't read the conta, the one the dialog has stays.
 - After a lost answer the conta, the lists and the balances are read again, but the open dialog keeps the conta as it was sent, with its `version`. So sending the same baixa again answers that it was already saved, and not a conflict. A 409 `conflict` then means that the first try saved nothing; "Atualizar" reads the conta, and the same key goes with the new `version`.
 - After the dialog is closed or the page is reloaded, the new dialog sends the conta's current `version`. If the first try was saved, the answer is `idempotency_key_reused`, also for the same values, so a second equal part on purpose is never taken for the first one: "Registrar outro" pays it.
 - **A 200 in any other case** (the dialog was opened again with a pending key, also when it lost another answer; or the first request of a new key was already saved) doesn't close it and doesn't send the comprovante: "Este registro já tinha sido salvo. Nada foi duplicado." is in the `Alert`, with "Ver a conta a pagar" ("Ver a conta a receber") and "Registrar outro". The key is kept until "Registrar outro", and the conta is read again.

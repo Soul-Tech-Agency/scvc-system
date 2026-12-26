@@ -88,6 +88,21 @@ Registering carries the company of the page and an `Idempotency-Key`; after a lo
 - If the cards can't be read, the group shows "Não foi possível carregar os cartões." and the accounts are still offered.
 - The conta's payments show "Com {nome}" under the account, and the extrato shows it after the origin ("Baixa de conta a pagar · Com {nome}"), also when the card was removed since.
 
+## Where an account already paid
+
+The card is chosen in the account's picker, with the texts and the errors above, also in:
+
+| Form | Label with cards · without them | Cards |
+|---|---|---|
+| Novo lançamento, Saída (`transaction-form.md`) | "Pagar com" · "Conta" | debit and credit |
+| Compra de insumos, "Já foi pago" (`input-purchase-form.md`) | "Pago com" · "Pago com a conta" | debit and credit |
+| Pagamento a funcionário, "Já foi pago" (`employee-payment-form.md`) | "Pago com" · "Pago com a conta" | debit and credit |
+
+- An entrada, a transfer and "Pagar fatura" offer no card, and a lançamento on a credit card is never edited.
+- Credit cards appear while they are offered (`CREDIT_CARDS_OFFERED`). With one, "Parcelas no cartão" and the bills of the purchase come as in `settlement-dialog.md`, "With a credit card".
+- With cards in the company nothing is chosen by itself; without them the only account is, as before.
+- **Sending again:** after a lost answer the three send the card, its account and the rest as in the first try, also when the card was read again with another account, until another choice, a refusal `card_account_changed` or "Registrar outro".
+
 ## Accessibility
 
 - The table's `caption` is "Lista de cartões"; the section is named by its heading.

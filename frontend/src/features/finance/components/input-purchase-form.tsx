@@ -58,12 +58,15 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { payableFrom, useAccounts } from "../api/accounts";
 import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
-import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
+import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
 import { rowBlur } from "../lib/row-blur";
 import { unitCost } from "../lib/unit-cost";
 import { useFocusOnSubmit } from "../lib/use-focus-on-submit";
+import { paidWithOf, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   INPUT_PURCHASE_MESSAGES,
@@ -74,6 +77,7 @@ import {
   type InputPurchaseItemInput,
 } from "../schemas/input-purchase-schema";
 import { AccountSelect } from "./account-select";
+import { CardInstallmentsField } from "./card-installments-field";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
@@ -103,6 +107,9 @@ const EMPTY_ITEM: InputPurchaseItemInput = { product: null, unit: null, quantity
 const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
   codes: {
     category_kind_mismatch: "category",
+    card_account_changed: "paidAccount",
+    card_has_bills: "paidAccount",
+    card_before_start: "paidOn",
     product_is_grain: "none",
     purchase_request_not_bought: "none",
     purchase_request_has_expense: "none",
@@ -119,6 +126,8 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
     category_id: "category",
     "paid_from.account_id": "paidAccount",
     "paid_from.settled_on": "paidOn",
+    "paid_from.card_id": "paidAccount",
+    "paid_from.installments": "cardInstallments",
     paid_from: "paidAccount",
   },
 };
@@ -145,6 +154,7 @@ function defaultsOf(today: string, keep?: { date: string; category: string | nul
     installments: [{ due_on: date, amount: null }],
     paidAccount: null,
     paidOn: date,
+    cardInstallments: "1",
   };
 }
 
@@ -426,25 +436,29 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
 function PaidFields({
   form,
   total,
+  cards,
   onPaidOnChange,
 }: {
   form: PurchaseForm;
   total: number;
+  cards: PayingCards;
   onPaidOnChange: () => void;
 }) {
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const accountId = useWatch({ control: form.control, name: "paidAccount" });
   const paidOn = useWatch({ control: form.control, name: "paidOn" });
+  const cardInstallments = useWatch({ control: form.control, name: "cardInstallments" });
+  const card = cards.find(accountId);
   const touched = useRef(false);
   const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === accountId) ?? null;
 
   useEffect(() => {
-    if (touched.current || onlyAccount === null) return;
+    if (touched.current || onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
     touched.current = true;
     if (form.getValues("paidAccount") === null) form.setValue("paidAccount", onlyAccount);
-  }, [onlyAccount, form]);
+  }, [onlyAccount, cards.isPending, cards.rows.length, form]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -452,10 +466,12 @@ function PaidFields({
         <FormField
           control={form.control}
           name="paidAccount"
-          label="Pago com a conta"
+          label={cards.rows.length > 0 ? CARD_TEXTS.paidWith : "Pago com a conta"}
           render={({ field, controlProps }) => (
             <AccountSelect
               {...controlProps}
+              cards
+              creditCards={CREDIT_CARDS_OFFERED}
               ref={field.ref}
               value={field.value}
               onChange={(next) => {
@@ -485,8 +501,20 @@ function PaidFields({
           )}
         />
       </div>
-      {account && total > 0 && isCalendarDate(paidOn) ? (
-        <p className="text-sm">{paidSentence(total, account.name, paidOn)}</p>
+      <CardInstallmentsField
+        control={form.control}
+        name="cardInstallments"
+        card={card}
+        installments={cardInstallments}
+        amount={total}
+        date={paidOn}
+      />
+      {(card || account) && total > 0 && isCalendarDate(paidOn) ? (
+        <p className="text-sm wrap-anywhere">
+          {card?.credit
+            ? paidOnCreditText(card.name, total)
+            : paidSentence(total, card?.bank_account_name ?? account?.name ?? "", paidOn)}
+        </p>
       ) : null}
     </div>
   );
@@ -497,7 +525,11 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const queryClient = useQueryClient();
   const formId = useId();
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => inputPurchaseFormSchema(today), [today]);
+  const cards = usePayingCards();
+  const schema = useMemo(
+    () => inputPurchaseFormSchema(today, { withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
+    [today, cards.rows.length, cards.isCredit],
+  );
   const form = useForm<InputPurchaseFormInput, unknown, InputPurchaseFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -523,6 +555,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const [taken, setTaken] = useState(false);
   const values = useWatch({ control: form.control });
   const payment = values.payment ?? "installments";
+  const sentPayment = useSentPayment();
   const date = values.date ?? today;
   const items = useWatch({ control: form.control, name: "items" });
   const total = itemsTotal(items);
@@ -565,6 +598,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
       queryClient.invalidateQueries({ queryKey: productKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
 
   const placeError = (error: unknown) => {
@@ -591,6 +625,11 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
     another.current = false;
     lastAnother.current = again;
     if (blockers.length > 0) return;
+    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
+    const paid = sentPayment.of(
+      choice,
+      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
+    );
     let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
     try {
       saved = await register.mutateAsync({
@@ -603,16 +642,19 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
         ...(valid.invoice ? { invoice_number: valid.invoice } : {}),
         ...(valid.payment.mode === "installments"
           ? { installments: valid.payment.installments }
-          : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
+          : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      sentPayment.refused(error, choice, paid);
+      if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
       await rereadIfChanged(error, preset);
       throw error;
     }
     answerLost.current = false;
+    sentPayment.forget();
     const { purchase, alreadySaved } = saved;
     outcome.saved(alreadySaved, INPUT_PURCHASE_FORM_TEXTS.done);
     if (outcome.hasLeft()) return;
@@ -735,6 +777,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           label="Ver compras de insumos"
           onRegisterAsNew={() => {
             renewKey();
+            sentPayment.forget();
             answerLost.current = false;
             another.current = lastAnother.current;
           }}
@@ -822,6 +865,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
           <PaidFields
             form={form}
             total={total}
+            cards={cards}
             onPaidOnChange={() => {
               paidOnTouched.current = true;
             }}

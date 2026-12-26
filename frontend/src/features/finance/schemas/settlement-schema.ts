@@ -43,6 +43,8 @@ export type SettlementFormValues = {
 const amountSchema = moneySchema({ requiredMessage: SETTLEMENT_MESSAGES.amount });
 const MAX_CARD_INSTALLMENTS = 99;
 
+export type CardRules = { withCards?: boolean; isCreditCard?: (choice: string) => boolean };
+
 export function cardInstallmentsOf(text: string | undefined): number | null {
   const count = /^\d{1,2}$/.test((text ?? "").trim()) ? Number(text) : 0;
   return count >= 1 && count <= MAX_CARD_INSTALLMENTS ? count : null;

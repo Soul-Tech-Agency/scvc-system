@@ -1020,6 +1020,7 @@ function TitleView({
         }}
       />
       <ReverseSettlementDialog
+        receivable={kind === "receivable"}
         settlement={reversing}
         companyId={companyId}
         open={reversing !== null}

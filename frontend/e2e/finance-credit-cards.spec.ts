@@ -14,6 +14,7 @@ import {
   aCreditCard,
   aSettlement,
   aTitle,
+  aTransaction,
   accountPageOf,
   anAccount,
   anInstallment,
@@ -204,6 +205,92 @@ test("pays a bill and undoes the payment", async ({ page }) => {
   await expect(page.getByText("Pagamento estornado.")).toBeVisible();
   expect(undone).toBe(payments[0].id);
   await expect(page.getByRole("button", { name: "Pagar fatura" })).toBeVisible();
+});
+
+function billsOf(request: { url: () => string }) {
+  const query = new URL(request.url()).searchParams;
+  const count = Number(query.get("installments"));
+  return {
+    status: 200,
+    body: {
+      data: {
+        refused: false,
+        reopened: [],
+        bills: Array.from({ length: count }, (_, index) => ({
+          installment: index + 1,
+          month: `2026-0${index + 1}`,
+          closes_on: `2026-0${index + 1}-25`,
+          due_on: `2026-0${index + 2}-05`,
+          amount: Number(query.get("amount")) / count,
+          paid: false,
+          open_amount: Number(query.get("amount")) / count,
+          closed: false,
+        })),
+      },
+    },
+  };
+}
+
+test("registers a lançamento bought with a credit card", async ({ page }) => {
+  let body: unknown = null;
+  await open(page, "/financeiro/lancamentos/novo?tipo=saida", {
+    "GET /cards/*/purchase-bills": billsOf,
+    "GET /transactions": () => ({ status: 200, body: pageOf([]) }),
+    "POST /transactions": (request) => {
+      body = request.postDataJSON();
+      return { status: 201, body: { data: aTransaction({ account_id: CARD_ID }) } };
+    },
+  });
+  await page.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await page.getByRole("textbox", { name: "Valor" }).fill("90,00");
+  await page.getByRole("textbox", { name: "Descrição" }).fill("Peça");
+  await page.getByRole("combobox", { name: "Categoria" }).click();
+  await page.getByRole("option").first().click();
+  await page.getByRole("textbox", { name: "Parcelas no cartão" }).fill("3");
+  await expect(page.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(3);
+  await expectSound(page);
+  await page.getByRole("button", { name: "Registrar saída" }).click();
+  await expect(page).toHaveURL(new RegExp(`conta=${CARD_ID}`));
+  expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID, installments: 3, amount: 9_000 });
+});
+
+test("says how a purchase already paid with a credit card is recorded", async ({ page }) => {
+  await open(page, "/financeiro/compras-de-insumos/nova", {
+    "GET /cards/*/purchase-bills": billsOf,
+    "GET /products": () => ({ status: 200, body: pageOf([]) }),
+  });
+  await page.getByRole("textbox", { name: "Custo total do item 1" }).fill("90,00");
+  await page.getByRole("radio", { name: "Já foi pago" }).click();
+  await page.getByRole("combobox", { name: "Pago com" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await page.getByRole("textbox", { name: "Parcelas no cartão" }).fill("2");
+  await expect(page.getByRole("list", { name: "Faturas da compra" }).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText(/nasce já paga com o cartão Cartão Exemplo: R\$\s90,00 entram na fatura/)).toBeVisible();
+  await expectSound(page);
+});
+
+test("receives a conta on a credit card as a credit of the bill", async ({ page }) => {
+  let body: unknown = null;
+  const receivable = { ...title, kind: "receivable" as const };
+  await open(page, `/financeiro/contas-a-receber/${TITLE_ID}`, {
+    "GET /titles/*": () => ({ status: 200, body: { data: receivable } }),
+    "POST /settlements": (request) => {
+      body = request.postDataJSON();
+      return { status: 201, body: { data: aSettlement() } };
+    },
+  });
+  await page.getByRole("button", { name: "Dar baixa" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Receber na conta" }).click();
+  await page.getByRole("option", { name: /Cartão Exemplo/ }).click();
+  await expect(dialog.getByText(/^Este valor vira crédito na fatura de Cartão Exemplo/)).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Parcelas no cartão" })).toHaveCount(0);
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(body).toMatchObject({ account_id: CARD_ID, card_id: CREDIT_CARD_ID });
+  expect(body).not.toHaveProperty("installments");
 });
 
 test("pays a conta with a credit card in installments", async ({ page }) => {

@@ -232,6 +232,25 @@ describe("SettlementDialog: sending again", () => {
     expect(world.sent.at(-1)?.body.version).toBe(7);
   });
 
+  it("keeps the version the form was opened with when Atualizar can't read the conta", async () => {
+    const world = serveSettlements();
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openDialog();
+    world.version = 7;
+    await give(dialog);
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    serveTitle(world.title);
+    await act(() => queryClient.invalidateQueries());
+    await give(dialog);
+    expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
+    expect(world.sent.map((each) => each.body.version)).toEqual([3, 3]);
+  });
+
   it("registers two equal parts, each with its own key", async () => {
     const world = serveSettlements();
     renderPage(<Page />);
