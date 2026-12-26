@@ -221,6 +221,35 @@ describe.each(FORMS)("$form", ({ open, path, data, submit }) => {
     expect(paidOf(sent[1])).toMatchObject(debit);
   });
 
+  it("leaves the field empty when the card chosen leaves the list", async () => {
+    const sent = capture(path, data);
+    const { queryClient } = await open("Cartão da oficina");
+    serveCards([aCreditCard()]);
+    await act(() => queryClient.invalidateQueries());
+    const field = screen.getByRole("combobox", { name: /^(Pagar|Pago) com$/ });
+    await waitFor(() => expect(field).toHaveTextContent("Escolha a conta ou o cartão"));
+    await press(submit);
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/Escolha a conta/));
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends the body of the first try again when the card left the list after a lost answer", async () => {
+    const sent = capture(path, data, () => {
+      serveCards([aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+      return HttpResponse.error();
+    });
+    const { queryClient } = await open("Cartão Exemplo");
+    await setInstallments("3");
+    await press(submit);
+    await screen.findByText(LOST);
+    await act(() => queryClient.invalidateQueries());
+    expect(screen.getByRole("combobox", { name: /^(Pagar|Pago) com$/ })).toHaveTextContent("Cartão Exemplo");
+    await press(submit);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual(sent[0]);
+    expect(paidOf(sent[1])).toMatchObject(credit);
+  });
+
   it("asks for the card again when its account changed", async () => {
     const message = "O cartão mudou de conta. Escolha o cartão de novo.";
     const sent = capture(path, data, () => {
@@ -255,6 +284,25 @@ describe("what the forms say", () => {
     expect(screen.queryByText(/^Saldo da conta/)).not.toBeInTheDocument();
     await press("Registrar saída");
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(expect.stringContaining(`?conta=${CARD_ID}`)));
+  });
+
+  it("asks for the account of a saída when the form had filled it by itself", async () => {
+    serveAccounts([anAccount()]);
+    renderPage(<TransactionFormPage />, { searchParams: "?tipo=entrada" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Conta" })).toHaveTextContent("Sicredi Principal"));
+    await userEvent.click(screen.getByRole("radio", { name: "Saída" }));
+    expect(await screen.findByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Escolha a conta ou o cartão");
+    await userEvent.click(screen.getByRole("radio", { name: "Entrada" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Conta" })).toHaveTextContent("Sicredi Principal"));
+  });
+
+  it.each(["the member picked", "of the address"])("keeps the account %s when it becomes a saída", async (origin) => {
+    serveAccounts([anAccount(), aCashBox()]);
+    const picked = origin === "the member picked";
+    renderPage(<TransactionFormPage />, { searchParams: `?tipo=entrada${picked ? "" : `&conta=${ACCOUNT_ID}`}` });
+    if (picked) await choose("Conta", "Sicredi Principal");
+    await userEvent.click(screen.getByRole("radio", { name: "Saída" }));
+    expect(await screen.findByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Sicredi Principal");
   });
 
   it("says that no bank account changes in a purchase paid with a credit card", async () => {

@@ -66,7 +66,7 @@ import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
 import { rowBlur } from "../lib/row-blur";
 import { unitCost } from "../lib/unit-cost";
 import { useFocusOnSubmit } from "../lib/use-focus-on-submit";
-import { paidWithOf, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   INPUT_PURCHASE_MESSAGES,
@@ -453,6 +453,10 @@ function PaidFields({
   const touched = useRef(false);
   const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === accountId) ?? null;
+  useClearGoneCard(accountId, cards, () => {
+    touched.current = true;
+    form.setValue("paidAccount", null);
+  });
 
   useEffect(() => {
     if (touched.current || onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
@@ -472,6 +476,7 @@ function PaidFields({
               {...controlProps}
               cards
               creditCards={CREDIT_CARDS_OFFERED}
+              savedCard={card}
               ref={field.ref}
               value={field.value}
               onChange={(next) => {
@@ -525,7 +530,8 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const queryClient = useQueryClient();
   const formId = useId();
   const [today] = useState(() => todayInBrasilia());
-  const cards = usePayingCards();
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
   const schema = useMemo(
     () => inputPurchaseFormSchema(today, { withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
     [today, cards.rows.length, cards.isCredit],
@@ -555,7 +561,6 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
   const [taken, setTaken] = useState(false);
   const values = useWatch({ control: form.control });
   const payment = values.payment ?? "installments";
-  const sentPayment = useSentPayment();
   const date = values.date ?? today;
   const items = useWatch({ control: form.control, name: "items" });
   const total = itemsTotal(items);
@@ -646,7 +651,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      sentPayment.refused(error, choice, paid);
+      sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;

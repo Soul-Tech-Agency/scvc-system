@@ -405,30 +405,76 @@ describe("SettlementDialog: sending again", () => {
     expect(world.paid).toBe(TOTAL);
   });
 
+  const MOVED = aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" });
+
   it.each([
-    ["another card is chosen", null],
-    ["the card changed account", [aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" })]],
-    ["the card was removed", []],
-  ])("asks after a lost answer when %s", async (_case, cardsNow) => {
+    ["changed account", [MOVED]],
+    ["was removed", []],
+  ])("sends the first body again after a lost answer when the debit card %s", async (_case, cardsNow) => {
     const world = serveSettlements();
     serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
-    serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+    serveCards([aDebitCard()]);
+    const info = vi.spyOn(notify, "info");
     const { queryClient } = renderPage(<Page />);
     const dialog = await openWithCard();
     await lose(world, dialog);
-    if (cardsNow === null) {
-      await pickPayer(dialog, /^Cartão do posto/);
-    } else {
-      serveCards(cardsNow);
-      await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
-    }
-    if (cardsNow?.length === 0) {
-      const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
-      await waitFor(() => expect(field).not.toHaveTextContent("Cartão da oficina"));
-      await give(dialog);
-      expect(world.sent).toHaveLength(1);
-      await pickPayer(dialog, /^Sicredi Principal/);
-    }
+    serveCards(cardsNow);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Cartão da oficina");
+    await give(dialog);
+    await closed();
+
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.paid).toBe(TOTAL);
+  });
+
+  it("asks for the card again when it changed account and the first try saved nothing", async () => {
+    const message = "O cartão mudou de conta. Escolha o cartão de novo.";
+    const world = serveSettlements();
+    serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
+    serveCards([aDebitCard()]);
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog, "dropped before saving");
+    serveCards([MOVED]);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    server.use(
+      http.post(
+        "/settlements",
+        async ({ request, response }) => {
+          world.sent.push({
+            key: request.headers.get("Idempotency-Key"),
+            company: request.headers.get("X-Company-Id"),
+            body: (await request.json()) as Body,
+          });
+          return response.untyped(Response.json(errorBody("card_account_changed", message), { status: 409 }));
+        },
+        { once: true },
+      ),
+    );
+    await give(dialog);
+    const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await waitFor(() => expect(field).toHaveAccessibleDescription(new RegExp(message)));
+    expect(field).not.toHaveTextContent("Cartão da oficina");
+    expect(world.sent).toHaveLength(2);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    await pickPayer(dialog, /^Cartão da oficina/);
+    await give(dialog);
+    await closed();
+
+    expect(world.sent[2].key).toBe(world.sent[0].key);
+    expect(world.sent[2].body).toMatchObject({ account_id: CASH_ID, card_id: MOVED.id });
+    expect(world.paid).toBe(TOTAL);
+  });
+
+  it("asks after a lost answer when another card is chosen", async () => {
+    const world = serveSettlements();
+    serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+    renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog);
+    await pickPayer(dialog, /^Cartão do posto/);
     await give(dialog);
 
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));

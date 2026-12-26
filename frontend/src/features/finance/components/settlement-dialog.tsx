@@ -56,7 +56,7 @@ import {
 } from "../api/settlements";
 import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import { CARD_TEXTS, receivedOnCardText, reverseCreditText, reversePurchaseText } from "../lib/card-texts";
-import { paidWithOf } from "../lib/use-paid-with";
+import { paidWithOf, useSentPayment } from "../lib/use-paid-with";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import {
   ACCOUNTS_NO_PERMISSION,
@@ -251,6 +251,8 @@ function SettlementForm({
   const receipt = useReceiptDraft(upload.companyId);
   const [sending, setSending] = useState(false);
   const queryClient = useQueryClient();
+  const sentPayment = useSentPayment();
+  const sentCard = sentPayment.card;
   const kind = kindOf(title);
   const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
@@ -272,9 +274,10 @@ function SettlementForm({
         direction: texts.direction,
         withCards,
         isCreditCard: (choice) =>
-          kind === "payable" && (everyCard?.some((card) => card.id === choice && card.credit !== null) ?? false),
+          kind === "payable" &&
+          (everyCard?.find((card) => card.id === choice) ?? (sentCard?.id === choice ? sentCard : null))?.credit != null,
       }),
-    [owedOf, texts.direction, withCards, everyCard, kind],
+    [owedOf, texts.direction, withCards, everyCard, sentCard, kind],
   );
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
@@ -312,7 +315,8 @@ function SettlementForm({
     mayUseOffered && values.account
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
       : undefined;
-  const cardChoice = cardRows.find((card) => card.id === values.account) ?? null;
+  const cardChoice =
+    cardRows.find((card) => card.id === values.account) ?? (sentCard?.id === values.account ? sentCard : null);
   const credit = cardChoice?.credit ?? null;
   const cardInstallments = cardInstallmentsOf(values.cardInstallments);
   const account = list.find((each) => each.id === values.account) ?? null;
@@ -437,21 +441,24 @@ function SettlementForm({
     if (withReceipt && !receipt.validate()) return;
     let registered: Settlement;
     let alreadySaved: boolean;
+    const paid = sentPayment.of(valid.account, paidWithOf(valid.account, cardChoice, valid.cardInstallments));
     try {
       ({ settlement: registered, alreadySaved } = await register.mutateAsync({
         companyId: upload.companyId,
         answerLost: answerLost.current,
         title_id: title.id,
         installment_number: valid.installment,
-        ...paidWithOf(valid.account, cardChoice, valid.cardInstallments),
+        ...paid,
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
         settled_on: valid.date,
         version: title.version,
       }));
+      sentPayment.forget();
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
+      sentPayment.refused(error, valid.account, paid, cardChoice);
       if (isApiError(error)) {
         keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
@@ -459,10 +466,7 @@ function SettlementForm({
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
           void readTitle();
         }
-        if (error.code === "card_account_changed") {
-          form.setValue("account", null);
-          void queryClient.invalidateQueries({ queryKey: cardKeys.all });
-        }
+        if (error.code === "card_account_changed") form.setValue("account", null);
         if (isNotFound(error)) {
           await placeNotFound(error);
           form.setValue("account", null);
@@ -532,6 +536,7 @@ function SettlementForm({
             label={SETTLEMENT_TEXTS.seeTitle[kind]}
             onRegisterAsNew={() => {
               keyOf(title.id, upload.companyId).renew();
+              sentPayment.forget();
               answerLost.current = false;
             }}
           />
@@ -577,6 +582,7 @@ function SettlementForm({
                 offered={allowOffered}
                 cards
                 creditCards={CREDIT_CARDS_OFFERED}
+                savedCard={cardChoice}
                 companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {

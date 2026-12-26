@@ -55,7 +55,7 @@ import {
 import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
 import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { paidWithOf, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
 import { CardInstallmentsField } from "./card-installments-field";
 import {
   EMPLOYEE_PAYMENT_KINDS,
@@ -479,6 +479,7 @@ function TitleStep({
       ? salaryMonthCheckText(values.month, (paid ? values.paidOn : values.dueOn) ?? "", paid)
       : null;
   const polite = usePoliteText(text ?? "");
+  useClearGoneCard(paid ? values.paidAccount : null, cards, () => form.setValue("paidAccount", null));
 
   useEffect(() => {
     if (onlyAccount === null || cards.isPending || cards.rows.length > 0) return;
@@ -509,6 +510,7 @@ function TitleStep({
                   {...controlProps}
                   cards
                   creditCards={CREDIT_CARDS_OFFERED}
+                  savedCard={card}
                   ref={field.ref}
                   value={field.value}
                   onChange={(next) => field.onChange(next)}
@@ -613,7 +615,8 @@ function EmployeePaymentForm() {
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInBrasilia());
   const [month] = useState(() => currentMonthInBrasilia());
-  const cards = usePayingCards();
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
   const schema = useMemo(
     () => employeePaymentSchema({ withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
     [cards.rows.length, cards.isCredit],
@@ -635,7 +638,6 @@ function EmployeePaymentForm() {
   const leavePath = canReadPayments ? OPERATION_PATHS.employeePayments : "/";
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
-  const sentPayment = useSentPayment();
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
   const categories = useCategories(
     { page: 1, per_page: CATEGORY_PAGE_SIZE, kind: "expense" },
@@ -712,7 +714,7 @@ function EmployeePaymentForm() {
       });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      sentPayment.refused(error, choice, paid);
+      sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();

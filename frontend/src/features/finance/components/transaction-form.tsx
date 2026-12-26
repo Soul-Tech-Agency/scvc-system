@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -44,7 +44,7 @@ import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
-import { paidWithOf, usePayingCards, useSentPayment } from "../lib/use-paid-with";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment } from "../lib/use-paid-with";
 import {
   TRANSACTION_KINDS,
   TRANSFER_DESCRIPTION,
@@ -226,7 +226,8 @@ function TransactionForm() {
   const { renew: renewKey } = useRegisterKey(REGISTER_TRANSACTION_PATH);
   const outcome = useRegisterOutcome();
   const transfer = useTransfer();
-  const cards = usePayingCards();
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
   const schema = useMemo(
     () => transactionSchema({ withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
     [cards.rows.length, cards.isCredit],
@@ -241,13 +242,14 @@ function TransactionForm() {
   const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
   const accountTouched = useRef(initial.account !== null);
+  const filledAccount = useRef<string | null>(null);
   const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const values = useWatch({ control: form.control });
   const kind = values.kind ?? null;
   const accountId = values.account ?? null;
   const card = kind === "saida" ? cards.find(accountId) : null;
-  const sentPayment = useSentPayment();
+  useClearGoneCard(kind === "saida" ? accountId : null, cards, () => form.setValue("account", null));
   const amount = typeof values.amount === "number" ? values.amount : null;
   const { rows: list, count: accountCount, only: onlyAccount } = payableFrom(accounts.data);
   const moves = card ? (card.credit ? null : card.bank_account_id) : accountId;
@@ -255,12 +257,29 @@ function TransactionForm() {
   const transferring = kind === "transferencia";
   const { isSubmitting } = form.formState;
 
+  const fillAccount = useCallback(
+    (only: string | null) => {
+      form.setValue("account", only);
+      filledAccount.current = only;
+    },
+    [form],
+  );
+
+  const accountPicked = () => {
+    accountTouched.current = true;
+    filledAccount.current = null;
+  };
+
   useEffect(() => {
+    if (kind === "saida" && cards.rows.length > 0 && filledAccount.current !== null) {
+      fillAccount(null);
+      accountTouched.current = false;
+    }
     if (accountTouched.current || onlyAccount === null || kind === null) return;
     if (kind === "saida" && (cards.isPending || cards.rows.length > 0)) return;
-    if (form.getValues("account") === null) form.setValue("account", onlyAccount);
+    if (form.getValues("account") === null) fillAccount(onlyAccount);
     accountTouched.current = true;
-  }, [onlyAccount, kind, cards.isPending, cards.rows.length, form]);
+  }, [onlyAccount, kind, cards.isPending, cards.rows.length, form, fillAccount]);
 
   useInitialFocus(initial.kind !== null && (!canReadAccounts || (accountCount !== null && !cards.isPending)), () =>
     form.setFocus(canReadAccounts && (accountCount ?? 0) + cards.rows.length > 1 ? "account" : "amount"),
@@ -293,7 +312,7 @@ function TransactionForm() {
       form.setValue("description", defaultDescription(chosen));
     }
     if (card) {
-      form.setValue("account", onlyAccount);
+      fillAccount(onlyAccount);
       messages.push(TRANSACTION_FORM_TEXTS.cardCleared);
     }
     if (chosen !== "transferencia") form.setValue("toAccount", null);
@@ -348,7 +367,7 @@ function TransactionForm() {
       }
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      sentPayment.refused(error, valid.account, paid);
+      sentPayment.refused(error, valid.account, paid, card);
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("account", null);
       if (
         isApiError(error) &&
@@ -511,6 +530,7 @@ function TransactionForm() {
                       ref={field.ref}
                       value={field.value}
                       onChange={(next) => {
+                        accountPicked();
                         field.onChange(next);
                         if (next !== null && form.getValues("toAccount") === next) {
                           form.setValue("toAccount", null);
@@ -546,9 +566,13 @@ function TransactionForm() {
                     {...controlProps}
                     cards={kind === "saida"}
                     creditCards={CREDIT_CARDS_OFFERED}
+                    savedCard={card}
                     ref={field.ref}
                     value={field.value}
-                    onChange={(next) => field.onChange(next)}
+                    onChange={(next) => {
+                      accountPicked();
+                      field.onChange(next);
+                    }}
                     onBlur={field.onBlur}
                   />
                 )}
