@@ -24,7 +24,8 @@ pub struct ExpiryWarned {
 
 pub struct AlertExpiringCertificatesResponse {
     pub data: Vec<ExpiryWarned>,
-    pub failed: usize,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct AlertExpiringCertificatesUseCase {
@@ -62,7 +63,7 @@ impl AlertExpiringCertificatesUseCase {
         };
 
         let mut warned = Vec::new();
-        let mut failed = 0;
+        let mut failures = Vec::new();
         for expiry in expiries {
             if !active.contains_key(&expiry.company_id) {
                 continue;
@@ -112,19 +113,19 @@ impl AlertExpiringCertificatesUseCase {
                 }),
                 Ok(false) => {}
                 Err(error) => {
-                    failed += 1;
                     tracing::error!(
                         company_id = %company_id,
                         error = %error,
                         "certificate expiry warning failed"
                     );
+                    failures.push(error.into());
                 }
             }
         }
 
         Ok(AlertExpiringCertificatesResponse {
             data: warned,
-            failed,
+            failures,
         })
     }
 }
@@ -367,7 +368,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(response.failed, 1);
+        assert_eq!(response.failures.len(), 1);
         assert_eq!(
             response
                 .data

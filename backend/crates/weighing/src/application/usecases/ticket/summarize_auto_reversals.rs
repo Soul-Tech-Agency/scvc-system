@@ -16,6 +16,8 @@ pub struct SummarizeAutoReversalsRequest {
 
 pub struct SummarizeAutoReversalsResponse {
     pub data: Vec<ScaleAutoReversalsSummarized>,
+    /// The failures the run went on after.
+    pub failures: Vec<UseCaseError>,
 }
 
 pub struct SummarizeAutoReversalsUseCase {
@@ -29,9 +31,14 @@ fn start_of(day: NaiveDate) -> Option<DateTime<Utc>> {
         .map(|start| start.with_timezone(&Utc))
 }
 
-pub fn previous_day(now: DateTime<Utc>) -> NaiveDate {
+/// The days a run summarizes, the oldest first: the previous one, and the one before it in case
+/// its own run was lost. A day already summarized sends nothing again.
+pub fn days_to_summarize(now: DateTime<Utc>) -> Vec<NaiveDate> {
     let today = now.with_timezone(&Sao_Paulo).date_naive();
-    today.checked_sub_days(Days::new(1)).unwrap_or(today)
+    [2, 1]
+        .into_iter()
+        .filter_map(|days| today.checked_sub_days(Days::new(days)))
+        .collect()
 }
 
 impl SummarizeAutoReversalsUseCase {
@@ -50,10 +57,14 @@ impl SummarizeAutoReversalsUseCase {
             start_of(day),
             day.checked_add_days(Days::new(1)).and_then(start_of),
         ) else {
-            return Ok(SummarizeAutoReversalsResponse { data: Vec::new() });
+            return Ok(SummarizeAutoReversalsResponse {
+                data: Vec::new(),
+                failures: Vec::new(),
+            });
         };
 
         let mut sent = Vec::new();
+        let mut failures = Vec::new();
         for digest in self
             .ticket_repository
             .auto_reversals_between(day, from, to)
@@ -92,15 +103,21 @@ impl SummarizeAutoReversalsUseCase {
             {
                 Ok(true) => sent.push(summary),
                 Ok(false) => {}
-                Err(error) => tracing::error!(
-                    scale_id = %digest.scale_id,
-                    company_id = %digest.company_id,
-                    %error,
-                    "the scale's daily summary could not be recorded; the other scales go on"
-                ),
+                Err(error) => {
+                    tracing::error!(
+                        scale_id = %digest.scale_id,
+                        company_id = %digest.company_id,
+                        %error,
+                        "the scale's daily summary could not be recorded; the other scales go on"
+                    );
+                    failures.push(error.into());
+                }
             }
         }
-        Ok(SummarizeAutoReversalsResponse { data: sent })
+        Ok(SummarizeAutoReversalsResponse {
+            data: sent,
+            failures,
+        })
     }
 }
 
@@ -119,6 +136,10 @@ mod tests {
     }
 
     async fn summarize(world: &World, day: &str) -> Vec<ScaleAutoReversalsSummarized> {
+        run(world, day).await.data
+    }
+
+    async fn run(world: &World, day: &str) -> SummarizeAutoReversalsResponse {
         usecase(world)
             .handle(
                 &system_caller(),
@@ -128,7 +149,6 @@ mod tests {
             )
             .await
             .unwrap()
-            .data
     }
 
     async fn reversed(world: &World, external_id: &str, automatic: bool, at: &str) -> String {
@@ -228,7 +248,9 @@ mod tests {
         reversed(&world, "801", true, "2026-12-10T10:00:00-03:00").await;
         world.store.fail_saves_of(world.scale.id());
 
-        assert!(summarize(&world, "2026-12-10").await.is_empty());
+        let failed = run(&world, "2026-12-10").await;
+        assert!(failed.data.is_empty());
+        assert_eq!(failed.failures.len(), 1);
         assert!(world.store.events().is_empty());
 
         world.store.failing_saves_clear_for_test();
@@ -236,14 +258,50 @@ mod tests {
     }
 
     #[test]
-    fn the_previous_day_is_counted_in_brasilia_time() {
+    fn a_run_summarizes_the_two_previous_days_in_brasilia_time() {
+        let days = |dates: [&str; 2]| dates.map(|date| date.parse::<NaiveDate>().unwrap());
+
         assert_eq!(
-            previous_day(moment("2026-12-11T07:00:00-03:00")),
-            "2026-12-10".parse::<NaiveDate>().unwrap()
+            days_to_summarize(moment("2026-12-11T07:00:00-03:00")),
+            days(["2026-12-09", "2026-12-10"])
         );
         assert_eq!(
-            previous_day(moment("2026-12-11T02:00:00Z")),
-            "2026-12-09".parse::<NaiveDate>().unwrap()
+            days_to_summarize(moment("2026-12-11T02:00:00Z")),
+            days(["2026-12-08", "2026-12-09"])
+        );
+    }
+
+    #[tokio::test]
+    async fn the_run_after_a_lost_one_sends_the_lost_day_and_sends_no_day_twice() {
+        let world = World::new().linked();
+        reversed(&world, "801", true, "2026-12-08T10:00:00-03:00").await;
+        reversed(&world, "802", true, "2026-12-09T10:00:00-03:00").await;
+        reversed(&world, "803", true, "2026-12-10T10:00:00-03:00").await;
+
+        let mut sent = Vec::new();
+        for now in [
+            "2026-12-09T07:00:00-03:00",
+            "2026-12-11T07:00:00-03:00",
+            "2026-12-11T07:01:00-03:00",
+            "2026-12-12T07:00:00-03:00",
+        ] {
+            for day in days_to_summarize(moment(now)) {
+                sent.extend(
+                    summarize(&world, &day.to_string())
+                        .await
+                        .into_iter()
+                        .map(|summary| (now, summary.day.to_string())),
+                );
+            }
+        }
+
+        assert_eq!(
+            sent,
+            [
+                ("2026-12-09T07:00:00-03:00", "2026-12-08".to_string()),
+                ("2026-12-11T07:00:00-03:00", "2026-12-09".to_string()),
+                ("2026-12-11T07:00:00-03:00", "2026-12-10".to_string()),
+            ]
         );
     }
 

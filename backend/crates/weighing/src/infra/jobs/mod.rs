@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::{Caller, UseCaseError};
+use shared_kernel::{Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ use crate::application::usecases::ticket::resolve_scale_removals::{
     ResolveScaleRemovalsRequest, ResolveScaleRemovalsUseCase,
 };
 use crate::application::usecases::ticket::summarize_auto_reversals::{
-    SummarizeAutoReversalsRequest, SummarizeAutoReversalsUseCase, previous_day,
+    SummarizeAutoReversalsRequest, SummarizeAutoReversalsUseCase, days_to_summarize,
 };
 use crate::infra::alias_readers;
 use crate::infra::database::scale_repository::PgScaleRepository;
@@ -64,15 +64,20 @@ pub async fn summarize_scale_auto_reversals(
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
     let usecase = SummarizeAutoReversalsUseCase::new(Arc::new(PgTicketRepository::new(pool)));
-    let response = usecase
-        .handle(
-            &Caller::system(request_id),
-            SummarizeAutoReversalsRequest {
-                day: previous_day(Utc::now()),
-            },
-        )
-        .await?;
-    Ok(response.data.len())
+    let mut sent = 0;
+    let mut failures = Vec::new();
+    for day in days_to_summarize(Utc::now()) {
+        let response = usecase
+            .handle(
+                &Caller::system(request_id),
+                SummarizeAutoReversalsRequest { day },
+            )
+            .await?;
+        sent += response.data.len();
+        failures.extend(response.failures);
+    }
+    RunFailures::check(failures)?;
+    Ok(sent)
 }
 
 pub async fn request_ticket_stock(

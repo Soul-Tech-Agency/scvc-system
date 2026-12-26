@@ -7,4 +7,5 @@ pub fn job() -> Job {
         MINUTE,
         |pool, request_id| Box::pin(weighing::dispatch_awaiting_alerts(pool, request_id)),
     )
+    .quick()
 }

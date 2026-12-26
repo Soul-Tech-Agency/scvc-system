@@ -24,15 +24,19 @@ mod ticket_alerts;
 mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
+#[cfg(test)]
+mod unfinished_runs_tests;
 pub mod upload_sessions;
 
+use std::error::Error;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use shared_kernel::UseCaseError;
+use shared_kernel::{RunFailures, UseCaseError};
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
@@ -46,16 +50,62 @@ const HOUR: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const AFTER_STARTUP: Duration = MINUTE;
 const REPEATED_FAILURE_LOG_EVERY: Duration = MINUTE;
+const FIRST_RETRY_AFTER: Duration = Duration::from_secs(30);
+const RETRY_AT_MOST_EVERY: Duration = Duration::from_secs(30 * 60);
+const RETRY_SPREAD_SECS: u64 = 30;
+/// How many times a failure that is not a lost connection is tried again, about half an hour in
+/// all: a defect in one record repeats itself, and must not run forever.
+const RETRIES_OF_A_DEFECT: u32 = 6;
+/// How many jobs of one lane run at once. A run holds the connection of its lock while its usecase
+/// takes others from the same pool, so what all the lanes hold, plus the outbox dispatcher, must
+/// stay below `MIN_DATABASE_MAX_CONNECTIONS`.
+const RUNS_PER_LANE: usize = 1;
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
 type Run = Arc<dyn Fn(PgPool, Option<Uuid>) -> RunFuture + Send + Sync>;
+
+/// The jobs that wait for each other. A job takes its turn before its first connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    /// Short runs that people wait for: never behind a file or another system.
+    Quick,
+    /// Runs that depend on another system and that people wait for.
+    External,
+    /// Runs that may take long, and those that may start late.
+    Long,
+}
+
+struct Lanes {
+    quick: Semaphore,
+    external: Semaphore,
+    long: Semaphore,
+}
+
+impl Lanes {
+    fn new() -> Self {
+        Self {
+            quick: Semaphore::new(RUNS_PER_LANE),
+            external: Semaphore::new(RUNS_PER_LANE),
+            long: Semaphore::new(RUNS_PER_LANE),
+        }
+    }
+
+    fn of(&self, job: &Job) -> &Semaphore {
+        match job.lane {
+            Lane::Quick => &self.quick,
+            Lane::External => &self.external,
+            Lane::Long => &self.long,
+        }
+    }
+}
 
 pub struct Job {
     name: &'static str,
     first_run_after: Duration,
     every: Duration,
-    /// Runs once after `first_run_after` and is not rescheduled.
+    /// Runs after `first_run_after`, with the retries, and is not rescheduled.
     once: bool,
+    lane: Lane,
     /// Logs a success at debug and a repeated failure at most once a minute.
     quiet: Option<Mutex<FailureLog>>,
     run: Run,
@@ -87,6 +137,11 @@ pub enum Outcome {
     Ran(usize),
     Skipped,
     Failed,
+    /// Failed because the database gave no connection, or the connection was lost.
+    NoConnection,
+    /// Went on after some failures and left that work undone, for a cause other than a lost
+    /// connection.
+    Incomplete,
 }
 
 impl Job {
@@ -101,6 +156,7 @@ impl Job {
             first_run_after,
             every,
             once: false,
+            lane: Lane::Long,
             quiet: None,
             run: Arc::new(run),
         }
@@ -111,6 +167,16 @@ impl Job {
         self
     }
 
+    fn quick(mut self) -> Self {
+        self.lane = Lane::Quick;
+        self
+    }
+
+    fn external(mut self) -> Self {
+        self.lane = Lane::External;
+        self
+    }
+
     fn quiet(mut self) -> Self {
         self.quiet = Some(Mutex::new(FailureLog::default()));
         self
@@ -118,6 +184,34 @@ impl Job {
 
     fn lock_key(&self) -> i64 {
         lock_key(self.name)
+    }
+
+    /// Whether the run is tried again before its next schedule: without a connection, always;
+    /// after a run that left work undone, or any failure of a job that runs once, only while
+    /// `defects`, those in a row, are few.
+    fn tries_again(&self, outcome: Outcome, defects: u32) -> bool {
+        match outcome {
+            Outcome::NoConnection => true,
+            Outcome::Incomplete => defects <= RETRIES_OF_A_DEFECT,
+            Outcome::Failed => self.once && defects <= RETRIES_OF_A_DEFECT,
+            Outcome::Ran(_) | Outcome::Skipped => false,
+        }
+    }
+
+    /// The wait before the next scheduled run, or `None` when there is none. `late` is how long
+    /// the last run started after it was due: the next one makes up for it.
+    fn next_schedule(&self, late: Duration) -> Option<Duration> {
+        (!self.once).then(|| self.every.saturating_sub(late))
+    }
+
+    /// Doubles at each failure in a row, plus some seconds of the job's own, so the jobs that
+    /// failed together don't come back together. Never longer than the job's own interval.
+    fn retry_after(&self, failures: u32) -> Duration {
+        let doubled = FIRST_RETRY_AFTER
+            .saturating_mul(2_u32.saturating_pow(failures.saturating_sub(1)))
+            .min(RETRY_AT_MOST_EVERY);
+        let own = Duration::from_secs(self.lock_key().unsigned_abs() % RETRY_SPREAD_SECS);
+        (doubled + own).min(self.every)
     }
 
     fn finished(&self, count: usize) {
@@ -226,25 +320,98 @@ pub fn camera_stream_watch(pool: &PgPool, config: &Config, gateways: &Gateways) 
 }
 
 pub fn start(pool: PgPool, jobs: Vec<Job>, shutdown: CancellationToken) -> Vec<JoinHandle<()>> {
+    let lanes = Arc::new(Lanes::new());
     jobs.into_iter()
-        .map(|job| tokio::spawn(schedule(pool.clone(), job, shutdown.clone())))
+        .map(|job| tokio::spawn(schedule(pool.clone(), job, lanes.clone(), shutdown.clone())))
         .collect()
 }
 
-async fn schedule(pool: PgPool, job: Job, shutdown: CancellationToken) {
+async fn schedule(pool: PgPool, job: Job, lanes: Arc<Lanes>, shutdown: CancellationToken) {
     let mut wait = job.first_run_after;
+    let mut due = Instant::now() + wait;
+    let (mut failures, mut defects) = (0, 0);
     loop {
-        tokio::select! {
+        let turn = tokio::select! {
             _ = shutdown.cancelled() => break,
-            _ = tokio::time::sleep(wait) => {}
+            turn = async {
+                tokio::time::sleep(wait).await;
+                lanes.of(&job).acquire().await
+            } => turn,
+        };
+        let Ok(turn) = turn else { break };
+        let late = due.elapsed();
+        let outcome = run_once(&pool, &job).await;
+        drop(turn);
+
+        if matches!(outcome, Outcome::Failed | Outcome::Incomplete) {
+            defects += 1;
         }
-        run_once(&pool, &job).await;
-        if job.once {
+        if job.tries_again(outcome, defects) {
+            failures += 1;
+            wait = job.retry_after(failures);
+            tracing::warn!(
+                job = job.name,
+                failures,
+                retry_in_secs = wait.as_secs(),
+                "job will be tried again"
+            );
+            continue;
+        }
+        if defects > RETRIES_OF_A_DEFECT {
+            tracing::error!(
+                job = job.name,
+                failures = defects,
+                "job gave up trying again"
+            );
+        }
+        (failures, defects) = (0, 0);
+        let Some(next) = job.next_schedule(late) else {
             break;
-        }
-        wait = job.every;
+        };
+        wait = next;
+        due = Instant::now() + wait;
     }
     tracing::info!(job = job.name, "job stopped");
+}
+
+fn failure(error: &(dyn Error + 'static)) -> Outcome {
+    if is_connection_failure(error) {
+        Outcome::NoConnection
+    } else if run_failures(error).is_some() {
+        Outcome::Incomplete
+    } else {
+        Outcome::Failed
+    }
+}
+
+fn causes<'a>(error: &'a (dyn Error + 'static)) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
+    std::iter::successors(Some(error), |&error| error.source())
+}
+
+fn run_failures<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a RunFailures> {
+    causes(error).find_map(|error| error.downcast_ref())
+}
+
+/// Whether the database gave no connection, or the connection was lost.
+fn is_connection_failure(error: &(dyn Error + 'static)) -> bool {
+    if let Some(run) = run_failures(error) {
+        return run
+            .failures()
+            .iter()
+            .any(|failure| is_connection_failure(failure));
+    }
+    causes(error).any(|error| match error.downcast_ref::<sqlx::Error>() {
+        Some(
+            sqlx::Error::PoolTimedOut
+            | sqlx::Error::PoolClosed
+            | sqlx::Error::WorkerCrashed
+            | sqlx::Error::Io(_),
+        ) => true,
+        Some(sqlx::Error::Database(error)) => error.code().is_some_and(|code| {
+            code.starts_with("08") || code.starts_with("57P") || code == "53300"
+        }),
+        _ => false,
+    })
 }
 
 pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
@@ -256,7 +423,7 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
             Ok(connection) => connection,
             Err(error) => {
                 tracing::error!(error = %error, "job could not get a connection");
-                return Outcome::Failed;
+                return Outcome::NoConnection;
             }
         };
         let locked = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
@@ -271,7 +438,7 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
             }
             Err(error) => {
                 tracing::error!(error = %error, "job could not take its lock");
-                return Outcome::Failed;
+                return failure(&error);
             }
         }
 
@@ -280,13 +447,16 @@ pub async fn run_once(pool: &PgPool, job: &Job) -> Outcome {
                 job.finished(count);
                 Outcome::Ran(count)
             }
-            Ok(Err(error)) if job.reports_failure() => {
-                tracing::error!(error = %error, "job failed");
-                Outcome::Failed
-            }
             Ok(Err(error)) => {
-                tracing::debug!(error = %error, "job failed");
-                Outcome::Failed
+                if let Some(run) = run_failures(&error) {
+                    let failed = run.failures().len();
+                    tracing::error!(failed, error = %run, "job failed");
+                } else if job.reports_failure() {
+                    tracing::error!(error = %error, "job failed");
+                } else {
+                    tracing::debug!(error = %error, "job failed");
+                }
+                failure(&error)
             }
             Err(error) if job.reports_failure() => {
                 tracing::error!(error = %error, "job panicked");
@@ -625,6 +795,385 @@ mod tests {
             };
             assert_eq!(run_once(&pool, &job).await, expected, "{}", job.name);
         }
+    }
+
+    #[test]
+    fn the_jobs_people_wait_for_never_wait_for_a_file_or_a_long_run() {
+        let in_lane = |lane: Lane| -> Vec<&str> {
+            let hourly = all(&gateways(), HOURLY, false, true);
+            hourly
+                .iter()
+                .filter(|job| job.lane == lane)
+                .map(|job| job.name)
+                .collect()
+        };
+
+        assert_eq!(
+            in_lane(Lane::Quick),
+            [
+                "ticket_stock",
+                "ticket_reposts",
+                "scale_removals",
+                "ticket_alerts",
+                "scheduled_company_purges",
+                "employee_terminations",
+                "employee_terminations_startup",
+            ]
+        );
+        assert_eq!(in_lane(Lane::External), ["upload_sessions"]);
+        assert_eq!(awaiting_alerts::job().lane, Lane::Quick);
+    }
+
+    #[test]
+    fn a_run_without_a_connection_is_tried_again_before_its_next_schedule() {
+        let daily = Job::new("test.daily", MINUTE, DAY, |_, _| Box::pin(async { Ok(0) }));
+
+        let mut waits = Vec::new();
+        for failures in 1..=9 {
+            assert!(daily.tries_again(Outcome::NoConnection, 0));
+            let wait = daily.retry_after(failures);
+            waits.push(wait.as_secs() - wait.as_secs() % 30);
+        }
+        assert_eq!(waits, [30, 60, 120, 240, 480, 960, 1800, 1800, 1800]);
+
+        assert!(!daily.tries_again(Outcome::Failed, 1));
+        assert!(!daily.tries_again(Outcome::Ran(1), 0));
+        assert_eq!(daily.next_schedule(10 * MINUTE), Some(DAY - 10 * MINUTE));
+        let frequent = Job::new("test.frequent", MINUTE, Duration::from_secs(10), |_, _| {
+            Box::pin(async { Ok(0) })
+        });
+        assert_eq!(frequent.retry_after(5), Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_lost_connection_is_tried_again_without_limit_and_a_defect_is_not() {
+        let new = || Job::new("test.job", MINUTE, DAY, |_, _| Box::pin(async { Ok(0) }));
+        let (daily, once) = (new(), new().once());
+
+        for job in [&daily, &once] {
+            assert!(job.tries_again(Outcome::NoConnection, 1_000));
+            assert!(job.tries_again(Outcome::Incomplete, RETRIES_OF_A_DEFECT));
+            assert!(!job.tries_again(Outcome::Incomplete, RETRIES_OF_A_DEFECT + 1));
+            for outcome in [Outcome::Ran(0), Outcome::Skipped] {
+                assert!(!job.tries_again(outcome, 0));
+            }
+        }
+        assert!(once.tries_again(Outcome::Failed, RETRIES_OF_A_DEFECT));
+        assert!(!once.tries_again(Outcome::Failed, RETRIES_OF_A_DEFECT + 1));
+        assert_eq!(once.next_schedule(Duration::ZERO), None);
+    }
+
+    #[test]
+    fn the_jobs_that_failed_together_do_not_come_back_together() {
+        let waits: std::collections::HashSet<Duration> = [
+            "salary_launch_startup",
+            "employee_terminations_startup",
+            "scale_auto_reversal_summaries_startup",
+            "fiscal_note_snapshots",
+        ]
+        .into_iter()
+        .map(|name| counting_job(name).retry_after(1))
+        .collect();
+
+        assert_eq!(waits.len(), 4);
+    }
+
+    #[test]
+    fn a_lost_connection_is_told_from_the_other_failures() {
+        let repository =
+            |error: sqlx::Error| UseCaseError::from(shared_kernel::RepositoryError::from(error));
+
+        assert_eq!(
+            failure(&repository(sqlx::Error::PoolTimedOut)),
+            Outcome::NoConnection
+        );
+        assert_eq!(
+            failure(&repository(sqlx::Error::RowNotFound)),
+            Outcome::Failed
+        );
+        assert_eq!(failure(&UseCaseError::Forbidden("system")), Outcome::Failed);
+
+        let run = |failures| RunFailures::check(failures).unwrap_err();
+        let broken = || UseCaseError::NotFound("employee");
+        assert_eq!(failure(&run(vec![broken()])), Outcome::Incomplete);
+        assert_eq!(
+            failure(&run(vec![broken(), repository(sqlx::Error::PoolTimedOut)])),
+            Outcome::NoConnection
+        );
+        assert_eq!(
+            run_failures(&run(vec![broken(), broken()]))
+                .unwrap()
+                .to_string(),
+            "2 failed; the first: employee not found"
+        );
+        assert!(RunFailures::check(Vec::new()).is_ok());
+    }
+
+    async fn small_pool(pool: &PgPool) -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(crate::config::MIN_DATABASE_MAX_CONNECTIONS)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .unwrap()
+    }
+
+    fn working_job(name: &'static str, lane: Lane, done: Arc<AtomicUsize>) -> Job {
+        let mut job = Job::new(name, Duration::ZERO, DAY, move |pool, _| {
+            let done = done.clone();
+            Box::pin(async move {
+                let mut tx = pool
+                    .begin()
+                    .await
+                    .map_err(shared_kernel::RepositoryError::from)?;
+                sqlx::query("SELECT pg_sleep(0.02)")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(shared_kernel::RepositoryError::from)?;
+                sqlx::query("SELECT pg_sleep(0.02)")
+                    .execute(&pool)
+                    .await
+                    .map_err(shared_kernel::RepositoryError::from)?;
+                done.fetch_add(1, Ordering::SeqCst);
+                Ok(1)
+            })
+        });
+        job.lane = lane;
+        job
+    }
+
+    /// The defect of 2026-12-26: a minute after each startup every job held the connection of its
+    /// lock and waited for another, the dispatcher's two were held as well, and the requests waited
+    /// 5 seconds for nothing. Here everything competes for the smallest pool allowed.
+    #[sqlx::test]
+    async fn every_job_at_once_never_makes_a_request_wait_a_second(pool: PgPool) {
+        let pool = small_pool(&pool).await;
+        let listener = pool.acquire().await.unwrap();
+        let dispatcher = tokio::spawn({
+            let pool = pool.clone();
+            async move {
+                for _ in 0..40 {
+                    let tx = pool.begin().await.unwrap();
+                    sqlx::query("SELECT pg_sleep(0.02)")
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    tx.commit().await.unwrap();
+                }
+            }
+        });
+        let stop = CancellationToken::new();
+        let requests: Vec<JoinHandle<Duration>> = (0..8)
+            .map(|_| {
+                let (pool, stop) = (pool.clone(), stop.clone());
+                tokio::spawn(async move {
+                    let mut slowest = Duration::ZERO;
+                    while !stop.is_cancelled() {
+                        let started = Instant::now();
+                        sqlx::query("SELECT pg_sleep(0.002)")
+                            .execute(&pool)
+                            .await
+                            .unwrap();
+                        slowest = slowest.max(started.elapsed());
+                    }
+                    slowest
+                })
+            })
+            .collect();
+
+        const NAMES: [&str; 24] = [
+            "test.w01", "test.w02", "test.w03", "test.w04", "test.w05", "test.w06", "test.w07",
+            "test.w08", "test.w09", "test.w10", "test.w11", "test.w12", "test.w13", "test.w14",
+            "test.w15", "test.w16", "test.w17", "test.w18", "test.w19", "test.w20", "test.w21",
+            "test.w22", "test.w23", "test.w24",
+        ];
+        let done = Arc::new(AtomicUsize::new(0));
+        let shutdown = CancellationToken::new();
+        let jobs = NAMES
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let lane = [Lane::Quick, Lane::External, Lane::Long][index % 3];
+                working_job(name, lane, done.clone())
+            })
+            .collect();
+        let handles = start(pool.clone(), jobs, shutdown.clone());
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while done.load(Ordering::SeqCst) < NAMES.len() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        stop.cancel();
+        let mut slowest = Duration::ZERO;
+        for request in requests {
+            slowest = slowest.max(request.await.unwrap());
+        }
+        dispatcher.await.unwrap();
+        drop(listener);
+        shutdown.cancel();
+        for handle in handles {
+            handle.await.unwrap();
+        }
+
+        assert_eq!(done.load(Ordering::SeqCst), NAMES.len());
+        assert!(slowest < Duration::from_secs(1), "{slowest:?}");
+    }
+
+    #[sqlx::test]
+    async fn a_job_that_runs_once_gives_up_on_a_defect_that_repeats_itself(pool: PgPool) {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = {
+            let runs = runs.clone();
+            Job::new(
+                "test.once_defect",
+                Duration::ZERO,
+                Duration::from_millis(10),
+                move |_, _| {
+                    runs.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async {
+                        RunFailures::check(vec![UseCaseError::NotFound("employee")])?;
+                        Ok(1)
+                    })
+                },
+            )
+            .once()
+        };
+
+        for handle in start(pool, vec![job], CancellationToken::new()) {
+            tokio::time::timeout(Duration::from_secs(5), handle)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        assert_eq!(runs.load(Ordering::SeqCst), 7);
+    }
+
+    #[sqlx::test]
+    async fn a_job_that_runs_once_goes_on_until_it_succeeds_then_stops(pool: PgPool) {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = {
+            let runs = runs.clone();
+            Job::new(
+                "test.once_until",
+                Duration::ZERO,
+                Duration::from_millis(10),
+                move |_, _| {
+                    let run = runs.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async move {
+                        match run {
+                            0 => Err(shared_kernel::RepositoryError::from(
+                                sqlx::Error::PoolTimedOut,
+                            )
+                            .into()),
+                            1 => Err(UseCaseError::Forbidden("system")),
+                            _ => Ok(1),
+                        }
+                    })
+                },
+            )
+            .once()
+        };
+
+        for handle in start(pool, vec![job], CancellationToken::new()) {
+            tokio::time::timeout(Duration::from_secs(5), handle)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+
+        assert_eq!(runs.load(Ordering::SeqCst), 3);
+    }
+
+    #[sqlx::test]
+    async fn a_long_run_never_holds_the_quick_jobs(pool: PgPool) {
+        let released = Arc::new(Semaphore::new(0));
+        let long = {
+            let released = released.clone();
+            Job::new("test.long_run", Duration::ZERO, DAY, move |_, _| {
+                let released = released.clone();
+                Box::pin(async move {
+                    let _turn = released.acquire().await;
+                    Ok(1)
+                })
+            })
+        };
+        let done = Arc::new(AtomicUsize::new(0));
+        let behind = Arc::new(AtomicUsize::new(0));
+        let shutdown = CancellationToken::new();
+        let mut waiting = working_job("test.behind", Lane::Long, behind.clone());
+        waiting.first_run_after = Duration::from_millis(200);
+        let mut quick = working_job("test.quick", Lane::Quick, done.clone());
+        quick.first_run_after = Duration::from_millis(200);
+        quick.every = Duration::from_millis(50);
+        let handles = start(pool, vec![long, waiting, quick], shutdown.clone());
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while done.load(Ordering::SeqCst) < 5 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the quick job waited"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(behind.load(Ordering::SeqCst), 0);
+
+        released.add_permits(1);
+        while behind.load(Ordering::SeqCst) < 1 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the lane stayed taken"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        shutdown.cancel();
+        for handle in handles {
+            handle.await.unwrap();
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_run_whose_lock_connection_drops_frees_the_lock(pool: PgPool) {
+        let job = Job::new("test.dropped", Duration::ZERO, DAY, |pool, _| {
+            Box::pin(async move {
+                sqlx::query(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks
+                     WHERE locktype = 'advisory' AND granted
+                       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                       AND pid <> pg_backend_pid()",
+                )
+                .execute(&pool)
+                .await
+                .map_err(shared_kernel::RepositoryError::from)?;
+                Ok(3)
+            })
+        });
+
+        assert_eq!(run_once(&pool, &job).await, Outcome::Ran(3));
+
+        let mut other_instance = pool.acquire().await.unwrap();
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(job.lock_key())
+            .fetch_one(&mut *other_instance)
+            .await
+            .unwrap();
+        assert!(locked);
+    }
+
+    #[sqlx::test]
+    async fn a_run_that_gets_no_connection_says_so(pool: PgPool) {
+        let small = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .unwrap();
+        let job = working_job("test.starved", Lane::Quick, Arc::new(AtomicUsize::new(0)));
+
+        assert_eq!(run_once(&small, &job).await, Outcome::NoConnection);
+
+        let _held = small.acquire().await.unwrap();
+        assert_eq!(run_once(&small, &job).await, Outcome::NoConnection);
     }
 
     #[sqlx::test]

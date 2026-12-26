@@ -11,4 +11,5 @@ pub fn job() -> Job {
         MINUTE,
         |pool, request_id| Box::pin(weighing::repost_due_tickets(pool, request_id)),
     )
+    .quick()
 }

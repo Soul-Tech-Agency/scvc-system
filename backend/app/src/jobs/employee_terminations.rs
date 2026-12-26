@@ -28,13 +28,16 @@ pub fn daily(now: DateTime<Utc>) -> Job {
         DAY,
         run,
     )
+    .quick()
 }
 
 /// One run a minute after startup, under its own lock, so a deploy or a downtime across 00:05
 /// never leaves a former employee with the access for a day. Each termination is published once,
 /// so the two runs never conflict.
 pub fn at_startup() -> Job {
-    Job::new("employee_terminations_startup", AFTER_STARTUP, DAY, run).once()
+    Job::new("employee_terminations_startup", AFTER_STARTUP, DAY, run)
+        .quick()
+        .once()
 }
 
 #[cfg(test)]

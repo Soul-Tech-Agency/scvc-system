@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::{Caller, UseCaseError};
+use shared_kernel::{Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -35,6 +35,7 @@ pub async fn launch_salaries(
     let response = usecase
         .handle(&Caller::system(request_id), LaunchSalariesRequest)
         .await?;
+    RunFailures::check(response.failures)?;
     Ok(response.data)
 }
 
@@ -53,5 +54,6 @@ pub async fn publish_terminations(
     let response = usecase
         .handle(&Caller::system(request_id), PublishTerminationsRequest)
         .await?;
+    RunFailures::check(response.failures)?;
     Ok(response.data)
 }

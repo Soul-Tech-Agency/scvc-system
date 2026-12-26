@@ -11,7 +11,7 @@ pub use zip::expand_invoice_import_zips;
 use std::sync::Arc;
 
 use chrono::{TimeDelta, Utc};
-use shared_kernel::{Actor, Caller, UseCaseError};
+use shared_kernel::{Actor, Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -103,12 +103,13 @@ pub async fn alert_expiring_certificates(
             AlertExpiringCertificatesRequest { now: Utc::now() },
         )
         .await?;
-    if response.failed > 0 {
+    if !response.failures.is_empty() {
         tracing::warn!(
-            failed = response.failed,
+            failed = response.failures.len(),
             "some certificate expiry warnings were not saved"
         );
     }
+    RunFailures::check(response.failures)?;
     Ok(response.data.len())
 }
 

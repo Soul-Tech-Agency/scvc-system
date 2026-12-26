@@ -24,4 +24,5 @@ pub fn job(
             ))
         },
     )
+    .external()
 }
