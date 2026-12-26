@@ -348,6 +348,7 @@ Restart não resolve. O `backup-gate` também não avisa: ele termina com `ok`, 
 - **Corrigir para a frente (prefira este).** Faça o Deploy de um commit novo com a correção. Se a `api` já caiu porque você voltou só o código, o Deploy da versão nova outra vez põe o sistema no ar. **Nada se perde.**
 - **Trocar o banco pelo de antes, junto com o commit antigo. PERDE tudo o que foi gravado depois do dump**, que passa a existir só no banco guardado. Só use se não der para corrigir para a frente. O passo a passo está logo abaixo. Além da perda:
   - **Notas fiscais:** as autorizadas depois do dump continuam valendo na SEFAZ, mas somem do sistema, e os números delas seriam usados de novo.
+  - **Outros números:** os de documentos emitidos, romaneios manuais, tarefas e pedidos de compra dados depois do dump são usados de novo, e o sistema volta a sugerir os mesmos números de contrato. Antes de voltar, anote os já entregues; depois, confira o próximo número antes de emitir.
   - **Acessos:** membros removidos depois do dump voltam a ter acesso, e senhas trocadas voltam a ser as antigas.
   - **Mensagens:** as que estavam pendentes na hora do dump podem ser enviadas outra vez.
 
