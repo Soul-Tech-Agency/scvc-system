@@ -497,6 +497,7 @@ function TransactionForm() {
           onRegisterAsNew={() => {
             renewKey();
             sentPayment.forget();
+            if (cards.isGone(form.getValues("account"))) form.setValue("account", null);
             answerLost.current = false;
             another.current = lastAnother.current;
           }}

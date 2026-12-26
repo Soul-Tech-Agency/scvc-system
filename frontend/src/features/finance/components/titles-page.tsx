@@ -58,6 +58,7 @@ import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS } from "../lib/not-charg
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 
@@ -68,8 +69,8 @@ const STATUSES = ["open", "overdue", "settled", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
 const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
-  payable: ["manual", "purchase", "freight", "input_purchase", "brokerage", "monthly_withholding", "employee_payment", "intercompany_payable"],
-  receivable: ["manual", "sale", "fixation", "withdrawal", "intercompany_receivable"],
+  payable: ["manual", "purchase", "freight", "input_purchase", "brokerage", "monthly_withholding", "employee_payment", "intercompany_payable", ...(CREDIT_CARDS_OFFERED ? ["intercompany_refund_payable"] : [])],
+  receivable: ["manual", "sale", "fixation", "withdrawal", "intercompany_receivable", ...(CREDIT_CARDS_OFFERED ? ["intercompany_refund_receivable"] : [])],
 };
 
 type KindTexts = {

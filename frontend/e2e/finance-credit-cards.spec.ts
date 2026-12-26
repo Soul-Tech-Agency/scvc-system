@@ -19,6 +19,7 @@ import {
   anAccount,
   anInstallment,
 } from "@/features/finance/test/factories";
+import { aCardPayment } from "@/features/finance/shared-accounts/test/card-payment";
 import { aPartner, pageOf } from "@/test/factories";
 import { documentsOf } from "@/test/finance-documents/factories";
 
@@ -39,6 +40,7 @@ const cardAccount = aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: tr
 const label = { id: "01960000-0000-7000-8000-0000000000e1", name: "Cartão Pessoa Exemplo", version: 1, created_at: "2026-01-01T12:00:00Z" };
 const person = aPartner({ id: "01960000-0000-7000-8000-0000000000e2", name: "Pessoa Exemplo" });
 const title = aTitle({ installments: [anInstallment()] });
+const sharedPayment = aCardPayment();
 
 function handlers(extra: Handlers = {}): Handlers {
   return {
@@ -665,4 +667,105 @@ test("lists someone else's cards in Contas e caixa", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Mudar o nome" }).click();
   await expect(page.getByRole("dialog", { name: "Mudar o nome" }).getByRole("textbox", { name: "Nome" })).toHaveValue(label.name);
   await expectSound(page);
+});
+
+const OFFER = {
+  account_id: "ac000000-0000-4000-8000-0000000000c1",
+  account_name: "Cartão Exemplo",
+  company_name: "Fazenda Modelo",
+  credit_card: true,
+};
+
+test("pays with another company's credit card, in installments", async ({ page }) => {
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /cards": () => ({ status: 200, body: pageOf([]) }),
+    "GET /offered-accounts": () => ({ status: 200, body: { data: [OFFER] } }),
+    "POST /intercompany-payments": (request) => {
+      sent.push(request.postDataJSON());
+      return { status: 201, body: { data: sharedPayment } };
+    },
+  });
+  await page.getByRole("button", { name: "Dar baixa", exact: true }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Dar baixa em/ });
+  await dialog.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /^Cartão Exemplo.*Fazenda Modelo · Cartão de crédito/ }).click();
+  await dialog.getByRole("textbox", { name: "Parcelas no cartão" }).fill("3");
+  await expect(dialog.getByText("Cartão de outra companhia")).toBeVisible();
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(page.getByText("Baixa registrada. A conta a pagar à Fazenda Modelo foi criada.")).toBeVisible();
+  expect(sent[0]).toMatchObject({ account_id: OFFER.account_id, installments: 3 });
+});
+
+test("records a refund of a purchase on another company's card, and undoes it", async ({ page }) => {
+  let refunded = false;
+  const sent: { body: unknown; key: string | undefined }[] = [];
+  const refund = {
+    id: "1c000000-0000-4000-8000-0000000000f1",
+    payment_id: sharedPayment.id,
+    amount: 10_000,
+    reduced_amount: 3_000,
+    owed_amount: 7_000,
+    refunded_on: "2026-10-21",
+    created_at: "2026-10-21T12:00:00Z",
+  };
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /titles/*": () => ({
+      status: 200,
+      body: {
+        data: aTitle({
+          status: "settled",
+          open_amount: 0,
+          has_settlements: true,
+          installments: [anInstallment({ amount: 120_000, settled: 120_000, open: 0, status: "settled" })],
+          settlements: [
+            aSettlement({
+              account_id: null,
+              account_name: null,
+              kind: "intercompany",
+              amount: 120_000,
+              net: 120_000,
+              settled_on: "2026-10-20",
+              intercompany: {
+                payment_id: sharedPayment.id,
+                account_name: sharedPayment.account_name,
+                company_name: sharedPayment.other_company_name,
+              },
+            }),
+          ],
+        }),
+      },
+    }),
+    "GET /intercompany-payments/*": () => ({
+      status: 200,
+      body: { data: { ...sharedPayment, refunds: refunded ? [refund] : [] } },
+    }),
+    "POST /intercompany-payments/*/refunds": (request) => {
+      sent.push({ body: request.postDataJSON(), key: request.headers()["idempotency-key"] });
+      refunded = true;
+      return { status: 201, body: { data: refund } };
+    },
+    "DELETE /intercompany-refunds/*": () => {
+      refunded = false;
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: "Ações da baixa de 20/10/2026" }).filter({ visible: true }).click();
+  await page.getByRole("menuitem", { name: "Registrar reembolso" }).click();
+  const dialog = page.getByRole("dialog", { name: "Registrar reembolso" });
+  await expect(dialog.getByRole("textbox", { name: "Valor do reembolso" })).toBeFocused();
+  await dialog.getByRole("textbox", { name: "Valor do reembolso" }).fill("100,00");
+  await dialog.getByRole("textbox", { name: "Data do reembolso" }).fill("21/10/2026");
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Registrar reembolso" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ body: { amount: 10_000, refunded_on: "2026-10-21" }, key: expect.any(String) }]);
+
+  await expect(page.getByRole("list", { name: "Reembolsos" }).getByText(/abatidos da dívida/)).toBeVisible();
+  await expectSound(page);
+  await page.getByRole("button", { name: "Estornar o reembolso de 21/10/2026" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Estornar reembolso" }).click();
+  await expect(page.getByRole("list", { name: "Reembolsos" })).toHaveCount(0);
 });

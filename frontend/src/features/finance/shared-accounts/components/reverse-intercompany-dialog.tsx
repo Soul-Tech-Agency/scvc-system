@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
@@ -18,6 +20,8 @@ export type ReverseIntercompanyProps = {
   company: string;
   title: string;
   description: string;
+  notice?: ReactNode;
+  confirmDisabled?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onReversed: () => void;
@@ -32,6 +36,8 @@ export function ReverseIntercompanyDialog({
   company,
   title,
   description,
+  notice,
+  confirmDisabled,
   open,
   onOpenChange,
   onReversed,
@@ -53,14 +59,25 @@ export function ReverseIntercompanyDialog({
       onOpenChange={onOpenChange}
       title={title}
       description={description}
+      notice={notice}
+      confirmDisabled={confirmDisabled}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
-      codes={["forbidden", "intercompany_title_has_settlements", "installment_marked_for_reimbursement", PERIOD_CLOSED, ...(expense ? ["account_not_offered"] : [])]}
+      codes={[
+        "forbidden",
+        "conflict",
+        "intercompany_title_has_settlements",
+        "installment_marked_for_reimbursement",
+        PERIOD_CLOSED,
+        ...(expense
+          ? ["account_not_offered", "card_unavailable_in_other_company"]
+          : ["card_bill_has_payment", "card_removed"]),
+      ]}
       codeHints={{
         intercompany_title_has_settlements: settlementLink,
         account_not_offered: otherOwnerHint(company),
       }}
-      blockingCodes={{ intercompany_payment_side_purged: null }}
+      blockingCodes={{ intercompany_payment_side_purged: null, card_purchase_has_refund: null }}
       onConfirm={async () => {
         if (!paymentId) return;
         try {

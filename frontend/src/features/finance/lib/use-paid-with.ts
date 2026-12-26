@@ -64,6 +64,7 @@ export function usePayingCards(sentCard: Card | null) {
       isPending: canRead && cards.isPending,
       find,
       isCredit: (choice: string) => find(choice)?.credit != null,
+      isGone: (choice: string | null) => find(choice) !== null && !rows.some((card) => card.id === choice),
     };
   }, [listed, canRead, cards.isPending, sentCard]);
 }

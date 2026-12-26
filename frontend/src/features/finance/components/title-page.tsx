@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueries } from "@tanstack/react-query";
 import { Building2, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -99,7 +100,19 @@ import {
 } from "../api/not-charged";
 import { INSTALLMENTS_NOT_CHARGED_TEXTS } from "../lib/not-charged-texts";
 import { useTitleShareholderMark } from "./title-shareholder-mark";
-import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
+import {
+  REFUND_SETTLEMENT,
+  intercompanySettlementOf,
+  paidWithLabel,
+  type RefundRef,
+} from "../shared-accounts/intercompany";
+import { intercompanyPaymentQueryOptions, leftToRefund, type IntercompanyPayment } from "../shared-accounts/api/shared-accounts";
+import {
+  IntercompanyRefundDialog,
+  ReverseIntercompanyRefundDialog,
+} from "../shared-accounts/components/intercompany-refund-dialogs";
+import { RefundList } from "../shared-accounts/components/refund-list";
+import { REFUND_TEXTS } from "../shared-accounts/texts";
 
 export const TITLE_PAGE_TEXTS = {
   about: "A conta",
@@ -504,6 +517,14 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
       </span>
     );
   }
+  if (settlement.offset_purpose === REFUND_SETTLEMENT) {
+    return (
+      <span className="flex flex-col wrap-anywhere">
+        <span>{REFUND_TEXTS.offsetBy}</span>
+        <span className="text-sm text-muted-foreground">{REFUND_TEXTS.offsetHelp}</span>
+      </span>
+    );
+  }
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
   if (offset) {
     return (
@@ -535,7 +556,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label) return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -552,7 +573,13 @@ function SettlementsSection({
   headingRef,
   onReverse,
   onEdit,
+  companyId,
+  onRefund,
+  onReverseRefund,
 }: {
+  companyId: string | undefined;
+  onRefund: (payment: IntercompanyPayment) => void;
+  onReverseRefund: (refund: RefundRef) => void;
   title: TitleDetail;
   kind: TitleKind;
   canReverse: boolean;
@@ -565,10 +592,12 @@ function SettlementsSection({
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
   const moved = TITLE_KIND_TEXTS[kind].moved;
   const canUseShared = useCan("shared_account:use");
+  const canRefund = useCan("settlement:create") && canUseShared;
+  const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -590,6 +619,39 @@ function SettlementsSection({
         {settlement.card_label ? PAID_BY_OTHER_TEXTS.undoPayment : "Estornar"}
       </Button>
     ) : null;
+  const paymentIds = CREDIT_CARDS_OFFERED && kind === "payable" && canReadPayments
+    ? title.settlements.flatMap((settlement) => intercompanySettlementOf(settlement)?.payment_id ?? [])
+    : [];
+  const payments = useQueries({
+    queries: paymentIds.map((id) => ({ ...intercompanyPaymentQueryOptions(id, companyId), retry: false })),
+    combine: (results) => ({
+      rows: results.flatMap((result) => result.data ?? []),
+      isPending: results.some((result) => result.isPending),
+      isError: results.some((result) => result.isError),
+      refetch: () => results.forEach((result) => void result.refetch()),
+    }),
+  });
+  const actionsMenu = (settlement: Settlement) => {
+    const intercompany = intercompanySettlementOf(settlement);
+    const payment = payments.rows.find((row) => row.id === intercompany?.payment_id);
+    if (!canRefund || !payment?.credit_card || payment.other_company_purged) return null;
+    return (
+      <RowActions
+        label={settlementActionName("Ações da baixa", settlement, title.settlements)}
+        actions={[
+          {
+            kind: "select",
+            label: REFUND_TEXTS.register,
+            onSelect: () => onRefund(payment),
+            disabledHint: leftToRefund(payment) > 0 ? null : REFUND_TEXTS.nothingLeft,
+          },
+          ...(canReverse
+            ? [{ kind: "destructive" as const, label: "Estornar", onSelect: () => onReverse(settlement) }]
+            : []),
+        ]}
+      />
+    );
+  };
   const editButton = (settlement: EditableSettlement, wide: boolean) =>
     canEdit && canEditSettlement(settlement) ? (
       <Button
@@ -674,7 +736,7 @@ function SettlementsSection({
                   <TableCell className="px-2 text-right">
                     <span className="flex justify-end gap-2">
                       {editButton(settlement, false)}
-                      {reverseButton(settlement, false)}
+                      {actionsMenu(settlement) ?? reverseButton(settlement, false)}
                     </span>
                   </TableCell>
                 </TableRow>
@@ -703,10 +765,13 @@ function SettlementsSection({
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
           {title.settlements.map((settlement) => (
             <li key={settlement.id} className="flex flex-col gap-2 surface p-3">
-              <h3 className="font-medium">
-                <DateTime value={settlement.settled_on} format="date" />
-                {` · Parcela ${settlement.installment_number}`}
-              </h3>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className={cn("font-medium", actionsMenu(settlement) && "pt-2.5")}>
+                  <DateTime value={settlement.settled_on} format="date" />
+                  {` · Parcela ${settlement.installment_number}`}
+                </h3>
+                {actionsMenu(settlement)}
+              </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="text-right">
@@ -743,10 +808,10 @@ function SettlementsSection({
                   </>
                 ) : null}
               </dl>
-              {(canEdit && canEditSettlement(settlement)) || canReverse ? (
+              {(canEdit && canEditSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
                 <div className="flex gap-2">
                   {editButton(settlement, true)}
-                  {reverseButton(settlement, true)}
+                  {actionsMenu(settlement) ? null : reverseButton(settlement, true)}
                 </div>
               ) : null}
             </li>
@@ -758,6 +823,15 @@ function SettlementsSection({
       ) : null}
       {title.settlements.some((settlement) => settlement.offset) ? (
         <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.offsetExplained}</p>
+      ) : null}
+      {paymentIds.length > 0 ? (
+        <RefundList
+          payments={payments.rows}
+          isPending={payments.isPending}
+          isError={payments.isError}
+          onRetry={payments.refetch}
+          onReverse={canReverse && canUseShared ? onReverseRefund : null}
+        />
       ) : null}
     </section>
   );
@@ -808,6 +882,10 @@ function TitleView({
   const editing = editingId ? (title.settlements.find((each) => each.id === editingId) ?? null) : null;
   const lastEdited = useRef<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [refunding, setRefunding] = useState<IntercompanyPayment | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundToReverse, setRefundToReverse] = useState<RefundRef | null>(null);
+  const [reverseRefundOpen, setReverseRefundOpen] = useState(false);
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind);
@@ -820,6 +898,12 @@ function TitleView({
     settled.current = false;
     event.preventDefault();
     installmentsHeading.current?.focus();
+  };
+  const focusSettlements = (event: Event) => {
+    if (!reversed.current) return;
+    reversed.current = false;
+    event.preventDefault();
+    settlementsHeading.current?.focus();
   };
   const askUndo = (target: UndoTarget) => {
     setUndoing(target);
@@ -916,7 +1000,7 @@ function TitleView({
             label="Origem"
             value={
               isIntercompanyOrigin(title.origin) ? (
-                <IntercompanyOrigin originId={title.origin_id} />
+                <IntercompanyOrigin title={title} />
               ) : (
                 <TitleOrigin title={title} withFixation />
               )
@@ -960,6 +1044,15 @@ function TitleView({
           } else setReversing(settlement);
         }}
         onEdit={(settlement) => void setEditingId(settlement.id)}
+        companyId={companyId}
+        onRefund={(payment) => {
+          setRefunding(payment);
+          setRefundOpen(true);
+        }}
+        onReverseRefund={(refund) => {
+          setRefundToReverse(refund);
+          setReverseRefundOpen(true);
+        }}
       />
       {notCharged.section}
       <DocumentsSection title={title} />
@@ -1032,12 +1125,32 @@ function TitleView({
           reversed.current = true;
         }}
         onRefresh={() => setReversing(null)}
-        onCloseAutoFocus={(event) => {
-          if (!reversed.current) return;
-          reversed.current = false;
-          event.preventDefault();
-          settlementsHeading.current?.focus();
+        onCloseAutoFocus={focusSettlements}
+      />
+      <IntercompanyRefundDialog
+        side="expense"
+        paymentId={refunding?.id ?? null}
+        description={title.description}
+        account={refunding?.account_name ?? ""}
+        company={refunding?.other_company_name ?? ""}
+        companyId={companyId}
+        open={refundOpen}
+        onOpenChange={setRefundOpen}
+        onDone={() => {
+          reversed.current = true;
         }}
+        onCloseAutoFocus={focusSettlements}
+      />
+      <ReverseIntercompanyRefundDialog
+        side="expense"
+        refund={refundToReverse}
+        companyId={companyId}
+        open={reverseRefundOpen}
+        onOpenChange={setReverseRefundOpen}
+        onDone={() => {
+          reversed.current = true;
+        }}
+        onCloseAutoFocus={focusSettlements}
       />
       {shareholderMark.dialogs}
       {notCharged.dialogs}

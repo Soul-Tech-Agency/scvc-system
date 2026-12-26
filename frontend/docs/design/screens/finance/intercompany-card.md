@@ -45,6 +45,8 @@ Compra no Cartão Exemplo da Fazenda Modelo: R$ 1.200,00, em 3 parcelas
 - Changing to an account that is not a credit card removes the field and drops its value.
 - The notice amount is `valor + juros e multa − desconto`. It is static, tied to the picker by `aria-describedby`.
 - Submit: `POST /intercompany-payments` with an `Idempotency-Key`, pending "Dando baixa…". A lost answer follows `settlement-dialog.md`, "Sending again".
+- After a lost answer the offered card stays chosen, also when the offer ended, so the same body and key go again.
+- "Registrar outro" with an account or card that left the list sends nothing: the choice is empty and the picker asks for another one.
 - Toast: "Baixa registrada. A conta a pagar à Fazenda Modelo foi criada."
 
 **B afterwards.** Baixas table, Conta: "Paga com a conta Cartão Exemplo da Fazenda Modelo" (plain text). The debt is a conta a pagar to A, one parcela, as today.
@@ -64,7 +66,7 @@ Menu "Ações de {descrição}", for an owner of A, except "Mover" (see below):
 
 | Line | Items |
 |---|---|
-| purchase | "Mover", "Registrar reembolso" (while something is left to refund), "Estornar pagamento" (`text-destructive`) |
+| purchase | "Mover", "Registrar reembolso" (always; the dialog reads what is left), "Estornar pagamento" (`text-destructive`) |
 | refund (`refund_id` not null) | "Mover", "Estornar reembolso" |
 | undone, or a credit with `refund_id` null | no menu |
 
@@ -74,7 +76,7 @@ Never offer the company's own "Lançar reembolso" or "Estornar" (`DELETE /card-e
 
 One `Dialog`, the same for both sides (extend the card's refund dialog with a route and no category).
 
-**Where it starts.** B: the row of the card baixa in the paid conta's "Baixas" table gains "Registrar reembolso" (`outline` `sm`; with "Estornar" the two go into the row's `DropdownMenu` "Ações da baixa de {data}"). A: the purchase line on the bill.
+**Where it starts.** B: the row of the card baixa in the paid conta's "Baixas" table gains "Registrar reembolso" (`outline` `sm`; with "Estornar" the two go into the row's `DropdownMenu` "Ações da baixa de {data}", on the phone beside the date, at the top right of the card). A: the purchase line on the bill.
 
 ```
 Registrar reembolso
@@ -91,7 +93,9 @@ Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 | Valor do reembolso | `MoneyInput` | yes | empty | "Informe o valor." · "O reembolso passa do que ainda pode ser reembolsado." (also 422 `card_refund_over_purchase`, API's message) | `amount` |
 | Data do reembolso | `DateInput` | yes | today | "Informe a data do reembolso." · "A data não pode ser anterior ao pagamento." (also 422 `invalid` on `refunded_on`) | `refunded_on` |
 
-- "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."
+- "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: in B the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."; on A's bill, which doesn't read each payment, the dialog says it and has no submit.
+- When A withdrew its offer, B's screen can't know it: a member who isn't an owner still sees the actions, and the server refuses with `account_not_offered`.
+- After a lost answer the limit stays as it was when the dialog opened, so the same body and key go again. When the server then says that the first refund was saved, the limit is read again.
 - The dialog never previews how the value splits and never shows a bill or a date of A to B.
 - Submit: `POST /intercompany-payments/{id}/refunds` with a required `Idempotency-Key`, kept until there is an answer. 201 or 200 are success. Pending "Registrando…".
 - Toast: "Reembolso registrado." When `owed_amount` in the answer is above zero, add, with it as {resto}: B "A {A} passa a dever {resto} a esta companhia."; A "Esta companhia passa a dever {resto} à {B}."
@@ -120,6 +124,8 @@ Parts that are zero are left out. The last part links "Ver a conta a receber" (w
 
 Title page "Origem": "Reembolso de {data} do pagamento de «{descrição}»", read with `intercompany_payment_id` (not `origin_id`, which is the refund's). "Remover" is not offered; neither is "marcar para reembolso de sócio" on the payable, nor "Não cobrado" on either.
 
+The two origins are in the filters only while `CREDIT_CARDS_OFFERED` is on.
+
 Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABLE_ORIGINS`, `allowOffered` (`settlement-dialog.tsx`), `EXCLUDED_ORIGINS` (`not-charged.ts`), and `TITLE_ORIGINS`, `TITLE_ORIGIN_LABELS`, `isIntercompanyOrigin` (`lib/labels.ts`).
 
 ## 5. Extrato of A (`transactions.md`)
@@ -130,7 +136,7 @@ Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABL
 | `in`, `refund_id` set | `description` alone | "Reembolso de uma compra da {B}" | "Estornar reembolso" |
 | `in`, `refund_id` null (undone) | `description` alone | the same | none |
 
-"Remover" and "Corrigir" stay unavailable with the hints of `intercompany-payment.md`; on a refund the hint says "use Estornar reembolso". B's extrato gets no line: no account of B moves.
+"Remover" and "Corrigir" stay unavailable with the hints of `intercompany-payment.md`; on a refund the hint says "Vem de um reembolso da {B}: use Estornar reembolso.". B's extrato gets no line: no account of B moves.
 
 ## 6. Undoing
 
@@ -143,6 +149,8 @@ Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABL
 | Estornar reembolso (B) | "Estornar o reembolso de {data}?" | "{valor} voltam a contar como despesa e o que ele abateu volta a ser devido. O que ele criou a receber da {A} é removido." | `DELETE /intercompany-refunds/{id}` |
 | Estornar reembolso (A) | the same | "O crédito sai da fatura e continua nela como estornado. O que ele abateu volta a ser devido. A conta a pagar à {B} que ele criou é removida." | the same |
 
+On B's side, "Estornar" the baixa waits for the payment to be read, because the text depends on it: "Carregando o pagamento…" with the confirm disabled; on failure, "Não foi possível carregar o pagamento." with "Tentar de novo"; on a 404, it closes, says "Essa baixa não existe mais." and reads the conta again. A payment already reversed is still read (`reversed: true`), and its reversal answers 404, with the same ending.
+
 The sentence about the account created is left out when `owed_amount` is zero (when the dialog has that data). Toasts: "Baixa estornada.", "Pagamento estornado.", "Reembolso estornado." A 404: close, "Isso já foi estornado.", reload.
 
 ## 7. Refusals
@@ -152,7 +160,7 @@ Show the API's message. B never gets a reason, month or bill of A. "Dialog" belo
 | Code | Where it shows | What else |
 |---|---|---|
 | `card_unavailable_in_other_company` (B) | dialog. "Este cartão não pode ser usado agora." / "Este pagamento não pode ser estornado agora." / "Este reembolso não pode ser lançado agora." / "Este reembolso não pode ser estornado agora.", each ending "Fale com um dono da {A}." | nothing added by the screen |
-| `period_closed` | dialog; in paying and refunding, under the date | A also gets it for its own card |
+| `period_closed` | dialog; in refunding, under the date | A also gets it for its own card |
 | `card_bill_has_payment`, `card_removed` (A) | dialog | A: link "Ver a fatura" when on the bill's page it is already there |
 | `account_not_offered` (B) | paying: under "Pagar com", list read again. Reversing or refunding: dialog, plus "Um dono da {A} ainda pode fazer isto pela {A}." | |
 | `card_purchase_has_refund` | the reversal's dialog; only "Fechar" | the refunds are listed where the person is |
