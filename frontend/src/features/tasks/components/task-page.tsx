@@ -299,17 +299,17 @@ function TaskView({
                 size="icon"
                 aria-label={FILES_TEXTS.takePhoto}
                 disabled={filesFull}
-                className="size-11 shrink-0"
+                className="size-12 shrink-0"
                 onClick={() => camera.current?.click()}
               >
                 <Camera aria-hidden="true" />
               </Button>
-              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => commentField.current?.focus()}>
+              <Button type="button" variant="outline" className="flex-1" onClick={() => commentField.current?.focus()}>
                 {TIMELINE_TEXTS.comment}
               </Button>
             </>
           ) : null}
-          {primaryButton("h-11 flex-1")}
+          {primaryButton("flex-1")}
         </div>
       ) : null}
       <TaskStatusDialogs
