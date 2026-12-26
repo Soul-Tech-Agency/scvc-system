@@ -19,6 +19,7 @@ import {
   anAccount,
   anInstallment,
 } from "@/features/finance/test/factories";
+import { aCardPayment } from "@/features/finance/shared-accounts/test/card-payment";
 import { aPartner, pageOf } from "@/test/factories";
 import { documentsOf } from "@/test/finance-documents/factories";
 
@@ -39,6 +40,7 @@ const cardAccount = aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: tr
 const label = { id: "01960000-0000-7000-8000-0000000000e1", name: "Cartão Pessoa Exemplo", version: 1, created_at: "2026-01-01T12:00:00Z" };
 const person = aPartner({ id: "01960000-0000-7000-8000-0000000000e2", name: "Pessoa Exemplo" });
 const title = aTitle({ installments: [anInstallment()] });
+const sharedPayment = aCardPayment();
 
 function handlers(extra: Handlers = {}): Handlers {
   return {
@@ -656,4 +658,33 @@ test("lists someone else's cards in Contas e caixa", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Mudar o nome" }).click();
   await expect(page.getByRole("dialog", { name: "Mudar o nome" }).getByRole("textbox", { name: "Nome" })).toHaveValue(label.name);
   await expectSound(page);
+});
+
+const OFFER = {
+  account_id: "ac000000-0000-4000-8000-0000000000c1",
+  account_name: "Cartão Exemplo",
+  company_name: "Fazenda Modelo",
+  credit_card: true,
+};
+
+test("pays with another company's credit card, in installments", async ({ page }) => {
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /cards": () => ({ status: 200, body: pageOf([]) }),
+    "GET /offered-accounts": () => ({ status: 200, body: { data: [OFFER] } }),
+    "POST /intercompany-payments": (request) => {
+      sent.push(request.postDataJSON());
+      return { status: 201, body: { data: sharedPayment } };
+    },
+  });
+  await page.getByRole("button", { name: "Dar baixa", exact: true }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Dar baixa em/ });
+  await dialog.getByRole("combobox", { name: "Pagar com" }).click();
+  await page.getByRole("option", { name: /^Cartão Exemplo.*Fazenda Modelo · Cartão de crédito/ }).click();
+  await dialog.getByRole("textbox", { name: "Parcelas no cartão" }).fill("3");
+  await expect(dialog.getByText("Cartão de outra companhia")).toBeVisible();
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await expect(page.getByText("Baixa registrada. A conta a pagar à Fazenda Modelo foi criada.")).toBeVisible();
+  expect(sent[0]).toMatchObject({ account_id: OFFER.account_id, installments: 3 });
 });

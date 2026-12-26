@@ -161,7 +161,7 @@ describe("A's statement line (AC-11, AC-30)", () => {
       category_id: null,
       category_name: null,
     }),
-    intercompany: { payment_id: PAYMENT_ID, company_name: "Cerealista Pioneiro" },
+    intercompany: { payment_id: PAYMENT_ID, company_name: "Cerealista Pioneiro", refund_id: null },
   };
 
   async function openMenu() {
