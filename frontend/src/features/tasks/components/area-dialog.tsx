@@ -73,10 +73,10 @@ function AreaForm({ area, onSaved, onCancel }: { area: Area | null; onSaved: () 
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={area ? "Salvando…" : "Cadastrando…"} className="max-sm:h-11">
+        <SubmitButton pendingLabel={area ? "Salvando…" : "Cadastrando…"}>
           {area ? "Salvar" : "Cadastrar área"}
         </SubmitButton>
       </DialogFooter>

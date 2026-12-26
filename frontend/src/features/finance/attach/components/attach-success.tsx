@@ -81,13 +81,13 @@ export function AttachSuccess({
       ) : null}
       <div className="flex flex-wrap justify-center gap-2">
         {view ? (
-          <Button asChild variant="outline" className="max-md:h-11">
+          <Button asChild variant="outline">
             <Link href={view.href}>{view.label}</Link>
           </Button>
         ) : (
           <GoToSystem variant="outline" />
         )}
-        <Button type="button" variant="outline" onClick={onAnother} className="max-md:h-11">
+        <Button type="button" variant="outline" onClick={onAnother}>
           {ATTACH_TEXTS.another}
         </Button>
       </div>

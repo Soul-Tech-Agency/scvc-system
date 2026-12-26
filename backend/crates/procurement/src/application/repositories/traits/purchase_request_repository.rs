@@ -1,14 +1,18 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::request_number::RequestNumber;
 use crate::enterprise::value_objects::request_status::PurchaseRequestStatus;
 
 pub type Audit<'a> = dyn Fn(&PurchaseRequest) -> ActionPerformed + Send + Sync + 'a;
+
+pub type FilesAudit<'a> = dyn Fn(&[QuoteFile]) -> ActionPerformed + Send + Sync + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestSearch {
@@ -57,12 +61,41 @@ pub trait PurchaseRequestRepository: Send + Sync {
         audit: &Audit<'_>,
     ) -> Result<Option<PurchaseRequest>, RepositoryError>;
 
+    /// `register`, claiming the attempt first.
+    async fn register_attempt(
+        &self,
+        request: &PurchaseRequest,
+        task_limit: Option<i64>,
+        audit: &Audit<'_>,
+        attempt: &Attempt,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
     async fn save(
         &self,
         request: &PurchaseRequest,
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
+
+    /// `save` of a request with the new quote, claiming the attempt first.
+    async fn save_attempt(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+        quote_id: Uuid,
+    ) -> Result<(), RepositoryError>;
+
+    /// Saves the request already without the quote and deletes the rows of its files in the same
+    /// transaction. Answers the files whose objects are still stored, for the caller to delete.
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError>;
 
     async fn save_received(
         &self,

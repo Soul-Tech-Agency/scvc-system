@@ -31,7 +31,7 @@ type Errors = {
 type Header = { [COMPANY_HEADER]?: string };
 
 type Create<Body, Reply> = {
-  parameters: { query?: never; header?: Header; path?: never; cookie?: never };
+  parameters: { query?: never; header?: Header & { "Idempotency-Key"?: string }; path?: never; cookie?: never };
   requestBody: { content: { "application/json": Body } };
   responses: { 200: Json<Data<Reply>>; 201: Json<Data<Reply>> } & Errors;
 };

@@ -10,6 +10,7 @@ use crate::application::repositories::traits::paid_by_other_repository::{
     LABEL_GONE, LabelUse, ReimbursementChange,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::{CREDIT_CARDS_OFFERED, credit_not_offered};
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
     Ports, Repositories, attempt_of, invalid, period_lock, record_removed, require_partner,
@@ -49,6 +50,7 @@ pub struct RegisterPaidByOtherResponse {
 pub struct RegisterPaidByOtherUseCase {
     repositories: Repositories,
     ports: Ports,
+    offered: bool,
 }
 
 impl RegisterPaidByOtherUseCase {
@@ -56,7 +58,14 @@ impl RegisterPaidByOtherUseCase {
         Self {
             repositories,
             ports,
+            offered: CREDIT_CARDS_OFFERED,
         }
+    }
+
+    #[cfg(test)]
+    pub fn offering_credit(mut self) -> Self {
+        self.offered = true;
+        self
     }
 
     pub async fn handle(
@@ -65,6 +74,9 @@ impl RegisterPaidByOtherUseCase {
         request: RegisterPaidByOtherRequest,
     ) -> Result<RegisterPaidByOtherResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        if !self.offered {
+            return Err(credit_not_offered());
+        }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
         let found = title_of(&self.repositories, actor, request.title_id).await?;
         let outcome = once(

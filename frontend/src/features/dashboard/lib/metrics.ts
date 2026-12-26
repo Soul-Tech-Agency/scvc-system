@@ -1,3 +1,5 @@
+import { CREDIT_CARDS_OFFERED } from "@/lib/credit-cards";
+
 import type { Catalog, CatalogHarvest, CatalogMetric, CatalogProduct, MetricParam } from "../api/types";
 
 export type MetricGroup = "money" | "stock" | "contracts" | "trades" | "position" | "board" | "field";
@@ -116,12 +118,13 @@ export function metricUnitText(metric: CatalogMetric): string {
 export function groupedMetrics(
   metrics: readonly CatalogMetric[],
 ): { id: string; label: string | null; metrics: CatalogMetric[] }[] {
+  const offered = metrics.filter(({ id }) => CREDIT_CARDS_OFFERED || id !== "finance.cards_owed");
   const known = METRIC_GROUPS.map((group) => ({
     id: group.id as string,
     label: group.label as string | null,
-    metrics: metrics.filter((metric) => infoOf(metric.id)?.group === group.id),
+    metrics: offered.filter((metric) => infoOf(metric.id)?.group === group.id),
   }));
-  const others = metrics.filter((metric) => infoOf(metric.id) === null);
+  const others = offered.filter((metric) => infoOf(metric.id) === null);
   return [...known, { id: "others", label: null, metrics: others }].filter((group) => group.metrics.length > 0);
 }
 

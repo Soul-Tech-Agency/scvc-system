@@ -60,6 +60,7 @@ async fn register(
     request: RegisterPaidByOtherRequest,
 ) -> Result<RegisterPaidByOtherResponse, UseCaseError> {
     RegisterPaidByOtherUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .offering_credit()
         .handle(actor, request)
         .await
 }

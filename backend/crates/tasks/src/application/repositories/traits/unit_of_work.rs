@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{self, Attempt};
+use uuid::Uuid;
 
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
@@ -47,9 +49,16 @@ pub struct Changes {
     /// The changes of status of `tasks`; a new task's creation is written with it.
     pub task_events: Vec<TaskEvent>,
     pub actions: Vec<ActionPerformed>,
+    /// Claimed first, for the record of this id.
+    pub attempt: Option<(Attempt, Uuid)>,
 }
 
 #[async_trait]
 pub trait UnitOfWork: Send + Sync {
+    async fn saved_by(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<Option<idempotency::Stored>, RepositoryError>;
+
     async fn commit(&self, changes: Changes) -> Result<(), RepositoryError>;
 }

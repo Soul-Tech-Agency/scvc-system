@@ -84,10 +84,10 @@ function CancelForm({
       />
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>
           {BACK_LABEL}
         </Button>
-        <SubmitButton variant="destructive" pendingLabel="Cancelando…" className="max-sm:h-11">
+        <SubmitButton variant="destructive" pendingLabel="Cancelando…">
           Cancelar pedido
         </SubmitButton>
       </DialogFooter>

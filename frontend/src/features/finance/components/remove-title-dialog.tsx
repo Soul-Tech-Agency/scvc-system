@@ -39,7 +39,7 @@ export function RemoveTitleDialog({
       description={REMOVE_TITLE_TEXTS.description}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["title_generated", "title_has_settlements"]}
+      codes={["title_generated", "title_has_settlements", "title_marked_for_reimbursement"]}
       onConfirm={async () => {
         if (!target) return;
         try {

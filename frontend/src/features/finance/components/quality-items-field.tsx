@@ -139,7 +139,7 @@ function LaudoPicker({
   };
 
   const trigger = (
-    <Button type="button" variant="outline" disabled={disabled} className="max-md:h-11 max-md:w-full">
+    <Button type="button" variant="outline" disabled={disabled} className="max-md:w-full">
       <ListPlus aria-hidden="true" data-icon="inline-start" />
       {QUALITY_FIELD_TEXTS.fromLaudo}
     </Button>
@@ -187,10 +187,10 @@ function LaudoPicker({
         </CommandList>
       </Command>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" className="max-md:h-11" onClick={() => changeOpen(false)}>
+        <Button type="button" variant="outline" onClick={() => changeOpen(false)}>
           {QUALITY_FIELD_TEXTS.cancel}
         </Button>
-        <Button type="button" className="max-md:h-11" disabled={picked.size === 0} onClick={confirm}>
+        <Button type="button" disabled={picked.size === 0} onClick={confirm}>
           {addLaudoLabel(picked.size)}
         </Button>
       </div>
@@ -357,7 +357,7 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
             return (
               <li
                 key={item.id}
-                className="flex flex-col gap-3 rounded-lg border p-3 md:grid md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_minmax(12rem,1fr)_auto] md:items-start md:gap-3 md:rounded-none md:border-0 md:border-b md:p-0 md:pb-3"
+                className="flex flex-col gap-3 max-md:surface max-md:p-3 md:grid md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_minmax(12rem,1fr)_auto] md:items-start md:gap-3 md:border-b md:pb-3"
               >
                 <p className="font-medium md:pt-8 md:text-right md:font-normal md:text-muted-foreground md:tabular-nums">
                   <span className="md:hidden">{`${QUALITY_FIELD_TEXTS.item} `}</span>
@@ -566,7 +566,7 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
           disabled={full}
           aria-describedby={full ? fullId : undefined}
           onClick={addBlank}
-          className={cn("max-md:h-11 max-md:w-full")}
+          className={cn("max-md:w-full")}
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
           {QUALITY_FIELD_TEXTS.add}

@@ -41,6 +41,10 @@ type RegisterPath =
   | "/service-contracts"
   | "/shareholder-reference-prices"
   | "/partners"
+  | "/purchase-requests"
+  | "/purchase-requests/{id}/quotes"
+  | "/tasks"
+  | "/observations"
   | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 
@@ -382,6 +386,22 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       await press(form.submit);
       await finished(form);
       expect(world.saved.size).toBe(3);
+    });
+
+    it("leaves with the main button after Registrar outro got no answer", async () => {
+      form.serve();
+      const world = serveRegister(form.path, form.data);
+      open(form.page);
+      await form.fill();
+      await lose(world, form.another ?? "");
+      await form.edit();
+      await press(form.another ?? "");
+      await waitFor(() => expect(formAlert()).toHaveTextContent(REUSED));
+      await lose(world, "Registrar outro");
+
+      await press(form.submit);
+      await finished(form, form.repeated ?? form.detail);
+      expect(world.saved.size).toBe(2);
     });
   });
 

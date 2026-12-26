@@ -8,7 +8,7 @@ import { useId, useState, type ReactNode } from "react";
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -114,6 +114,7 @@ function NumberFilter({ value, onChange }: { value: string | null; onChange: (va
   const [text, setText] = useState(value ?? "");
   const [error, setError] = useState<string | null>(null);
   const [lastValue, setLastValue] = useState(value);
+  useFilterOnPaper(ISSUED_LIST_TEXTS.number, value);
   if (value !== lastValue) {
     setLastValue(value);
     setText(value ?? "");

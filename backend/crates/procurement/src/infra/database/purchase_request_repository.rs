@@ -4,18 +4,22 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::postgres::PgArguments;
 use sqlx::query::QueryAs;
 use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
+use super::quote_file_repository::delete_of_quote;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::purchase_request_repository::{
-    Audit, PurchaseRequestFilter, PurchaseRequestRepository,
+    Audit, FilesAudit, PurchaseRequestFilter, PurchaseRequestRepository,
 };
 use crate::enterprise::entities::purchase_request::{PurchaseRequest, RestoredPurchaseRequest};
 use crate::enterprise::entities::quote::{Quote, RestoredQuote};
+use crate::enterprise::entities::quote_file::QuoteFile;
 use crate::enterprise::value_objects::approval::{Approval, RestoredApproval};
 use crate::enterprise::value_objects::bought::Bought;
 use crate::enterprise::value_objects::cancellation::Cancellation;
@@ -683,6 +687,40 @@ impl PgPurchaseRequestRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    async fn insert(
+        &self,
+        request: &PurchaseRequest,
+        task_limit: Option<i64>,
+        audit: &Audit<'_>,
+        attempt: Option<&Attempt>,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, request.id()).await?;
+        }
+        let year = request.number().year();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!(
+                "procurement.purchase_requests:{}:{year}",
+                request.company_id()
+            ))
+            .execute(&mut *tx)
+            .await?;
+        if let (Some(task_id), Some(limit)) = (request.task_id(), task_limit)
+            && requests_of_task(&mut tx, request.company_id(), task_id).await? >= limit
+        {
+            return Ok(None);
+        }
+        let highest = highest(&mut tx, request.company_id(), year).await?;
+        let mut numbered = request.clone();
+        numbered.renumber(RequestNumber::following(highest, year));
+        insert_request(&mut tx, &numbered).await?;
+        write_parts(&mut tx, &numbered).await?;
+        outbox::enqueue(&mut tx, &audit(&numbered), &[]).await?;
+        tx.commit().await?;
+        Ok(Some(numbered))
+    }
 }
 
 #[async_trait]
@@ -761,28 +799,21 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         task_limit: Option<i64>,
         audit: &Audit<'_>,
     ) -> Result<Option<PurchaseRequest>, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let year = request.number().year();
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!(
-                "procurement.purchase_requests:{}:{year}",
-                request.company_id()
-            ))
-            .execute(&mut *tx)
-            .await?;
-        if let (Some(task_id), Some(limit)) = (request.task_id(), task_limit)
-            && requests_of_task(&mut tx, request.company_id(), task_id).await? >= limit
-        {
-            return Ok(None);
-        }
-        let highest = highest(&mut tx, request.company_id(), year).await?;
-        let mut numbered = request.clone();
-        numbered.renumber(RequestNumber::following(highest, year));
-        insert_request(&mut tx, &numbered).await?;
-        write_parts(&mut tx, &numbered).await?;
-        outbox::enqueue(&mut tx, &audit(&numbered), &[]).await?;
-        tx.commit().await?;
-        Ok(Some(numbered))
+        self.insert(request, task_limit, audit, None).await
+    }
+
+    async fn register_attempt(
+        &self,
+        request: &PurchaseRequest,
+        task_limit: Option<i64>,
+        audit: &Audit<'_>,
+        attempt: &Attempt,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
+        self.insert(request, task_limit, audit, Some(attempt)).await
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
     }
 
     async fn save(
@@ -797,6 +828,37 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         outbox::enqueue(&mut tx, action, events).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn save_attempt(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+        quote_id: Uuid,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, quote_id).await?;
+        update_request(&mut tx, request).await?;
+        write_parts(&mut tx, request).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save_without_quote(
+        &self,
+        request: &PurchaseRequest,
+        quote_id: Uuid,
+        audit: &FilesAudit<'_>,
+    ) -> Result<Vec<QuoteFile>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        update_request(&mut tx, request).await?;
+        let files = delete_of_quote(&mut tx, request.company_id(), quote_id).await?;
+        write_parts(&mut tx, request).await?;
+        outbox::enqueue(&mut tx, &audit(&files), &[]).await?;
+        tx.commit().await?;
+        Ok(files)
     }
 
     async fn save_received(

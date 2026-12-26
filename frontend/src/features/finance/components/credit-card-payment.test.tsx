@@ -150,6 +150,15 @@ describe("paying an account with a credit card", () => {
     expect(within(dialog).queryByText(/já foi paga/)).not.toBeInTheDocument();
   });
 
+  it("says which later bills owe again, before saving", async () => {
+    servePreview({ reopened: [{ due_on: "2026-04-05", open_amount: 10_000 }] });
+    const dialog = await openWithCard();
+    await chooseCard(dialog, "1");
+    expect(
+      await within(dialog).findByText(/^A fatura que vence em 05\/04\/2026 volta a ter R\$\s100,00 em aberto\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("warns without an amount when the member can't see what the bill has open", () => {
     expect(reopensBillText(null)).toBe("Esta fatura já foi paga, e a compra entra nela.");
   });
@@ -176,7 +185,8 @@ describe("paying an account with a credit card", () => {
     expect(screen.queryByRole("option", { name: /Cartão Exemplo/ })).not.toBeInTheDocument();
   });
 
-  it("offers only debit cards to receive", async () => {
+  it("offers only debit cards to receive while credit cards are not offered", async () => {
+    offered.value = false;
     await openWithCard("receivable");
     expect(await screen.findByRole("option", { name: /Cartão da oficina/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Cartão Exemplo/ })).not.toBeInTheDocument();

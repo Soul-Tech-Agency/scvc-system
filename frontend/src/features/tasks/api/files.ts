@@ -64,17 +64,6 @@ export function useTaskFiles(taskId: string) {
   });
 }
 
-export function useTaskFilePreview(taskId: string, file: TaskFile) {
-  return useQuery({
-    queryKey: taskKeys.filePreview(taskId, file.id),
-    queryFn: async ({ signal }) => (await fetchTaskFile(taskId, file.id, { preview: true, signal })).blob,
-    enabled: file.kind === "photo",
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0,
-    retry: false,
-  });
-}
-
 export function useRemoveTaskFile(taskId: string) {
   const queryClient = useQueryClient();
   return useMutation({

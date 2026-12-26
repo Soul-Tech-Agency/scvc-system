@@ -78,6 +78,9 @@ describe("TitlesPage", () => {
     expect(within(table).getByText("Parcela 2 de 2")).toBeInTheDocument();
     expect(within(table).getByText("Vencida")).toBeInTheDocument();
     expect(within(table).getByText("Parcial")).toBeInTheDocument();
+    const [, energy, purchase] = within(table).getAllByRole("row");
+    expect(within(energy).queryByText(/^de/)).not.toBeInTheDocument();
+    expect(plain(within(purchase).getByText(/^de/))).toBe("de R$ 21.960,00");
     expect(screen.getByText("2 contas")).toBeInTheDocument();
     expect(plain(screen.getByText(/^Em aberto R\$/))).toBe(
       "Em aberto R$ 12.820,00 · Vencido R$ 1.840,00 (nas 2 contas do filtro)",

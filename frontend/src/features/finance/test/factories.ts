@@ -191,7 +191,7 @@ export function aCardBillLine(overrides: Partial<components["schemas"]["CardBill
     installments: 1,
     occurred_on: "2026-10-10",
     reversed: false,
-    settlement_id: null,
+    settlement_id: (overrides.kind ?? "purchase") === "purchase" ? SETTLEMENT_ID : null,
     title_id: null,
     shift: 0,
     payroll: false,

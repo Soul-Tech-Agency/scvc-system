@@ -488,6 +488,13 @@ impl PurchaseRequest {
         }
     }
 
+    pub fn check_not_canceled(&self) -> Result<(), DomainError> {
+        if self.status == Canceled {
+            return Err(rule(CANCELED));
+        }
+        Ok(())
+    }
+
     pub fn update(
         &mut self,
         changes: RequestChanges,

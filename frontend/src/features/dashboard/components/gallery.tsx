@@ -108,7 +108,7 @@ export function Gallery({
       />
       {isFull ? <p className="text-sm text-muted-foreground">{FULL_PANEL}</p> : null}
       {isFull || !catalog?.metrics.length ? null : (
-        <Button asChild variant="outline" className="shrink-0 max-md:h-11">
+        <Button asChild variant="outline" className="shrink-0">
           <Link href={NEW_CARD_PATH}>{FORMULA_BAR.label}</Link>
         </Button>
       )}

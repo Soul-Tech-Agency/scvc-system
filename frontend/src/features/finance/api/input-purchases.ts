@@ -13,6 +13,8 @@ import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 
 import {
+  cardBillKeys,
+  cardKeys,
   financeAccountKeys,
   inputPurchaseKeys,
   titleKeys,
@@ -78,6 +80,8 @@ function refreshAfterInputPurchase(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
   ]);
 }
 

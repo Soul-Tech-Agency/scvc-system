@@ -13,11 +13,14 @@ export const CARD_TEXTS = {
   numberHelp: "Nunca digite o número inteiro, o código de segurança nem a validade.",
   accountHelp: "Trocar a conta vale só para os próximos pagamentos.",
   payWith: "Pagar com",
+  paidWith: "Pago com",
+  received: "Crédito em",
   installments: "Parcelas no cartão",
   purchase: "Compra com",
   overLimit: "Esta compra passa do limite do cartão.",
   purchaseBills: "Faturas da compra",
   purchaseRefused: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.",
+  chargeRefused: "A fatura deste encargo, ou o mês dele, já foi fechado. O dono precisa reabrir o mês antes.",
   accountsGroup: "Contas",
   chooseAccountOrCard: "Escolha a conta ou o cartão",
   noBankAccount: "Nenhuma conta do tipo Banco encontrada.",
@@ -97,8 +100,29 @@ export function reopensBillText(open: number | null): string {
   return `Esta fatura já foi paga. A compra vai deixar ${formatMoney(open)} em aberto nela.`;
 }
 
+export function chargeReopensBillText(open: number | null): string {
+  if (open === null) return "Esta fatura já foi paga, e o encargo entra nela.";
+  return `Esta fatura já foi paga. O encargo vai deixar ${formatMoney(open)} em aberto nela.`;
+}
+
+export function laterBillReopensText(bill: { due_on: string; open_amount: number }): string {
+  return `A fatura que vence em ${formatCalendarDate(bill.due_on)} volta a ter ${formatMoney(bill.open_amount)} em aberto.`;
+}
+
 export function reversePurchaseText(name: string, installment: number): string {
   return `A compra sai das faturas de ${name} e continua nelas como estornada, fora do total. A parcela ${installment} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+}
+
+export function reverseCreditText(name: string, installment: number): string {
+  return `O crédito sai da fatura de ${name} e continua nela como estornado, fora do total. A parcela ${installment} volta a ficar em aberto. A baixa continua no registro de alterações.`;
+}
+
+export function receivedOnCardText(name: string): string {
+  return `Este valor vira crédito na fatura de ${name} e diminui o que há para pagar nela. Nenhum dinheiro entra em conta bancária.`;
+}
+
+export function paidOnCreditText(name: string, amount: number): string {
+  return `A conta a pagar nasce já paga com o cartão ${name}: ${formatMoney(amount)} entram na fatura, e nenhuma conta bancária muda agora.`;
 }
 
 export function cardNumberText(card: { brand: string; last_digits: string }): string {

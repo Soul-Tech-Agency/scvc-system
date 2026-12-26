@@ -147,7 +147,7 @@ export function BoardPriceSelect({
         type="button"
         variant="outline"
         onClick={() => void list.refetch()}
-        className={cn("w-full justify-start max-md:h-11", className)}
+        className={cn("w-full justify-start ", className)}
         {...aria}
       >
         {PICKER_LOAD_ERROR}
@@ -175,7 +175,7 @@ export function BoardPriceSelect({
           <AlertDescription className="flex min-w-0 flex-col items-start gap-2 wrap-anywhere">
             <p>{missingBoardPriceText(productName)}</p>
             {canPost && postHref ? (
-              <Button asChild variant="outline" className="text-foreground max-md:h-11">
+              <Button asChild variant="outline" className="text-foreground">
                 <Link href={postHref}>{BOARD_PRICE_SELECT_TEXTS.post}</Link>
               </Button>
             ) : canPost ? (
@@ -183,7 +183,7 @@ export function BoardPriceSelect({
                 type="button"
                 variant="outline"
                 onClick={() => setPosting(true)}
-                className="text-foreground max-md:h-11"
+                className="text-foreground"
               >
                 {BOARD_PRICE_SELECT_TEXTS.post}
               </Button>

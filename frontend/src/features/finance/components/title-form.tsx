@@ -409,7 +409,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         <Button
           type="button"
           variant="outline"
-          className="h-11 w-full md:hidden"
+          className="w-full md:hidden"
           disabled={blockers.length > 0}
           onClick={submitAnother}
         >
@@ -446,7 +446,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                     {TITLE_FORM_TEXTS.seeTitle}
                   </Link>
                 ) : preset ? (
-                  <Button asChild variant="outline" className="mt-2 text-foreground no-underline! max-md:h-11">
+                  <Button asChild variant="outline" className="mt-2 text-foreground no-underline!">
                     <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
                   </Button>
                 ) : null}
@@ -651,7 +651,7 @@ function TitleReadOnly({ title, kind }: { title: TitleDetail; kind: TitleKind })
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(titleHref(title.id, kind))}
         >
           Voltar

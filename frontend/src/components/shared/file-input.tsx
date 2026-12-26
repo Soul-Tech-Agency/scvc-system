@@ -143,7 +143,7 @@ function SingleFileInput({
         htmlFor={inputId}
         className={cn(
           buttonVariants({ variant: "outline" }),
-          "cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background max-md:h-11 max-md:w-full",
+          "cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background max-md:w-full",
           isInvalidNumber(value) && "border-destructive",
           disabled && "pointer-events-none opacity-50",
         )}

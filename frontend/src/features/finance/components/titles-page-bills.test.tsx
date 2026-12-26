@@ -43,7 +43,7 @@ describe("card bills in Contas a pagar", () => {
     expect(link).toHaveAttribute("href", BILL_PATH);
     const row = within(link.closest("tr")!);
     expect(row.getByText("Parcialmente paga")).toBeInTheDocument();
-    expect(row.getByText(/^R\$\s1\.000,00$/)).toBeInTheDocument();
+    expect(row.getAllByText(/^R\$\s1\.000,00$/)).not.toHaveLength(0);
     expect(row.getAllByText(/^R\$\s600,00$/)).not.toHaveLength(0);
     expect(screen.getByRole("link", { name: aTitle().description })).toBeInTheDocument();
     expect(screen.getByText("2 contas")).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("card bills in Contas a pagar", () => {
     servePayables([{ type: "card_bill", bill: printed, title: null }]);
     const { unmount } = renderPage(<TitlesPage kind="payable" />);
     const row = within((await screen.findByRole("link", { name: BILL })).closest("tr")!);
-    expect(row.getByText(/^R\$\s800,00$/)).toBeInTheDocument();
+    expect(row.getAllByText(/^R\$\s800,00$/)).not.toHaveLength(0);
     expect(row.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
     unmount();
     setViewportWidth(360);
@@ -69,6 +69,20 @@ describe("card bills in Contas a pagar", () => {
     await screen.findByRole("link", { name: BILL });
     expect(screen.getByText(/^R\$\s800,00$/)).toBeInTheDocument();
     expect(screen.queryByText(/^R\$\s1\.000,00$/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ total: 100_000, open_amount: 60_000 }, "R$ 1.000,00", "R$ 600,00de R$ 1.000,00"],
+    [{ total: 100_000, credit_in: 20_000, open_amount: 30_000 }, "R$ 800,00", "R$ 300,00de R$ 800,00"],
+    [{ total: 100_000, open_amount: 100_000 }, "R$ 1.000,00", "R$ 1.000,00"],
+  ])("keeps the bill's own total and open amount in their columns: %o", async (values, total, open) => {
+    servePayables([{ type: "card_bill", bill: aCardBill(values), title: null }]);
+    renderPage(<TitlesPage kind="payable" />);
+    const row = (await screen.findByRole("link", { name: BILL })).closest("tr")!;
+    const headers = within(row.closest("table")!).getAllByRole("columnheader").map((header) => header.textContent);
+    const cell = (header: string) => (row.cells[headers.indexOf(header)]?.textContent ?? "").replaceAll("\u00a0", " ");
+    expect(cell("Total")).toBe(total);
+    expect(cell("Em aberto")).toBe(open);
   });
 
   it("shows a bill on a phone", async () => {

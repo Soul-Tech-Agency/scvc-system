@@ -40,7 +40,7 @@ Play the camera live, muted, with under 2 s of delay (AC-9), and never leave the
 - **Controls** (bottom right, on the same scrim, always visible: no hover-only control, 6.22 rule 8):
   - "Sem áudio": a static label (not a button) with `VolumeX`: the video has no sound and there is no unmute (AC-15, Q6). Its text says why the person hears nothing.
   - "Tela cheia" / "Sair da tela cheia": `ghost` icon button `Maximize2` / `Minimize2`, 44 × 44 on touch screens, 36 × 36 otherwise.
-- **Overlays** (centered over the box, for every state other than Live): an icon (32 px), a title (`text-base font-semibold`, white), a text (`text-sm`, white at 80%), and at most one button (`secondary`, `h-11` on phones).
+- **Overlays** (centered over the box, for every state other than Live): an icon (32 px), a title (`text-base font-semibold`, white), a text (`text-sm`, white at 80%), and at most one button (`secondary`, the shared height). Below 640 px the overlay stays above the controls, and the box grows when the text needs more than 16:9.
 
 ## States
 

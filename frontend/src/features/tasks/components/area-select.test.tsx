@@ -28,6 +28,19 @@ describe("area and sector filters", () => {
     expect(screen.getByRole("combobox", { name: "Setor: Todos" })).toHaveTextContent("Setor: Todos");
   });
 
+  it("marks a filter only when it has a value", async () => {
+    serveAreas([SILOS]);
+    serveSectors([aSector()]);
+    renderInCompany(
+      <>
+        <AreaSelect variant="filter" value={SILOS.id} onChange={() => undefined} />
+        <SectorSelect variant="filter" areaId={null} value={null} onChange={() => undefined} />
+      </>,
+    );
+    expect(await screen.findByRole("combobox", { name: `Área: ${SILOS.name}` })).toHaveAttribute("data-active", "true");
+    expect(screen.getByRole("combobox", { name: "Setor: Todos" })).toHaveAttribute("data-active", "false");
+  });
+
   it("groups the sectors by área when no área is chosen", async () => {
     const user = userEvent.setup();
     serveSectors([

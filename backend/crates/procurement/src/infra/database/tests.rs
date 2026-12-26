@@ -5,7 +5,7 @@ use shared_kernel::{Actor, PageRequest, RepositoryError};
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
-use super::export::export_company;
+use super::export::export_company_page;
 use super::purchase_request_repository::{
     COUNT_OF_TASK, LIST_OF_TASK, PgPurchaseRequestRepository, load_company,
 };
@@ -395,7 +395,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
     let request = bought_with_everything(&kit);
     registered(&repository, &kit, &request).await;
 
-    let entries = export_company(&pool, kit.company_id).await.unwrap();
+    let (entries, _) = export_company_page(&pool, kit.company_id, 1).await.unwrap();
 
     let paths: Vec<&str> = entries.iter().map(|entry| entry.path()).collect();
     assert_eq!(
@@ -404,6 +404,7 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
             "compras_internas/pedidos_de_compra.csv",
             "compras_internas/cotacoes.csv",
             "compras_internas/configuracoes.csv",
+            "compras_internas/arquivos.csv",
         ]
     );
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
@@ -436,9 +437,10 @@ async fn the_export_writes_the_requests_quotes_and_settings(pool: PgPool) {
 async fn the_export_of_a_company_without_requests_has_the_headers_only(pool: PgPool) {
     migrate(&pool).await;
 
-    let entries = export_company(&pool, Uuid::now_v7()).await.unwrap();
+    let (entries, more) = export_company_page(&pool, Uuid::now_v7(), 1).await.unwrap();
 
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
+    assert!(!more);
     assert_eq!(
         file(&entries, "compras_internas/pedidos_de_compra.csv")
             .lines()
@@ -904,6 +906,7 @@ async fn requests_registered_at_the_same_time_get_consecutive_numbers(pool: PgPo
                 requested_by: Some("Zé".to_string()),
                 notes: None,
                 quote: None,
+                retry: None,
             },
         )
     };
@@ -975,7 +978,7 @@ async fn the_export_shows_a_purchase_without_a_quote_a_rejection_a_cancellation_
         .await
         .unwrap();
 
-    let entries = export_company(&pool, kit.company_id).await.unwrap();
+    let (entries, _) = export_company_page(&pool, kit.company_id, 1).await.unwrap();
 
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
     let rows: Vec<&str> = requests.lines().skip(1).collect();
@@ -1294,7 +1297,7 @@ async fn the_export_writes_the_quote_details_and_the_mark(pool: PgPool) {
     let request = detailed_and_marked(&kit);
     registered(&repository, &kit, &request).await;
 
-    let entries = export_company(&pool, kit.company_id).await.unwrap();
+    let (entries, _) = export_company_page(&pool, kit.company_id, 1).await.unwrap();
 
     let quotes = file(&entries, "compras_internas/cotacoes.csv");
     assert!(
@@ -1705,7 +1708,7 @@ async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
     registered(&repository, &kit, &kit.new_request_of(task_id, 1)).await;
     registered(&repository, &kit, &kit.new_request(2, "Areia")).await;
 
-    let entries = export_company(&pool, kit.company_id).await.unwrap();
+    let (entries, _) = export_company_page(&pool, kit.company_id, 1).await.unwrap();
 
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
     let lines: Vec<&str> = requests.lines().collect();

@@ -279,7 +279,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 
 ## Responsive
 
-360 px: as in the layout. The table becomes blocks; the summary is sticky; the "Dividir ticket" dialog is full width with 16 px margins, the options at least 44 px high, the footer stacked.
+360 px: as in the layout. The table becomes blocks; the summary is sticky; the "Dividir ticket" dialog is full width at the bottom, with rounded top corners, the options at least 44 px high, the footer stacked.
 
 ## Accessibility
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { Archive, Building2, CreditCard, Landmark } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -13,7 +12,6 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
@@ -25,6 +23,7 @@ import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
+import { CardLabelsSection } from "./card-labels-section";
 import { CardsSection } from "./cards-section";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
@@ -172,36 +171,13 @@ function AccountsList() {
             text={accounts.data ? accountsCountText(accounts.data.meta) : null}
           />
         }
-        actions={
-          isOwner || canCreate || canRestore ? (
-            <>
-              {canRestore ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={FINANCE_PATHS.removedAccounts}>
-                    <Archive aria-hidden="true" data-icon="inline-start" />
-                    {REMOVED_ACCOUNTS_TEXTS.title}
-                  </Link>
-                </Button>
-              ) : null}
-              {isOwner ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={SHARED_ACCOUNTS_PATH}>
-                    <Building2 aria-hidden="true" data-icon="inline-start" />
-                    {SHARED_ACCOUNTS_TEXTS.entry}
-                  </Link>
-                </Button>
-              ) : null}
-              {canCreate ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-                  <Link href={FINANCE_PATHS.newCard}>
-                    <CreditCard aria-hidden="true" data-icon="inline-start" />
-                    {CARD_TEXTS.new}
-                  </Link>
-                </Button>
-              ) : null}
-            </>
-          ) : null
-        }
+        links={[
+          ...(canRestore
+            ? [{ label: REMOVED_ACCOUNTS_TEXTS.title, href: FINANCE_PATHS.removedAccounts, icon: Archive }]
+            : []),
+          ...(isOwner ? [{ label: SHARED_ACCOUNTS_TEXTS.entry, href: SHARED_ACCOUNTS_PATH, icon: Building2 }] : []),
+          ...(canCreate ? [{ label: CARD_TEXTS.new, href: FINANCE_PATHS.newCard, icon: CreditCard }] : []),
+        ]}
         primaryAction={
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
         }
@@ -254,6 +230,7 @@ function AccountsList() {
         />
       )}
       <CardsSection />
+      <CardLabelsSection />
       <RemoveAccountDialog
         target={removing}
         open={confirming}

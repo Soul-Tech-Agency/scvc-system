@@ -75,7 +75,7 @@ function CommandInput({
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "h-full w-full text-base outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+            "h-full w-full text-base outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:pointer-fine:text-sm",
             className
           )}
           {...props}

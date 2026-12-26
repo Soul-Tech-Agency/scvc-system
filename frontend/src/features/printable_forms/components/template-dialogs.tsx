@@ -107,10 +107,10 @@ function NameForm({
         render={({ field, controlProps }) => <Input {...controlProps} {...field} autoComplete="off" className="max-sm:h-11" />}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={pendingLabel} className="max-sm:h-11">
+        <SubmitButton pendingLabel={pendingLabel}>
           {submitLabel}
         </SubmitButton>
       </DialogFooter>

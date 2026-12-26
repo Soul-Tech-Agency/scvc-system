@@ -160,7 +160,7 @@ export function CardPanel({
         </BuilderField>
       ) : null}
       {onRemove ? (
-        <Button type="button" variant="outline" className="max-md:h-11" onClick={onRemove}>
+        <Button type="button" variant="outline" onClick={onRemove}>
           {CARD_MENU.remove}
         </Button>
       ) : null}

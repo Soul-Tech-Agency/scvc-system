@@ -23,7 +23,6 @@ import {
   useUnmark,
   type PurchaseRequest,
   type Quote,
-  type RegisterPurchaseRequestBody,
 } from "../api/purchase-requests";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
 import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
@@ -32,7 +31,7 @@ import { requestHref } from "../lib/paths";
 import { statusBlock } from "../lib/status-block";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
-import { QuoteDialog, RemoveQuoteDialog, type QuoteTask, type Unanswered } from "./quote-dialog";
+import { QuoteDialog, RemoveQuoteDialog, type QuoteTask } from "./quote-dialog";
 import { QuoteSheet, type QuoteAction } from "./quote-sheet";
 import { ChoiceMark, ChosenBadge, ExpenseBadge, LowestBadge, RequestStatusBadge } from "./request-badges";
 import { ExpenseLine, useExpenseRights } from "./request-expense";
@@ -299,7 +298,7 @@ function ItemCard({
   }
 
   return (
-    <li aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+    <li aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 surface p-4">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 id={headingId} tabIndex={-1} className="font-semibold wrap-anywhere focus-visible:outline-none">
@@ -324,21 +323,20 @@ function ItemCard({
       {request.expense ? <ExpenseLine request={request} /> : null}
       <div className="flex flex-wrap gap-2 empty:hidden max-md:flex-col">
         {step && "href" in step ? (
-          <Button asChild variant={isPrimary ? "default" : "outline"} className="max-md:h-11">
+          <Button asChild variant={isPrimary ? "default" : "outline"}>
             <Link href={step.href}>{step.label}</Link>
           </Button>
         ) : step ? (
           <Button
             type="button"
             variant={isPrimary ? "default" : "outline"}
-            className="max-md:h-11"
             onClick={() => open({ kind: "buy", face: step.face, quote: step.quote })}
           >
             {step.label}
           </Button>
         ) : null}
         {rights.add && (editable || request.status === "waiting") ? (
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => open({ kind: "add" })}>
+          <Button type="button" variant="outline" onClick={() => open({ kind: "add" })}>
             Adicionar cotação
           </Button>
         ) : null}
@@ -368,17 +366,6 @@ function ItemCard({
         onDone={done}
       />
     </li>
-  );
-}
-
-function isSameItem(request: PurchaseRequest, body: RegisterPurchaseRequestBody): boolean {
-  return (
-    request.item === body.item &&
-    Boolean(
-      request.quotes?.some(
-        (quote) => quote.store_name === body.quote?.store_name && quote.product_unit_price === body.quote.product_unit_price,
-      ),
-    )
   );
 }
 
@@ -434,16 +421,8 @@ export function TaskQuotes({
     if (canUpdateQuote) void settings.refetch();
   };
 
-  const findUnanswered = async (body: RegisterPurchaseRequestBody): Promise<Unanswered> => {
-    const known = new Set(requests.map((request) => request.id));
-    const fresh = await list.refetch();
-    if (fresh.isError || !fresh.data) return "unknown";
-    const found = fresh.data.data.some((row) => !known.has(row.id) && isSameItem({ ...row, quotes: row.quotes ?? null }, body));
-    return found ? "saved" : "not_saved";
-  };
-
   const addButton = (label: string) => (
-    <Button type="button" variant="outline" className="self-start max-md:h-11 max-md:w-full" onClick={() => setAdding(true)}>
+    <Button type="button" variant="outline" className="self-start max-md:w-full" onClick={() => setAdding(true)}>
       {label}
     </Button>
   );
@@ -454,7 +433,7 @@ export function TaskQuotes({
         Cotações
       </h2>
       {isEmpty ? (
-        <div className="flex flex-col gap-3 rounded-lg border p-4">
+        <div className="flex flex-col gap-3 surface p-4">
           <p className="text-muted-foreground">{INVITE}</p>
           {addButton("Adicionar cotação")}
         </div>
@@ -494,7 +473,6 @@ export function TaskQuotes({
         onSaved={() => {
           saved.current = true;
         }}
-        onUnanswered={findUnanswered}
         onRefresh={refresh}
         onCloseAutoFocus={(event) => {
           if (!saved.current) return;

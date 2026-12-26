@@ -206,7 +206,7 @@ function Statement({ employeeId, competence }: { employeeId: string; competence:
         <Button
           type="button"
           variant="outline"
-          className="self-start max-md:h-11"
+          className="self-start"
           disabled={statement.isFetching}
           onClick={() => setMonths((current) => current + PAGE_MONTHS)}
         >
@@ -215,7 +215,7 @@ function Statement({ employeeId, competence }: { employeeId: string; competence:
       ) : null}
       <Collapsible>
         <CollapsibleTrigger asChild>
-          <Button type="button" variant="ghost" className="group self-start px-0 max-md:h-11">
+          <Button type="button" variant="ghost" className="group self-start px-0">
             {STATEMENT_TEXTS.howTitle}
             <ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" />
           </Button>

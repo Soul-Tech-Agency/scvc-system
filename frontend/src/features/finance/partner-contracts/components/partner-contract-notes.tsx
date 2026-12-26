@@ -264,10 +264,10 @@ function NotesSheet({ contract, existing, open, onOpenChange }: NotesSheetProps)
           ) : null}
         </div>
         <SheetFooter className="sticky bottom-0 border-t bg-popover">
-          <PendingButton type="button" pending={busy} pendingLabel="Enviando…" disabled={!hasReady} onClick={() => void send()} className="max-md:h-11">
+          <PendingButton type="button" pending={busy} pendingLabel="Enviando…" disabled={!hasReady} onClick={() => void send()}>
             Enviar
           </PendingButton>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => finish(sentCount)} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={busy} onClick={() => finish(sentCount)}>
             Cancelar
           </Button>
         </SheetFooter>
@@ -485,7 +485,7 @@ export function PartnerContractNotes({
           {`${NOTES_TEXTS.heading} (${active.length})`}
         </h2>
         {canUpdate ? (
-          <Button type="button" variant="outline" disabled={full} onClick={() => setAdding(true)} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={full} onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
             {NOTES_TEXTS.add}
           </Button>
@@ -510,7 +510,7 @@ export function PartnerContractNotes({
           }
         />
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y surface">
           {attachments.map((attachment) => {
             if (attachment.removed_at !== null) {
               return (
@@ -625,7 +625,7 @@ export function PartnerContractNotes({
         onClose={() => setViewing(null)}
         onCloseAutoFocus={(event) => {
           const target = opener.current;
-          if (!target) return;
+          if (!target?.isConnected) return;
           event.preventDefault();
           target.focus();
         }}

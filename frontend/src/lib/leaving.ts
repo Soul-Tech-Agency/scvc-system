@@ -1,15 +1,16 @@
 type AskToLeave = (leave: () => void) => void;
 
-let ask: AskToLeave | null = null;
+let asks: AskToLeave[] = [];
 
 export function askBeforeLeaving(next: AskToLeave): () => void {
-  ask = next;
+  asks = [...asks, next];
   return () => {
-    if (ask === next) ask = null;
+    asks = asks.filter((each) => each !== next);
   };
 }
 
 export function leavePage(leave: () => void): void {
+  const ask = asks.at(-1);
   if (ask) ask(leave);
   else leave();
 }

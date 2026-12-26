@@ -41,6 +41,8 @@ import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "..
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { cardBillPath, historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { peopleToReimburse } from "../lib/paid-by-other";
+import { toReimburseText } from "../lib/paid-by-other-texts";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
@@ -163,6 +165,8 @@ type FilterValues = {
 function nextInstallment(title: Title) {
   return title.installments.find((installment) => installment.open > 0) ?? null;
 }
+
+const totalOf = ({ bill, title }: TitleRow) => (bill ? printedTotal(bill) : title?.amount);
 
 function rowContent(row: TitleRow, ofTitle: (title: Title) => ReactNode, ofBill: (bill: CardBill) => ReactNode) {
   if (row.bill) return ofBill(row.bill);
@@ -299,6 +303,7 @@ function useTitleActions(kind: TitleKind) {
 
 function SecondLine({ title }: { title: Title }) {
   const company = counterpartCompanyOf(title);
+  const reimbursed = peopleToReimburse(title);
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
       {company ? (
@@ -310,6 +315,7 @@ function SecondLine({ title }: { title: Title }) {
       ) : (
         `${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`
       )}
+      {reimbursed.map((person) => ` · ${toReimburseText(person)}`)}
       {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );
@@ -457,24 +463,28 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
     helper.display({
       id: "amount",
       header: "Total",
-      meta: { align: "right" },
-      cell: (info) => {
-        const { title, bill } = info.row.original;
-        return (
-          <span className="flex flex-col items-end">
-            <Money value={bill ? printedTotal(bill) : title?.amount} />
-            <span className="text-sm text-muted-foreground lg:hidden">
-              <Money value={(bill ?? title)?.open_amount} />
-            </span>
-          </span>
-        );
-      },
+      meta: { align: "right", className: "max-[90rem]:hidden" },
+      cell: (info) => <Money value={totalOf(info.row.original)} />,
     }),
     helper.display({
       id: "open",
       header: "Em aberto",
-      meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={(info.row.original.bill ?? info.row.original.title)?.open_amount} />,
+      meta: { align: "right" },
+      cell: ({ row: { original } }) => {
+        const open = (original.bill ?? original.title)?.open_amount;
+        const total = totalOf(original);
+        return (
+          <span className="flex flex-col items-end">
+            <Money value={open} />
+            {total === open ? null : (
+              <span className="text-sm text-muted-foreground min-[90rem]:hidden">
+                {"de "}
+                <Money value={total} />
+              </span>
+            )}
+          </span>
+        );
+      },
     }),
     ...(notChargedOnly
       ? [

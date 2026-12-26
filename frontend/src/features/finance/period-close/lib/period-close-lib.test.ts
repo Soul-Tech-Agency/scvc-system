@@ -145,6 +145,8 @@ describe("originLine", () => {
       "Transferência para Caixa da balança",
     );
     expect(originLine(aSystemRow({ origin: "intercompany" }))).toBe("Pagamento entre companhias");
+    expect(originLine(aSystemRow({ origin: "card_bill" }))).toBe("Pagamento de fatura");
+    expect(originLine(aSystemRow({ origin: "card_refund" }))).toBe("Reembolso no cartão");
   });
 });
 

@@ -5,6 +5,7 @@ mod expense_payment_tests;
 pub(crate) mod fixtures;
 pub mod purchase_request;
 pub mod quote;
+pub mod quote_file;
 pub mod settings;
 #[cfg(test)]
 mod task_right_tests;
@@ -14,6 +15,7 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
+use shared_kernel::idempotency::key_reused;
 use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -180,7 +182,7 @@ fn allowed(
 }
 
 async fn responsible_for(
-    ports: &Ports,
+    tasks: &dyn TaskDirectory,
     actor: &Actor,
     permissions: &[&'static str],
     task_ids: &[Uuid],
@@ -190,8 +192,7 @@ async fn responsible_for(
         .any(|permission| !actor.has(permission) && actor.scope_allows(permission));
     match actor.user_id() {
         Some(user_id) if matters && !task_ids.is_empty() => {
-            ports
-                .tasks
+            tasks
                 .responsible_for(actor.company_id(), user_id, task_ids)
                 .await
         }
@@ -200,12 +201,12 @@ async fn responsible_for(
 }
 
 pub async fn authorize(
-    ports: &Ports,
+    tasks: &dyn TaskDirectory,
     actor: &Actor,
     permissions: &[&'static str],
     task_id: Option<Uuid>,
 ) -> Result<Access, UseCaseError> {
-    let responsible_for = responsible_for(ports, actor, permissions, task_id.as_slice()).await?;
+    let responsible_for = responsible_for(tasks, actor, permissions, task_id.as_slice()).await?;
     if let Some(refused) = permissions
         .iter()
         .find(|permission| !allowed(actor, permission, task_id, &responsible_for))
@@ -219,6 +220,26 @@ pub async fn authorize(
     }
 }
 
+/// A replay shows the request as it is now, so only to who may read it.
+pub async fn check_replay(
+    ports: &Ports,
+    actor: &Actor,
+    request: &PurchaseRequest,
+) -> Result<(), UseCaseError> {
+    authorize(
+        &*ports.tasks,
+        actor,
+        &["purchase_request:read"],
+        request.task_id(),
+    )
+    .await
+    .map(|_| ())
+    .map_err(|error| match error {
+        UseCaseError::Forbidden(_) => key_reused(),
+        other => other,
+    })
+}
+
 pub async fn find_allowed(
     repositories: &Repositories,
     ports: &Ports,
@@ -228,7 +249,7 @@ pub async fn find_allowed(
 ) -> Result<(PurchaseRequest, Access), UseCaseError> {
     let found = repositories.requests.find(actor.company_id(), id).await?;
     let task_id = found.as_ref().and_then(PurchaseRequest::task_id);
-    let access = authorize(ports, actor, &[permission], task_id).await?;
+    let access = authorize(&*ports.tasks, actor, &[permission], task_id).await?;
     let request = found.ok_or(UseCaseError::NotFound("purchase_request"))?;
     Ok((request, access))
 }
@@ -247,7 +268,7 @@ pub async fn find_for_quoting(
 }
 
 pub async fn check_task(ports: &Ports, actor: &Actor, task_id: Uuid) -> Result<(), UseCaseError> {
-    let access = authorize(ports, actor, &["task:read"], Some(task_id)).await?;
+    let access = authorize(&*ports.tasks, actor, &["task:read"], Some(task_id)).await?;
     if access == Access::Permission
         && ports
             .tasks
@@ -344,8 +365,13 @@ async fn labels_with(
         .collect();
     task_ids.sort();
     task_ids.dedup();
-    let responsible_for =
-        responsible_for(ports, actor, &["quote:read", "task:read"], &task_ids).await?;
+    let responsible_for = responsible_for(
+        &*ports.tasks,
+        actor,
+        &["quote:read", "task:read"],
+        &task_ids,
+    )
+    .await?;
     let priced: HashSet<Uuid> = requests
         .iter()
         .filter(|request| match prices_by {
@@ -679,6 +705,7 @@ mod tests {
                     requested_by: Some("Zé (oficina)".to_string()),
                     notes: Some("Para a obra".to_string()),
                     quote: None,
+                    retry: None,
                 },
             )
             .await
@@ -692,6 +719,7 @@ mod tests {
             product_unit_price: price,
             service_unit_price: 0,
             details: Default::default(),
+            retry: None,
         };
         let register_quote = RegisterQuoteUseCase::new(repositories(), ports());
         register_quote
@@ -723,17 +751,21 @@ mod tests {
             )
             .await
             .unwrap();
-        RemoveQuoteUseCase::new(repositories(), ports())
-            .handle(
-                &owner,
-                RemoveQuoteRequest {
-                    request_id: id,
-                    quote_id: b,
-                    version: None,
-                },
-            )
-            .await
-            .unwrap();
+        RemoveQuoteUseCase::new(
+            repositories(),
+            ports(),
+            Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+        )
+        .handle(
+            &owner,
+            RemoveQuoteRequest {
+                request_id: id,
+                quote_id: b,
+                version: None,
+            },
+        )
+        .await
+        .unwrap();
         UpdateSettingsUseCase::new(repositories())
             .handle(
                 &owner,

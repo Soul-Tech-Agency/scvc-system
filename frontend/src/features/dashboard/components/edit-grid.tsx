@@ -730,7 +730,7 @@ export function EditGrid({
             <aside
               id={ASIDE_ID}
               aria-label={openedCard ? detailsOf(openedCard) : EDIT_GRID.add}
-              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto rounded-xl border bg-card p-4 @min-[53rem]/edit:sticky @min-[53rem]/edit:top-20 @min-[53rem]/edit:max-h-[calc(100dvh-6rem)] @min-[53rem]/edit:w-64 @min-[53rem]/edit:shrink-0"
+              className="flex max-h-[60dvh] flex-col gap-4 overflow-y-auto surface p-4 @min-[53rem]/edit:sticky @min-[53rem]/edit:top-20 @min-[53rem]/edit:max-h-[calc(100dvh-6rem)] @min-[53rem]/edit:w-64 @min-[53rem]/edit:shrink-0"
               onKeyDown={(event) => {
                 if (event.key !== "Escape" || event.defaultPrevented) return;
                 if (!event.currentTarget.contains(event.target as Node)) return;

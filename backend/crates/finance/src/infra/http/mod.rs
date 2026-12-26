@@ -114,7 +114,7 @@ pub fn router(
         )),
     };
 
-    Router::new()
+    let routes = Router::new()
         .route("/accounts", post(account::register).get(account::list))
         .route(
             "/accounts/{id}",
@@ -382,8 +382,13 @@ pub fn router(
         .route(
             "/quality-standards/{product_id}",
             get(quality_standard::get).patch(quality_standard::update),
-        )
-        .with_state(Arc::new(finance))
+        );
+    #[cfg(test)]
+    let routes = routes.route(
+        "/offered/titles/{id}/paid-by-other",
+        post(paid_by_other::register_offered),
+    );
+    routes.with_state(Arc::new(finance))
 }
 
 /// The service contracts' routes (ADR 0034 D2, D8). `app` mounts this router behind its

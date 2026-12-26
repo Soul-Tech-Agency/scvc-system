@@ -1,3 +1,4 @@
+import { CARD_BILL_TEXTS } from "../../lib/card-bill-texts";
 import type { CanClose, Reconciliation, StatementLine, SystemRow } from "../api/types";
 import { RECONCILIATION_TEXTS } from "./texts";
 
@@ -132,6 +133,10 @@ export function originLine(row: SystemRow): string {
         : RECONCILIATION_TEXTS.transferFrom(counterpartName(row));
     case "intercompany":
       return RECONCILIATION_TEXTS.intercompany;
+    case "card_bill":
+      return CARD_BILL_TEXTS.payment;
+    case "card_refund":
+      return CARD_BILL_TEXTS.refund;
     default:
       return RECONCILIATION_TEXTS.manualOrigin(row.category_name);
   }

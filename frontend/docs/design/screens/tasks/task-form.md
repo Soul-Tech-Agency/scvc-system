@@ -125,7 +125,17 @@ Step 2, phone (360 px):
 | 404 `not_found` with no `field` (an area, sector, or member that no longer exists) | `Alert` (destructive) at the top of step 2 with the API's message and the button "Atualizar listas"; the pickers are read again and a chosen option that no longer exists is cleared |
 | 403 `forbidden` | `Alert` (destructive) at the top of the step with the API's message |
 | 409 `conflict` | toast with the API's message; what was typed stays |
-| network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the person stays on step 2 |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver tarefas" (without `task:read`, "Ver minhas tarefas"), in another tab, and the button "Registrar outro"; what was typed stays |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/tasks`.
+- "Registrar outro" after "Registrar e adicionar outra" clears the form for another; otherwise it goes to the task.
+- After a lost answer or an earlier record the tasks are read again.
 
 ## Edit (one page, 6.20 `mode="page"`)
 

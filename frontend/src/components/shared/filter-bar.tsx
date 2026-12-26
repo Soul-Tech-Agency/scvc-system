@@ -1,16 +1,19 @@
 "use client";
 
+import { IsRestoringProvider } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
 import {
   createContext,
   useCallback,
   useContext,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { FilterChips, type FilterChip } from "@/components/shared/filter-chips";
 import { Badge } from "@/components/ui/badge";
@@ -48,19 +51,43 @@ export function needsMoreFilters(total: number, maxVisible: number = MAX_VISIBLE
   return total > maxVisible;
 }
 
-export type FilterSurface = "desktop-bar" | "phone-bar" | "popover" | "sheet";
+export type FilterSurface = "desktop-bar" | "phone-bar" | "popover" | "sheet" | "paper";
+
+type PaperFilter = { id: string; label: string; value: string | null };
 
 type FilterBarContextValue = {
   surface: FilterSurface;
   registerInline: () => () => void;
+  reportOnPaper: (filter: PaperFilter) => void;
 };
 
 const NO_REGISTRATION = () => () => undefined;
+const NO_REPORT = () => undefined;
+const EVERYTHING = /^(tod[oa]s?|tudo|qualquer)\b/i;
+const ALL_OPTION = /^tod[oa]s$/i;
 
 export const FilterBarContext = createContext<FilterBarContextValue>({
   surface: "desktop-bar",
   registerInline: NO_REGISTRATION,
+  reportOnPaper: NO_REPORT,
 });
+
+export function narrowedTo(name: string | null, allLabel: string): string | null {
+  if (name !== null) return ALL_OPTION.test(name) ? null : name;
+  return EVERYTHING.test(allLabel) ? null : allLabel;
+}
+
+export function useFilterOnPaper(label: string, value: string | null) {
+  const id = useId();
+  const { surface, reportOnPaper } = useContext(FilterBarContext);
+  const report = surface === "desktop-bar" || surface === "paper" ? reportOnPaper : NO_REPORT;
+
+  useLayoutEffect(() => {
+    report({ id, label, value });
+  }, [report, id, label, value]);
+
+  useLayoutEffect(() => () => report({ id, label: "", value: null }), [report, id]);
+}
 
 const FilterSheetContext = createContext(false);
 
@@ -70,6 +97,30 @@ export function useInsideFilterSheet(): boolean {
 
 export function filtersButtonText(activeCount: number, label: string = FILTERS_LABEL): string {
   return activeCount > 0 ? `${label} (${activeCount})` : label;
+}
+
+function paperText(filters: readonly PaperFilter[], chips: readonly FilterChip[]): string | null {
+  const chipValues = new Map(chips.map((chip) => [chip.label, chip.value]));
+  const reported = filters.filter((filter) => filter.value !== null);
+  const labels = new Set(reported.map((filter) => filter.label));
+  const parts = [
+    ...reported.map((filter) => `${filter.label} ${filter.value || (chipValues.get(filter.label) ?? "")}`.trim()),
+    ...chips
+      .filter((chip) => !labels.has(chip.label))
+      .filter((chip) => !(chip.show === "phone" ? EVERYTHING : ALL_OPTION).test(chip.value ?? ""))
+      .map((chip) => (chip.value === undefined ? chip.label : `${chip.label} ${chip.value}`)),
+  ];
+  return parts.length > 0 ? `${FILTERS_LABEL}: ${parts.join(", ")}` : null;
+}
+
+function withoutOwnLabel(chip: FilterChip): FilterChip {
+  const prefix = `${chip.label}: `;
+  return chip.value?.startsWith(prefix) ? { ...chip, value: chip.value.slice(prefix.length) } : chip;
+}
+
+function OffThePage({ children }: { children: ReactNode }) {
+  const [host] = useState(() => document.createElement("div"));
+  return createPortal(<IsRestoringProvider value>{children}</IsRestoringProvider>, host);
 }
 
 export type MoreFiltersMode = "immediate" | "confirm";
@@ -109,7 +160,7 @@ export function FilterBar<TValues extends object>({
   renderMore,
   moreActiveCount = 0,
   moreMode = "immediate",
-  chips = [],
+  chips: givenChips = [],
   searchRef,
   filterCount,
   activeCount,
@@ -141,6 +192,16 @@ export function FilterBar<TValues extends object>({
     return () => setInlineCount((count) => count - 1);
   }, []);
 
+  const [onPaper, setOnPaper] = useState<readonly PaperFilter[]>([]);
+  const reportOnPaper = useCallback((filter: PaperFilter) => {
+    setOnPaper((current) => {
+      const known = current.find((each) => each.id === filter.id);
+      if (!known) return filter.value === null ? current : [...current, filter];
+      if (known.label === filter.label && known.value === filter.value) return current;
+      return current.map((each) => (each.id === filter.id ? filter : each));
+    });
+  }, []);
+
   const handleClear = () => {
     const target =
       searchRef?.current ??
@@ -153,11 +214,12 @@ export function FilterBar<TValues extends object>({
   };
 
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" size={isDesktop ? "sm" : "default"} onClick={handleClear} className="shrink-0">
+    <Button type="button" variant="ghost" size={isDesktop ? "sm" : "default"} onClick={handleClear} className="shrink-0 max-md:h-11">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
 
+  const chips = givenChips.map(withoutOwnLabel);
   const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
   const appliedLine = (
@@ -173,8 +235,16 @@ export function FilterBar<TValues extends object>({
   );
 
   const wrap = (surface: FilterSurface, content: ReactNode) => (
-    <FilterBarContext.Provider value={{ surface, registerInline }}>{content}</FilterBarContext.Provider>
+    <FilterBarContext.Provider value={{ surface, registerInline, reportOnPaper }}>{content}</FilterBarContext.Provider>
   );
+  const paperLine = paperText(onPaper, chips);
+  const paper = paperLine ? (
+    <p
+      data-slot="filters-on-paper"
+      data-text={paperLine}
+      className="hidden text-sm wrap-anywhere before:content-[attr(data-text)] print:block"
+    />
+  ) : null;
 
   if (inSheet) {
     const openSheet = () => {
@@ -186,101 +256,111 @@ export function FilterBar<TValues extends object>({
     const sheetCount = sheetActiveCount ?? activeCount;
     const buttonLabel = inlineCount > 0 ? MORE_FILTERS_LABEL : FILTERS_LABEL;
     return (
-      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          {search ? <div className="min-w-0 flex-1">{search}</div> : null}
-          <Button
-            ref={moreButton}
-            type="button"
-            variant="outline"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-invalid={errorId ? true : undefined}
-            aria-describedby={errorId}
-            onClick={openSheet}
-          >
-            <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
-            {filtersButtonText(sheetCount, buttonLabel)}
-          </Button>
-        </div>
-
-        {hasMore ? (
-          <div className="flex items-center gap-2 overflow-x-auto empty:hidden">
-            {wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}
+      <>
+        {paper}
+        <div
+          ref={group}
+          role="group"
+          aria-label={BAR_LABEL}
+          data-filtered={isFiltered || undefined}
+          className="filter-pills flex flex-col gap-2 print:hidden"
+        >
+          <div className="flex items-center gap-2">
+            {search ? <div className="min-w-0 flex-1">{wrap("desktop-bar", search)}</div> : null}
+            <Button
+              ref={moreButton}
+              type="button"
+              variant="outline"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              aria-invalid={errorId ? true : undefined}
+              aria-describedby={errorId}
+              onClick={openSheet}
+            >
+              <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
+              {filtersButtonText(sheetCount, buttonLabel)}
+            </Button>
           </div>
-        ) : null}
 
-        {appliedLine}
+          {hasMore ? (
+            <div className="-m-2 flex items-center gap-2 overflow-x-auto p-2 empty:hidden">
+              {wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}
+            </div>
+          ) : null}
 
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent
-            side="bottom"
-            className="max-h-svh"
-            onCloseAutoFocus={(event) => {
-              if (!moreButton.current) return;
-              event.preventDefault();
-              moreButton.current.focus();
-            }}
-          >
-            <SheetHeader>
-              <SheetTitle>{FILTERS_LABEL}</SheetTitle>
-              <SheetDescription className="sr-only">{FILTERS_DESCRIPTION}</SheetDescription>
-            </SheetHeader>
-            <FilterSheetContext.Provider value>
-              <div className="flex flex-col gap-4 overflow-y-auto px-4">
-                {hasMore ? (
-                  <>
-                    <section
-                      aria-labelledby={`${titleId}-main`}
-                      className="hidden flex-col gap-3 has-[[data-slot=filter-field]]:flex"
-                    >
-                      <h3 id={`${titleId}-main`} className="text-sm font-medium">
-                        {MAIN_GROUP_LABEL}
-                      </h3>
-                      {wrap("sheet", renderFilters(draft, changeDraft))}
-                    </section>
-                    <section aria-labelledby={`${titleId}-other`} className="flex flex-col gap-3">
-                      <h3 id={`${titleId}-other`} className="text-sm font-medium">
-                        {OTHER_GROUP_LABEL}
-                      </h3>
-                      {wrap("sheet", renderMore(draft, changeDraft))}
-                    </section>
-                  </>
-                ) : (
-                  renderFilters(draft, changeDraft)
-                )}
-              </div>
-            </FilterSheetContext.Provider>
-            <SheetFooter className="flex-row">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                onClick={() => {
-                  onClear();
-                  setOpen(false);
-                }}
-              >
-                {CLEAR_LABEL}
-              </Button>
-              <Button
-                type="button"
-                className="flex-1"
-                onClick={() => {
-                  if (!canApply) {
-                    onApplyBlocked?.();
-                    return;
-                  }
-                  onChange(draft);
-                  setOpen(false);
-                }}
-              >
-                {APPLY_LABEL}
-              </Button>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
-      </div>
+          {appliedLine}
+
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetContent
+              side="bottom"
+              className="max-h-svh"
+              onCloseAutoFocus={(event) => {
+                if (!moreButton.current) return;
+                event.preventDefault();
+                moreButton.current.focus();
+              }}
+            >
+              <SheetHeader>
+                <SheetTitle>{FILTERS_LABEL}</SheetTitle>
+                <SheetDescription className="sr-only">{FILTERS_DESCRIPTION}</SheetDescription>
+              </SheetHeader>
+              <FilterSheetContext.Provider value>
+                <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-1">
+                  {hasMore ? (
+                    <>
+                      <section
+                        aria-labelledby={`${titleId}-main`}
+                        className="hidden flex-col gap-3 has-[[data-slot=filter-field]]:flex"
+                      >
+                        <h3 id={`${titleId}-main`} className="text-sm font-medium">
+                          {MAIN_GROUP_LABEL}
+                        </h3>
+                        {wrap("sheet", renderFilters(draft, changeDraft))}
+                      </section>
+                      <section aria-labelledby={`${titleId}-other`} className="flex flex-col gap-3">
+                        <h3 id={`${titleId}-other`} className="text-sm font-medium">
+                          {OTHER_GROUP_LABEL}
+                        </h3>
+                        {wrap("sheet", renderMore(draft, changeDraft))}
+                      </section>
+                    </>
+                  ) : (
+                    renderFilters(draft, changeDraft)
+                  )}
+                </div>
+              </FilterSheetContext.Provider>
+              <SheetFooter className="flex-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    onClear();
+                    setOpen(false);
+                  }}
+                >
+                  {CLEAR_LABEL}
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  onClick={() => {
+                    if (!canApply) {
+                      onApplyBlocked?.();
+                      return;
+                    }
+                    onChange(draft);
+                    setOpen(false);
+                  }}
+                >
+                  {APPLY_LABEL}
+                </Button>
+              </SheetFooter>
+            </SheetContent>
+          </Sheet>
+        </div>
+        <OffThePage>{wrap("paper", renderFilters(values, () => undefined))}</OffThePage>
+      </>
     );
   }
 
@@ -359,19 +439,28 @@ export function FilterBar<TValues extends object>({
   ) : null;
 
   return (
-    <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
-      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
-        {search}
+    <>
+      {paper}
+      <div
+        ref={group}
+        role="group"
+        aria-label={BAR_LABEL}
+        data-filtered={isFiltered || undefined}
+        className="filter-pills flex flex-col gap-2 print:hidden"
+      >
+        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
+          {wrap("desktop-bar", search)}
 
-        {wrap(
-          "desktop-bar",
-          renderFilters?.(values, (patch) => onChange({ ...values, ...patch })),
-        )}
+          {wrap(
+            "desktop-bar",
+            renderFilters?.(values, (patch) => onChange({ ...values, ...patch })),
+          )}
 
-        {moreTrigger}
+          {moreTrigger}
+        </div>
+
+        {appliedLine}
       </div>
-
-      {appliedLine}
-    </div>
+    </>
   );
 }
