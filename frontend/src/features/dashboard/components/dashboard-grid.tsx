@@ -27,7 +27,7 @@ import { UnsupportedCard } from "./unsupported-card";
 const GRID = "relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:auto-rows-[5rem] lg:grid-cols-12";
 const GRID_LINES = cn(
   "isolate [overflow-anchor:none] *:scroll-my-20 lg:select-none lg:[&>section]:cursor-grab",
-  "lg:before:absolute lg:before:inset-0 lg:before:-z-10 lg:before:opacity-60 lg:before:animate-in lg:before:fade-in-0 motion-reduce:before:animate-none",
+  "lg:before:absolute lg:before:inset-0 lg:before:-z-10 lg:before:opacity-60 lg:motion-safe:before:animate-in lg:before:fade-in-0",
   "lg:before:bg-[linear-gradient(to_right,transparent_calc(100%-1rem),var(--background)_0),linear-gradient(var(--muted)_5rem,transparent_0)] lg:before:bg-size-[calc((100%+1rem)/12)_6rem]",
   "[&>section>*]:transition-[scale,box-shadow] [&>section>*]:duration-200 [&>section>*]:ease-app motion-reduce:[&>section>*]:transition-none",
   "[&>section[data-dragged]>*]:shadow-md motion-safe:[&>section[data-dragged]>*]:scale-[1.02]",
