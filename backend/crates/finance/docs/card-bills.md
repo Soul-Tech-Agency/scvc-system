@@ -94,6 +94,7 @@ The lock order, after the company's month keys and the names' key: the cards by 
 
 - Files, in `financeiro/`: `cartoes.csv` ends with the card's account, start and limit; `fechamento_dos_cartoes.csv`, `faturas_dos_cartoes.csv`, `lancamentos_das_faturas.csv`, `pagamentos_das_faturas.csv` `saldos_passados_entre_faturas.csv` and `reembolsos.csv`.
 - The company's purge deletes the tables below, children first.
+- **Waiting for the screens (slice 5):** while they hide credit cards, the assistant refuses, before the preview, to register one, to pay or receive with one, and to register someone else's card: "O cartão de crédito ainda não está disponível no sistema.". Debit cards are not affected. `CREDIT_CARDS_OFFERED` in `mcp/src/enrichers.rs`, turned on in the same change as the one in `usecases/card/mod.rs`.
 - The assistant pays and receives with a card as with an account, and its preview names the card and the installments ("Cartão: {nome} · 3 parcelas"). An employee payment stays closed to it.
 - The assistant reads bills and payables. A bill that restricts its documents (Folha) comes with `lines: null` and `lines_restricted: true`, and `finance_payable_list` follows the rules of `finance_title_list`. Paying, undoing, charges, refunds, moves and the rest of a bill stay closed to it until their previews exist.
 

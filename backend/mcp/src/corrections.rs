@@ -9,7 +9,10 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
-use crate::enrichers::{Enriched, brl, capped, cents, date, record_path, text};
+use crate::enrichers::{
+    CREDIT_CARD_UNAVAILABLE, CREDIT_CARDS_OFFERED, Enriched, brl, capped, cents, date, record_path,
+    text,
+};
 use crate::import_confirm::clean;
 use crate::privacy::Employees;
 use crate::tools::Assistant;
@@ -245,6 +248,9 @@ impl Assistant {
             return Ok(name.clone());
         }
         let record = self.record(identity, employees, &path).await?;
+        if collection == "cards" && record["kind"] == "credit" && !CREDIT_CARDS_OFFERED {
+            return Err(ToolFailure::new(CREDIT_CARD_UNAVAILABLE));
+        }
         let name = clean(&record["name"]);
         batch.names.insert(key, name.clone());
         Ok(name)
