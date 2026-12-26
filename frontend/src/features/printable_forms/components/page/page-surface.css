@@ -154,25 +154,20 @@
   margin-top: calc(8 * var(--gap));
 }
 
-.document-body .ProseMirror > [data-table] + :not([data-box]):not([data-table]) {
+.document-body .ProseMirror > [data-table] + * {
   margin-top: calc(8 * var(--gap) - var(--trim-top) * 1em);
+}
+
+.document-body .ProseMirror > [data-table] + [data-table] {
+  margin-top: calc(8 * var(--gap));
 }
 
 .document-body .ProseMirror > [data-table] + [data-heading="1"] {
   margin-top: calc(12 * var(--gap) - var(--trim-top) * 1em);
 }
 
-.document-body .ProseMirror > [data-table] + [data-heading="2"]:not([data-box]) {
+.document-body .ProseMirror > [data-table] + [data-heading="2"] {
   margin-top: calc(10 * var(--gap) - var(--trim-top) * 1em);
-}
-
-.document-boxed .ProseMirror > [data-table][data-box] {
-  margin-top: 0;
-  padding-top: calc(8 * var(--gap));
-}
-
-.document-boxed .ProseMirror > [data-table][data-box="end"] {
-  padding-bottom: calc(8 * var(--page));
 }
 
 .document-boxed .ProseMirror > [data-table] + [data-heading="1"][data-box] {
@@ -185,8 +180,17 @@
   padding-top: max(0px, calc(8 * var(--gap) - var(--trim-top) * 1em));
 }
 
-.document-boxed .ProseMirror > [data-table] + [data-table][data-box] {
+.document-boxed .ProseMirror > [data-table] + [data-heading="2"][data-box] {
+  padding-top: max(0px, calc(10 * var(--gap) - var(--trim-top) * 1em));
+}
+
+.document-boxed .ProseMirror > [data-table][data-box]:not(:first-child) {
+  margin-top: 0;
   padding-top: calc(8 * var(--gap));
+}
+
+.document-boxed .ProseMirror > [data-table][data-box="end"] {
+  padding-bottom: calc(8 * var(--page));
 }
 
 .document-body [data-table] table {

@@ -808,7 +808,7 @@ export function DocumentWorkbench({
           {EDITOR_TEXTS.table}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-w-72" onCloseAutoFocus={focusTextOnClose}>
+      <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
         {tableActions("menu").map((action) => menuItem(action.key, action.label, action.reason, action.onSelect, action.disabled, action.destructive))}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -822,7 +822,7 @@ export function DocumentWorkbench({
           {EDITOR_TEXTS.insert}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-w-72" onCloseAutoFocus={focusTextOnClose}>
+      <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
         {tableLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
         {tableLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
         <DropdownMenuItem onSelect={actions.pageBreak}>{TOOLBAR_TEXTS.pageBreak}</DropdownMenuItem>

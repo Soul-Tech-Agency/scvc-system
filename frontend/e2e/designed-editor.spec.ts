@@ -152,6 +152,8 @@ test.describe("The designed editor", () => {
       return second / first;
     });
     expect(share).toBeCloseTo(2, 1);
+    const after = await page.locator("[data-table] + p").evaluateAll((texts) => texts.map((text) => Number.parseFloat(getComputedStyle(text).paddingTop)));
+    expect(Math.min(...after)).toBeGreaterThan(2);
     const wider = await page.locator("[data-table]").evaluateAll(
       (tables) => tables.filter((table) => [...table.querySelectorAll("td, p")].some((node) => node.getBoundingClientRect().right > table.getBoundingClientRect().right + 1)).length,
     );
@@ -186,13 +188,13 @@ test.describe("The designed editor", () => {
     test.skip((page.viewportSize()?.width ?? 1280) >= 768, "only on a phone");
     await page.setViewportSize({ width: 360, height: 780 });
     await openDesigned(page);
-    const tops = await page
+    const rows = await page
       .locator("main section")
       .first()
       .evaluate((section) => {
-        const bar = section.querySelector(".sticky");
-        return new Set([...(bar?.querySelectorAll("button") ?? [])].map((button) => Math.round(button.getBoundingClientRect().top / 20))).size;
+        const tops = [...(section.querySelector(".sticky")?.querySelectorAll("button") ?? [])].map((button) => button.getBoundingClientRect().top).sort((a, b) => a - b);
+        return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 20).length;
       });
-    expect(tops).toBe(3);
+    expect(rows).toBe(3);
   });
 });
