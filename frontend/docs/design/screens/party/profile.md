@@ -23,8 +23,8 @@ The name changes here with a plain save. The e-mail and the celular change only 
 |                                                                  |
 | Seus dados                                                       |
 |   Nome                                                           |
-|   [Luan Vinicius Dias______________________]                     |
-|   E-mail          luan@fazenda.com.br          [ Alterar ]       |
+|   [Lauro Nunes Tavares_____________________]                     |
+|   E-mail          lauro@fazenda.com.br         [ Alterar ]       |
 |   Celular         (14) 99999-1111              [ Alterar ]       |
 |   CPF             123.456.789-09                                 |
 |   Ao adicionar ou trocar o e-mail, ou ao trocar o celular,       |
@@ -76,7 +76,7 @@ The same row with an e-mail not confirmed:
 While a contact change is being applied (see `contact-change.md`, "After the confirmation"), an `Alert` sits right under the row it concerns:
 
 ```
-|   E-mail          luan@fazenda.com.br          [ Alterar ]       |
+|   E-mail          lauro@fazenda.com.br         [ Alterar ]       |
 |   (spinner) Código confirmado. Estamos atualizando seu e-mail.   |
 ```
 
@@ -138,7 +138,7 @@ If the person is the only owner of any company, the API refuses with 422 `last_o
 ## Accessibility
 
 - `h1` "Meu perfil" (the `<title>` is "Meu perfil · {APP_NAME}"); `SectionNav` is a `nav` with `aria-label` "Minha conta" and the current link has `aria-current="page"`; the sections are `h2` ("Seus dados", "Remover minha conta").
-- The read-only rows are `dl` pairs, so a screen reader reads "E-mail, luan@fazenda.com.br". The "Alterar" buttons show the word "Alterar" and carry `aria-label` "Alterar e-mail" and "Alterar celular" (the visible text is part of the name).
+- The read-only rows are `dl` pairs, so a screen reader reads "E-mail, lauro@fazenda.com.br". The "Alterar" buttons show the word "Alterar" and carry `aria-label` "Alterar e-mail" and "Alterar celular" (the visible text is part of the name).
 - The progress and warning alerts are polite statuses placed right after the row they concern, so they are read in context; when the new value arrives a hidden status says "E-mail atualizado para {novo e-mail}" ("E-mail adicionado: {e-mail}" when there was none) or "Celular atualizado para {novo celular}" (the celular as the row shows it, "(14) 97777-6666").
 - With an e-mail not confirmed the `dd` holds the e-mail and the badge, so it reads "E-mail, jose@exemplo.com, Não confirmado"; the helper is tied to both buttons with `aria-describedby`. When it is confirmed, the hidden status says "E-mail confirmado. Agora você também pode entrar com ele." and focus goes back to "Alterar", the button that takes the place of "Confirmar e-mail". The celular not confirmed is the same ("Celular, (14) 98888-7777, Não confirmado"; "Celular confirmado. Agora você também pode entrar com ele.").
 - The strong dialog's disabled button has its reason in the text above the field.

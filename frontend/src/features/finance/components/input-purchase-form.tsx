@@ -56,7 +56,7 @@ import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { REGISTER_INPUT_PURCHASE_PATH, useRegisterInputPurchase } from "../api/input-purchases";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
@@ -338,7 +338,7 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
         {INPUT_PURCHASE_FORM_TEXTS.items}
       </FieldLegend>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{INPUT_PURCHASE_FORM_TEXTS.items}</caption>
             <TableHeader>
@@ -377,7 +377,7 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
       ) : (
         <ul aria-label={INPUT_PURCHASE_FORM_TEXTS.items} className="flex flex-col gap-3">
           {fields.map((row, index) => (
-            <li key={row.id} className="flex flex-col gap-3 rounded-lg border p-3">
+            <li key={row.id} className="flex flex-col gap-3 surface p-3">
               <p className="text-sm font-medium">{`Item ${index + 1}`}</p>
               {productField(index, false)}
               {quantityField(index, false)}
@@ -392,7 +392,7 @@ function ItemsField({ form, preset }: { form: PurchaseForm; preset: Preset | nul
           type="button"
           variant="outline"
           onClick={() => append(EMPTY_ITEM, { focusName: `items.${fields.length}.product` })}
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
         >
           <Plus aria-hidden="true" data-icon="inline-start" />
           {INPUT_PURCHASE_FORM_TEXTS.add}
@@ -437,8 +437,7 @@ function PaidFields({
   const accountId = useWatch({ control: form.control, name: "paidAccount" });
   const paidOn = useWatch({ control: form.control, name: "paidOn" });
   const touched = useRef(false);
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === accountId) ?? null;
 
   useEffect(() => {
@@ -719,7 +718,7 @@ function InputPurchaseForm({ preset, productGone }: { preset: Preset | null; pro
             <CircleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{refusal}</p>
-              <Button asChild variant="outline" className="text-foreground no-underline! max-md:h-11">
+              <Button asChild variant="outline" className="text-foreground no-underline!">
                 <Link href={preset.requestHref}>{SEE_REQUEST}</Link>
               </Button>
             </AlertDescription>

@@ -21,10 +21,12 @@ impl TryFrom<MediaKind> for ContractAttachmentKind {
         match kind {
             MediaKind::Photo => Ok(ContractAttachmentKind::Photo),
             MediaKind::Document => Ok(ContractAttachmentKind::Document),
-            MediaKind::Video | MediaKind::Archive => Err(DomainError::Invalid {
-                field: "file",
-                message: REFUSED_TYPE.to_string(),
-            }),
+            MediaKind::Video | MediaKind::Archive | MediaKind::Office => {
+                Err(DomainError::Invalid {
+                    field: "file",
+                    message: REFUSED_TYPE.to_string(),
+                })
+            }
         }
     }
 }

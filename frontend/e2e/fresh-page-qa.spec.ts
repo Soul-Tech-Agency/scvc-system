@@ -212,7 +212,7 @@ async function signInThenOut(page: Page) {
   await expect(page).toHaveURL(/\/perfil$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Meu perfil" })).toBeVisible();
 
-  await page.locator("header").getByRole("button", { name: /Luan/ }).last().click();
+  await page.locator("header").getByRole("button", { name: /Lauro/ }).last().click();
   await page.getByRole("menuitem", { name: "Sair" }).click();
   await expect(page).toHaveURL(/\/entrar$/);
   return sessions;

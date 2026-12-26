@@ -1,6 +1,6 @@
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 
-use crate::application::repositories::traits::account_repository::AccountView;
+use crate::application::repositories::traits::account_repository::{AccountTotals, AccountView};
 use crate::application::usecases::{Repositories, page};
 
 pub struct ListAccountsRequest {
@@ -11,6 +11,7 @@ pub struct ListAccountsRequest {
 pub struct ListAccountsResponse {
     pub data: Vec<AccountView>,
     pub meta: PageMeta,
+    pub totals: AccountTotals,
 }
 
 pub struct ListAccountsUseCase {
@@ -35,8 +36,14 @@ impl ListAccountsUseCase {
             .accounts
             .list(actor.company_id(), &page)
             .await?;
+        let totals = self
+            .repositories
+            .accounts
+            .totals(actor.company_id())
+            .await?;
 
         Ok(ListAccountsResponse {
+            totals,
             meta: PageMeta::new(&page, accounts.total),
             data: accounts.items,
         })

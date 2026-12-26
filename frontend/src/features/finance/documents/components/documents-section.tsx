@@ -103,8 +103,6 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
     const settlementId = entry.settlementId;
     const date = settlementId ? dateOf(settlementId) : "";
     return {
-      titleId: title.id,
-      titleKind: title.kind,
       attachTarget: settlementId
         ? { kind: "settlement", id: settlementId, label: `Baixa de ${date}`, dateLabel: date }
         : { kind: "title", id: title.id, label: title.description },
@@ -151,7 +149,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
           {total === null ? DOCUMENT_TEXTS.heading : `${DOCUMENT_TEXTS.heading} (${total})`}
         </h2>
         {canAttachTitle ? (
-          <Button type="button" variant="outline" disabled={full} onClick={() => setAttaching(true)} className="max-sm:h-11 max-sm:w-full">
+          <Button type="button" variant="outline" disabled={full} onClick={() => setAttaching(true)} className="max-sm:w-full">
             <Paperclip aria-hidden="true" data-icon="inline-start" />
             {DOCUMENT_TEXTS.attach}
           </Button>

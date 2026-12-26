@@ -5,8 +5,7 @@ import { followHeaderLink } from "./support/page-header";
 import { horizontalOverflow, mockApi, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { skipToContent } from "./support/keyboard";
 import { LINK_ID, OFFERED_ID, OTHER, SICREDI, baseHandlers, failure, farmOwned, link, memberOf, ownerCompany } from "./shared-accounts-world";
-import { aCashBox } from "@/features/finance/test/factories";
-import { pageOf } from "@/test/factories";
+import { accountPageOf, aCashBox } from "@/features/finance/test/factories";
 
 const PATH = "/financeiro/contas/entre-companhias";
 const CASH = aCashBox();
@@ -16,7 +15,7 @@ type Calls = { method: string; path: string; body: unknown }[];
 function world(initial: ReturnType<typeof link>[], extra: Handlers = {}, calls: Calls = []) {
   let links = initial;
   const handlers: Handlers = baseHandlers([ownerCompany, farmOwned], {
-    "GET /accounts": () => ({ status: 200, body: pageOf([SICREDI, CASH]) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf([SICREDI, CASH]) }),
     "GET /sharing-links": () => ({ status: 200, body: { data: links } }),
     "POST /sharing-links": (request) => {
       calls.push({ method: "POST", path: "/sharing-links", body: request.postDataJSON() });

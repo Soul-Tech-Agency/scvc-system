@@ -191,7 +191,7 @@ const savedPrice = {
   partner_id: PARTNER_ID,
   product_id: MILHO_ID,
   price_per_sack: 6000,
-  set_by_name: "Luan",
+  set_by_name: "Lauro",
   set_at: "2026-12-11T15:00:00Z",
 };
 

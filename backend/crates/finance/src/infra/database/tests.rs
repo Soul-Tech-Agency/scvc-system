@@ -191,6 +191,7 @@ fn is_conflict(result: &Result<impl Sized, UseCaseError>) -> bool {
 fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
     RegisterSettlementRequest {
         card_id: None,
+        installments: None,
         retry: None,
         title_id,
         version: None,

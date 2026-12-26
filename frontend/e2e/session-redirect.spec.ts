@@ -109,7 +109,7 @@ async function goToLastStep(page: Page, harvest: string, hold: () => Promise<voi
 const NEW_CONTRACT = "/comercial/contratos/novo?tipo=sale";
 
 const signOut = async (page: Page) => {
-  await page.getByRole("button", { name: "Luan" }).click();
+  await page.getByRole("button", { name: "Lauro" }).click();
   await page.getByRole("menuitem", { name: "Sair", exact: true }).click();
 };
 
@@ -335,7 +335,7 @@ test.describe("The page always follows the company", () => {
           status: "scheduled",
           purge_at: "2099-01-10T12:00:00Z",
           requested_by: "u1",
-          requested_by_name: "Luan Dias",
+          requested_by_name: "Lauro Tavares",
         },
       });
       let gone = false;

@@ -19,10 +19,10 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const OWNER_ID = "01960000-0000-7000-8000-0000000000a1";
 const RESTRICTED_ID = "01960000-0000-7000-8000-0000000000a2";
 
-const luan = aMember({
+const lauro = aMember({
   id: OWNER_ID,
-  name: "Luan Dias",
-  email: "luan@fazenda.com.br",
+  name: "Lauro Tavares",
+  email: "lauro@fazenda.com.br",
   phone: "+5514999991111",
   role: "owner",
   permissions: [],
@@ -43,7 +43,7 @@ const caio = aMember({
   permissions: [],
 });
 
-function serveMembers(rows = [luan, ana, bia, caio], total = rows.length) {
+function serveMembers(rows = [lauro, ana, bia, caio], total = rows.length) {
   let reads = 0;
   server.use(
     http.get("/members", ({ response }) => {
@@ -103,7 +103,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
   });
 
   it("shows 'Sem e-mail' for a member who signed up with the celular alone", async () => {
-    serveMembers([luan, { ...ana, email: null }]);
+    serveMembers([lauro, { ...ana, email: null }]);
     renderMembers();
 
     const table = await screen.findByRole("table", { name: "Lista de membros" });
@@ -124,7 +124,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
     expect(within(menu).queryByRole("menuitem", { name: "Deixar a companhia" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
-    const own = await openActions("Luan Dias");
+    const own = await openActions("Lauro Tavares");
     expect(within(own).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
     expect(within(own).queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
     expect(within(own).getByRole("menuitem", { name: "Deixar a companhia" })).toBeInTheDocument();
@@ -135,9 +135,9 @@ describe("MembersPage", { timeout: 20_000 }, () => {
     renderMembers(restrictedTo("member:read", "member:update", "member:delete"));
 
     const table = await screen.findByRole("table", { name: "Lista de membros" });
-    expect(within(table).queryByRole("link", { name: "Luan Dias" })).not.toBeInTheDocument();
-    expect(within(table).getByText("Luan Dias")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Ações de Luan Dias" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("link", { name: "Lauro Tavares" })).not.toBeInTheDocument();
+    expect(within(table).getByText("Lauro Tavares")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ações de Lauro Tavares" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Adicionar membro" })).not.toBeInTheDocument();
 
     const menu = await openActions("Bia Souza");
@@ -159,7 +159,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
   });
 
   it("invites to add someone when the viewer is the only member", async () => {
-    serveMembers([luan]);
+    serveMembers([lauro]);
     renderMembers();
 
     expect(
@@ -200,7 +200,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
   });
 
   it("keeps the removal dialog open with the API's message when the last owner would go", async () => {
-    serveMembers([luan, caio, { ...ana, role: "owner", permissions: [] }]);
+    serveMembers([lauro, caio, { ...ana, role: "owner", permissions: [] }]);
     server.use(
       http.delete("/members/{id}", ({ response }) =>
         response(422).json(errorBody("last_owner", "A companhia precisa ter pelo menos um dono.")),
@@ -251,12 +251,12 @@ describe("MembersPage", { timeout: 20_000 }, () => {
     server.use(
       http.delete("/members/{id}", ({ params, response }) => {
         removed = params.id;
-        return response(200).json({ data: { ...luan, deleted_at: "2026-10-15T10:00:00Z" } });
+        return response(200).json({ data: { ...lauro, deleted_at: "2026-10-15T10:00:00Z" } });
       }),
     );
     renderMembers();
 
-    const menu = await openActions("Luan Dias");
+    const menu = await openActions("Lauro Tavares");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Deixar a companhia" }));
     const dialog = screen.getByRole("alertdialog", {
       name: "Deixar a companhia Cerealista Boa Safra?",
@@ -274,7 +274,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
       http.get("/members", ({ response }) =>
         fail
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [luan], meta: { page: 1, per_page: 20, total: 1 } }),
+          : response(200).json({ data: [lauro], meta: { page: 1, per_page: 20, total: 1 } }),
       ),
     );
     renderMembers();
@@ -312,7 +312,7 @@ describe("MembersPage", { timeout: 20_000 }, () => {
   });
 
   it("shows the pager past 20 members", async () => {
-    serveMembers([luan, ana, bia, caio], 45);
+    serveMembers([lauro, ana, bia, caio], 45);
     renderMembers();
 
     expect(await screen.findByText("1–20 de 45")).toBeInTheDocument();

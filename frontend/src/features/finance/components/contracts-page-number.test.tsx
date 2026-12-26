@@ -30,7 +30,7 @@ describe("ContractsPage, numbers and brokers", () => {
     const link = screen.getByRole("link", { name: "004/2026 · Empresa B" });
     expect(link).toHaveAttribute("href", "/comercial/contratos/s1");
     const sale = link.closest("tr");
-    expect(plain(sale)).toContain("Corretor Vinicius");
+    expect(plain(sale)).toContain("Corretor Valdemar");
     expect(within(sale as HTMLElement).getByRole("button", { name: "Ações do contrato 004/2026" })).toBeInTheDocument();
     const bought = screen.getByRole("link", { name: "Produtor A" }).closest("tr");
     expect(plain(bought)).toContain("sem número");
@@ -61,7 +61,7 @@ describe("ContractsPage, numbers and brokers", () => {
   });
 
   it("filters by broker and says when the broker is not found", async () => {
-    servePartners([aPartner({ id: BROKER_ID, name: "Vinicius", types: ["broker"] })]);
+    servePartners([aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] })]);
     const contracts = serveContracts(() => [numbered]);
     renderPage(<ContractsPage />, { searchParams: `?corretor=${BROKER_ID}` });
     await screen.findByRole("table");

@@ -173,7 +173,7 @@ describe("ContractPage, the broker", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await screen.findByRole("heading", { level: 2, name: "Corretor e comissão" });
     const broker = section("Corretor e comissão");
-    expect(within(broker).getByRole("link", { name: "Vinicius" })).toHaveAttribute("href", `/parceiros/${BROKER_ID}`);
+    expect(within(broker).getByRole("link", { name: "Valdemar" })).toHaveAttribute("href", `/parceiros/${BROKER_ID}`);
     expect(plain(broker)).toContain("ComissãoR$ 0,10 por saca de cada venda");
     expect(plain(broker)).toContain("Pagamento ao corretor30/06/2026");
     expect(plain(broker)).toContain("Comissões ganhasR$ 95,75");
@@ -222,13 +222,13 @@ describe("ContractPage, the broker", () => {
     const broker = section("Corretor e comissão");
     expect(within(broker).getByText("Sem data")).toBeInTheDocument();
     expect(plain(broker)).toContain("Ainda não há: ela nasce quando você definir a data.");
-    await userEvent.click(within(broker).getByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" }));
+    await userEvent.click(within(broker).getByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
-    expect(plain(within(dialog).getByText(/^Corretor:/))).toBe("Corretor: Vinicius · R$ 0,10 por saca");
+    expect(plain(within(dialog).getByText(/^Corretor:/))).toBe("Corretor: Valdemar · R$ 0,10 por saca");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Data de pagamento" }), "30062026");
     await waitFor(() =>
       expect(plain(within(dialog).getAllByText(/^As comissões ganhas somam/)[0])).toBe(
-        "As comissões ganhas somam R$ 95,75. Elas viram uma conta a pagar a Vinicius, com vencimento em 30/06/2026.",
+        "As comissões ganhas somam R$ 95,75. Elas viram uma conta a pagar a Valdemar, com vencimento em 30/06/2026.",
       ),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));

@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -16,7 +16,9 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
-use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+use crate::application::usecases::title::list::{
+    ListTitlesRequest, ListTitlesUseCase, TitleTotals,
+};
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
@@ -575,6 +577,20 @@ pub struct TitleListMeta {
     totals: TitleTotalsData,
 }
 
+impl TitleListMeta {
+    pub(super) fn new(meta: &PageMeta, totals: TitleTotals) -> Self {
+        Self {
+            page: meta.page,
+            per_page: meta.per_page,
+            total: meta.total,
+            totals: TitleTotalsData {
+                open_amount: totals.open_amount,
+                overdue_amount: totals.overdue_amount,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleListBody {
     data: Vec<TitleData>,
@@ -684,6 +700,7 @@ pub async fn register(
     path = "/titles",
     operation_id = "finance_title_list",
     tag = "finance",
+    description = "The titles only. What the company owes, credit cards' bills included, is `GET /payables` (`finance_payable_list`).",
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
@@ -733,15 +750,7 @@ pub async fn list(
                     .with_documents(response.documents.get(&title.id()))
             })
             .collect(),
-        meta: TitleListMeta {
-            page: response.meta.page,
-            per_page: response.meta.per_page,
-            total: response.meta.total,
-            totals: TitleTotalsData {
-                open_amount: response.totals.open_amount,
-                overdue_amount: response.totals.overdue_amount,
-            },
-        },
+        meta: TitleListMeta::new(&response.meta, response.totals),
     }))
 }
 
@@ -884,7 +893,7 @@ pub async fn remove(
         (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A settlement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
+        (status = 422, description = "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`), or a payroll one ever paid with a credit card (`title_has_card_history`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

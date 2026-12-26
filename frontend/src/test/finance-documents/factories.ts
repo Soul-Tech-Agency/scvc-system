@@ -66,6 +66,15 @@ export function serveDocuments(read: () => TitleDocuments) {
   server.use(rawHttp.get(`${API_URL}/titles/:id/documents`, () => HttpResponse.json({ data: read() })));
 }
 
+export function servePaymentDocuments(read: (paymentId: string | null) => FinanceDocument[] = () => []) {
+  server.use(
+    rawHttp.get(`${API_URL}/documents`, ({ request }) => {
+      const data = read(new URL(request.url).searchParams.get("card_bill_payment_id"));
+      return HttpResponse.json({ data, meta: { page: 1, per_page: 10, total: data.length } });
+    }),
+  );
+}
+
 export const URL_OF = (path: string) => `${API_URL}${path}`;
 
 export type ParsedForm = {

@@ -1,6 +1,6 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
+import { Camera, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 
@@ -25,7 +25,9 @@ import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { ACCEPT_PHOTOS } from "@/lib/media";
 
+import { useTaskFiles } from "../api/files";
 import { useTask, type Task } from "../api/tasks";
 import {
   MY_TASKS_PATH,
@@ -36,6 +38,7 @@ import {
   observationHref,
   personName,
 } from "../lib/labels";
+import { TASK_FILES_LIMIT } from "../lib/task-file";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import {
@@ -47,6 +50,7 @@ import {
   type RenderPurchaseNotice,
   type StatusAction,
 } from "./task-status-dialogs";
+import { FILES_TEXTS, TaskFiles, type AddTaskFiles } from "./task-files";
 import { TaskSteps } from "./task-steps";
 import { TIMELINE_TEXTS, TaskTimeline } from "./task-timeline";
 import { TextLink } from "@/components/shared/text-link";
@@ -177,6 +181,9 @@ function TaskView({
   const [status, setStatus] = useState("");
   const [purchases, setPurchases] = useState(NO_PURCHASES);
   const commentField = useRef<HTMLTextAreaElement>(null);
+  const addFiles = useRef<AddTaskFiles>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const filesFull = (useTaskFiles(task.id).data?.length ?? 0) >= TASK_FILES_LIMIT;
 
   const actions = statusActionsFor(task, { canUpdate });
   const primary = primaryOf(actions, task);
@@ -244,7 +251,7 @@ function TaskView({
       <div className="flex flex-col gap-8 scroll-mb-24">
         <TaskHeadline task={task} />
         {renderPurchases?.(task, setPurchases)}
-        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr]">
+        <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_auto_1fr]">
           <div className="min-w-0 empty:hidden xl:col-start-2">
             <TaskSteps
               taskId={task.id}
@@ -252,7 +259,10 @@ function TaskView({
               canManage={canUpdate || me.data?.id === task.requester.user_id}
             />
           </div>
-          <div className="min-w-0 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+          <div className="min-w-0 empty:hidden xl:col-start-2">
+            <TaskFiles taskId={task.id} canWork={canWork} addRef={addFiles} />
+          </div>
+          <div className="min-w-0 xl:col-start-1 xl:row-span-3 xl:row-start-1">
             <TaskTimeline taskId={task.id} canWork={canWork} fieldRef={commentField} />
           </div>
           <div className="min-w-0 xl:col-start-2">
@@ -268,9 +278,36 @@ function TaskView({
           className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden"
         >
           {canWork ? (
-            <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => commentField.current?.focus()}>
-              {TIMELINE_TEXTS.comment}
-            </Button>
+            <>
+              <input
+                ref={camera}
+                type="file"
+                accept={ACCEPT_PHOTOS}
+                capture="environment"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="hidden"
+                onChange={(event) => {
+                  const chosen = Array.from(event.target.files ?? []);
+                  event.target.value = "";
+                  if (chosen.length > 0) addFiles.current?.(chosen);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={FILES_TEXTS.takePhoto}
+                disabled={filesFull}
+                className="size-11 shrink-0"
+                onClick={() => camera.current?.click()}
+              >
+                <Camera aria-hidden="true" />
+              </Button>
+              <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => commentField.current?.focus()}>
+                {TIMELINE_TEXTS.comment}
+              </Button>
+            </>
           ) : null}
           {primaryButton("h-11 flex-1")}
         </div>

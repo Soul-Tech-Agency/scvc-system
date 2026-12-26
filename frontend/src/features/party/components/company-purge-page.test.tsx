@@ -34,7 +34,7 @@ const SCHEDULED = {
   status: "scheduled" as const,
   purge_at: "2026-10-17T17:30:00Z",
   requested_by: "01960000-0000-7000-8000-000000000001",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 const OWNER: ActiveCompany["membership"] = {
   member_id: "01960000-0000-7000-8000-0000000000a1",
@@ -467,7 +467,7 @@ describe("ActiveCompanyPurgePage, step 2", { timeout: 30_000 }, () => {
       "Pedido registrado. A companhia será apagada em 17/10/2026 às 14:30.",
     );
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText("Pedido por Luan Dias.")).toBeInTheDocument();
+    expect(screen.getByText("Pedido por Lauro Tavares.")).toBeInTheDocument();
     expect(screen.queryByText("Código confirmado. Estamos registrando o pedido.")).not.toBeInTheDocument();
     success.mockRestore();
   });

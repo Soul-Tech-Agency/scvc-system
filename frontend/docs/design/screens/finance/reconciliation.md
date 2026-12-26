@@ -167,6 +167,17 @@ After "Conciliar", the selection clears, the rows move to Conciliados, the figur
 - Below 768 px (360 px tested): the figures stack; `ToggleGroup` with three views and counts: "No extrato (2)", "No sistema (1)", "Conciliados (125)", URL `lista`; default is the first with items among the two "falta" views. The selection persists across views, so a line chosen in one view and a transaction in the other can be matched; the sticky bar (44 px buttons, full width "Conciliar") shows the sums. Rows are list items with the checkbox at the left (44 px target), description, date, and value at the right.
 - The upload and close dialogs are full width with the footer stacked.
 
+## Cartão com faturas
+
+A credit card's account (`has_bills`) closes by its printed bill, not by a balance. In place of the counted balance the page has the section "A fatura impressa":
+
+- **The owner** types "Total da fatura que fechou em {mm/aaaa}" (`MoneyInput`, helper "Digite o total impresso na fatura do banco."), and marks "A fatura veio com crédito a favor da companhia (total negativo)" when the printed total is negative. The system's total is not shown before: neither on the page nor in the reason of the disabled button, which is only "Informe o total da fatura.".
+- With a credit from the bill before: "Crédito da fatura anterior: {valor}".
+- What the printed bill doesn't show, from `GET /accounts/{id}/bill-to-close/{month}`: the notice "Estes lançamentos de {dd/mm} a {dd/mm} não estão na fatura impressa. Eles vão para a fatura que vence em {dd/mm/aaaa}. Confira se falta algum: depois de fechar, incluir outro exige reabrir o mês.", with each entry and the total; or "Nenhum lançamento de {dd/mm} a {dd/mm}. Se houve compra nesses dias, lance antes de fechar.". It never blocks.
+- The dialog's summary is "Total impresso na fatura: {valor}.". A different total answers 422 `counted_balance_differs`, shown in the dialog with the API's message.
+- A member who is not an owner reads "Falta o dono informar o total da fatura.". A closed month shows the total it was closed with.
+- A card without bills keeps "Saldo contado".
+
 ## Accessibility
 
 - Each list is a `table` with a `caption` ("Lançamentos do extrato que faltam no sistema", "Lançamentos do sistema que faltam no extrato"); checkboxes are named "Selecionar {data}, {valor}" (memo is read as the row text, not in the name).

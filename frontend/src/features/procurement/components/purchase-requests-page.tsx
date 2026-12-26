@@ -335,7 +335,7 @@ function RequestsList() {
 
   const createButton = (variant: "default" | "outline" = "default") =>
     canCreate ? (
-      <Button asChild variant={variant} className="max-sm:h-11 max-sm:w-full">
+      <Button asChild variant={variant} className="max-sm:w-full">
         <Link href={NEW_REQUEST_PATH}>
           <Plus aria-hidden="true" data-icon="inline-start" />
           {REQUESTS_TEXTS.create}

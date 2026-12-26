@@ -9,7 +9,7 @@ import type { Card, CardValue } from "../api/types";
 import type { Place } from "../lib/grid/geometry";
 import { EMPTY_CHARTS } from "../lib/texts";
 import { aHistory, catalogWithPast } from "../test/chart-factories";
-import { aCard, aCatalog, aValue, BALANCE, RECEIVABLE } from "../test/dashboard-factories";
+import { aCard, aCatalog, aValue, BALANCE, IDS, RECEIVABLE } from "../test/dashboard-factories";
 import { DashboardCard, type DashboardCardProps } from "./dashboard-card";
 
 const place = (w: number, h: number): Place => ({ x: 0, y: 0, w, h });
@@ -86,6 +86,47 @@ describe("Número e comparação", () => {
   });
 });
 
+describe("the stock and the lousa", () => {
+  const stock = (product: string, season?: "first"): Partial<Card> => ({
+    formula: { metric: "inventory.stock", params: { product_id: product, owner: "company", ...(season && { season }) } },
+  });
+  const lousa: Partial<Card> = { formula: { metric: "finance.board_price", params: { product_id: IDS.soy } } };
+
+  it.each([
+    ["grain", stock(IDS.soy, "first"), "sc", "900,00 sc", "100,00 sc a mais que no fim de novembro"],
+    ["a product in its own unit", stock(IDS.diesel), "product_unit", "900,00 L", "100,00 L a mais que no fim de novembro"],
+    ["the lousa", lousa, "brl_per_sc", "R$ 900,00/sc", "R$ 100,00/sc a mais que no fim de novembro"],
+  ] as const)("compares %s in its unit", (_, card, unit, past, difference) => {
+    const answer = { ...aHistory("1000.00", "900.00", { difference: "100.00" }), unit };
+    const region = show(answer, { card, value: { value: "1000.00", unit } });
+    expect(text(region)).toContain(`Fim de novembro: ${past}`);
+    expect(text(region)).toContain(difference);
+  });
+
+  it("writes the unit of the product in the columns and in the table", () => {
+    const answer = { ...aHistory("1000.00", "900.00"), unit: "product_unit" as const };
+    const region = show(answer, { card: stock(IDS.diesel), value: { value: "1000.00", unit: "product_unit" }, place: CHART });
+    expect(within(region).getByRole("table")).toHaveTextContent(/900,00.L/);
+    expect(text(region)).toContain("mil L");
+  });
+
+  it("says that last month had no lousa, never zero", () => {
+    const answer = { ...aHistory("118.00", null, { reason: "no_board_price" }), unit: "brl_per_sc" as const };
+    const region = show(answer, { card: lousa, value: { value: "118.00", unit: "brl_per_sc" } });
+    expect(text(region)).toContain("Sem valor no mês passado.");
+    expect(text(region)).not.toContain("a mais");
+  });
+
+  it("shows only today's lines of a stock with a value for each harvest", () => {
+    const harvest = { id: IDS.soyHarvest, name: "Soja 2026/27", crop: "soybean" };
+    const lines = [{ harvest, value: "10.00", unit: "sc" as const }];
+    const region = show(aHistory(NOW, "60000.00"), { card: stock(IDS.soy), value: { value: null, unit: null, lines } });
+    expect(region).toHaveTextContent("Soja 2026/27");
+    expect(region).not.toHaveTextContent("novembro");
+    expect(region).not.toHaveTextContent("meses passados");
+  });
+});
+
 describe("the past months and the number of today", () => {
   it.each([COMPARISON, CHART])("keeps the number while the past loads", (size) => {
     const region = show(undefined, { place: size });
@@ -154,6 +195,8 @@ describe("Número e gráfico", () => {
     const dialog = screen.getByRole("dialog", { name: "Caixa" });
     expect(text(dialog)).toContain("R$ 70.000,00");
     expect(within(dialog).getByRole("rowheader", { name: /nov\/26/ })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Os meses passados já contam as correções feitas até hoje.");
+    expect(region).not.toHaveTextContent("correções");
     expect(await seriousAxeViolations(dialog)).toEqual([]);
   });
 

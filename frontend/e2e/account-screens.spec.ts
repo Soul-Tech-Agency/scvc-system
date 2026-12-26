@@ -19,7 +19,7 @@ test.describe("Meu perfil", () => {
     await page.goto("/perfil");
 
     await expect(page).toHaveTitle("Meu perfil · SCVC Sistemas");
-    await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("Luan Vinicius Dias");
+    await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("Lauro Nunes Tavares");
     await expect(page.getByRole("navigation", { name: "Minha conta" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -75,7 +75,7 @@ test.describe("Minhas sessões", () => {
     await mockApi(page, signedIn());
     await page.goto("/perfil");
 
-    await page.locator("header").getByRole("button", { name: "Luan" }).click();
+    await page.locator("header").getByRole("button", { name: "Lauro" }).click();
     await expect(page.getByRole("menuitem", { name: "Minhas sessões" })).toBeVisible();
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
     await page.getByRole("menuitem", { name: "Sair" }).click();

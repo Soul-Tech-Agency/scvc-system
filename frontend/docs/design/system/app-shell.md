@@ -19,7 +19,7 @@ The shell decides which one to render from `GET /me` and the active company: no 
 
 ```
 +-----------------------------------------------------------------------------+
-| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LD) Luan v   |  header, h-14
+| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LT) Lauro v  |  header, h-14
 +------------------+----------------------------------------------------------+
 |[S] SCVC Sistemas | (banner slot: company-wide notices; empty when none)     |
 |                  |                                                          |
@@ -45,7 +45,7 @@ Below 768 px:
 
 ```
 +--------------------------------+
-| [=] [Cerealista Boa Safra v] (LD)|  header, h-14
+| [=] [Cerealista Boa Safra v] (LT)|  header, h-14
 +--------------------------------+
 | Parceiros        [ + Novo ]    |  PageHeader (primary full width if it does not fit)
 | 134 parceiros                  |
@@ -59,7 +59,7 @@ Below 768 px:
 +--------------------------------+
 ```
 
-When the header is narrower than 18rem (large text on a phone) it takes two lines: the menu button, "Abrir o Claude" and the user on the first, the company and the harvest on the second, so the company's name is still seen. Below 768 px the page also has the bottom bar of 3.9 (`bottom-bar.md`). The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
+When the header is narrower than 18rem (large text on a phone) it takes two lines: the menu button, "Abrir o Claude" and the user on the first, the company and the harvest on the second, so the company's name is still seen. Its real height is in `--header-height`; the fields of a form use `scroll-mt-header`, so the header never hides the one that takes the focus. Below 768 px the page also has the bottom bar of 3.9 (`bottom-bar.md`). The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
 
 ### 3.2 Sidebar
 

@@ -18,13 +18,13 @@ The dialog is offered only while no payment was made on the brokerage's conta. A
 +--------------------------------------------------------------+
 | Data de pagamento ao corretor                           [x]  |
 | Contrato de venda 004/2026 · Empresa B · Soja 2025/26        |
-| Corretor: Vinicius · R$ 0,10 por saca                        |
+| Corretor: Valdemar · R$ 0,10 por saca                        |
 |                                                              |
 | Data de pagamento                                            |
 | [ 30/06/2026 ] [cal]                                         |
 |                                                              |
 | (i) As comissões ganhas somam R$ 95,75. Elas viram uma       |
-|     conta a pagar a Vinicius, com vencimento em 30/06/2026.  |
+|     conta a pagar a Valdemar, com vencimento em 30/06/2026.  |
 |                                                              |
 |                       [ Cancelar ] [ Salvar data ]           |
 +--------------------------------------------------------------+

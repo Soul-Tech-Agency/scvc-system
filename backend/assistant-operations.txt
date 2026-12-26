@@ -127,8 +127,14 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_bill_get                      read       -        Consultar fatura do cartão
+finance_card_bill_list                     read       -        Listar faturas do cartão
+finance_card_bill_pay                      closed     -        Pagar fatura do cartão
+finance_card_bill_payment_remove           closed     soft     Estornar pagamento de fatura
+finance_card_bill_to_close                 closed     -        -
 finance_card_get                           read       -        Consultar cartão
 finance_card_list                          read       -        Listar cartões
+finance_card_purchase_bills                closed     -        -
 finance_card_register                      write      -        Cadastrar cartão
 finance_card_remove                        write      soft     Remover cartão
 finance_card_update                        write      -        Atualizar cartão
@@ -219,6 +225,7 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_payable_list                       read       -        Listar contas a pagar
 finance_period_month                       read       -        Consultar fechamento do mês
 finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
@@ -562,6 +569,11 @@ tasks_task_change_status                   write      -        Mudar situação 
 tasks_task_comment_get                     read       -        Consultar comentário da tarefa
 tasks_task_comment_register                write      -        Cadastrar comentário da tarefa
 tasks_task_comment_update                  write      -        Atualizar comentário da tarefa
+tasks_task_file_file                       closed     -        -
+tasks_task_file_list                       closed     -        -
+tasks_task_file_preview                    closed     -        -
+tasks_task_file_remove                     closed     physical -
+tasks_task_file_send                       closed     -        -
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas

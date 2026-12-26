@@ -126,7 +126,7 @@ function AddStep({ onChange }: { onChange: Change }) {
           )}
         />
       </div>
-      <SubmitButton variant="outline" pendingLabel="Adicionando…" className="max-md:h-11">
+      <SubmitButton variant="outline" pendingLabel="Adicionando…">
         Adicionar
       </SubmitButton>
     </Form>
@@ -162,10 +162,10 @@ function RenameForm({ step, current, onChange, onClose }: { step: TaskStep; curr
       />
       {conflicted ? <p className="text-sm wrap-anywhere text-muted-foreground">{currentNameText(current)}</p> : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel="Salvando…" className="max-sm:h-11">
+        <SubmitButton pendingLabel="Salvando…">
           Salvar
         </SubmitButton>
       </DialogFooter>

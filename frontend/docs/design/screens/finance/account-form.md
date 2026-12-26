@@ -44,7 +44,7 @@ Register a place for money: a conta bancária, a caixa, or a cartão (the compan
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Tipo | `RadioGroup`: "Conta bancária" (`bank`), "Caixa" (`cash`, with the line "Dinheiro guardado na própria companhia."), "Cartão" (`card`, with the line "Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.") | yes | Conta bancária | "Escolha o tipo." | `kind` |
+| Tipo | `RadioGroup`: "Conta bancária" (`bank`), "Caixa" (`cash`, with the line "Dinheiro guardado na própria companhia."), "Cartão" (`card`, not offered once credit cards are, see `cards.md`; with the line "Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.") | yes | Conta bancária | "Escolha o tipo." | `kind` |
 | Nome | `Input`, text, max 200 characters (the API's limit) | yes | empty; autofocus (new) | "Informe o nome da conta." · from the API (`account_name_in_use`, 409, no `field`) when it is taken: "Já existe uma conta ou um cartão com este nome nesta companhia." | `name` |
 | Código do banco | `Input`, text, `inputMode="numeric"`, `max-w-32`, placeholder "001"; no mask and no length rule, because the API takes any text up to 200 characters (7, "never stricter") | bank only | empty | "Informe o código do banco." | `bank.bank_code` |
 | Agência | `Input`, text, `inputMode="numeric"` (letters and a dash are kept) | bank only | empty | "Informe a agência." | `bank.branch` |

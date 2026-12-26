@@ -155,6 +155,13 @@ pub struct ReceivingCapacityData {
     accounts: Vec<AccountBalanceData>,
     #[schema(example = 50_000_000)]
     cash: i64,
+    /// With `cash_on_cards`, the two parts of `cash`: the first less the second. Both `null`
+    /// without `account:read`
+    #[schema(required = true)]
+    cash_in_accounts: Option<i64>,
+    /// What the cards owe, card by card, never below zero
+    #[schema(required = true)]
+    cash_on_cards: Option<i64>,
     #[schema(example = 6_000_000)]
     receivable_titles: i64,
     #[schema(example = 24_200_000)]
@@ -185,6 +192,8 @@ impl From<ReceivingCapacity> for ReceivingCapacityData {
         Self {
             accounts: figures.accounts.into_iter().map(Into::into).collect(),
             cash: figures.cash,
+            cash_in_accounts: figures.cash_in_accounts,
+            cash_on_cards: figures.cash_on_cards,
             receivable_titles: figures.receivable_titles,
             contracts_to_deliver: figures.contracts_to_deliver,
             receivable: figures.receivable,
@@ -259,6 +268,8 @@ mod tests {
         ReceivingCapacity {
             accounts: Vec::new(),
             cash: 0,
+            cash_in_accounts: None,
+            cash_on_cards: None,
             receivable_titles: 0,
             contracts_to_deliver: 0,
             receivable: 0,

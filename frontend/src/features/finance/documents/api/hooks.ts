@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { settlementKeys, titleKeys } from "@/features/finance/api/keys";
+import { cardBillKeys, inCompany, settlementKeys, titleKeys } from "@/features/finance/api/keys";
 
-import { fetchTitleDocuments, linkDocument, unlinkDocument, updateDocumentFields } from "./documents";
+import { fetchCardBillPaymentDocuments, fetchTitleDocuments, linkDocument, unlinkDocument, updateDocumentFields } from "./documents";
 import { documentKeys } from "./keys";
 import type { DocumentTarget } from "./types";
 
@@ -15,11 +15,24 @@ export function useTitleDocuments(titleId: string, { enabled = true }: { enabled
   });
 }
 
+export function useCardBillPaymentDocuments(
+  paymentId: string,
+  companyId?: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: inCompany(documentKeys.ofCardBillPayment(paymentId), companyId),
+    queryFn: ({ signal }) => fetchCardBillPaymentDocuments(paymentId, signal, companyId),
+    enabled,
+  });
+}
+
 export function refreshAfterDocumentChange(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: documentKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: settlementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: cardBillKeys.all }),
   ]);
 }
 

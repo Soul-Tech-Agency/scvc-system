@@ -107,6 +107,7 @@ test("a task registered in steps, then another: the second starts empty at the f
       },
     }),
     "GET /tasks/*": () => ({ status: 200, body: { data: created } }),
+    "GET /tasks/*/files": () => ({ status: 200, body: { data: [] } }),
     "GET /tasks/*/steps": () => ({ status: 200, body: { data: [] } }),
   });
   await page.goto("/tarefas/nova");

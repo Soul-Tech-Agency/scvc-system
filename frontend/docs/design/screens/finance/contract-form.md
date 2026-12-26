@@ -75,12 +75,12 @@ A new contract of sale a fixar, desktop:
 | Corretor                                                         |
 | v Corretor (opcional)                                            |
 |   Corretor                         Como a comissão é calculada   |
-|   [ Vinicius                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
+|   [ Valdemar                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
 |   Comissão por saca                                              |
 |   [ R$ 0,10 ] por saca                                           |
 |   Data de pagamento ao corretor (opcional)                       |
 |   [ 30/06/2026 ] [cal]                                           |
-|   O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A    |
+|   O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A    |
 |   companhia paga em 30/06/2026.                                  |
 |                                                                  |
 | Padrão de classificação          (only a sale contract)          |
@@ -323,7 +323,7 @@ From `docs/product/features/contract-broker.md`:
 
 | AC | Where |
 |---|---|
-| AC-1 (a sale contract registered with the broker Vinicius at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
+| AC-1 (a sale contract registered with the broker Valdemar at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
 | AC-3 (a purchase contract takes a broker too, and the company pays him) | the group is the same on both kinds, and the sentence says "compra" or "venda" |
 | AC-4 (a broker with no date: commissions with no payable, "a pagar, sem data"; setting the date generates one payable) | the date is optional, with its helper; `broker-due-date-dialog.md` sets it later |
 | AC-5 (a contract without a broker earns nothing; the contracts in production have none) | the group starts closed and empty, and an untouched contract sends no `brokerage` |

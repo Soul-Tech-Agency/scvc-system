@@ -28,6 +28,11 @@ export const viewport: Viewport = {
   ],
 };
 
+const TOAST_OFFSET = {
+  bottom:
+    "calc(24px + max(var(--bottom-bar-height, 0px), var(--bottom-actions-height, 0px), env(safe-area-inset-bottom)))",
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -44,7 +49,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               {children}
               <Toaster
                 position="bottom-right"
-                mobileOffset={{ bottom: "calc(80px + env(safe-area-inset-bottom))" }}
+                offset={TOAST_OFFSET}
+                mobileOffset={TOAST_OFFSET}
                 duration={5000}
                 hotkey={[]}
                 customAriaLabel="Notificações"

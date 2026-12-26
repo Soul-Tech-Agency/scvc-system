@@ -72,7 +72,7 @@ paths:
                       total: 4000000
                       truncated: false
                       items:
-                        - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Luan", marked_at: "2026-12-11T14:00:00Z" }
+                        - { mark_id: "0c000000-0000-4000-8000-000000000020", title_id: "0c000000-0000-4000-8000-000000000021", payee_name: "Copel", description: "Energia fazenda", last_settled_on: "2026-08-10", paid_amount: 4000000, marked_by_name: "Lauro", marked_at: "2026-12-11T14:00:00Z" }
                     open_receivables: { total: 0, truncated: false, items: [] }
                     grain_debts:
                       total_value: 18037980

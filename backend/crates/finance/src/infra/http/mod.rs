@@ -2,6 +2,7 @@ mod account;
 mod attach_targets;
 mod board_price;
 mod card;
+mod card_bill;
 mod category;
 mod commission;
 mod common;
@@ -21,6 +22,7 @@ mod intercompany;
 mod not_charged;
 mod partner_contract;
 mod partner_contract_attachment;
+mod payable;
 mod period_close;
 mod period_month;
 mod purchase;
@@ -123,6 +125,19 @@ pub fn router(
             "/cards/{id}",
             get(card::get).patch(card::update).delete(card::remove),
         )
+        .route("/cards/{id}/bills", get(card_bill::list))
+        .route("/cards/{id}/purchase-bills", get(card_bill::purchase_bills))
+        .route("/card-bills/{id}", get(card_bill::get))
+        .route("/card-bills/{id}/payments", post(card_bill::pay))
+        .route(
+            "/card-bill-payments/{id}",
+            delete(card_bill::remove_payment),
+        )
+        .route(
+            "/accounts/{id}/bill-to-close/{month}",
+            get(card_bill::to_close),
+        )
+        .route("/payables", get(payable::list))
         .route("/accounts/{id}/purge", post(account::purge))
         .route("/accounts/{id}/transfer", post(account::transfer))
         .route(
@@ -694,6 +709,7 @@ pub fn documents_router(
         document::DocumentMemberData,
         document::DocumentVersionData,
         document::DocumentLinkData,
+        document::DocumentCardBillPaymentData,
         document::DivergenceSettlementData,
         document::DivergenceData,
         document::DuplicateWarningData,
@@ -810,6 +826,13 @@ pub struct StatementsApiDoc;
         card::get,
         card::update,
         card::remove,
+        card_bill::list,
+        card_bill::get,
+        card_bill::pay,
+        card_bill::remove_payment,
+        card_bill::to_close,
+        card_bill::purchase_bills,
+        payable::list,
         transaction::register,
         transaction::list,
         transaction::get,
@@ -1011,14 +1034,34 @@ pub struct StatementsApiDoc;
         account::AccountBody,
         account::AccountDetailData,
         account::AccountDetailBody,
+        account::AccountTotalsData,
+        account::AccountListMeta,
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
+        card::OpeningDebtBody,
+        card::RegisterCreditBody,
+        card::CardBillData,
+        card::CreditData,
         card::RegisterCardBody,
         card::UpdateCardBody,
         card::CardData,
         card::CardBody,
         card::CardListBody,
+        card_bill::CardBillLineData,
+        card_bill::CardBillPaymentData,
+        card_bill::CardBillPaymentBody,
+        card_bill::PayCardBillBody,
+        card_bill::CardBillDetailData,
+        card_bill::CardBillDetailBody,
+        card_bill::CardBillListBody,
+        card_bill::CardBillToCloseData,
+        card_bill::CardBillToCloseBody,
+        card_bill::CardPurchaseBillData,
+        card_bill::CardPurchaseBillsData,
+        card_bill::CardPurchaseBillsBody,
+        payable::PayableData,
+        payable::PayableListBody,
         common::PaymentCardData,
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,
@@ -1073,6 +1116,7 @@ pub struct StatementsApiDoc;
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
         settlement::UpdateSettlementBody,
+        settlement::SettlementBillData,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
         settlement::SettlementIntercompanyData,

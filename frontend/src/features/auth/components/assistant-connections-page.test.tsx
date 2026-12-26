@@ -110,7 +110,7 @@ function serve({
     http.get("/me", ({ response }) => response(200).json({ data: ME })),
     http.get("/members", ({ response }) =>
       response(200).json(
-        pageOf([aMember({ user_id: ME.id, name: "Luan" }), aMember({ user_id: BETO_ID, name: "Beto Lima" })]),
+        pageOf([aMember({ user_id: ME.id, name: "Lauro" }), aMember({ user_id: BETO_ID, name: "Beto Lima" })]),
       ),
     ),
     http.get("/assistant-connections", ({ request, response }) => {

@@ -62,6 +62,9 @@ async fn respond(
             }
             TimelineItem::Created { by: Some(by), .. }
             | TimelineItem::Status { by: Some(by), .. } => author(&mut needs, *by),
+            TimelineItem::FileAdded { by, .. } | TimelineItem::FileRemoved { by, .. } => {
+                author(&mut needs, *by);
+            }
             _ => {}
         }
     }

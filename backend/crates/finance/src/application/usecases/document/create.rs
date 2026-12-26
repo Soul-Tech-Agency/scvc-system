@@ -24,7 +24,7 @@ use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
     Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
     VersionUpload, check_targets, description, file_name, limit_reached, offset_has_no_payment,
-    settlement_reversed,
+    target_reversed,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::doc_type::DocType;
@@ -149,13 +149,14 @@ pub async fn checked_targets(
             return Err(UseCaseError::NotFound(match link {
                 LinkTarget::Title(_) => "title",
                 LinkTarget::Settlement(_) => "settlement",
+                LinkTarget::CardBillPayment(_) => "card_bill_payment",
             }));
         };
         if target.payroll {
             require_payroll(actor)?;
         }
         if target.settlement_reversed {
-            return Err(settlement_reversed().into());
+            return Err(target_reversed(*link).into());
         }
         if target.settlement_offset && doc_type.is_payment_proof() {
             return Err(offset_has_no_payment().into());
@@ -171,7 +172,10 @@ pub fn saved_error(saved: &Saved) -> UseCaseError {
     match saved {
         Saved::TargetGone(LinkTarget::Title(_)) => UseCaseError::NotFound("title"),
         Saved::TargetGone(LinkTarget::Settlement(_)) => UseCaseError::NotFound("settlement"),
-        Saved::SettlementReversed(_) => settlement_reversed().into(),
+        Saved::TargetGone(LinkTarget::CardBillPayment(_)) => {
+            UseCaseError::NotFound("card_bill_payment")
+        }
+        Saved::SettlementReversed(target) => target_reversed(*target).into(),
         Saved::LimitReached(_) => limit_reached().into(),
         Saved::DocumentGone => UseCaseError::NotFound("document"),
         Saved::VersionChanged => conflict(

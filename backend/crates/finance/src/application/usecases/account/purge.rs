@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, account_json, check_without_card, has_card};
 use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::application::usecases::card::account_of_card;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::account::Account;
 
@@ -37,6 +38,15 @@ impl PurgeAccountUseCase {
             .find_any(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
+        if !self
+            .repositories
+            .credit_cards
+            .of_accounts(actor.company_id(), &[account.id()])
+            .await?
+            .is_empty()
+        {
+            return Err(account_of_card());
+        }
         if self
             .repositories
             .accounts

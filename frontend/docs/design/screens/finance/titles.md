@@ -108,6 +108,14 @@ A change in any filter goes back to page 1. "Limpar filtros" puts the situation 
 
 A conta whose operation was undone but whose baixa kept it (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside the situation, so the list says why it is still there.
 
+## Faturas de cartão
+
+While credit cards are offered (`CREDIT_CARDS_OFFERED`, `cards.md`), Contas a pagar reads `GET /payables`, where each row is a conta or a bill that holds something, in one order by due date. Until then it reads `GET /titles`; Contas a receber always does. A bill's row:
+
+- **Conta:** "Fatura {cartão}, vence {dd/mm/aaaa}", a link to the bill (`card-bills.md`), with "Cartão de crédito" below it. **Vencimento** is its due date, in `text-destructive` when overdue. **Total** and **Em aberto** are the bill's, **Situação** its state badge (Aberta, Fechada, Parcialmente paga, Vencida, Paga). Documentos and Origem are "—".
+- The menu "Ações da Fatura {cartão}, vence {data}" has "Ver fatura".
+- "Em aberto" also brings Aberta, Fechada and Parcialmente paga; "Vencidas" and the strip, the overdue bills; "Pagas", the paid ones. The totals line counts them. A filter by parceiro, categoria, origem, talhão, document or Não cobrado leaves the bills out; the note under Parceiro says "Contas sem favorecido e faturas de cartão não aparecem quando você escolhe um parceiro.".
+
 ## Não cobrado (#140)
 
 The Situação column gains the status "Não cobrado" (`status` `not_charged`) or the selo "Não cobrado: {R$}" (`not_charged_amount`); a control "Não cobrado: Todas / Só com Não cobrado" (`nao-cobrado=sim`, API `not_charged=true`, which also sets "Situação: Todas") with its chip; a column "Não cobrado" while that filter is on; and the row item "Não cobrar" for the owner. "Pagas" and "Recebidas" (`status=settled`) do not hold a conta closed only by Não cobrado: the filter or "Situação: Todas" finds it. A payable list says "Perdoado pelo credor" in the same places (proposed). Details, the empty state and the words: `not-charged-dialog.md` section 4.
