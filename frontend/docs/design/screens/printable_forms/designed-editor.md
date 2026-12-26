@@ -127,7 +127,7 @@ Autosave, `SaveStatus` and leaving stay as `document-editor.md`.
 | < Modelos                    |
 | Contrato de com… [Rascunho]  |
 | [Parágrafo v] N I S [...]    |
-| [Inserir] [Inserir variável] |
+| [Inserir] [Variável] [Tabela]|
 |  Ajustar | 100%    [Ver]     |
 |  +------------------------+  |
 |  |  page, fits width      |  |
@@ -138,6 +138,7 @@ Autosave, `SaveStatus` and leaving stay as `document-editor.md`.
 ```
 
 - The sheet fits the width by default. "100%" scrolls both ways and is the way to write comfortably; the line "Toque em 100% para escrever." shows once per visit.
+- The tools take three rows. The short labels "Variável" and "Ver" have the full names "Inserir variável" and "Ver como imprime". "Tabela" shows only while the cursor is in a table.
 - "Ajustes" opens a bottom `Sheet` with the selected item's card and the two tabs.
 - The app's bottom bar is hidden on this screen; the editor's bar takes its place and "< Modelos" leads out.
 - Allowed: text, style, header, footer, image size and alignment, column width by number, add and remove rows and columns, send an image (file or camera), publish. Nothing depends on drag or hover.

@@ -976,6 +976,10 @@ async fn without_the_designed_format_only_the_builder_preview_takes_it(pool: PgP
         .call(As::Owner, Method::GET, "/printable-forms/limits", None)
         .await;
     assert_eq!(limits.data()["designed_format"], false);
+    assert_eq!(
+        limits.data()["designed"],
+        json!({ "table_columns": 6, "table_rows": 60, "table_cells": 200, "document_cells": 400 })
+    );
     let drafted = world
         .call(
             As::Owner,

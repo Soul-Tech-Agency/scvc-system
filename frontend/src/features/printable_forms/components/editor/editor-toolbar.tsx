@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Toolbar } from "radix-ui";
-import type { ReactNode, Ref } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -42,6 +42,8 @@ export const TOOLBAR_TEXTS = {
   undo: "Desfazer",
   redo: "Refazer",
   insertVariable: "Inserir variável",
+  variable: "Variável",
+  notInTable: "Não vale dentro de uma tabela.",
   help: "Atalhos do teclado",
   more: "Mais formatação",
   helpItems: [
@@ -50,6 +52,7 @@ export const TOOLBAR_TEXTS = {
     "Sublinhado (Ctrl+U)",
     "[ abre as variáveis",
     "Shift+Enter quebra a linha",
+    "Tab muda de célula.",
     "Alt+F10 vai para a barra de ferramentas",
     "Esc volta para o texto",
   ],
@@ -92,6 +95,7 @@ export function EditorToolbar({
   phone,
   disabled = false,
   insertMenu,
+  tableMenu,
   ref,
 }: {
   state: ToolbarState;
@@ -102,8 +106,10 @@ export function EditorToolbar({
   phone: boolean;
   disabled?: boolean;
   insertMenu?: ReactNode;
+  tableMenu?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 }) {
+  const reasonId = useId();
   const marks = (["bold", "italic", "underline"] as const).map((mark) => {
     const Icon = MARK_ICONS[mark];
     return (
@@ -122,15 +128,19 @@ export function EditorToolbar({
     );
   });
 
+  const blocked = disabled || state.inTable;
+  const blockedReason = state.inTable ? { title: TOOLBAR_TEXTS.notInTable, "aria-describedby": reasonId } : {};
+
   const textItems = (
     <>
+      {state.inTable ? <p className="px-3 text-sm text-muted-foreground">{TOOLBAR_TEXTS.notInTable}</p> : null}
       {(["left", "center", "right", "justify"] as const).map((align) => (
-        <Toolbar.Button key={align} className={cn(ITEM_CLASS, "w-full justify-start px-3")} onClick={() => actions.setAlign(align)}>
+        <Toolbar.Button key={align} className={cn(ITEM_CLASS, "w-full justify-start px-3")} disabled={blocked} onClick={() => actions.setAlign(align)}>
           {TOOLBAR_TEXTS.aligns[align]}
         </Toolbar.Button>
       ))}
       {(["numbered", "bulleted"] as const).map((style) => (
-        <Toolbar.Button key={style} className={cn(ITEM_CLASS, "w-full justify-start px-3")} onClick={() => actions.toggleList(style)}>
+        <Toolbar.Button key={style} className={cn(ITEM_CLASS, "w-full justify-start px-3")} disabled={blocked} onClick={() => actions.toggleList(style)}>
           {TOOLBAR_TEXTS.lists[style]}
         </Toolbar.Button>
       ))}
@@ -159,9 +169,9 @@ export function EditorToolbar({
       }}
       className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-b bg-background p-1"
     >
-      <Select value={state.style ?? ""} onValueChange={(value) => actions.setStyle(value as Style)} disabled={disabled}>
+      <Select value={state.style ?? ""} onValueChange={(value) => actions.setStyle(value as Style)} disabled={blocked}>
         <Toolbar.Button asChild>
-          <SelectTrigger aria-label={TOOLBAR_TEXTS.style} className="h-8 w-32 max-md:h-11">
+          <SelectTrigger aria-label={TOOLBAR_TEXTS.style} {...blockedReason} className="h-8 w-32 max-md:h-11 max-md:w-28">
             <SelectValue />
           </SelectTrigger>
         </Toolbar.Button>
@@ -188,7 +198,7 @@ export function EditorToolbar({
       ) : (
         <>
           <Toolbar.Separator className="mx-1 h-6 w-px bg-border" />
-          <Toolbar.ToggleGroup type="single" value={state.align ?? ""} className="flex gap-1" disabled={disabled}>
+          <Toolbar.ToggleGroup type="single" value={state.align ?? ""} className="flex gap-1" disabled={blocked} {...blockedReason}>
             {(["left", "center", "right", "justify"] as const).map((align) => {
               const Icon = ALIGN_ICONS[align];
               return (
@@ -216,7 +226,8 @@ export function EditorToolbar({
                   aria-pressed={state.list === style}
                   data-state={state.list === style ? "on" : "off"}
                   className={ITEM_CLASS}
-                  disabled={disabled}
+                  disabled={blocked}
+                  {...blockedReason}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => actions.toggleList(style)}
                 >
@@ -265,14 +276,21 @@ export function EditorToolbar({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 max-md:order-last max-md:h-11 max-md:w-full"
+          className="h-8 max-md:h-11"
+          aria-label={TOOLBAR_TEXTS.insertVariable}
           disabled={disabled}
           onClick={actions.insertVariable}
         >
           <Braces aria-hidden="true" data-icon="inline-start" />
-          {TOOLBAR_TEXTS.insertVariable}
+          {phone && insertMenu ? TOOLBAR_TEXTS.variable : TOOLBAR_TEXTS.insertVariable}
         </Button>
       </Toolbar.Button>
+      {tableMenu}
+      {state.inTable ? (
+        <span id={reasonId} className="sr-only">
+          {TOOLBAR_TEXTS.notInTable}
+        </span>
+      ) : null}
       {phone ? null : (
         <Popover>
           <Tip label={TOOLBAR_TEXTS.help}>

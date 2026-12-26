@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
@@ -219,9 +220,9 @@ describe("the designed editor", () => {
     fireEvent.keyDown(editor, { key: "Backspace" });
     expect(editor).not.toHaveTextContent("CONTRATO Nº");
     await user.click(screen.getByRole("button", { name: /^Cabeçalho:/ }));
-    await user.type(await screen.findByRole("textbox", { name: "Título" }), "T".repeat(60));
+    await user.type(await screen.findByRole("textbox", { name: "Título" }), "CONTRATO");
     await user.click(screen.getByRole("button", { name: /^Rodapé:/ }));
-    await user.type(await screen.findByRole("textbox", { name: "Texto do rodapé (opcional)" }), "R".repeat(60));
+    await user.type(await screen.findByRole("textbox", { name: "Texto do rodapé (opcional)" }), "Rio Verde");
     for (let step = 0; step < 3; step += 1) await user.click(screen.getByRole("button", { name: "Desfazer" }));
     expect(editor).toHaveTextContent("CONTRATO Nº");
     expect(screen.getByRole("button", { name: "Cabeçalho: (sem título)" })).toBeInTheDocument();
@@ -241,12 +242,178 @@ describe("the designed editor", () => {
   it("changes an empty draft that was never published without a question", async () => {
     const user = userEvent.setup();
     const calls = serveConversion();
-    const { saves } = await openEditor(aDefinition({ body: [] }));
+    const { saves } = await openEditor(aDefinition({ body: [], signatures: null, free_fields: [] }));
     await user.click(screen.getByRole("tab", { name: "Estilo" }));
     await user.click(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" }));
     await waitFor(() => expect(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" })).toBeChecked());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(calls.count).toBe(1);
     await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ format: 2, style: PRESETS.campo }), { timeout: 8000 });
+  });
+
+  it("doesn't take a card's change while an empty draft is converting, and asks when it has signatures", async () => {
+    const user = userEvent.setup();
+    let answer: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let calls = 0;
+    server.use(
+      http.post(url("/printable-forms/templates/convert-definition"), async ({ request }) => {
+        const body = (await request.json()) as { definition: DocumentDefinition };
+        calls += 1;
+        await waiting;
+        return HttpResponse.json({ data: { definition: { ...body.definition, format: 2, style: PRESETS.classico } } });
+      }),
+    );
+    const { saves } = await openEditor(aDefinition({ body: [], signatures: null, free_fields: [] }));
+    await user.click(screen.getByRole("button", { name: "Adicionar rodapé" }));
+    const company = screen.getByRole("checkbox", { name: "Nome da companhia" });
+    expect(company).toBeDisabled();
+    await user.click(screen.getByRole("tab", { name: "Estilo" }));
+    expect(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" })).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Nome da companhia" })).toBeEnabled());
+    await user.type(screen.getByRole("textbox", { name: "Texto do rodapé (opcional)" }), "Rio Verde");
+    await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ footer: { company: ["name", "document"], text: "Rio Verde" } }), { timeout: 8000 });
+    expect(calls).toBe(1);
+  });
+
+  it("asks before converting a draft with no text that has a signature line", async () => {
+    const user = userEvent.setup();
+    const calls = serveConversion();
+    await openEditor(aDefinition({ body: [], free_fields: [], signatures: { lines: [{ label: [{ type: "text", text: "VENDEDOR" }], caption: [] }] } }));
+    await user.click(screen.getByRole("tab", { name: "Estilo" }));
+    await user.click(screen.getByRole("radio", { name: "Campo: Verde, DejaVu Sans" }));
+    expect(await screen.findByRole("alertdialog", { name: "Usar o novo visual?" })).toBeInTheDocument();
+    expect(calls.count).toBe(0);
+  });
+
+  const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
+  const twoByTwo: DocumentDefinition["body"][number] = {
+    type: "table",
+    look: "lines",
+    header_row: true,
+    columns: [
+      { width: 1, align: "left" },
+      { width: 2, align: "left" },
+    ],
+    rows: [
+      [text("Item"), text("Valor")],
+      [text("Frete"), text("10")],
+    ],
+  };
+
+  it("inserts a table from the menu and changes it in its card", async () => {
+    const user = userEvent.setup();
+    const { saves } = await openEditor(designed({ body: [] }));
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Inserir tabela" }));
+    const dialog = await screen.findByRole("dialog", { name: "Inserir tabela" });
+    const columns = within(dialog).getByRole("textbox", { name: "Colunas" });
+    await user.clear(columns);
+    await user.type(columns, "7");
+    await user.click(within(dialog).getByRole("button", { name: "Inserir" }));
+    expect(await within(dialog).findByText("Use de 1 a 6 colunas.")).toBeInTheDocument();
+    await user.clear(columns);
+    await user.type(columns, "2");
+    await user.click(within(dialog).getByRole("button", { name: "Inserir" }));
+    const card = await screen.findByRole("region", { name: "Tabela" });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Texto do documento" })).toHaveFocus());
+    await user.click(within(card).getByRole("button", { name: "Adicionar coluna" }));
+    const width = within(card).getByRole("textbox", { name: "Coluna 3: largura" });
+    await user.clear(width);
+    expect(within(card).getByText("Use um número de 1 a 12.")).toBeInTheDocument();
+    await user.type(width, "2");
+    expect(within(card).getByText("50% da linha")).toBeInTheDocument();
+    await user.click(within(card).getByRole("radio", { name: "Grade" }));
+    await user.click(within(card).getByRole("switch", { name: "Primeira linha é cabeçalho" }));
+    await waitFor(
+      () => expect(lastDefinition(saves).body[0]).toMatchObject({ type: "table", look: "grid", header_row: false, columns: [{ width: 1 }, { width: 1 }, { width: 2 }] }),
+      { timeout: 8000 },
+    );
+    expect(screen.getByRole("combobox", { name: "Estilo do texto" })).toBeDisabled();
+  });
+
+  it("removes a table and brings it back from the toast", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success");
+    const { editor } = await openEditor(designed({ body: [twoByTwo] }));
+    await user.click(within(await screen.findByRole("region", { name: "Tabela" })).getByRole("button", { name: "Remover tabela" }));
+    expect(within(editor).queryByRole("table")).not.toBeInTheDocument();
+    expect(success).toHaveBeenCalledWith("Tabela removida.", expect.anything());
+    act(() => success.mock.lastCall?.[1]?.action?.onClick());
+    expect(within(editor).getByRole("columnheader", { name: "Item" })).toBeInTheDocument();
+  });
+
+  it("inserts the quadro resumo of a contract", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success");
+    const { saves } = await openEditor(designed());
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Inserir quadro resumo" }));
+    expect(success).toHaveBeenCalledWith("Quadro resumo inserido.");
+    await waitFor(() => expect(lastDefinition(saves).body[0]).toMatchObject({ type: "table", rows: expect.objectContaining({ length: 10 }) }), { timeout: 8000 });
+  });
+
+  it("offers no quadro resumo without a contract", async () => {
+    const user = userEvent.setup();
+    await openEditor(designed({ data_source: "none", partner_role: null }));
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    const item = await screen.findByRole("menuitem", { name: /Inserir quadro resumo/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("O quadro resumo usa os dados de um contrato.");
+  });
+
+  it("sets the look of every table with a ready-made style", async () => {
+    const user = userEvent.setup();
+    const { saves } = await openEditor(designed({ body: [twoByTwo] }));
+    await user.click(screen.getByRole("radio", { name: "Formal: Vinho, Liberation Serif" }));
+    await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ style: PRESETS.formal, body: [{ look: "grid" }] }), { timeout: 8000 });
+    expect(screen.queryByText("Estilo ajustado")).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole("region", { name: "Tabela" })).getByRole("radio", { name: "Faixas" }));
+    expect(screen.getByText("Estilo ajustado")).toBeInTheDocument();
+  });
+
+  it("asks for the new look before a table, and one Desfazer takes both back", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success");
+    serveConversion();
+    const { editor, saves } = await openEditor(aDefinition());
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Inserir quadro resumo" }));
+    await user.click(within(await screen.findByRole("alertdialog", { name: "Usar o novo visual?" })).getByRole("button", { name: "Continuar" }));
+    expect(await within(editor).findByRole("table")).toBeInTheDocument();
+    expect(success).toHaveBeenCalledWith("Modelo no novo visual.", expect.anything());
+    act(() => success.mock.lastCall?.[1]?.action?.onClick());
+    expect(within(editor).queryByRole("table")).not.toBeInTheDocument();
+    await waitFor(() => expect(lastDefinition(saves)).toMatchObject({ format: 1 }), { timeout: 8000 });
+  });
+
+  it("pastes a table from the web as a table and says what was left out", async () => {
+    const { editor } = await openEditor(designed({ body: [] }));
+    const html = `<table>${`<tr><td style="color: red">Soja</td><td>10</td></tr>`.repeat(61)}</table>`;
+    fireEvent.paste(editor, { clipboardData: { getData: (type: string) => (type === "text/html" ? html : ""), files: [], items: [] } });
+    expect(within(editor).getAllByRole("row")).toHaveLength(60);
+    expect(
+      await screen.findByText(
+        "A tabela colada passou do limite. Confira as últimas linhas e colunas. Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("goes from a narrow column's problem to its width", async () => {
+    const user = userEvent.setup();
+    await openEditor(designed({ body: [...aDefinition().body, twoByTwo] }));
+    const at = aDefinition().body.length;
+    server.use(
+      http.post(url(`/printable-forms/templates/${TEMPLATE_ID}/publish`), () =>
+        HttpResponse.json(errorJson("validation_error", "Corrija o modelo.", { details: [{ path: `body.${at}.rows.1.1.content.0`, message: "Coluna estreita demais para Valor. Aumente a largura." }] }), { status: 422 }),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Publicar" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Publicar" }));
+    await user.click(await screen.findByRole("button", { name: /Coluna estreita demais para Valor/ }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Coluna 2: largura" })).toHaveFocus());
   });
 });

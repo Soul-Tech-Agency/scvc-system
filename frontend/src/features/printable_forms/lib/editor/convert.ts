@@ -1,6 +1,6 @@
 import type { Mark as PmMark, Node as PmNode, Schema } from "prosemirror-model";
 
-import type { Align, BodyBlock, Inline, Mark, PlainInline } from "../../api/types";
+import type { Align, BodyBlock, Inline, Mark, PlainInline, TableBlock, TableColumn, TableLook } from "../../api/types";
 import type { Design } from "../design";
 import { documentSchema, lineSchema } from "./schema";
 
@@ -62,6 +62,14 @@ function inlineNodes(content: readonly Inline[]): PmNode[] {
   return nodes;
 }
 
+export function tableNode({ look, header_row, columns, rows }: Omit<TableBlock, "type">): PmNode {
+  const { table, table_row, table_cell, cell_text } = documentSchema.nodes;
+  return table.create(
+    { look, header_row, columns },
+    rows.map((row) => table_row.create(null, row.map((cell) => table_cell.create(null, cell_text.create(null, inlineNodes(cell.content)))))),
+  );
+}
+
 export function isDocEmpty(doc: PmNode): boolean {
   return doc.childCount === 1 && doc.firstChild?.type.name === "paragraph" && doc.firstChild.content.size === 0;
 }
@@ -76,7 +84,8 @@ export function bodyToDoc(body: readonly BodyBlock[], design: Design | null = nu
       for (const item of block.items) {
         blocks.push(schema.nodes.list_item.create({ style: block.style, align: block.align }, inlineNodes(item.content)));
       }
-    } else blocks.push(schema.nodes.page_break.create());
+    } else if (block.type === "table") blocks.push(tableNode(block));
+    else blocks.push(schema.nodes.page_break.create());
   }
   if (blocks.length === 0) blocks.push(schema.nodes.paragraph.create());
   return schema.nodes.doc.create({ design }, blocks);
@@ -105,6 +114,19 @@ function walkBody(doc: PmNode): { body: BodyBlock[]; index: BlockIndex[] } {
       return;
     }
     index.push({ node, pos, path: `body.${body.length}` });
+    if (name === "table") {
+      const rows: TableBlock["rows"] = [];
+      node.forEach((row, rowPos, r) => {
+        rows.push([]);
+        row.forEach((cell, cellPos, c) => {
+          const text = cell.child(0);
+          index.push({ node: text, pos: pos + rowPos + cellPos + 3, path: `body.${body.length}.rows.${r}.${c}` });
+          rows[r].push({ content: contentOf(text) });
+        });
+      });
+      body.push({ type: "table", look: node.attrs.look as TableLook, header_row: node.attrs.header_row as boolean, columns: node.attrs.columns as TableColumn[], rows });
+      return;
+    }
     if (name === "paragraph") body.push({ type: "paragraph", align: node.attrs.align as Align, content: contentOf(node) });
     else if (name === "heading") body.push({ type: "heading", level: node.attrs.level as 1 | 2, align: node.attrs.align as Align, content: contentOf(node) });
     else body.push({ type: "page_break" });
@@ -118,7 +140,7 @@ export function docToBody(doc: PmNode): BodyBlock[] {
 
 export function bodyPositions(doc: PmNode): number[] {
   const positions: number[] = [];
-  for (const { path, pos } of walkBody(doc).index) if (!path.includes(".items.") || path.endsWith(".items.0")) positions.push(pos);
+  for (const { path, pos } of walkBody(doc).index) if (/^body\.\d+(\.items\.0)?$/.test(path)) positions.push(pos);
   return positions;
 }
 
@@ -126,7 +148,7 @@ export type PathTarget = { from: number; to: number; kind: "block" | "text" | "c
 
 export function pathToRange(doc: PmNode, path: string, offset?: number): PathTarget | null {
   const { index } = walkBody(doc);
-  const match = /^(body\.\d+(?:\.items\.\d+)?)(?:\.content\.(\d+))?$/.exec(path);
+  const match = /^(body\.\d+(?:\.items\.\d+|\.rows\.\d+\.\d+)?)(?:\.content\.(\d+))?$/.exec(path);
   if (!match) return null;
   const [, blockPath, contentIndex] = match;
   const listBlock = /^body\.\d+$/.test(blockPath) ? index.find((entry) => entry.path === `${blockPath}.items.0`) : undefined;

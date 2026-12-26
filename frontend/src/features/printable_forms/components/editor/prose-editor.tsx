@@ -5,17 +5,20 @@ import { history, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node as PmNode, Slice } from "prosemirror-model";
 import { EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Command } from "prosemirror-state";
+import { isInTable, tableEditing } from "prosemirror-tables";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
 import { cn } from "@/lib/utils";
 
+import type { TableLimits, TableLook } from "../../api/types";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { documentSchema, lineSchema } from "../../lib/editor/schema";
+import { cellCount, columnsPlugin, pasteInTable, tableAt, tablesOf, tabCommand } from "../../lib/editor/tables";
 
 export type Highlight = { from: number; to: number } | null;
 
@@ -23,15 +26,17 @@ export type EditorSnapshot = { state: EditorState; canUndo: boolean; canRedo: bo
 
 export type ProseEditorHandle = {
   focus: () => void;
-  run: (command: Command) => boolean;
+  run: (command: Command, options?: { focus?: boolean; group?: string }) => boolean;
   insertChip: (type: "variable" | "free_field", value: string, triggerPos?: number | null) => void;
   select: (from: number, to: number) => void;
-  setDesign: (design: Design | null, group?: string) => void;
+  setDesign: (design: Design | null, options?: { group?: string; tableLook?: TableLook }) => void;
   setDoc: (doc: PmNode) => void;
   getDoc: () => PmNode | null;
   undo: () => void;
   redo: () => void;
 };
+
+export type PasteNotice = { dropped: boolean; over: boolean };
 
 export type ProseEditorProps = {
   variant: "document" | "line";
@@ -40,7 +45,9 @@ export type ProseEditorProps = {
   onChange: (doc: PmNode) => void;
   onSnapshot?: (snapshot: EditorSnapshot) => void;
   onTrigger?: (pos: number) => void;
-  onPasteNotice?: () => void;
+  onPasteNotice?: (notice: PasteNotice) => void;
+  onCard?: () => void;
+  tables?: { limits: TableLimits; look: TableLook } | null;
   onToolbar?: () => void;
   onAnnounce?: (text: string) => void;
   highlight?: Highlight;
@@ -158,6 +165,12 @@ function decorationsPlugin(): Plugin<Highlight> {
             decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-marker": style === "numbered" ? `${number}.` : "•" }));
           } else previousStyle = null;
         });
+        state.doc.forEach((node, pos) => {
+          if (node.type.name !== "table" || !node.attrs.header_row) return;
+          node.child(0).forEach((cell, offset) => {
+            decorations.push(Decoration.node(pos + 2 + offset, pos + 2 + offset + cell.nodeSize, { role: "columnheader" }));
+          });
+        });
         const highlight = decorationKey.getState(state);
         if (highlight) {
           decorations.push(
@@ -232,7 +245,9 @@ function leaveCommand(edge: "start" | "end", onLeave: () => ((edge: "start" | "e
     const leave = onLeave();
     if (!leave || !view) return false;
     const { $from, empty } = state.selection;
-    const outer = edge === "start" ? $from.index(0) === 0 : $from.index(0) === state.doc.childCount - 1;
+    const outer = [0, ...(isInTable(state) ? [1] : [])].every((depth) =>
+      edge === "start" ? $from.index(depth) === 0 : $from.index(depth) === $from.node(depth).childCount - 1,
+    );
     if (!outer || (!empty && !(state.selection instanceof NodeSelection)) || !view.endOfTextblock(edge === "start" ? "up" : "down")) return false;
     leave(edge);
     return true;
@@ -252,6 +267,14 @@ function plainOfSlice(slice: Slice, chips: ChipCatalog): string {
       const type = node.type.name === "variable" ? "variable" : "free_field";
       current += `[${chips.chip(type, (node.attrs.key ?? node.attrs.id) as string).text}]`;
     } else if (node.type.name === "hard_break") current += "\n";
+    else if (node.type.name === "table_row") {
+      node.forEach((cell, _, column) => {
+        if (column > 0) current += "\t";
+        cell.child(0).forEach(walk);
+      });
+      lines.push(current);
+      current = "";
+    } else if (node.type.name === "table") node.forEach(walk);
     else if (node.isBlock) {
       if (current !== "" || lines.length > 0) {
         lines.push(current);
@@ -279,6 +302,8 @@ export function ProseEditor({
   onSnapshot,
   onTrigger,
   onPasteNotice,
+  onCard,
+  tables = null,
   onToolbar,
   onAnnounce,
   highlight = null,
@@ -295,12 +320,12 @@ export function ProseEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const registry = useRef(new Set<ChipView>());
-  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
-  const dropped = useRef(false);
+  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
+  const pasted = useRef<PasteNotice>({ dropped: false, over: false });
   const initial = useRef(initialDoc);
 
   useEffect(() => {
-    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
+    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
     viewRef.current?.setProps({});
   });
 
@@ -323,6 +348,13 @@ export function ProseEditor({
             "Mod-z": undo,
             "Mod-y": redo,
             "Shift-Mod-z": redo,
+            Tab: tabCommand(1),
+            "Shift-Tab": tabCommand(-1),
+            "Alt-Enter": (state) => {
+              if (!props.current.onCard || !isInTable(state)) return false;
+              props.current.onCard();
+              return true;
+            },
             ArrowUp: leaveCommand("start", () => props.current.onLeave),
             ArrowDown: leaveCommand("end", () => props.current.onLeave),
           }
@@ -335,7 +367,7 @@ export function ProseEditor({
     const view: EditorView = new EditorView(host, {
       state: EditorState.create({
         doc: initial.current.type.schema === schema ? initial.current : schema.topNodeType.createAndFill() ?? undefined,
-        plugins: [history(), keymap(keys), keymap(baseKeymap), decorationsPlugin(), ...(variant === "document" ? [pagePlugin()] : [])],
+        plugins: [history(), keymap(keys), keymap(baseKeymap), decorationsPlugin(), ...(variant === "document" ? [pagePlugin(), tableEditing(), columnsPlugin()] : [])],
       }),
       nodeViews: { variable: chipView, free_field: chipView },
       editable: () => !props.current.readOnly,
@@ -365,18 +397,20 @@ export function ProseEditor({
       },
       handleDOMEvents: {
         paste: () => {
-          dropped.current = false;
+          pasted.current = { dropped: false, over: false };
           return false;
         },
       },
       transformPastedHTML: (html) => {
-        const cleaned = cleanPastedHtml(html);
-        dropped.current = cleaned.dropped;
+        const tables = props.current.tables;
+        const room = tables && !isInTable(view.state) ? tables.limits.document_cells - cellCount(view.state.doc) : Number.POSITIVE_INFINITY;
+        const cleaned = cleanPastedHtml(html, tables && { ...tables, room });
+        pasted.current = { dropped: cleaned.dropped, over: cleaned.over };
         return cleaned.html;
       },
       transformPastedText: (text) => (variant === "line" ? cleanText(text).replace(/\s*\n\s*/g, " ") : cleanText(text)),
       transformPasted: (slice) => cleanSlice(slice, (type, value) => props.current.chips.knows(type, value)),
-      handlePaste: (pasteView, event) => {
+      handlePaste: (pasteView, event, slice) => {
         if (variant === "line") {
           const text = event.clipboardData?.getData("text/plain") ?? "";
           if (text === "") return false;
@@ -384,11 +418,13 @@ export function ProseEditor({
           pasteView.dispatch(pasteView.state.tr.insertText(clean));
           return true;
         }
-        if (dropped.current) {
+        const inCell = isInTable(pasteView.state) ? pasteInTable(pasteView.state, slice) : null;
+        const found = { dropped: pasted.current.dropped, over: pasted.current.over || inCell?.over === true };
+        if (found.dropped || found.over) {
           const notice = props.current.onPasteNotice;
-          window.setTimeout(() => notice?.(), 0);
+          window.setTimeout(() => notice?.(found), 0);
         }
-        return false;
+        return inCell !== null && inCell.command(pasteView.state, pasteView.dispatch);
       },
       handleDrop: (dropView, event) => {
         const data = event.dataTransfer;
@@ -417,6 +453,11 @@ export function ProseEditor({
           }
           props.current.onChange(next.doc);
         }
+        const cell = tableAt(next);
+        const left = tableAt(before);
+        if (cell && (cell.row !== left?.row || cell.column !== left.column || cell.pos !== left.pos)) {
+          props.current.onAnnounce?.(`Linha ${cell.row + 1}, coluna ${cell.column + 1}`);
+        }
         props.current.onSnapshot?.(snapshotOf(next));
       },
     });
@@ -444,11 +485,11 @@ export function ProseEditor({
 
   useImperativeHandle(ref, () => ({
     focus: () => viewRef.current?.focus(),
-    run: (command) => {
+    run: (command, { focus = true, group } = {}) => {
       const view = viewRef.current;
       if (!view) return false;
-      const done = command(view.state, view.dispatch, view);
-      view.focus();
+      const done = command(view.state, (tr) => view.dispatch(group ? tr.setMeta("composition", group) : tr), view);
+      if (focus) view.focus();
       return done;
     },
     insertChip: (type, value, triggerPos = null) => {
@@ -474,14 +515,17 @@ export function ProseEditor({
       const selection =
         node && node.isAtom && to - from === node.nodeSize
           ? NodeSelection.create(view.state.doc, from)
-          : TextSelection.create(view.state.doc, from, to);
+          : node?.type.name === "table"
+            ? TextSelection.near(view.state.doc.resolve(from + 1))
+            : TextSelection.create(view.state.doc, from, to);
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
     },
-    setDesign: (design, group) => {
+    setDesign: (design, { group, tableLook } = {}) => {
       const view = viewRef.current;
       if (!view) return;
       const tr = view.state.tr.setDocAttribute("design", design);
+      if (tableLook) for (const { pos } of tablesOf(tr.doc)) tr.setNodeAttribute(pos, "look", tableLook);
       view.dispatch(group ? tr.setMeta("composition", group) : tr);
     },
     setDoc: (doc) => {

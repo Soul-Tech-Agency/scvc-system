@@ -77155,6 +77155,33 @@
           }
         }
       },
+      "DesignedLimitsData": {
+        "type": "object",
+        "required": [
+          "table_columns",
+          "table_rows",
+          "table_cells",
+          "document_cells"
+        ],
+        "properties": {
+          "document_cells": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "table_cells": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "table_columns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "table_rows": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "DetectedData": {
         "type": "object",
         "required": [
@@ -83774,9 +83801,13 @@
         "required": [
           "lengths",
           "document",
+          "designed",
           "designed_format"
         ],
         "properties": {
+          "designed": {
+            "$ref": "#/components/schemas/DesignedLimitsData"
+          },
           "designed_format": {
             "type": "boolean"
           },

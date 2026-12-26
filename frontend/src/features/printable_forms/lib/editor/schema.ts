@@ -1,6 +1,6 @@
 import { Schema, type DOMOutputSpec, type MarkSpec, type NodeSpec } from "prosemirror-model";
 
-import type { Align } from "../../api/types";
+import type { Align, TableColumn, TableLook } from "../../api/types";
 
 export const PAGE_BREAK_LABEL = "Quebra de página";
 export const PARAGRAPH_ALIGN: Align = "justify";
@@ -33,8 +33,6 @@ const paragraph: NodeSpec = {
   parseDOM: [
     { tag: "p", getAttrs: (dom) => ({ align: readAlign(dom, PARAGRAPH_ALIGN) }) },
     { tag: "div", getAttrs: (dom) => ({ align: readAlign(dom, PARAGRAPH_ALIGN) }) },
-    { tag: "td", getAttrs: () => ({ align: PARAGRAPH_ALIGN }) },
-    { tag: "th", getAttrs: () => ({ align: PARAGRAPH_ALIGN }) },
   ],
   toDOM: (node): DOMOutputSpec => ["p", { ...alignAttrs(node.attrs.align as Align), class: `my-2 ${ALIGN_CLASS[node.attrs.align as Align]}` }, 0],
 };
@@ -109,6 +107,86 @@ const pageBreak: NodeSpec = {
   ],
 };
 
+const TABLE_LOOKS: readonly TableLook[] = ["lines", "grid", "bands"];
+export const COLUMN_WIDTH = { min: 1, max: 12 };
+
+export function columnsText(columns: readonly TableColumn[]): string {
+  return columns.map(({ width, align }) => `${width}:${align}`).join(",");
+}
+
+function readColumns(text: string): TableColumn[] {
+  return text.split(",").map((part) => {
+    const [width, align] = part.split(":");
+    const parts = Number(width);
+    return {
+      width: Number.isInteger(parts) && parts >= COLUMN_WIDTH.min && parts <= COLUMN_WIDTH.max ? parts : 1,
+      align: (ALIGNS as readonly string[]).includes(align) ? (align as Align) : "left",
+    };
+  });
+}
+
+const table: NodeSpec = {
+  group: "block",
+  content: "table_row+",
+  isolating: true,
+  tableRole: "table",
+  attrs: { look: { default: "lines" }, header_row: { default: true }, columns: { default: [] } },
+  parseDOM: [
+    {
+      tag: "table",
+      getAttrs: (dom) => {
+        const look = dom.getAttribute("data-look") as TableLook;
+        return {
+          look: TABLE_LOOKS.includes(look) ? look : "lines",
+          header_row: dom.getAttribute("data-header") === "true",
+          columns: readColumns(dom.getAttribute("data-columns") ?? ""),
+        };
+      },
+    },
+  ],
+  toDOM: (node): DOMOutputSpec => {
+    const columns = node.attrs.columns as TableColumn[];
+    const total = columns.reduce((sum, column) => sum + column.width, 0);
+    return [
+      "div",
+      { "data-table": node.attrs.look as string, style: columns.map(({ align }, index) => `--align-${index + 1}: ${align}`).join("; ") },
+      [
+        "table",
+        {
+          "data-document-table": "",
+          "data-look": node.attrs.look as string,
+          "data-header": String(node.attrs.header_row),
+          "data-columns": columnsText(columns),
+        },
+        ["colgroup", ...columns.map(({ width }): DOMOutputSpec => ["col", { style: `width: ${(100 * width) / total}%` }])],
+        ["tbody", 0],
+      ],
+    ];
+  },
+};
+
+const tableRow: NodeSpec = {
+  content: "table_cell+",
+  tableRole: "row",
+  parseDOM: [{ tag: "tr" }],
+  toDOM: (): DOMOutputSpec => ["tr", 0],
+};
+
+const tableCell: NodeSpec = {
+  content: "cell_text",
+  isolating: true,
+  tableRole: "cell",
+  attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } },
+  parseDOM: [{ tag: "td" }, { tag: "th" }],
+  toDOM: (): DOMOutputSpec => ["td", 0],
+};
+
+const cellText: NodeSpec = {
+  content: "inline*",
+  parseDOM: [{ tag: "p", context: "table_cell/", priority: 70 }],
+  toDOM: (): DOMOutputSpec => ["p", 0],
+};
+
 function chipSpec(attr: "key" | "id", dataAttr: string): NodeSpec {
   return {
     group: "inline",
@@ -163,6 +241,10 @@ export const documentSchema = new Schema({
     heading,
     list_item: listItem,
     page_break: pageBreak,
+    table,
+    table_row: tableRow,
+    table_cell: tableCell,
+    cell_text: cellText,
     text: { group: "inline" },
     variable,
     free_field: freeField,

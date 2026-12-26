@@ -9285,6 +9285,12 @@ export interface components {
              */
             value: number | null;
         };
+        DesignedLimitsData: {
+            document_cells: number;
+            table_cells: number;
+            table_columns: number;
+            table_rows: number;
+        };
         DetectedData: {
             /** @example utf-8 */
             encoding: string | null;
@@ -11423,6 +11429,7 @@ export interface components {
             data: components["schemas"]["LimitsData"];
         };
         LimitsData: {
+            designed: components["schemas"]["DesignedLimitsData"];
             designed_format: boolean;
             document: components["schemas"]["DocumentLimitsData"];
             lengths: components["schemas"]["LengthsData"];

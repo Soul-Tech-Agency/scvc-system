@@ -1,10 +1,10 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Eye, FileText, Info, Pencil, Plus, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { Eye, FileText, Info, Pencil, Plus, SlidersHorizontal, Table2, TriangleAlert, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Node as PmNode } from "prosemirror-model";
-import { Selection } from "prosemirror-state";
+import { Selection, type Command } from "prosemirror-state";
 import { ToggleGroup } from "radix-ui";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -52,6 +52,8 @@ import type {
   PartnerRole,
   PathMessage,
   SignatureLine,
+  TableLimits,
+  TableLook,
   Template,
 } from "../../api/types";
 import { ChipCatalog, type PickerItem } from "../../lib/catalog";
@@ -65,8 +67,27 @@ import {
   type ToolbarState,
 } from "../../lib/editor/commands";
 import { bodyToDoc, chipsOf, countDoc, docToBody, isDocEmpty, pathToRange, plainChipCount } from "../../lib/editor/convert";
-import { PRESETS, designFields, designFrom, designOf, newFooter, newHeader, type Design } from "../../lib/design";
+import { PRESETS, designFields, designFrom, designOf, isAdjusted, newFooter, newHeader, type Design } from "../../lib/design";
 import { pageMarks, type PageLook } from "../../lib/editor/page-look";
+import { SUMMARY_SOURCES, summaryTable } from "../../lib/editor/summary-table";
+import {
+  PRESET_TABLE_LOOKS,
+  addColumn,
+  addProblems,
+  addRow,
+  cellCount,
+  emptyTable,
+  insertTable,
+  moveTable,
+  removeColumn,
+  removeRow,
+  removeTable,
+  setColumn,
+  setTable,
+  sizeProblem,
+  tableAt,
+  tablesOf,
+} from "../../lib/editor/tables";
 import { TEMPLATES_PATH } from "../../lib/paths";
 import { TEXTS, thousands } from "../../lib/texts";
 import { CopyTemplateDialog, DeleteTemplateDialog, DiscardDraftDialog, RenameTemplateDialog } from "../template-dialogs";
@@ -80,7 +101,9 @@ import { SignaturesPanel } from "../panel/signatures-panel";
 import { FooterCard } from "../page/footer-card";
 import { HeaderCard } from "../page/header-card";
 import { PageSurface, type SurfacePart, type SurfaceZoom } from "../page/page-surface";
+import { InsertTableDialog } from "../page/insert-table-dialog";
 import { StylePanel } from "../page/style-panel";
+import { TableCard, type TableAction } from "../page/table-card";
 import { PAGES_PREVIEW_TEXTS, PagesPreview, pagesText } from "@/components/shared/pages-preview";
 import { detailsOf, usePreviewQuery } from "../preview/use-preview-query";
 import { newFreeFieldId } from "../../schemas/free-field";
@@ -166,9 +189,28 @@ export const EDITOR_TEXTS = {
   detached: "Suas mudanças não estão sendo salvas. Copie o que precisar e recarregue.",
   forbidden: "Você não pode mais mudar modelos. Suas mudanças não foram salvas. Peça a um dono da companhia.",
   refreshed: "Rascunho atualizado.",
+  insertTable: "Inserir tabela",
+  insertSummary: "Inserir quadro resumo",
+  summaryInserted: "Quadro resumo inserido.",
+  summaryNeedsContract: "O quadro resumo usa os dados de um contrato.",
+  table: "Tabela",
+  addRow: "Adicionar linha",
+  addColumn: "Adicionar coluna",
+  removeRow: "Remover linha",
+  removeColumn: "Remover coluna",
+  moveUp: "Mover para cima",
+  moveDown: "Mover para baixo",
+  removeTable: "Remover tabela",
+  lastOne: "Para apagar tudo, use Remover tabela.",
+  tableRemoved: "Tabela removida.",
+  pasteDropped: "Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora.",
+  pasteOver: "A tabela colada passou do limite. Confira as últimas linhas e colunas.",
+  narrowColumn: "Coluna estreita demais",
+  see: "Ver",
 };
 
 type DesignChange = (design: Design) => Design;
+type DesignOptions = { typing?: boolean; tableLook?: TableLook; then?: Command };
 
 const ZOOMS: readonly [SurfaceZoom, string, string][] = [
   ["fit", PAGES_PREVIEW_TEXTS.zoomFit, PAGES_PREVIEW_TEXTS.zoomFitName],
@@ -210,6 +252,7 @@ export function DocumentWorkbench({
   catalog,
   limits,
   designed = false,
+  tableLimits = null,
   grainMerchant,
   readOnly: closed,
   onReload,
@@ -221,6 +264,7 @@ export function DocumentWorkbench({
   catalog: DocumentCatalog;
   limits: DocumentLimits;
   designed?: boolean;
+  tableLimits?: TableLimits | null;
   grainMerchant: boolean;
   readOnly: boolean;
   onReload: () => void;
@@ -247,7 +291,7 @@ export function DocumentWorkbench({
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [snapshot, setSnapshot] = useState<EditorSnapshot | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const [pasteNotice, setPasteNotice] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [saveErrors, setSaveErrors] = useState<PathMessage[]>([]);
   const [problems, setProblems] = useState<PathMessage[] | null>(null);
   const [problemsFocus, setProblemsFocus] = useState(0);
@@ -271,13 +315,18 @@ export function DocumentWorkbench({
     definition.format === 1 && template.published_version === null && definition.body.length === 0 ? "panel" : "style",
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [converting, setConverting] = useState<{ change: DesignChange } | null>(null);
+  const [converting, setConverting] = useState<{ change: DesignChange; then?: Command } | null>(null);
+  const [convertingDraft, setConvertingDraft] = useState(false);
+  const [tableDialog, setTableDialog] = useState(false);
+  const [, setCardRequests] = useState(0);
   const [look, setLook] = useState<PageLook | null>(null);
   const [seen, setSeen] = useState<{ status: string; data: unknown; signed: boolean } | null>(null);
   const region = useRef<HTMLElement>(null);
   const scroll = useRef({ region: 0, page: 0 });
   const typingSession = useRef(0);
-  const conversionToast = useRef<string | number | null>(null);
+  const undoToast = useRef<string | number | null>(null);
+  const toText = useRef(false);
+  const cardFocus = useRef<string | null>(null);
   const settingsFocus = useReturnFocus();
   const signaturesBox = useRef<HTMLDivElement>(null);
   const editor = useRef<ProseEditorHandle>(null);
@@ -332,15 +381,40 @@ export function DocumentWorkbench({
     };
   }, [autosave, detached]);
 
-  const expireConversionToast = () => {
-    if (conversionToast.current !== null) notify.dismiss(conversionToast.current);
-    conversionToast.current = null;
+  const expireUndoToast = () => {
+    if (undoToast.current !== null) notify.dismiss(undoToast.current);
+    undoToast.current = null;
+  };
+
+  const offerUndo = (message: string) => {
+    undoToast.current = notify.success(message, {
+      action: { label: EDITOR_TEXTS.undo, onClick: () => undoToast.current !== null && editor.current?.undo() },
+    });
+  };
+
+  const focusRequested = () => {
+    const target = cardFocus.current ? document.querySelector<HTMLElement>(`[data-path="${cardFocus.current}"]`) : null;
+    if (!target) return false;
+    cardFocus.current = null;
+    target.focus();
+    return true;
+  };
+
+  useEffect(() => {
+    if (cardFocus.current && desktop) focusRequested();
+  });
+
+  const focusTextOnClose = (event: Event) => {
+    if (!toText.current) return;
+    toText.current = false;
+    event.preventDefault();
+    editor.current?.focus();
   };
 
   useEffect(
     () => () => {
       if (previewTimer.current) clearTimeout(previewTimer.current);
-      if (conversionToast.current !== null) notify.dismiss(conversionToast.current);
+      if (undoToast.current !== null) notify.dismiss(undoToast.current);
     },
     [],
   );
@@ -407,6 +481,8 @@ export function DocumentWorkbench({
   const tooLong = preview.data?.too_long ?? false;
 
   const design = designOf(doc.current);
+  const table = designed && snapshot ? tableAt(snapshot.state) : null;
+  const tableLook = PRESET_TABLE_LOOKS[design?.style.preset ?? "classico"];
   const signed = signatures !== null;
   if (designed && (seen?.status !== preview.status || seen.data !== preview.data || seen.signed !== signed)) {
     setSeen({ status: preview.status, data: preview.data, signed });
@@ -457,30 +533,94 @@ export function DocumentWorkbench({
     }, 0);
   };
 
-  const run = (command: Parameters<ProseEditorHandle["run"]>[0]) => editor.current?.run(command);
+  const run = (command: Command) => editor.current?.run(command);
 
-  const convert = async (change: DesignChange) => {
-    const converted = designFrom(await convertDefinition(latest));
-    if (!converted) return;
-    editor.current?.setDesign(change(converted));
-    showPrint(true);
-    conversionToast.current = notify.success(EDITOR_TEXTS.converted, {
-      action: { label: EDITOR_TEXTS.undo, onClick: () => conversionToast.current !== null && editor.current?.undo() },
-    });
+  const applyDesign = (design: Design, then?: Command) => {
+    typingSession.current += 1;
+    const group = `design-${typingSession.current}`;
+    editor.current?.setDesign(design, { group });
+    if (then) editor.current?.run(then, { focus: false, group });
+    typingSession.current += 1;
   };
 
-  const changeDesign = (change: DesignChange, typing = false) => {
+  const convert = async ({ change, then }: { change: DesignChange; then?: Command }) => {
+    const converted = designFrom(await convertDefinition(latest));
+    if (!converted) return;
+    applyDesign(change(converted), then);
+    if (then) toText.current = true;
+    else showPrint(true);
+    offerUndo(EDITOR_TEXTS.converted);
+  };
+
+  const convertEmptyDraft = async (change: DesignChange, then?: Command) => {
+    if (convertingDraft) return;
+    const focused = document.activeElement;
+    setConvertingDraft(true);
+    try {
+      const converted = designFrom(await convertDefinition(latest));
+      if (converted) applyDesign(change(converted), then);
+    } catch (error) {
+      notify.error(isApiError(error) ? error.message : EDITOR_TEXTS.convertFailed);
+    }
+    setConvertingDraft(false);
+    window.setTimeout(() => {
+      if (then) editor.current?.focus();
+      else if (document.activeElement === document.body && focused instanceof HTMLElement) focused.focus();
+    }, 0);
+  };
+
+  const changeDesign = (change: DesignChange, { typing = false, tableLook, then }: DesignOptions = {}) => {
     if (readOnly) return;
     const current = designOf(doc.current);
-    if (current) editor.current?.setDesign(change(current), typing ? `design-${typingSession.current}` : undefined);
-    else if (template.published_version === null && isDocEmpty(doc.current))
-      void convertDefinition(latest)
-        .then((converted) => {
-          const value = designFrom(converted);
-          if (value) editor.current?.setDesign(change(designOf(doc.current) ?? value));
-        })
-        .catch((error: unknown) => notify.error(isApiError(error) ? error.message : EDITOR_TEXTS.convertFailed));
-    else setConverting({ change });
+    const untouched = template.published_version === null && isDocEmpty(doc.current) && signatures === null && freeFields.length === 0;
+    if (current) editor.current?.setDesign(change(current), { group: typing ? `design-${typingSession.current}` : undefined, tableLook });
+    else if (untouched) void convertEmptyDraft(change, then);
+    else setConverting({ change, then });
+  };
+
+  const insertBlock = (command: Command) => {
+    const insert: Command = (state, dispatch) =>
+      command(focusedOnce.current ? state : state.apply(state.tr.setSelection(Selection.atEnd(state.doc))), dispatch);
+    if (!design) {
+      changeDesign((value) => value, { then: insert });
+      return;
+    }
+    toText.current = true;
+    editor.current?.run(insert, { focus: false });
+  };
+
+  const insertSummary = () => {
+    insertBlock(insertTable(summaryTable(dataSource, tableLook), true));
+    if (design) notify.success(EDITOR_TEXTS.summaryInserted);
+  };
+
+  const tableActions = (place: "card" | "menu"): TableAction[] => {
+    if (!table || !tableLimits) return [];
+    const add = addProblems(doc.current, table, tableLimits);
+    const index = doc.current.resolve(table.pos).index(0);
+    const change = (command: Command) => () => {
+      toText.current = place === "menu";
+      editor.current?.run(command, { focus: false });
+    };
+    return [
+      { key: "add-row", label: EDITOR_TEXTS.addRow, reason: add.row, onSelect: change(addRow) },
+      { key: "add-column", label: EDITOR_TEXTS.addColumn, reason: add.column, onSelect: change(addColumn) },
+      { key: "remove-row", label: EDITOR_TEXTS.removeRow, reason: table.node.childCount === 1 ? EDITOR_TEXTS.lastOne : null, onSelect: change(removeRow) },
+      { key: "remove-column", label: EDITOR_TEXTS.removeColumn, reason: table.columns.length === 1 ? EDITOR_TEXTS.lastOne : null, onSelect: change(removeColumn) },
+      { key: "up", label: EDITOR_TEXTS.moveUp, reason: null, disabled: index === 0, onSelect: change(moveTable(-1)) },
+      { key: "down", label: EDITOR_TEXTS.moveDown, reason: null, disabled: index === doc.current.childCount - 1, onSelect: change(moveTable(1)) },
+      {
+        key: "remove",
+        label: EDITOR_TEXTS.removeTable,
+        reason: null,
+        destructive: true,
+        onSelect: () => {
+          toText.current = place === "menu";
+          run(removeTable);
+          offerUndo(EDITOR_TEXTS.tableRemoved);
+        },
+      },
+    ];
   };
 
   const selectPart = (part: SurfacePart) => {
@@ -506,6 +646,17 @@ export function DocumentWorkbench({
     const part = edge === "start" ? "header" : "footer";
     focusPart(part);
     if (design?.[part]) selectPart(part);
+  };
+
+  const focusColumn = (range: { from: number; to: number }, column: string) => {
+    showPrint(false, false);
+    window.setTimeout(() => {
+      editor.current?.select(range.from, range.to);
+      cardFocus.current = `table.columns.${column}.width`;
+      setSelected(null);
+      setCardRequests((value) => value + 1);
+      if (!desktop) setSettingsOpen(true);
+    }, 0);
   };
 
   const actions: ToolbarActions = {
@@ -555,7 +706,8 @@ export function DocumentWorkbench({
           text = type === "variable" ? `Texto, variável ${label}: ${detail.message}` : `Texto, campo livre ${label}: ${detail.message}`;
         }
       }
-      return { key, text, onSelect: () => focusBodyRange(range) };
+      const column = detail.message.startsWith(EDITOR_TEXTS.narrowColumn) ? /^body\.\d+\.rows\.\d+\.(\d+)/.exec(detail.path)?.[1] : undefined;
+      return { key, text, onSelect: () => (range && column ? focusColumn(range, column) : focusBodyRange(range)) };
     }
     const signature = /^signatures\.lines\.(\d+)/.exec(detail.path);
     if (signature) {
@@ -637,15 +789,42 @@ export function DocumentWorkbench({
     </div>
   );
 
-  const insertMenu = designed ? (
+  const otherCells = tableLimits ? cellCount(doc.current) : 0;
+  const contractSource = dataSource === "purchase_contract" || dataSource === "sale_contract";
+  const tableReason = tableLimits && (table ? TOOLBAR_TEXTS.notInTable : sizeProblem(1, 1, otherCells, tableLimits));
+  const summaryReason = !contractSource ? EDITOR_TEXTS.summaryNeedsContract : tableLimits && sizeProblem(2, 10, otherCells, tableLimits);
+  const menuItem = (key: string, label: string, reason: string | null, onSelect: () => void, disabled = false, destructive = false) => (
+    <DropdownMenuItem key={key} variant={destructive ? "destructive" : "default"} disabled={disabled || reason !== null} onSelect={onSelect} className="flex-col items-start gap-0 max-md:min-h-11 max-md:justify-center">
+      {label}
+      {reason ? <span className="text-xs">{reason}</span> : null}
+    </DropdownMenuItem>
+  );
+
+  const tableMenu = table ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="outline" size="sm" className="h-8 max-md:h-11" disabled={readOnly || printing}>
+          <Table2 aria-hidden="true" data-icon="inline-start" />
+          {EDITOR_TEXTS.table}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-72" onCloseAutoFocus={focusTextOnClose}>
+        {tableActions("menu").map((action) => menuItem(action.key, action.label, action.reason, action.onSelect, action.disabled, action.destructive))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
+  const insertMenu = designed ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="h-8 max-md:h-11" disabled={readOnly || printing || convertingDraft}>
           <Plus aria-hidden="true" data-icon="inline-start" />
           {EDITOR_TEXTS.insert}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align="start" className="max-w-72" onCloseAutoFocus={focusTextOnClose}>
+        {tableLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
+        {tableLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
         <DropdownMenuItem onSelect={actions.pageBreak}>{TOOLBAR_TEXTS.pageBreak}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => selectPart("header")}>{EDITOR_TEXTS.insertHeader}</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => selectPart("footer")}>{EDITOR_TEXTS.insertFooter}</DropdownMenuItem>
@@ -665,7 +844,7 @@ export function DocumentWorkbench({
     <>
       <EditorToolbar
         ref={toolbar}
-        state={snapshot ? toolbarState(snapshot.state) : ({ marks: [], style: "paragraph", align: "justify", list: null } as ToolbarState)}
+        state={snapshot ? toolbarState(snapshot.state) : ({ marks: [], style: "paragraph", align: "justify", list: null, inTable: false } as ToolbarState)}
         canUndo={snapshot?.canUndo ?? false}
         canRedo={snapshot?.canRedo ?? false}
         actions={actions}
@@ -673,13 +852,14 @@ export function DocumentWorkbench({
         phone={phone}
         disabled={readOnly || printing}
         insertMenu={insertMenu}
+        tableMenu={tableMenu}
       />
       {designed ? null : <p className="text-xs text-muted-foreground">{EDITOR_TEXTS.printNote}</p>}
       {pasteNotice ? (
         <p role="status" className="flex items-center gap-2 text-sm">
           <Info aria-hidden="true" className="size-4 shrink-0" />
-          {EDITOR_TEXTS.pasteNotice}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setPasteNotice(false)} aria-label={EDITOR_TEXTS.close}>
+          {pasteNotice}
+          <Button type="button" variant="ghost" size="sm" onClick={() => setPasteNotice(null)} aria-label={EDITOR_TEXTS.close}>
             <X aria-hidden="true" />
           </Button>
         </p>
@@ -728,13 +908,17 @@ export function DocumentWorkbench({
               ariaDescribedBy={counts.chips === 0 ? `${counterId} ${hintId}` : counterId}
               onChange={(next) => {
                 doc.current = next;
-                expireConversionToast();
-                setPasteNotice(false);
+                expireUndoToast();
+                setPasteNotice(null);
                 changed({});
               }}
               onSnapshot={setSnapshot}
               onTrigger={(pos) => setPicker({ kind: "body", trigger: pos })}
-              onPasteNotice={() => setPasteNotice(true)}
+              onPasteNotice={({ dropped, over }) =>
+                setPasteNotice([over ? EDITOR_TEXTS.pasteOver : null, dropped ? (design ? EDITOR_TEXTS.pasteDropped : EDITOR_TEXTS.pasteNotice) : null].filter(Boolean).join(" "))
+              }
+              onCard={() => focusCard()}
+              tables={design && tableLimits ? { limits: tableLimits, look: tableLook } : null}
               onToolbar={() => toolbar.current?.querySelector<HTMLElement>("button, [role=combobox]")?.focus()}
               onAnnounce={announce}
               className="min-h-56"
@@ -865,16 +1049,26 @@ export function DocumentWorkbench({
       <HeaderCard
         header={design?.header ?? null}
         errors={designErrors}
-        disabled={readOnly}
+        disabled={readOnly || convertingDraft}
         onShow={(show) => changeDesign((value) => ({ ...value, header: show ? newHeader(name) : null }))}
-        onChange={(header) => changeDesign((value) => ({ ...value, header }), true)}
+        onChange={(header) => changeDesign((value) => ({ ...value, header }), { typing: true })}
       />
     ) : selected === "footer" ? (
       <FooterCard
         footer={design?.footer ?? null}
         errors={designErrors}
+        disabled={readOnly || convertingDraft}
+        onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), { typing })}
+      />
+    ) : table ? (
+      <TableCard
+        table={table}
+        actions={tableActions("card")}
         disabled={readOnly}
-        onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), typing)}
+        onTable={(change) => editor.current?.run(setTable(change), { focus: false })}
+        onColumn={(column, change, typing) =>
+          editor.current?.run(setColumn(column, change), { focus: false, group: typing ? `table-${typingSession.current}-${column}` : undefined })
+        }
       />
     ) : null;
 
@@ -885,9 +1079,10 @@ export function DocumentWorkbench({
         typingSession.current += 1;
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !selected || !desktop || event.defaultPrevented) return;
+        if (event.key !== "Escape" || !(selected || table) || !desktop || event.defaultPrevented) return;
         event.preventDefault();
-        focusPart(selected);
+        if (selected) focusPart(selected);
+        else editor.current?.focus();
       }}
     >
       {selectedCard}
@@ -899,9 +1094,11 @@ export function DocumentWorkbench({
         <TabsContent value="style" className="pt-2">
           <StylePanel
             style={design?.style ?? PRESETS.classico}
+            adjusted={design !== null && (isAdjusted(design.style) || tablesOf(doc.current).some(({ node }) => node.attrs.look !== tableLook))}
             hasTitle={doc.current.children.some((node) => node.type.name === "heading" && node.attrs.level === 1)}
             errors={designErrors}
-            disabled={readOnly}
+            disabled={readOnly || convertingDraft}
+            onPreset={(preset) => changeDesign((value) => ({ ...value, style: PRESETS[preset] }), { tableLook: PRESET_TABLE_LOOKS[preset] })}
             onChange={(style) => changeDesign((value) => ({ ...value, style }))}
           />
         </TabsContent>
@@ -925,9 +1122,9 @@ export function DocumentWorkbench({
         {formatting}
         {printing ? <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.editFirst}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-          <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-pressed={printing} onClick={() => showPrint(!printing)}>
+          <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-pressed={printing} aria-label={printing ? EDITOR_TEXTS.backToEdit : EDITOR_TEXTS.seePrint} onClick={() => showPrint(!printing)}>
             {printing ? <Pencil aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}
-            {printing ? EDITOR_TEXTS.backToEdit : EDITOR_TEXTS.seePrint}
+            {printing ? EDITOR_TEXTS.backToEdit : phone ? EDITOR_TEXTS.see : EDITOR_TEXTS.seePrint}
           </Button>
           {printing ? null : (
             <ToggleGroup.Root
@@ -1122,7 +1319,13 @@ export function DocumentWorkbench({
             </section>
           ) : (
             <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
-              <SheetContent {...settingsFocus} side={phone ? "bottom" : "right"} className="overflow-y-auto max-md:max-h-[85dvh]">
+              <SheetContent
+                {...settingsFocus}
+                onOpenAutoFocus={(event) => {
+                  settingsFocus.onOpenAutoFocus();
+                  if (focusRequested()) event.preventDefault();
+                }}
+                side={phone ? "bottom" : "right"} className="overflow-y-auto max-md:max-h-[85dvh]">
                 <SheetHeader>
                   <SheetTitle>{EDITOR_TEXTS.settings}</SheetTitle>
                   <SheetDescription>{EDITOR_TEXTS.settingsHelp}</SheetDescription>
@@ -1244,8 +1447,23 @@ export function DocumentWorkbench({
         description={EDITOR_TEXTS.convertBody}
         confirmLabel={EDITOR_TEXTS.convertConfirm}
         pendingLabel={EDITOR_TEXTS.converting}
-        onConfirm={() => (converting ? convert(converting.change) : undefined)}
+        onConfirm={() => (converting ? convert(converting) : undefined)}
+        onCloseAutoFocus={focusTextOnClose}
       />
+      {tableLimits ? (
+        <InsertTableDialog
+          open={tableDialog}
+          onOpenChange={setTableDialog}
+          phone={phone}
+          limits={tableLimits}
+          otherCells={otherCells}
+          onInsert={({ columns, rows, headerRow }) => {
+            setTableDialog(false);
+            insertBlock(insertTable(emptyTable(columns, rows, headerRow, tableLook)));
+          }}
+          onCloseAutoFocus={focusTextOnClose}
+        />
+      ) : null}
       <AlertDialog open={showConflict}>
         <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
           <AlertDialogHeader>

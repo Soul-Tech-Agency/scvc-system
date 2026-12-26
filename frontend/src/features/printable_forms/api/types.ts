@@ -29,7 +29,16 @@ export type ListBlock = {
   items: { content: Inline[] }[];
 };
 export type PageBreakBlock = { type: "page_break" };
-export type BodyBlock = HeadingBlock | ParagraphBlock | ListBlock | PageBreakBlock;
+export type TableLook = "lines" | "grid" | "bands";
+export type TableColumn = { width: number; align: Align };
+export type TableBlock = {
+  type: "table";
+  look: TableLook;
+  header_row: boolean;
+  columns: TableColumn[];
+  rows: { content: Inline[] }[][];
+};
+export type BodyBlock = HeadingBlock | ParagraphBlock | ListBlock | PageBreakBlock | TableBlock;
 
 export type FreeField = {
   id: string;
@@ -119,7 +128,9 @@ export type DocumentLimits = {
   signature_caption: number;
 };
 
-export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed_format?: boolean } & Record<string, unknown>;
+export type TableLimits = { table_columns: number; table_rows: number; table_cells: number; document_cells: number };
+
+export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed?: TableLimits; designed_format?: boolean } & Record<string, unknown>;
 
 export type CatalogVariable = { key: string; label: string; sample?: string; sources: DataSource[] };
 export type CatalogGroup = { key: CatalogGroupKey; label: string | null; variables: CatalogVariable[] };

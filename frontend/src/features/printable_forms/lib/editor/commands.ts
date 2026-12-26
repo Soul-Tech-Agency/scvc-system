@@ -1,6 +1,7 @@
 import { chainCommands, createParagraphNear, setBlockType, splitBlockAs, toggleMark } from "prosemirror-commands";
 import type { MarkType, Node as PmNode } from "prosemirror-model";
 import { NodeSelection, TextSelection, type Command, type EditorState } from "prosemirror-state";
+import { isInTable } from "prosemirror-tables";
 
 import type { Align, Mark } from "../../api/types";
 import { PARAGRAPH_ALIGN, TITLE_ALIGN, documentSchema as schema } from "./schema";
@@ -145,13 +146,16 @@ const leaveEmptyItem: Command = (state, dispatch) => {
   return setBlockType(schema.nodes.paragraph, { align: parent.attrs.align as Align })(state, dispatch);
 };
 
-export const enterCommand: Command = chainCommands(leaveEmptyItem, splitByRules, createParagraphNear);
 
 export const lineBreakCommand: Command = (state, dispatch) => {
   if (state.selection instanceof NodeSelection && state.selection.node.isBlock) return false;
   if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.hard_break.create()).scrollIntoView());
   return true;
 };
+
+const breakInCell: Command = (state, dispatch) => isInTable(state) && lineBreakCommand(state, dispatch);
+
+export const enterCommand: Command = chainCommands(breakInCell, leaveEmptyItem, splitByRules, createParagraphNear);
 
 export function markCommand(mark: Mark): Command {
   return toggleMark(schema.marks[mark]);
@@ -177,6 +181,7 @@ export type ToolbarState = {
   style: Style | null;
   align: Align | null;
   list: ListStyle | null;
+  inTable: boolean;
 };
 
 export function toolbarState(state: EditorState): ToolbarState {
@@ -189,5 +194,6 @@ export function toolbarState(state: EditorState): ToolbarState {
     style: styles.length > 0 && styles.every((style) => style === styles[0]) ? styles[0] : null,
     align: aligns.length > 0 && aligns.every((align) => align === aligns[0]) ? aligns[0] : null,
     list: activeList(state),
+    inTable: isInTable(state),
   };
 }

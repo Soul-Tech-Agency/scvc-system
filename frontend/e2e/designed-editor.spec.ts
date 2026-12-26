@@ -125,4 +125,74 @@ test.describe("The designed editor", () => {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("textbox", { name: "Texto do documento" })).toBeFocused();
   });
+
+  const cell = (text: string) => ({ content: [{ type: "text" as const, text }] });
+  const priced = (look: "lines" | "grid" | "bands"): DocumentDefinition["body"][number] => ({
+    type: "table",
+    look,
+    header_row: true,
+    columns: [
+      { width: 1, align: "left" },
+      { width: 2, align: "left" },
+      { width: 1, align: "right" },
+    ],
+    rows: [
+      [cell("Item"), cell("Descrição"), cell("Valor")],
+      [cell("Frete"), cell(clause), cell("R$ 1.200,00")],
+      [cell("Classificação"), { content: [{ type: "variable", key: "partner.name" }] }, cell("W".repeat(60))],
+    ],
+  });
+
+  test("shows tables of each look inside the page without axe violations", { tag: "@visual" }, async ({ page }) => {
+    const [title, parties] = aDefinition().body;
+    await openDesigned(page, aDesigned({ body: [title, priced("lines"), parties, priced("grid"), aDesigned().body[2], priced("bands"), parties] }));
+    await expect(page.getByRole("columnheader", { name: "Item" })).toHaveCount(3);
+    const share = await page.locator("[data-table] tr:first-child").first().evaluate((row) => {
+      const [first, second] = [...row.children].map((each) => each.getBoundingClientRect().width);
+      return second / first;
+    });
+    expect(share).toBeCloseTo(2, 1);
+    const wider = await page.locator("[data-table]").evaluateAll(
+      (tables) => tables.filter((table) => [...table.querySelectorAll("td, p")].some((node) => node.getBoundingClientRect().right > table.getBoundingClientRect().right + 1)).length,
+    );
+    expect(wider).toBe(0);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("inserts a table, writes in it with the keyboard and changes it in its card", { tag: "@visual" }, async ({ page }) => {
+    await openDesigned(page);
+    await page.getByRole("button", { name: "Inserir", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Inserir tabela" }).click();
+    await page.getByRole("dialog", { name: "Inserir tabela" }).getByRole("button", { name: "Inserir" }).click();
+    const text = page.getByRole("textbox", { name: "Texto do documento" });
+    await expect(text).toBeFocused();
+    await page.keyboard.type("Item");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Valor");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Soja");
+    await expect(page.getByRole("cell", { name: "Soja" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Valor" })).toBeVisible();
+    await openSettings(page);
+    const card = page.getByRole("region", { name: "Tabela" });
+    await card.getByRole("button", { name: "Adicionar coluna" }).click();
+    await card.getByRole("textbox", { name: "Coluna 2: largura" }).fill("3");
+    await expect(card.getByText("60% da linha")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("keeps the tools in three rows on a phone", async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) >= 768, "only on a phone");
+    await page.setViewportSize({ width: 360, height: 780 });
+    await openDesigned(page);
+    const tops = await page
+      .locator("main section")
+      .first()
+      .evaluate((section) => {
+        const bar = section.querySelector(".sticky");
+        return new Set([...(bar?.querySelectorAll("button") ?? [])].map((button) => Math.round(button.getBoundingClientRect().top / 20))).size;
+      });
+    expect(tops).toBe(3);
+  });
 });

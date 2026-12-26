@@ -280,6 +280,7 @@ pub fn router(
         dto::RenderWeightsData,
         dto::RenderBudgetData,
         dto::DocumentLimitsData,
+        dto::DesignedLimitsData,
         dto::LengthsData,
         dto::LimitsData,
         dto::LimitsBody,

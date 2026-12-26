@@ -21,7 +21,6 @@ import {
   SPACING_LABELS,
   SWATCHES,
   accentName,
-  isAdjusted,
   parseAccent,
   readableOnPaper,
 } from "../../lib/design";
@@ -72,7 +71,7 @@ function PresetDrawing({ style }: { style: DocumentStyle }) {
   );
 }
 
-function Choices<T extends string>({
+export function Choices<T extends string>({
   legend,
   value,
   labels,
@@ -85,7 +84,7 @@ function Choices<T extends string>({
   value: T;
   labels: Record<T, string>;
   disabled: boolean;
-  path: string;
+  path?: string;
   help?: string;
   onChange: (value: T) => void;
 }) {
@@ -184,15 +183,19 @@ function OtherColor({ accent, disabled, onUse }: { accent: string; disabled: boo
 
 export function StylePanel({
   style,
+  adjusted,
   hasTitle,
   errors,
   disabled,
+  onPreset,
   onChange,
 }: {
   style: DocumentStyle;
+  adjusted: boolean;
   hasTitle: boolean;
   errors: Record<string, string>;
   disabled: boolean;
+  onPreset: (preset: StylePreset) => void;
   onChange: (style: DocumentStyle) => void;
 }) {
   const id = useId();
@@ -201,7 +204,7 @@ export function StylePanel({
     <div className="flex flex-col gap-5">
       <FieldSet>
         <FieldLegend variant="label">{STYLE_TEXTS.preset}</FieldLegend>
-        <RadioGroup value={style.preset} onValueChange={(value) => onChange(PRESETS[value as StylePreset])} disabled={disabled} aria-label={STYLE_TEXTS.preset} className="grid-cols-2">
+        <RadioGroup value={style.preset} onValueChange={(value) => onPreset(value as StylePreset)} disabled={disabled} aria-label={STYLE_TEXTS.preset} className="grid-cols-2">
           {Object.values(PRESETS).map((preset) => (
             <RadioGroupPrimitive.Item
               key={preset.preset}
@@ -218,10 +221,10 @@ export function StylePanel({
             </RadioGroupPrimitive.Item>
           ))}
         </RadioGroup>
-        {isAdjusted(style) ? (
+        {adjusted ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>{STYLE_TEXTS.adjusted}</span>
-            <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={disabled} onClick={() => onChange(PRESETS[style.preset])}>
+            <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={disabled} onClick={() => onPreset(style.preset)}>
               {STYLE_TEXTS.back(PRESET_LABELS[style.preset])}
             </Button>
           </div>

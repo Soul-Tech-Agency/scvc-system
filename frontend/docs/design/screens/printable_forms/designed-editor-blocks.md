@@ -20,11 +20,11 @@ Part of `designed-editor.md`. **Covers:** AC-80 to AC-85, AC-89, AC-90. Limits c
 
 Vendedor · CPF/CNPJ · Produto · Safra · Quantidade · Preço por saca · Valor total · Condição de pagamento · Período de entrega
 
-Each value cell holds the matching chip of the catalog. On a sale contract the first two rows use the Comprador. With "Nenhum registro" or "Um parceiro" the menu item is disabled with "O quadro resumo usa os dados de um contrato." It is an ordinary table afterwards. Toast: "Quadro resumo inserido."
+Each value cell holds the matching chip of the catalog. On a sale contract the first two rows use the Comprador. One constant, `SUMMARY_SOURCES`, says which data sources offer it; a contract source left out of it hides the item. With "Nenhum registro" or "Um parceiro" the menu item is disabled with "O quadro resumo usa os dados de um contrato." It is an ordinary table afterwards. Toast: "Quadro resumo inserido."
 
 ## In the cell
 
-Text, bold, italic, underline, line break (Enter or Shift+Enter), chips. No title, list, image or table inside a cell; those controls are disabled with "Não vale dentro de uma tabela." Alignment is per column.
+Text, bold, italic, underline, line break (Enter or Shift+Enter), chips. No title, list, image or table inside a cell; those controls are disabled with "Não vale dentro de uma tabela." (visible in the phone's "Mais formatação" and in the "Inserir" menu; `title` and description on the toolbar buttons). Alignment is per column.
 
 ## Card "Tabela"
 
@@ -41,7 +41,7 @@ Buttons: "Adicionar linha", "Adicionar coluna", "Remover linha", "Remover coluna
 
 ## Keyboard
 
-Tab and Shift+Tab move between cells. Tab on the last cell leaves the table to the block after it (Shift+Tab on the first, to the one before), where Tab leaves the editor as today: no trap, and Tab never adds rows. Arrows move by line across cells. The hint "Tab muda de célula." is in "Atalhos do teclado". Each cell is announced "Linha {r}, coluna {c}".
+Tab and Shift+Tab move between cells. Tab on the last cell leaves the table to the block after it (Shift+Tab on the first, to the one before), where Tab leaves the editor as today: no trap, and Tab never adds rows. When there is no block there, an empty paragraph is created, so text can go before or after a table. Arrows move by line across cells. The hint "Tab muda de célula." is in "Atalhos do teclado". Each cell is announced "Linha {r}, coluna {c}".
 
 ## Limits and long content
 
@@ -59,6 +59,12 @@ Disabled add buttons show the reason as visible text. A long word breaks inside 
 ## Paste (AC-90)
 
 A pasted table becomes a table with only the text. Over the limits it is cut at the limit, with "A tabela colada passou do limite. Confira as últimas linhas e colunas." Merged cells are separated. After a paste that dropped something: "Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora." (replaces today's paste notice).
+
+- Kept: the text, one line per paragraph or line break of the cell, and known variables and free fields. The first row is the header when it is a `thead` or all `th`. Everything else in the cells is dropped; nothing is kept as HTML.
+- A table copied from this editor keeps its look, columns and bold, italic and underline too.
+- A table of one cell only lays the page out: its content goes in as text. A table inside a cell becomes lines of that cell.
+- Pasting with the cursor in a cell: text goes into the cell as lines; a table fills the cells from the cursor on, and what doesn't fit is left out with the limit's notice.
+- In a draft in the old layout, a pasted table becomes paragraphs, with today's notice.
 
 # Images (V-8c)
 

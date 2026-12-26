@@ -138,6 +138,7 @@ function Editor({ id }: { id: string }) {
       catalog={catalog.data}
       limits={limits.data.document}
       designed={limits.data.designed_format === true}
+      tableLimits={limits.data.designed ?? null}
       grainMerchant={company?.kind === "grain_merchant"}
       readOnly={data.archived || !draft}
       onReload={() => {
