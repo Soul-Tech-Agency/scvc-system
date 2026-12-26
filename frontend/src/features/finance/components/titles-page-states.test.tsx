@@ -12,7 +12,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { aCategory, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { lastQuery, renderPage, serveAccounts, serveCategories, serveTitles } from "../test/helpers";
+import { lastQuery, renderPage, serveAccounts, serveCategories, serveTitles, titleRow } from "../test/helpers";
 import { TitlesPage } from "./titles-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
