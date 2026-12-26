@@ -8,8 +8,9 @@ const OPEN_DIALOG = ["dialog", "alertdialog"].map((role) => `[role="${role}"][da
 
 function closeDialogInstead(event: NavigateEvent) {
   if (!document.querySelector(OPEN_DIALOG)) return;
-  event.preventDefault();
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  document.dispatchEvent(escape);
+  if (escape.defaultPrevented) event.preventDefault();
 }
 
 export function BackClosesDialog() {

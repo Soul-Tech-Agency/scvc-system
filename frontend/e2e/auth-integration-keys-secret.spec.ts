@@ -139,7 +139,7 @@ test.describe("The full key of an integration key in the browser", () => {
 
     await pressBack(page);
     await expect(shown).toBeVisible();
-    await pressBack(page);
+    await page.evaluate(() => history.back());
 
     await expect(page).toHaveURL(/\/chaves-de-integracao$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
