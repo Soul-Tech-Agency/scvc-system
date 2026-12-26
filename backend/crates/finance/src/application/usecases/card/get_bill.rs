@@ -3,10 +3,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::BillDetail;
 use crate::application::usecases::Repositories;
-use crate::application::usecases::document::sees_payroll;
-
-/// What who has no Folha reads instead of a payroll title's description.
-const PAYROLL_LINE: &str = "Pagamento de pessoal";
+use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
 
 pub struct GetCardBillRequest {
     pub id: Uuid,

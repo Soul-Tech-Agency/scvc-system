@@ -987,6 +987,28 @@ async fn the_refund_of_a_payroll_expense_is_a_payroll_record(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payroll_entry_is_removed_only_with_payroll_read(pool: PgPool) {
+    let (api, _, card) = with_card(&pool).await;
+    let charge = api.charge(&card, 200, "2026-01-21").await;
+    api.refund(&card, &id(&charge), 50, "2026-01-22").await;
+    let free = api.charge(&card, 300, "2026-01-21").await;
+    api.make_energy_payroll().await;
+    let remove = async |granted: Option<&'static [&'static str]>, entry: &Value| {
+        code(
+            api.call(granted, Method::DELETE, &at("card-entries", entry), None)
+                .await,
+        )
+    };
+    let clerk: Option<&'static [&'static str]> = Some(&["transaction:delete"]);
+    let payroll: Option<&'static [&'static str]> = Some(&["transaction:delete", "payroll:read"]);
+
+    assert_eq!(remove(clerk, &charge).await, not_found());
+    assert_eq!(remove(clerk, &free).await, not_found());
+    assert_ne!(remove(payroll, &charge).await, not_found());
+    assert_eq!(remove(payroll, &free).await, ok_code());
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: PgPool) {
     let (api, bank, card) = with_card(&pool).await;
     let bought = api.bought(&card, 1_000, "2026-01-20", 1).await;
