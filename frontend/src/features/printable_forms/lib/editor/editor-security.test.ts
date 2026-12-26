@@ -76,6 +76,12 @@ describe("no link, image or HTML node survives the schema", () => {
     expect(dropped).toBe(true);
   });
 
+  it("reads a copied page break as a page break", () => {
+    const doc = parseHtml('<p>a</p><div data-page-break="" role="separator">Quebra de página</div><p>b</p>');
+    expect(doc.children.map((node) => node.type.name)).toEqual(["paragraph", "page_break", "paragraph"]);
+    expect(doc.textContent).toBe("ab");
+  });
+
   it("does not turn pasted HTML-looking text into markup", () => {
     const doc = bodyToDoc([{ type: "paragraph", align: "justify", content: [{ type: "text", text: '<img src=x onerror="x()">' }] }]);
     expect(nodeTypes(doc).sort()).toEqual(["paragraph", "text"]);

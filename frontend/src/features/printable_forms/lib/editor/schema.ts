@@ -95,7 +95,7 @@ const pageBreak: NodeSpec = {
   group: "block",
   atom: true,
   selectable: true,
-  parseDOM: [{ tag: "div[data-page-break]" }],
+  parseDOM: [{ tag: "div[data-page-break]", priority: 60 }],
   toDOM: (): DOMOutputSpec => [
     "div",
     {
