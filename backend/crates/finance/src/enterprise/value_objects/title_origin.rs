@@ -15,6 +15,8 @@ pub enum TitleOriginKind {
     EmployeePayment,
     IntercompanyReceivable,
     IntercompanyPayable,
+    IntercompanyRefundReceivable,
+    IntercompanyRefundPayable,
     ServiceStatement,
     WaiverShortfallCharge,
 }
@@ -32,6 +34,8 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     EmployeePayment => "employee_payment",
     IntercompanyReceivable => "intercompany_receivable",
     IntercompanyPayable => "intercompany_payable",
+    IntercompanyRefundReceivable => "intercompany_refund_receivable",
+    IntercompanyRefundPayable => "intercompany_refund_payable",
     ServiceStatement => "service_statement",
     WaiverShortfallCharge => "waiver_shortfall_charge",
 });
@@ -52,6 +56,11 @@ pub enum TitleOrigin {
     IntercompanyReceivable(Uuid),
     /// ADR 0025: the paying company's debt to the account's company; the id is the payment's.
     IntercompanyPayable(Uuid),
+    /// ADR 0053 D10: the paying company's claim for a refund its debt didn't cover; the id is the
+    /// refund's.
+    IntercompanyRefundReceivable(Uuid),
+    /// ADR 0053 D10: the same debt, in the account's company; the id is the refund's.
+    IntercompanyRefundPayable(Uuid),
     ServiceStatement(Uuid),
     WaiverShortfallCharge(Uuid),
 }
@@ -83,6 +92,12 @@ impl TitleOrigin {
             (TitleOriginKind::IntercompanyPayable, Some(id)) => {
                 Ok(TitleOrigin::IntercompanyPayable(id))
             }
+            (TitleOriginKind::IntercompanyRefundReceivable, Some(id)) => {
+                Ok(TitleOrigin::IntercompanyRefundReceivable(id))
+            }
+            (TitleOriginKind::IntercompanyRefundPayable, Some(id)) => {
+                Ok(TitleOrigin::IntercompanyRefundPayable(id))
+            }
             (TitleOriginKind::ServiceStatement, Some(id)) => Ok(TitleOrigin::ServiceStatement(id)),
             (TitleOriginKind::WaiverShortfallCharge, Some(id)) => {
                 Ok(TitleOrigin::WaiverShortfallCharge(id))
@@ -104,6 +119,10 @@ impl TitleOrigin {
             TitleOrigin::EmployeePayment(_) => TitleOriginKind::EmployeePayment,
             TitleOrigin::IntercompanyReceivable(_) => TitleOriginKind::IntercompanyReceivable,
             TitleOrigin::IntercompanyPayable(_) => TitleOriginKind::IntercompanyPayable,
+            TitleOrigin::IntercompanyRefundReceivable(_) => {
+                TitleOriginKind::IntercompanyRefundReceivable
+            }
+            TitleOrigin::IntercompanyRefundPayable(_) => TitleOriginKind::IntercompanyRefundPayable,
             TitleOrigin::ServiceStatement(_) => TitleOriginKind::ServiceStatement,
             TitleOrigin::WaiverShortfallCharge(_) => TitleOriginKind::WaiverShortfallCharge,
         }
@@ -123,6 +142,8 @@ impl TitleOrigin {
             | TitleOrigin::EmployeePayment(id)
             | TitleOrigin::IntercompanyReceivable(id)
             | TitleOrigin::IntercompanyPayable(id)
+            | TitleOrigin::IntercompanyRefundReceivable(id)
+            | TitleOrigin::IntercompanyRefundPayable(id)
             | TitleOrigin::ServiceStatement(id)
             | TitleOrigin::WaiverShortfallCharge(id) => Some(*id),
         }
@@ -142,8 +163,17 @@ impl TitleOrigin {
         }
     }
 
+    /// The refund of an inter-company title born with it (ADR 0053 D10), for either side.
+    pub fn intercompany_refund_id(&self) -> Option<Uuid> {
+        match self {
+            TitleOrigin::IntercompanyRefundReceivable(id)
+            | TitleOrigin::IntercompanyRefundPayable(id) => Some(*id),
+            _ => None,
+        }
+    }
+
     pub fn is_intercompany(&self) -> bool {
-        self.intercompany_payment_id().is_some()
+        self.intercompany_payment_id().is_some() || self.intercompany_refund_id().is_some()
     }
 }
 
@@ -169,6 +199,8 @@ mod tests {
             TitleOrigin::EmployeePayment(id),
             TitleOrigin::IntercompanyReceivable(id),
             TitleOrigin::IntercompanyPayable(id),
+            TitleOrigin::IntercompanyRefundReceivable(id),
+            TitleOrigin::IntercompanyRefundPayable(id),
             TitleOrigin::ServiceStatement(id),
             TitleOrigin::WaiverShortfallCharge(id),
         ] {

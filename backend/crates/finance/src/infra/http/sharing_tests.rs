@@ -213,7 +213,7 @@ async fn the_link_and_the_offers_cross_only_names(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         accounts,
-        json!({ "data": [{ "account_id": card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos" }] })
+        json!({ "data": [{ "account_id": card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos", "credit_card": false }] })
     );
 }
 

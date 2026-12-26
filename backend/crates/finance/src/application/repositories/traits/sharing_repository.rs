@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -7,6 +9,7 @@ use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, IntercompanyPayment, PaymentSide,
 };
+use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -62,6 +65,8 @@ pub struct PaymentView {
     pub expense: Option<ExpenseView>,
     pub account: Option<AccountSide>,
     pub created_at: DateTime<Utc>,
+    /// The live refunds, filled by the use cases that show the payment by itself.
+    pub refunds: Vec<IntercompanyRefund>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -74,6 +79,8 @@ pub struct PaymentFilter {
 pub struct NamedOffer {
     pub offer: AccountOffer,
     pub account_name: String,
+    /// The account of a credit card, whose payment may fall in more than one bill.
+    pub credit_card: bool,
 }
 
 /// Reads of sharing links and account offers (ADR 0025 Decision 1). Every read is scoped by the
@@ -165,4 +172,26 @@ pub trait SharingRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<PaymentView>, RepositoryError>;
+
+    /// The whole refund row where the company is a side, reversed or not.
+    async fn intercompany_refund(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyRefund>, RepositoryError>;
+
+    /// The live refunds of those payments where the company is a side, by date, `created_at` and
+    /// id.
+    async fn intercompany_refunds_of(
+        &self,
+        company_id: Uuid,
+        payment_ids: &[Uuid],
+    ) -> Result<Vec<IntercompanyRefund>, RepositoryError>;
+
+    /// The other company's name in each of those refunds where the company is a side.
+    async fn intercompany_refund_companies(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError>;
 }

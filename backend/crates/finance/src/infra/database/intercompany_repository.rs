@@ -1,20 +1,27 @@
 //! ADR 0025 S1-B: the payment row shared by two companies, its reads per side, and the locks its
 //! commits take (Delta 3b, Delta 4).
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
 use crate::application::repositories::traits::sharing_repository::{
     ExpenseView, LiveOffer, OfferState, PaymentFilter, PaymentView,
 };
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_SETTLED, Stored,
+    Changes, INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
+    PAYMENT_SETTLED, Stored,
 };
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentReversal,
     PaymentSide, PaymentSnapshots,
+};
+use crate::enterprise::entities::intercompany_refund::{
+    IntercompanyRefund, RefundAccountSide, RefundExpenseSide, RefundReversal,
 };
 
 fn gone(name: &str) -> RepositoryError {
@@ -67,6 +74,7 @@ struct PaymentRow {
     description: String,
     net_amount: i64,
     settled_on: NaiveDate,
+    payroll: Option<bool>,
     created_by: Uuid,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -115,6 +123,7 @@ fn payment_of(row: PaymentRow) -> IntercompanyPayment {
         },
         net_amount: row.net_amount,
         settled_on: row.settled_on,
+        payroll: row.payroll,
         created_by: row.created_by,
         created_at: row.created_at,
         reversal: row
@@ -136,7 +145,7 @@ pub(super) async fn find_payment(
         "SELECT id, link_id, expense_company_id, settlement_id, payable_title_id,
                 account_company_id, account_id, transaction_id, receivable_title_id,
                 expense_company_name, account_company_name, account_name, description,
-                net_amount, settled_on, created_by, created_at, deleted_at, deleted_by
+                net_amount, settled_on, payroll, created_by, created_at, deleted_at, deleted_by
          FROM finance.intercompany_payments
          WHERE id = $2 AND (expense_company_id = $1 OR account_company_id = $1)",
     )
@@ -244,6 +253,7 @@ fn view_of(company_id: Uuid, row: ViewRow) -> PaymentView {
         expense,
         account,
         created_at: row.created_at,
+        refunds: Vec::new(),
     }
 }
 
@@ -322,10 +332,9 @@ pub(super) async fn views(
     })
 }
 
-/// A reversal's prefix (DBA 3.1): the payment row `FOR UPDATE` first and its state read on the
-/// locked row, then every title of the commit in global id order, then the inter-company titles'
-/// live settlements, checked under those locks.
-pub(super) async fn lock_reversals(
+/// Step 3 of ADR 0053 D4's lock order for a reversal: the payment row `FOR UPDATE`, its state read
+/// on the locked row.
+pub(super) async fn lock_reversed_payments(
     conn: &mut PgConnection,
     changes: &Changes,
 ) -> Result<(), RepositoryError> {
@@ -342,6 +351,86 @@ pub(super) async fn lock_reversals(
         if !matches!(deleted, Some(None)) {
             return Err(gone(PAYMENT_GONE));
         }
+        let refunded: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance.intercompany_refunds
+               WHERE payment_id = $1 AND reversed_at IS NULL)",
+        )
+        .bind(payment.id())
+        .fetch_one(&mut *conn)
+        .await?;
+        if refunded {
+            return Err(gone(PAYMENT_REFUNDED));
+        }
+    }
+    lock_refunded_payments(conn, changes).await
+}
+
+/// The same step for a refund and its reversal: the payment row `FOR UPDATE`, then what its live
+/// refunds sum, or whether the one to reverse is still live.
+async fn lock_refunded_payments(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    for change in &changes.intercompany_refunds {
+        let refund = change.entity();
+        let payment: Option<(i64, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT net_amount, deleted_at FROM finance.intercompany_payments
+             WHERE id = $1 FOR UPDATE",
+        )
+        .bind(refund.payment_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((net_amount, None)) = payment else {
+            return Err(gone(PAYMENT_GONE));
+        };
+        let (refunded, live): (i64, bool) = sqlx::query_as(
+            "SELECT COALESCE(SUM(amount), 0)::bigint, COALESCE(bool_or(id = $2), false)
+             FROM finance.intercompany_refunds WHERE payment_id = $1 AND reversed_at IS NULL",
+        )
+        .bind(refund.payment_id)
+        .bind(refund.id)
+        .fetch_one(&mut *conn)
+        .await?;
+        match change {
+            Stored::New(_) if refund.amount > net_amount - refunded => {
+                return Err(gone(REFUND_OVER_PURCHASE));
+            }
+            Stored::Changed(_) if !live => return Err(gone(INTERCOMPANY_REFUND_GONE)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The rest of a reversal's prefix (DBA 3.1), after the cards: every title of the commit in global
+/// id order, then the inter-company titles' live settlements, checked under those locks.
+pub(super) async fn lock_reversed_titles(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    let of_payments = changes
+        .intercompany_payments
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(payment) => Some(
+                payment
+                    .expense()
+                    .map(|side| side.payable_title_id)
+                    .into_iter()
+                    .chain(payment.account().map(|side| side.receivable_title_id))
+                    .collect::<Vec<Uuid>>(),
+            ),
+            Stored::New(_) => None,
+        });
+    let of_refunds = changes
+        .intercompany_refunds
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(refund) => Some(refund.reverse_debts()),
+            Stored::New(_) => None,
+        });
+    for debts in of_payments.chain(of_refunds) {
         let mut ids: Vec<Uuid> = changes
             .titles
             .iter()
@@ -353,12 +442,6 @@ pub(super) async fn lock_reversals(
             .bind(&ids)
             .execute(&mut *conn)
             .await?;
-        let debts: Vec<Uuid> = payment
-            .expense()
-            .map(|side| side.payable_title_id)
-            .into_iter()
-            .chain(payment.account().map(|side| side.receivable_title_id))
-            .collect();
         let settled: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM finance.settlements WHERE title_id = ANY($1) AND deleted_at IS NULL)",
@@ -415,8 +498,8 @@ pub(super) async fn insert_payment(
            (id, link_id, expense_company_id, settlement_id, payable_title_id, account_company_id,
             account_id, transaction_id, receivable_title_id, expense_company_name,
             account_company_name, account_name, description, net_amount, settled_on, created_by,
-            created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+            created_at, payroll)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(payment.id())
     .bind(payment.link_id())
@@ -435,6 +518,7 @@ pub(super) async fn insert_payment(
     .bind(payment.settled_on())
     .bind(payment.created_by())
     .bind(payment.created_at())
+    .bind(payment.payroll())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -461,4 +545,176 @@ pub(super) async fn mark_reversed(
     } else {
         Err(conflict("intercompany_payments"))
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct RefundRow {
+    id: Uuid,
+    payment_id: Uuid,
+    amount: i64,
+    reduced_amount: i64,
+    payroll: bool,
+    refunded_on: NaiveDate,
+    expense_company_id: Option<Uuid>,
+    expense_refund_id: Option<Uuid>,
+    expense_reduction_id: Option<Uuid>,
+    expense_receivable_id: Option<Uuid>,
+    account_company_id: Option<Uuid>,
+    account_transaction_id: Option<Uuid>,
+    account_reduction_id: Option<Uuid>,
+    account_payable_id: Option<Uuid>,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    reversed_by: Option<Uuid>,
+    reversed_at: Option<DateTime<Utc>>,
+}
+
+impl From<RefundRow> for IntercompanyRefund {
+    fn from(row: RefundRow) -> Self {
+        Self {
+            id: row.id,
+            payment_id: row.payment_id,
+            amount: row.amount,
+            reduced_amount: row.reduced_amount,
+            payroll: row.payroll,
+            refunded_on: row.refunded_on,
+            expense: row.expense_company_id.zip(row.expense_refund_id).map(
+                |(company_id, refund_id)| RefundExpenseSide {
+                    company_id,
+                    refund_id,
+                    reduction_id: row.expense_reduction_id,
+                    receivable_id: row.expense_receivable_id,
+                },
+            ),
+            account: row.account_company_id.zip(row.account_transaction_id).map(
+                |(company_id, transaction_id)| RefundAccountSide {
+                    company_id,
+                    transaction_id,
+                    reduction_id: row.account_reduction_id,
+                    payable_id: row.account_payable_id,
+                },
+            ),
+            created_by: row.created_by,
+            created_at: row.created_at,
+            reversal: row
+                .reversed_by
+                .zip(row.reversed_at)
+                .map(|(reversed_by, reversed_at)| RefundReversal {
+                    reversed_by,
+                    reversed_at,
+                }),
+        }
+    }
+}
+
+pub(super) async fn find_refund(
+    pool: &PgPool,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<Option<IntercompanyRefund>, RepositoryError> {
+    let row: Option<RefundRow> = sqlx::query_as(
+        "SELECT * FROM finance.intercompany_refunds
+         WHERE id = $2 AND (expense_company_id = $1 OR account_company_id = $1)",
+    )
+    .bind(company_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(Into::into))
+}
+
+pub(super) async fn refunds_of(
+    pool: &PgPool,
+    company_id: Uuid,
+    payment_ids: &[Uuid],
+) -> Result<Vec<IntercompanyRefund>, RepositoryError> {
+    if payment_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<RefundRow> = sqlx::query_as(
+        "SELECT * FROM finance.intercompany_refunds
+         WHERE payment_id = ANY($2) AND (expense_company_id = $1 OR account_company_id = $1)
+           AND reversed_at IS NULL
+         ORDER BY refunded_on, created_at, id",
+    )
+    .bind(company_id)
+    .bind(payment_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+pub(super) async fn refund_companies(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, RepositoryError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT r.id, CASE WHEN r.expense_company_id = $1 THEN p.account_company_name
+                           ELSE p.expense_company_name END
+         FROM finance.intercompany_refunds r
+         JOIN finance.intercompany_payments p ON p.id = r.payment_id
+         WHERE r.id = ANY($2) AND (r.expense_company_id = $1 OR r.account_company_id = $1)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Written under the payment's lock, which the start of the commit took.
+pub(super) async fn write_refund(
+    conn: &mut PgConnection,
+    change: &Stored<IntercompanyRefund>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(refund) => {
+            let (expense, account) = (refund.expense, refund.account);
+            sqlx::query(
+                "INSERT INTO finance.intercompany_refunds
+                   (id, payment_id, amount, reduced_amount, payroll, refunded_on,
+                    expense_company_id, expense_refund_id, expense_reduction_id,
+                    expense_receivable_id, account_company_id, account_transaction_id,
+                    account_reduction_id, account_payable_id, created_by, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+            )
+            .bind(refund.id)
+            .bind(refund.payment_id)
+            .bind(refund.amount)
+            .bind(refund.reduced_amount)
+            .bind(refund.payroll)
+            .bind(refund.refunded_on)
+            .bind(expense.map(|side| side.company_id))
+            .bind(expense.map(|side| side.refund_id))
+            .bind(expense.and_then(|side| side.reduction_id))
+            .bind(expense.and_then(|side| side.receivable_id))
+            .bind(account.map(|side| side.company_id))
+            .bind(account.map(|side| side.transaction_id))
+            .bind(account.and_then(|side| side.reduction_id))
+            .bind(account.and_then(|side| side.payable_id))
+            .bind(refund.created_by)
+            .bind(refund.created_at)
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(refund) => {
+            let Some(reversal) = refund.reversal else {
+                return Ok(());
+            };
+            let reversed = sqlx::query(
+                "UPDATE finance.intercompany_refunds SET reversed_at = $2, reversed_by = $3
+                 WHERE id = $1 AND reversed_at IS NULL",
+            )
+            .bind(refund.id)
+            .bind(reversal.reversed_at)
+            .bind(reversal.reversed_by)
+            .execute(&mut *conn)
+            .await?;
+            if reversed.rows_affected() != 1 {
+                return Err(gone(INTERCOMPANY_REFUND_GONE));
+            }
+        }
+    }
+    Ok(())
 }

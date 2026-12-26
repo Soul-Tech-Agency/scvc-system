@@ -83,10 +83,10 @@ pub struct UpdateTransactionBody {
 /// screen labels it "Pagamento da {company_name}: {description}"
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionIntercompanyData {
-    payment_id: Uuid,
+    pub(super) payment_id: Uuid,
     /// The paying company's name as it was at the payment
     #[schema(example = "Cerealista Pioneiro")]
-    company_name: String,
+    pub(super) company_name: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

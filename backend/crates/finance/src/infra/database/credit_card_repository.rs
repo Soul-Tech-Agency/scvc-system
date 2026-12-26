@@ -6,7 +6,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::document_repository::{bill_has_payroll, restricted_in};
+use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -394,19 +394,24 @@ const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::
 
 macro_rules! select_bill_lines {
     () => {
-        "SELECT e.id AS entry_id, e.kind,
+        concat!(
+            "SELECT e.id AS entry_id, e.kind,
                 COALESCE(title.description, t.description) AS description, t.occurred_on,
                 origin.due_on AS carried_from, e.shift,
                 i.number AS installment,
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
                 i.amount, s.title_id, s.id AS settlement_id,
+                pay.id AS intercompany_payment_id, pay.expense_company_name,
                 (EXISTS (SELECT 1 FROM finance.payroll_titles p
                          WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
                  OR EXISTS (SELECT 1 FROM finance.categories c
                             WHERE c.company_id = $1 AND c.is_payroll
                               AND c.id IN (t.category_id, ft.category_id,
-                                           CASE f.origin WHEN 'category' THEN f.origin_id END)))
+                                           CASE f.origin WHEN 'category' THEN f.origin_id END))
+                 OR (pay.id IS NOT NULL AND ",
+            is_payroll_payment!(),
+            "))
                   AS payroll,
                 e.reversed_at IS NOT NULL AS reversed, b.due_on
          FROM finance.card_installments i
@@ -418,9 +423,12 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.expense_refunds f ON t.origin = 'card_refund' AND f.id = t.origin_id
          LEFT JOIN finance.settlements fs ON f.origin = 'settlement' AND fs.id = f.origin_id
          LEFT JOIN finance.transactions ft ON f.origin = 'transaction' AND ft.id = f.origin_id
+         LEFT JOIN finance.intercompany_payments pay
+           ON t.origin = 'intercompany' AND pay.id = t.origin_id AND pay.account_company_id = $1
          LEFT JOIN finance.card_carries r ON r.entry_id = e.id
          LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
+        )
     };
 }
 
@@ -437,6 +445,8 @@ struct LineRow {
     amount: i64,
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    intercompany_payment_id: Option<Uuid>,
+    expense_company_name: Option<String>,
     payroll: bool,
     reversed: bool,
     due_on: NaiveDate,
@@ -457,6 +467,7 @@ impl LineRow {
                 amount: self.amount,
                 title_id: self.title_id,
                 settlement_id: self.settlement_id,
+                intercompany: self.intercompany_payment_id.zip(self.expense_company_name),
                 payroll: self.payroll,
                 reversed: self.reversed,
             },

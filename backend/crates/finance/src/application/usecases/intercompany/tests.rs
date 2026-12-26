@@ -141,6 +141,7 @@ impl Kit {
     fn request(&self, title_id: Uuid, account_id: Uuid) -> RegisterIntercompanyPaymentRequest {
         RegisterIntercompanyPaymentRequest {
             retry: None,
+            installments: None,
             title_id,
             installment_number: 1,
             account_id,

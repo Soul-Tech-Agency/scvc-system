@@ -6,14 +6,19 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Counterparties, account_not_offered, before_opening, payable_only, title_own_account};
+use super::{
+    Counterparties, OnTheirCard, account_not_offered, before_opening, payable_only,
+    title_own_account, with_refunds,
+};
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
+use crate::application::usecases::card::{bill_touches, bills_of, credit_lock};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::application::usecases::system_category_of;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{attempt_of, record_removed};
+use crate::application::usecases::{attempt_of, invalid, record_removed};
+use crate::enterprise::entities::credit_card::CardEntry;
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
 };
@@ -21,6 +26,7 @@ use crate::enterprise::entities::settlement::{IntercompanySettlementDraft, Settl
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -30,6 +36,8 @@ pub struct RegisterIntercompanyPaymentRequest {
     pub title_id: Uuid,
     pub installment_number: i16,
     pub account_id: Uuid,
+    /// On a credit card only: how many bills the payment falls in, one when absent.
+    pub installments: Option<i16>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
@@ -79,11 +87,16 @@ impl RegisterIntercompanyPaymentUseCase {
         let (data, replayed) = match outcome {
             Outcome::Saved(view) => (view, false),
             Outcome::Replayed(id) => {
-                let mut view = repositories
+                let view = repositories
                     .sharing
                     .intercompany_view(actor.company_id(), id)
                     .await?
                     .filter(|view| !view.reversed)
+                    .into_iter()
+                    .collect();
+                let mut view = with_refunds(&self.sharing, actor.company_id(), view)
+                    .await?
+                    .pop()
                     .ok_or_else(record_removed)?;
                 view.other_company_purged &= actor.has("settlement:read");
                 (view, true)
@@ -153,7 +166,29 @@ impl RegisterIntercompanyPaymentUseCase {
         {
             return Err(account_not_offered());
         }
+        let card = repositories
+            .credit_cards
+            .of_accounts(account_company, &[account.id()])
+            .await?
+            .pop();
+        let lock = match &card {
+            Some(card) => Some(
+                repositories
+                    .cards
+                    .find(account_company, card.card_id())
+                    .await?
+                    .map(|view| credit_lock(&view))
+                    .ok_or_else(account_not_offered)?,
+            ),
+            None => None,
+        };
         check_version(&title, request.version)?;
+        if card.is_none() && request.installments.is_some() {
+            return Err(invalid(
+                "installments",
+                "As parcelas são só do cartão de crédito.",
+            ));
+        }
         capped_money("amount", request.amount)?;
         capped_money("interest", request.interest)?;
         capped_money("discount", request.discount)?;
@@ -169,11 +204,39 @@ impl RegisterIntercompanyPaymentUseCase {
             settled_on: request.settled_on,
         })?;
         title.settle(request.installment_number, request.amount)?;
-        if request.settled_on < account.opening_on() {
+        if card.is_none() && request.settled_on < account.opening_on() {
             return Err(before_opening());
         }
         let net = settlement.net();
 
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: account_company,
+            account_id: account.id(),
+            direction: CashDirection::Out,
+            amount: net,
+            occurred_on: request.settled_on,
+            description: title.description(),
+            origin: TransactionOrigin::Intercompany(payment_id),
+        })?;
+        let entry = match &card {
+            Some(card) => Some(CardEntry::purchase(
+                card,
+                transaction.id(),
+                request.settled_on,
+                net,
+                request.installments.unwrap_or(1),
+            )?),
+            None => None,
+        };
+        let payroll = match title.origin() {
+            TitleOrigin::EmployeePayment(_) => Some(true),
+            _ => repositories
+                .categories
+                .find_many(expense_company, &[title.category_id()])
+                .await?
+                .first()
+                .map(|category| category.is_payroll()),
+        };
         let receivable_category = system_category_of(
             repositories,
             actor,
@@ -189,15 +252,6 @@ impl RegisterIntercompanyPaymentUseCase {
         )
         .await?;
 
-        let transaction = Transaction::new(TransactionDraft {
-            company_id: account_company,
-            account_id: account.id(),
-            direction: CashDirection::Out,
-            amount: net,
-            occurred_on: request.settled_on,
-            description: title.description(),
-            origin: TransactionOrigin::Intercompany(payment_id),
-        })?;
         let debt = |company_id, kind, category_id, origin| {
             Title::new(TitleDraft {
                 company_id,
@@ -246,6 +300,7 @@ impl RegisterIntercompanyPaymentUseCase {
             },
             net_amount: net,
             settled_on: request.settled_on,
+            payroll,
             created_by: user_id,
             created_at: Utc::now(),
             reversal: None,
@@ -266,6 +321,7 @@ impl RegisterIntercompanyPaymentUseCase {
             "settled_on": request.settled_on,
             "settlement": settlement_json(&settlement),
             "payable_title_id": payable.id(),
+            "installments": entry.as_ref().map(|entry| entry.installments.len()),
         }))
         .personal_fields(["/description", "/account_name"])
         .subject_ids(title.partner_id());
@@ -285,10 +341,18 @@ impl RegisterIntercompanyPaymentUseCase {
             "settled_on": request.settled_on,
             "transaction_id": transaction.id(),
             "receivable_title_id": receivable.id(),
+            "card_id": entry.as_ref().map(|entry| entry.card_id),
+            "bills": entry.as_ref().map(|entry| {
+                entry
+                    .installments
+                    .iter()
+                    .map(|part| json!({ "month": part.month, "amount": part.amount }))
+                    .collect::<Vec<_>>()
+            }),
         }))
         .personal_fields(["/description", "/account_name"]);
 
-        let changes = Changes {
+        let mut changes = Changes {
             idempotency: attempt.map(|attempt| (attempt.clone(), payment_id)),
             actions: both_companies(actor, account_company, expense_copy, account_copy),
             offer_uses: vec![OfferUse {
@@ -306,11 +370,25 @@ impl RegisterIntercompanyPaymentUseCase {
             transactions: vec![Stored::New(transaction)],
             ..Changes::default()
         };
+        if let (Some(card), Some(lock), Some(entry)) = (&card, lock, entry) {
+            changes
+                .periods
+                .push(PeriodTouch::month(expense_company, request.settled_on));
+            changes.periods.extend(bill_touches(card, &entry));
+            changes.credit.locks.push(lock);
+            changes.credit.bills = bills_of(card, entry.installments.iter().map(|part| part.month));
+            changes.credit.entries.push(Stored::New(entry));
+        }
         let counterparties = Counterparties {
             account_company_id: account_company,
             account_company_name: &account_company_name,
             expense_company_name: &expense_company_name,
+            card: card.is_some().then_some(OnTheirCard::Payment),
+            by_account_side: false,
         };
+        counterparties
+            .check_expense_month(repositories, &changes)
+            .await?;
         counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work

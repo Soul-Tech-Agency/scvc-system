@@ -28063,7 +28063,7 @@
             }
           },
           "422": {
-            "description": "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)",
+            "description": "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); paid with a credit card, the month of `settled_on` closed in the paying company (`period_closed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28267,7 +28267,7 @@
             }
           },
           "422": {
-            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`)",
+            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); paid with a credit card: the month of the payment closed in the paying company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28296,6 +28296,257 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/intercompany-payments/{id}/refunds": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "A refund printed on the other company's card bill (ADR 0053 D10), recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
+        "operationId": "finance_intercompany_refund_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required: a UUID per refund, sent again with every retry of the same request. For 7 days, the same key and body answer the refund the first request saved, and save nothing",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterIntercompanyRefundBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the refund the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanyRefundBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanyRefundBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, or `Idempotency-Key` missing or malformed (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Side expense without `settlement:create` or `shared_account:use`, or not an owner once the account is no longer offered; side account and not an owner; an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live payment of the active company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); a payment without a credit card (`intercompany_refund_card_only`); an invalid amount or a date before the payment (`invalid`); more than what is left of the payment (`card_refund_over_purchase`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: the card closed for the date (`period_closed`) or removed (`card_removed`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the refund was reversed since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-refunds/{id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Takes back every part of a refund between two companies, on both sides, in one commit.",
+        "operationId": "finance_intercompany_refund_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The refund's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reversed"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Side expense without `settlement:delete` or `shared_account:use`, or not an owner once the account is no longer offered; side account and not an owner; an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a refund of the active company, or already reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense: the companies no longer share an owner (`account_not_offered`); what the refund left to pay has a settlement (`intercompany_title_has_settlements`); the month of the refund closed in the expense's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`), the card closed for the date (`period_closed`) or removed (`card_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -76746,6 +76997,17 @@
             "format": "int64",
             "example": 3
           },
+          "intercompany": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionIntercompanyData",
+                "description": "The payment of another company with this card"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string",
             "description": "`opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`",
@@ -89124,7 +89386,8 @@
           "reversed",
           "expense",
           "account",
-          "created_at"
+          "created_at",
+          "refunds"
         ],
         "properties": {
           "account": {
@@ -89206,6 +89469,13 @@
           "other_company_purged": {
             "type": "boolean"
           },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntercompanyRefundData"
+            },
+            "description": "The live refunds, by date; only a payment with a credit card has them"
+          },
           "reversed": {
             "type": "boolean"
           },
@@ -89235,6 +89505,59 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "IntercompanyRefundBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IntercompanyRefundData"
+          }
+        }
+      },
+      "IntercompanyRefundData": {
+        "type": "object",
+        "description": "A refund of what was paid with the other company's credit card, the same for both companies",
+        "required": [
+          "id",
+          "payment_id",
+          "amount",
+          "reduced_amount",
+          "refunded_on",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10000
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reduced_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much of it lowered the debt between the companies; the account's company owes the rest to the expense's",
+            "example": 10000
+          },
+          "refunded_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-02-10"
           }
         }
       },
@@ -92654,7 +92977,8 @@
         "required": [
           "account_id",
           "account_name",
-          "company_name"
+          "company_name",
+          "credit_card"
         ],
         "properties": {
           "account_id": {
@@ -92668,6 +92992,10 @@
           "company_name": {
             "type": "string",
             "example": "Fazenda São Carlos"
+          },
+          "credit_card": {
+            "type": "boolean",
+            "description": "A payment with it may have `installments`; nothing else of the card is shown"
           }
         }
       },
@@ -100663,6 +100991,16 @@
             "example": 1,
             "minimum": 1
           },
+          "installments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only on a credit card (`credit_card` in `GET /offered-accounts`): how many bills the payment falls in, one when absent",
+            "example": 3,
+            "minimum": 1
+          },
           "interest": {
             "type": "integer",
             "format": "int64",
@@ -100688,6 +101026,28 @@
             "format": "int64",
             "description": "The title's version the client read; different answers 409",
             "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterIntercompanyRefundBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "refunded_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10000,
+            "minimum": 1
+          },
+          "refunded_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the bank printed it, not before the payment",
+            "example": "2026-02-10"
           }
         },
         "additionalProperties": false
@@ -111744,7 +112104,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Origins `intercompany_receivable`/`intercompany_payable` only (ADR 0025): the other company's name as it was at the payment; `partner_id` is then `null`",
+                "description": "Origins `intercompany_receivable`/`intercompany_payable` (ADR 0025) and `intercompany_refund_receivable`/`intercompany_refund_payable` (ADR 0053) only: the other company's name as it was at the payment; `partner_id` is then `null`",
                 "example": "Fazenda São Carlos"
               },
               "created_at": {

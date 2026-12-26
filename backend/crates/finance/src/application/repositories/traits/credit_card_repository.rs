@@ -178,6 +178,8 @@ pub struct BillLine {
     pub amount: i64,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    /// The payment of another company with this card, and that company's name.
+    pub intercompany: Option<(Uuid, String)>,
     /// Of a payroll title or category, a refund of one included.
     pub payroll: bool,
     pub reversed: bool,

@@ -25,7 +25,7 @@ The inter-company titles are ordinary titles otherwise: each company settles its
 | `GET /intercompany-payments/{id}` (`_get`) | `settlement:read` | the active company's view; 404 when it is neither side |
 | `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204 |
 
-Body of the register: `{ title_id, installment_number, account_id, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
+Body of the register: `{ title_id, installment_number, account_id, installments?, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
 
 The register takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): the same key and body again answers the payment in B's view and writes nothing in either company, even after the offer ended or a month closed. A reversed payment answers `idempotency_record_removed`, and `other_company_purged` is `true` only for a caller with `settlement:read`. The key is B's caller's, in B.
 
@@ -53,14 +53,24 @@ No refusal carries A's balance, kind, ids or other entries.
 
 One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
 
+## With a credit card of the other company (ADR 0053 D10)
+
+The offered account may be a credit card's. The commit above also writes a `purchase` entry on A's transaction, in `installments` bills (one when absent; only on a credit card, 422 `invalid` otherwise); the two inter-company titles keep one installment. The reversal also reverses the entry. `GET /offered-accounts` says only `credit_card`, so B can choose the installments: B never reads the bills, their dates or the limit. A's bill line carries `intercompany { payment_id, company_name }`.
+
+Whatever A's card refuses (its month or a bill's month closed, a date before `controlled_from`, a bill with a payment, the card removed) answers B with one code, `card_unavailable_in_other_company`, one text for the payment and one for the reversal, and no month, scope or account. It is checked last, in place of step 6, after B's closed month. A, reversing as the owner, reads the card's own refusal.
+
+A payment with a credit card, and its reversal by either side, is refused when B's month of the payment date is closed: `period_closed`, scope `intercompany`, with B's name (AC-36). A payment with any other account doesn't check B's month yet: that belongs to #129 (Not here).
+
+`intercompany_payments.payroll` keeps whether the title paid was a payroll one at the payment. Null, on a payment without a known mark, follows the payroll rule.
+
 ## Audit (Decision 7)
 
 `finance.intercompany_payment.create` / `.remove`: one `ActionPerformed` per company (the active one first), each with only its company's record ids and the other company's **name**; `/description` and `/account_name` are personal fields. B's copy names the settlement (and its title's partner as subject), the title and the payable; A's copy names the account, the transaction and the receivable.
 
 ## Locks (Delta 3b, DBA 3.1)
 
-- Register: `Changes.offer_uses` locks the link, then the offer, `FOR SHARE`, at the top of the commit, each still live, otherwise `OFFER_GONE` → 422 `account_not_offered`. Then the existing order: categories, titles (B's by version), the payment row insert (before the settlements: `settlements_intercompany_payment_fkey`), the settlement, A's `Out` (A's account `FOR SHARE`; a removed account is a 409).
-- Reversal: the payment row `FOR UPDATE` first, `deleted_at` read on the locked row (`PAYMENT_GONE` → 404), then every title of the commit in global id order `FOR UPDATE`, then the inter-company titles' live settlements (`PAYMENT_SETTLED` → 422), then the writes, the row marked reversed last (`WHERE deleted_at IS NULL`).
+- Register: `Changes.offer_uses` locks the link, then the offer, `FOR SHARE`, at the top of the commit, each still live, otherwise `OFFER_GONE` → 422 `account_not_offered`. The cards (ADR 0053 D4) come next, then the existing order: categories, titles (B's by version), the payment row insert (before the settlements: `settlements_intercompany_payment_fkey`), the settlement, A's `Out` (A's account `FOR SHARE`; a removed account is a 409).
+- Reversal: the payment row `FOR UPDATE` first, `deleted_at` read on the locked row (`PAYMENT_GONE` → 404), then the cards, then every title of the commit in global id order `FOR UPDATE`, then the inter-company titles' live settlements (`PAYMENT_SETTLED` → 422), then the writes, the row marked reversed last (`WHERE deleted_at IS NULL`).
 - Two payments of one installment: B's title version makes one 409 (AC-13). Two reversals: the second finds the row reversed, 404.
 - Account removal in A locks the account only and never touches offers.
 
@@ -89,7 +99,23 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 - Migration `20261111210000_count_intercompany_receipts`: the four views by `CREATE OR REPLACE`, guarded by content in up and down; `settlements_active_payment_idx` dropped (no new index: the M4 EXPLAIN test is green without one).
 - `settlements_kind_check` in `20261111190000` is written on top of the live definition: it adds the `intercompany` branch to a known shape (`payment`/`offset`, or ADR 0024's `payment`/`offset`/`credit`) and raises on any other; its down takes back only that branch.
 
+## Refund of a purchase with the credit card (ADR 0053 D10, AC-36b)
+
+`POST /intercompany-payments/{id}/refunds` `{ amount, refunded_on }` with a required `Idempotency-Key`, and `DELETE /intercompany-refunds/{id}`. One commit and one `intercompany_refunds` row:
+
+- A: a `credit` entry on the bill of the date, with an `In` of origin `intercompany`; no income.
+- B: an `expense_refunds` row on the payment's settlement; the paid account stays paid.
+- Both: the debt falls by the smaller open amount, by an offset of purpose `intercompany_refund`; what is left becomes a receivable of B and a payable of A (`intercompany_refund_receivable`/`_payable`, `origin_id` the refund's), due on the refund date.
+- Who: B with `settlement:create` (undo: `settlement:delete`) and `shared_account:use` while the offer is live, an owner of B after it, always with a common owner; an owner of A at any time.
+- Refused: more than what is left of the payment (`card_refund_over_purchase`), a date before it, a payment without a credit card (`intercompany_refund_card_only`), B's closed month, then what A's card refuses. While it stands the payment isn't reversed (`card_purchase_has_refund`), and its own reductions leave only with it (`settlement_of_intercompany_refund`). It isn't undone once A paid any of what it owes.
+- Payroll: a payment whose mark is true or absent, or whose title is a payroll one now, and its refunds follow the payroll rule on both sides (`find_payroll_record_ids`, the bill's lines, `restricted_documents`).
+- Export: `financeiro/reembolsos_entre_companhias.csv`, each company with its own ids and the other one by name.
+- Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
+
 ## Purge (D4.3)
+
+The company's side of `intercompany_refunds` leaves by the same rule, always just before `intercompany_payments`.
+
 
 `PURGE_ORDER`: the company's payment rows `FOR UPDATE` in id order first; after the settlements, transactions and titles: rows whose other side is already gone are deleted, then this company's side and `link_id` are nulled (one `UPDATE` per side); the links (offers by cascade) before the accounts; the same delete-and-null last as a sweep. The other company keeps its rows, readable by the snapshot names (`other_company_purged: true`), and the reversal answers 422 `intercompany_payment_side_purged` (AC-28). `created_by`/`deleted_by` stay until the row is deleted (I-3). `CompanyFinanceCounts` appends `sharing_links`, `account_offers`, `intercompany_payments`.
 
@@ -99,4 +125,4 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 
 ## Not here
 
-The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`).
+The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) are decided, not built (#129 slice 2, user 2026-12-14, Q-12b): a payment or its reversal is refused with `period_closed` when the offering company's account is closed for its date or the paying company's month of that date is closed (see Intercompany in `docs/period-close.md`). The paying company's month is already checked for a payment with a credit card.

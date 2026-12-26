@@ -61,6 +61,14 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
             "/intercompany-payments/{id}",
             get(super::intercompany::get).delete(super::intercompany::remove),
         )
+        .route(
+            "/intercompany-payments/{id}/refunds",
+            post(super::intercompany::refund),
+        )
+        .route(
+            "/intercompany-refunds/{id}",
+            delete(super::intercompany::remove_refund),
+        )
         .with_state(Arc::new(state))
 }
 
@@ -109,6 +117,8 @@ pub struct OfferedAccountData {
     account_name: String,
     #[schema(example = "Fazenda São Carlos")]
     company_name: String,
+    /// A payment with it may have `installments`; nothing else of the card is shown
+    credit_card: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -158,6 +168,7 @@ impl From<OfferedToCompany> for OfferedAccountData {
             account_id: offer.account_id,
             account_name: offer.account_name,
             company_name: offer.company_name,
+            credit_card: offer.credit_card,
         }
     }
 }

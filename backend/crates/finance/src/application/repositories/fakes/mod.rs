@@ -141,6 +141,8 @@ pub struct State {
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:
         Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
+    pub intercompany_refunds:
+        Vec<crate::enterprise::entities::intercompany_refund::IntercompanyRefund>,
     pub shareholder_prices:
         Vec<crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice>,
     pub shareholder_marks:

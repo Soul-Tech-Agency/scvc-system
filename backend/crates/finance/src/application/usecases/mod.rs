@@ -490,6 +490,7 @@ pub struct Labels {
     offsets: HashMap<Uuid, Offset>,
     offset_labels: HashMap<Uuid, OffsetLabel>,
     intercompany: HashMap<Uuid, PaymentView>,
+    refund_companies: HashMap<Uuid, String>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
     partner_contracts: HashMap<Uuid, String>,
@@ -624,6 +625,18 @@ impl Labels {
     }
 
     /// An inter-company payment in the active company's view (ADR 0025 AC-11 labels).
+    /// The other company of an inter-company title, as its name was at the payment.
+    pub fn title_company(&self, origin: TitleOrigin) -> Option<&str> {
+        origin
+            .intercompany_payment_id()
+            .and_then(|id| self.intercompany(id))
+            .map(|view| view.other_company_name.as_str())
+            .or_else(|| {
+                let id = origin.intercompany_refund_id()?;
+                self.refund_companies.get(&id).map(String::as_str)
+            })
+    }
+
     pub fn intercompany(&self, payment_id: Uuid) -> Option<&PaymentView> {
         self.intercompany.get(&payment_id)
     }
@@ -664,6 +677,7 @@ pub struct LabelIds {
     pub purchase_requests: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
+    pub intercompany_refunds: Vec<Uuid>,
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
@@ -949,6 +963,13 @@ pub async fn load_labels(
         {
             labels.intercompany.insert(view.id, view);
         }
+    }
+    let refund_ids = unique(ids.intercompany_refunds);
+    if !refund_ids.is_empty() {
+        labels.refund_companies = repositories
+            .sharing
+            .intercompany_refund_companies(company_id, &refund_ids)
+            .await?;
     }
     let mut members = ids.members;
     let mut share_ids = ids.not_charged_amounts;

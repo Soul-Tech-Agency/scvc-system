@@ -9,7 +9,11 @@ use uuid::Uuid;
 use super::credit_card_repository::{
     IS_REFUNDED, PAYABLES_PAGE, PgCreditCardRepository, payables_sql,
 };
+use super::dashboard_chart_queries::{
+    find_categories_by_month, find_paid_by_partner, find_totals_of_plantings,
+};
 use super::document_repository::restricted_in;
+use super::payroll_queries::{find_payroll_titles, find_unlinked_payroll_titles};
 use super::queries::{find_category_expenses, find_payroll_record_ids};
 use super::repositories;
 use super::shareholder_repository::TITLE_LINES;
@@ -19,6 +23,7 @@ use crate::application::repositories::traits::credit_card_repository::CreditCard
 use crate::application::repositories::traits::document_repository::{DocumentFilter, Visibility};
 use crate::application::repositories::traits::title_repository::{TitleFilter, TitleRepository};
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
 /// 10 cards, 10 years, 100 purchases a month each, in 2 installments; 100 thousand payments and
@@ -219,9 +224,11 @@ async fn seed_refunds(conn: &mut PgConnection, company_id: Uuid) {
          SELECT md5($1::text || n)::uuid, $1, 'Categoria ' || n, 'expense', n <= 3, now()
          FROM generate_series(1, 100) n",
         "INSERT INTO finance.titles
-           (id, company_id, kind, partner_id, description, category_id, origin, created_at)
+           (id, company_id, kind, partner_id, description, category_id, origin, created_at,
+            planting_id)
          SELECT gen_random_uuid(), $1, 'payable', md5($1::text || 'p' || n % 50)::uuid,
-                'Conta ' || n, md5($1::text || (1 + n % 100))::uuid, 'manual', now()
+                'Conta ' || n, md5($1::text || (1 + n % 100))::uuid, 'manual', now(),
+                CASE WHEN n % 7 = 0 THEN md5($1::text || 'plantio' || n % 20)::uuid END
          FROM generate_series(1, 5000) n",
         "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
          SELECT id, $1, 1, DATE '2026-01-01' + (abs(hashtext(id::text)) % 365), 20000, 20000
@@ -360,7 +367,9 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
         )
         .await;
         assert!(
-            plan.contains("expense_refunds_origin_idx") && !plan.contains("Seq Scan"),
+            plan.contains("expense_refunds_origin_idx")
+                && !plan.contains("Seq Scan")
+                && !plan.contains("BitmapOr"),
             "{plan}"
         );
     }
@@ -425,6 +434,56 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
         .await
         .unwrap();
     println!("shareholder {:?}", start.elapsed());
+
+    let next = "2027-01-01".parse().unwrap();
+    let (payroll, partners): (Vec<Uuid>, Vec<Uuid>) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT t.id, t.partner_id FROM finance.titles t
+         JOIN finance.categories c ON c.id = t.category_id
+         WHERE t.company_id = $1 AND c.is_payroll",
+    )
+    .bind(company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .into_iter()
+    .unzip();
+    let plantings: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT planting_id FROM finance.titles
+         WHERE company_id = $1 AND planting_id IS NOT NULL",
+    )
+    .bind(company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let start = Instant::now();
+    let titles = find_payroll_titles(&logged, company_id, &payroll)
+        .await
+        .unwrap();
+    println!("payroll titles {:?}", start.elapsed());
+    let start = Instant::now();
+    let unlinked = find_unlinked_payroll_titles(&logged, company_id, &partners, from, to)
+        .await
+        .unwrap();
+    println!("unlinked payroll titles {:?}", start.elapsed());
+    let start = Instant::now();
+    let by_month =
+        find_categories_by_month(&mut conn, company_id, CategoryKind::Expense, from, next)
+            .await
+            .unwrap();
+    println!("categories by month {:?}", start.elapsed());
+    let start = Instant::now();
+    let paid = find_paid_by_partner(&mut conn, company_id, from, next)
+        .await
+        .unwrap();
+    println!("paid by partner {:?}", start.elapsed());
+    let start = Instant::now();
+    let planted = find_totals_of_plantings(&mut conn, company_id, &plantings)
+        .await
+        .unwrap();
+    println!("totals of plantings {:?}", start.elapsed());
+    assert_eq!((titles.len(), unlinked.len()), (150, 150));
+    assert!(!by_month.is_empty() && !paid.is_empty());
+    assert_eq!((planted.len(), plantings.len()), (20, 20));
 
     let done: i64 = categories.iter().map(|line| line.done).sum();
     let refunds = position.lines_of(company_id).paid_bills.items.len();

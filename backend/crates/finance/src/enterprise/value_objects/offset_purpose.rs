@@ -7,6 +7,8 @@ pub enum OffsetPurpose {
     IntercompanyNotCharged,
     /// ADR 0053 D9: paid with someone else's card, and not paid back.
     PaidByOther,
+    /// ADR 0053 D10: what a refund took off the debt between two companies.
+    IntercompanyRefund,
 }
 
 text_enum!(OffsetPurpose, "purpose", "Finalidade da compensação inválida.", {
@@ -16,6 +18,7 @@ text_enum!(OffsetPurpose, "purpose", "Finalidade da compensação inválida.", {
     CreditorForgave => "creditor_forgave",
     IntercompanyNotCharged => "intercompany_not_charged",
     PaidByOther => "paid_by_other",
+    IntercompanyRefund => "intercompany_refund",
 });
 
 #[cfg(test)]

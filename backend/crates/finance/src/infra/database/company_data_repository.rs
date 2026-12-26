@@ -9,6 +9,17 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
+const REFUND_ROWS_GONE: &str = "DELETE FROM finance.intercompany_refunds
+     WHERE (account_company_id = $1 AND expense_company_id IS NULL)
+        OR (expense_company_id = $1 AND account_company_id IS NULL)";
+const REFUND_ACCOUNT_SIDE: &str = "UPDATE finance.intercompany_refunds
+     SET account_company_id = NULL, account_transaction_id = NULL, account_reduction_id = NULL,
+         account_payable_id = NULL
+     WHERE account_company_id = $1";
+const REFUND_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_refunds
+     SET expense_company_id = NULL, expense_refund_id = NULL, expense_reduction_id = NULL,
+         expense_receivable_id = NULL
+     WHERE expense_company_id = $1";
 const PAYMENT_ROWS_GONE: &str = "DELETE FROM finance.intercompany_payments
      WHERE (account_company_id = $1 AND expense_company_id IS NULL)
         OR (expense_company_id = $1 AND account_company_id IS NULL)";
@@ -20,7 +31,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 91] = [
+const PURGE_ORDER: [&str; 97] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -84,6 +95,9 @@ const PURGE_ORDER: [&str; 91] = [
     "DELETE FROM finance.titles WHERE company_id = $1",
     // D4.3 step 3, after the settlements that reference the rows: a row whose other side is
     // already gone is deleted; the others lose this company's side and the link.
+    REFUND_ROWS_GONE,
+    REFUND_ACCOUNT_SIDE,
+    REFUND_EXPENSE_SIDE,
     PAYMENT_ROWS_GONE,
     PAYMENT_ACCOUNT_SIDE,
     PAYMENT_EXPENSE_SIDE,
@@ -125,6 +139,9 @@ const PURGE_ORDER: [&str; 91] = [
     "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
     "DELETE FROM finance.settings WHERE company_id = $1",
     // D4.3 step 6: the sweep, for a payment committed during the purge.
+    REFUND_ROWS_GONE,
+    REFUND_ACCOUNT_SIDE,
+    REFUND_EXPENSE_SIDE,
     PAYMENT_ROWS_GONE,
     PAYMENT_ACCOUNT_SIDE,
     PAYMENT_EXPENSE_SIDE,
@@ -259,7 +276,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let shared: (i64, i64, i64) = sqlx::query_as(
+        let shared: (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.sharing_links
                 WHERE low_company_id = $1 OR high_company_id = $1),
@@ -267,6 +284,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                 JOIN finance.sharing_links l ON l.id = o.link_id
                 WHERE l.low_company_id = $1 OR l.high_company_id = $1),
                (SELECT count(*) FROM finance.intercompany_payments
+                WHERE expense_company_id = $1 OR account_company_id = $1),
+               (SELECT count(*) FROM finance.intercompany_refunds
                 WHERE expense_company_id = $1 OR account_company_id = $1)",
         )
         .bind(company_id)
@@ -319,6 +338,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             sharing_links: shared.0,
             account_offers: shared.1,
             intercompany_payments: shared.2,
+            intercompany_refunds: shared.3,
             withholding_taxes: withholdings.0,
             producer_withholdings: withholdings.1,
             monthly_withholdings: withholdings.2,

@@ -210,6 +210,7 @@ impl Pg {
             .handle(
                 payer,
                 RegisterIntercompanyPaymentRequest {
+                    installments: None,
                     retry: None,
                     title_id,
                     installment_number: 1,

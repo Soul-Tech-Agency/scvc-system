@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use uuid::Uuid;
@@ -10,6 +12,7 @@ use crate::application::repositories::traits::sharing_repository::{
 };
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
+use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
 
 impl FakeFinance {
@@ -50,6 +53,7 @@ impl FakeFinance {
                 PaymentSide::Expense => None,
             },
             created_at: payment.created_at(),
+            refunds: Vec::new(),
         })
     }
 
@@ -69,6 +73,7 @@ impl FakeFinance {
                     .map(|account| NamedOffer {
                         offer,
                         account_name: account.name().to_string(),
+                        credit_card: false,
                     })
             })
             .collect();
@@ -301,6 +306,57 @@ impl SharingRepository for FakeFinance {
             .iter()
             .filter(|payment| ids.contains(&payment.id()))
             .filter_map(|payment| self.payment_view(company_id, payment))
+            .collect())
+    }
+
+    async fn intercompany_refund(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyRefund>, RepositoryError> {
+        Ok(self
+            .state()
+            .intercompany_refunds
+            .iter()
+            .find(|refund| refund.id == id && refund.side_of(company_id).is_some())
+            .cloned())
+    }
+
+    async fn intercompany_refunds_of(
+        &self,
+        company_id: Uuid,
+        payment_ids: &[Uuid],
+    ) -> Result<Vec<IntercompanyRefund>, RepositoryError> {
+        let mut refunds: Vec<IntercompanyRefund> = self
+            .state()
+            .intercompany_refunds
+            .iter()
+            .filter(|refund| payment_ids.contains(&refund.payment_id))
+            .filter(|refund| !refund.is_reversed() && refund.side_of(company_id).is_some())
+            .cloned()
+            .collect();
+        refunds.sort_by_key(|refund| (refund.refunded_on, refund.created_at, refund.id));
+        Ok(refunds)
+    }
+
+    async fn intercompany_refund_companies(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .intercompany_refunds
+            .iter()
+            .filter(|refund| ids.contains(&refund.id))
+            .filter_map(|refund| {
+                let side = refund.side_of(company_id)?;
+                let payment = state
+                    .intercompany_payments
+                    .iter()
+                    .find(|payment| payment.id() == refund.payment_id)?;
+                Some((refund.id, payment.other_company_name(side).to_string()))
+            })
             .collect())
     }
 }
