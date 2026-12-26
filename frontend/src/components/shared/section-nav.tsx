@@ -17,7 +17,7 @@ export function SectionNav({ label, links }: { label: string; links: readonly Se
   const pathname = usePathname();
   if (links.length < 2) return null;
   return (
-    <nav aria-label={label} className="-mt-2 mb-6 border-b sm:overflow-x-auto">
+    <nav aria-label={label} className="-mt-2 mb-6 border-b sm:overflow-x-auto print:hidden">
       <ul className="flex gap-1">
         {links.map((link) => {
           const current = pathname === link.href;

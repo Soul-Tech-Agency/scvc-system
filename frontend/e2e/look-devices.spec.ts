@@ -44,4 +44,26 @@ test.describe("a computer and a phone", () => {
     await expect(link).toHaveCSS("border-top-style", "none");
     await expect(link).toHaveCSS("text-decoration-line", "underline");
   });
+
+  test("prints a list with its title, notices and rows, and without filters, menus and actions", async ({ page }) => {
+    await openAs(page, "/balanca/tickets");
+    const menu = page.getByRole("button", { name: /^Ações do ticket/ }).first();
+    const filters = page.getByRole("group", { name: "Filtros" });
+    const create = page.getByRole("link", { name: "Novo ticket manual" });
+    for (const each of [menu, filters, create]) await expect(each).toBeVisible();
+
+    await page.emulateMedia({ media: "print" });
+
+    for (const each of [menu, filters, create]) await expect(each).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tickets que precisam de você" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "48213" })).toBeVisible();
+  });
+
+  test("prints the value chosen in a form", async ({ page }) => {
+    await open(page, "/comercial/contratos/novo", SHORT);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator("main [role=combobox]").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continuar" })).toBeHidden();
+  });
 });

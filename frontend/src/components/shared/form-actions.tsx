@@ -99,7 +99,7 @@ export function FormActions({
       data-slot="form-actions"
       data-bottom-actions={isSticky || undefined}
       className={cn(
-        "flex flex-wrap gap-2 md:justify-end",
+        "flex flex-wrap gap-2 md:justify-end print:hidden",
         isSticky &&
           "max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]",
       )}

@@ -191,7 +191,7 @@ export function FilterBar<TValues extends object>({
         role="group"
         aria-label={BAR_LABEL}
         data-filtered={isFiltered || undefined}
-        className="filter-pills flex flex-col gap-2"
+        className="filter-pills flex flex-col gap-2 print:hidden"
       >
         <div className="flex items-center gap-2">
           {search ? <div className="min-w-0 flex-1">{search}</div> : null}
@@ -370,7 +370,7 @@ export function FilterBar<TValues extends object>({
       role="group"
       aria-label={BAR_LABEL}
       data-filtered={isFiltered || undefined}
-      className="filter-pills flex flex-col gap-2"
+      className="filter-pills flex flex-col gap-2 print:hidden"
     >
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
         {search}

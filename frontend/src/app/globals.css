@@ -227,6 +227,14 @@
   }
 }
 
+@utility action-off-paper {
+  @media print {
+    &:not([data-variant="link"], [role="combobox"], [aria-expanded]:not([aria-haspopup="menu"])) {
+      display: none;
+    }
+  }
+}
+
 @utility filter-pills {
   & :is(button[role="combobox"], button[aria-haspopup="dialog"]) {
     height: 2.75rem;
