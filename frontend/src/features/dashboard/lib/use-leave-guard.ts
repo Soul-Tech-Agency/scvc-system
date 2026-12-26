@@ -1,6 +1,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { watchBrowserBack } from "@/lib/browser-back";
 import { askBeforeLeaving } from "@/lib/leaving";
 
 import { useLeaveWarning } from "./use-leave-warning";
@@ -30,8 +31,14 @@ export function useLeaveGuard(active: boolean) {
     };
     document.addEventListener("click", ask, true);
     const forget = askBeforeLeaving((leave) => setAsked({ leave }));
+    const forgetBack = watchBrowserBack((event) => {
+      event.preventDefault();
+      const { key } = event.destination;
+      setAsked({ leave: () => window.navigation.traverseTo(key) });
+    });
     return () => {
       document.removeEventListener("click", ask, true);
+      forgetBack();
       forget();
     };
   }, [active, router]);

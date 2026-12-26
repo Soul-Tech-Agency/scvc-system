@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast, Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CompanySwitcher } from "@/components/shared/company-switcher";
 import { seriousAxeViolations } from "@/test/axe";
+import { fakeNavigation } from "@/test/browser-navigation";
 import { resetNavigation, router } from "@/test/navigation";
 import { CREATE_COMPANY_PATH, REMOVED_COMPANIES_PATH } from "@/lib/routes";
 import { aCompany } from "@/test/factories";
@@ -224,6 +225,22 @@ describe("Editar", () => {
     expect(router.push).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Descartar" }));
     expect(router.push).toHaveBeenCalledWith("/contratos");
+  });
+
+  it("asks before the browser's Back leaves the page, only with changes", async () => {
+    const navigation = fakeNavigation();
+    const { user } = await edit();
+    expect(navigation.back("before").defaultPrevented).toBe(false);
+    await hold(user, "Saldo", "{ArrowDown}{Enter}");
+    let held: Event | undefined;
+    act(() => {
+      held = navigation.back("before");
+    });
+    expect(held?.defaultPrevented).toBe(true);
+    const dialog = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
+    expect(navigation.traverseTo).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Descartar" }));
+    expect(navigation.traverseTo).toHaveBeenCalledExactlyOnceWith("before");
   });
 
   it("asks before the company is switched, only with changes", async () => {
