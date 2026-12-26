@@ -4,10 +4,13 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { api, dataOf } from "@/lib/api/client";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { isEarlierRecordError, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components, operations } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
@@ -89,8 +92,23 @@ export async function fetchGrainDebtHistory(
   ) as GrainDebtHistoryPage;
 }
 
-export async function chargeGrainDebt(body: ChargeGrainDebtBody): Promise<GrainDebtAction> {
-  return dataOf(await api.POST("/grain-debts/charge", { body })).data as GrainDebtAction;
+export const CHARGE_GRAIN_DEBT_PATH = "/grain-debts/charge";
+
+export function chargeFormOf(debt: Pick<GrainDebt, "owner_id" | "product_id" | "harvest_id">): string {
+  return `${debt.owner_id}:${debt.product_id}:${debt.harvest_id ?? ""}`;
+}
+
+export async function chargeGrainDebt(
+  body: ChargeGrainDebtBody,
+  key: string,
+  companyId?: string,
+): Promise<{ action: GrainDebtAction; alreadySaved: boolean }> {
+  const result = await api.POST(CHARGE_GRAIN_DEBT_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { action: dataOf(result).data as GrainDebtAction, alreadySaved: result.response.status === 200 };
 }
 
 type BoardPrice = Schemas["BoardPriceData"];
@@ -145,19 +163,38 @@ export function useBoardPriceAt(productId: string, at: string, { enabled = true 
   });
 }
 
+function refreshAfterCharge(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() }),
+    queryClient.invalidateQueries({ queryKey: grainDebtKeys.summary() }),
+    queryClient.invalidateQueries({ queryKey: grainDebtKeys.histories() }),
+    queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+    queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+  ]);
+}
+
 export function useChargeGrainDebt() {
   const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(CHARGE_GRAIN_DEBT_PATH);
   return useMutation({
-    mutationFn: chargeGrainDebt,
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: grainDebtKeys.summary() }),
-        queryClient.invalidateQueries({ queryKey: grainDebtKeys.histories() }),
-        queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
-        queryClient.invalidateQueries({ queryKey: movementKeys.all }),
-      ]),
+    mutationFn: ({ answerLost, ...body }: ChargeGrainDebtBody & { answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(chargeFormOf(body));
+      const open = String(body.expected_open_quantity);
+      return send(async (key, openThen) => {
+        try {
+          return refuseUnexpectedRepeat(await chargeGrainDebt(body, key, companyId), answerLost);
+        } catch (error) {
+          if (!isApiError(error) || !isEarlierRecordError(error.code)) throw error;
+          const { status, code, message } = error;
+          throw new ApiError({ status, code, message, details: { readBeforeCharge: openThen === open } });
+        }
+      }, open);
+    },
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void refreshAfterCharge(queryClient);
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
+    onSuccess: () => refreshAfterCharge(queryClient),
   });
 }
 
