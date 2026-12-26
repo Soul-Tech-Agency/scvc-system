@@ -3,7 +3,7 @@
 }
 
 .document-sheet {
-  --page: calc(var(--sheet) / 595.276);
+  --page: calc(var(--sheet) / 595.27);
   --lead: calc(var(--leading) + var(--cap));
   --trim-top: calc((var(--lead) + var(--rise)) / 2 - var(--cap));
   --trim-bottom: calc((var(--lead) - var(--rise)) / 2);
@@ -355,6 +355,12 @@
   padding-top: calc(24 * var(--page));
   color: #555555;
   font-size: calc(8 * var(--page));
+  line-height: calc(0.45 + var(--cap));
+}
+
+.document-footer > p {
+  --foot-bottom: calc((0.45 + var(--cap) - var(--rise)) / 2);
+  margin: calc(4 * var(--page) - var(--foot-bottom) * 7.5 * var(--page) - (0.45 + var(--rise) - var(--cap)) / 2 * 1em) 0 calc(var(--foot-bottom) * -1em);
 }
 
 .document-footer > button:not(.document-absent) {

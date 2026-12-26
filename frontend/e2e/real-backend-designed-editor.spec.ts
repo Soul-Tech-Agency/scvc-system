@@ -128,9 +128,9 @@ function noise(side: number): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(side, 0);
   header.writeUInt32BE(side, 4);
-  header.set([8, 2], 8);
-  const pixels = randomBytes(side * (side * 3 + 1));
-  for (let row = 0; row < side; row += 1) pixels[row * (side * 3 + 1)] = 0;
+  header.set([8, 6], 8);
+  const pixels = randomBytes(side * (side * 4 + 1));
+  for (let row = 0; row < side; row += 1) pixels[row * (side * 4 + 1)] = 0;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(pixels, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
@@ -339,12 +339,12 @@ test.describe("The designed editor and the real API", () => {
     test.setTimeout(120_000);
     const session = await owner(page);
     const logo = await sent(session, "Marca", "logo", await drawing(page, "wide"));
-    const large = noise(1_350);
+    const large = noise(1_160);
     const refused = await send(session, "Grande", "image", large);
     expect(refused.status).toBe(422);
     expect(JSON.stringify(refused.body)).toContain("A imagem deve ter no máximo 5 MB.");
     const heavy: string[] = [];
-    for (let count = 1; count <= 7; count += 1) heavy.push(await sent(session, `Pesada ${count}`, "image", noise(570)));
+    for (let count = 1; count <= 7; count += 1) heavy.push(await sent(session, `Pesada ${count}`, "image", noise(505)));
     const id = await templateOf(session, "Contrato pesado", definitionOf("campo", logo, [paragraph(OBJECT), ...heavy.slice(0, 6).map((each) => image(each, 40))]));
     const { sheet, body } = await openEditor(page, id);
     await expect.poll(drawn(sheet)).toEqual(Array.from({ length: 7 }, () => true));
