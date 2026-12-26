@@ -82,6 +82,18 @@ describe("Modelo in the menu of an element", () => {
     expect(fake.callsTo("chart")).toHaveLength(1);
   });
 
+  it.each<[string, Card["formula"], boolean]>([
+    ["the own stock", { metric: "inventory.stock", params: { product_id: IDS.soy, owner: "company", season: "first" } }, true],
+    ["the lousa", { metric: "finance.board_price", params: { product_id: IDS.soy } }, true],
+    ["the stock of third parties", { metric: "inventory.stock", params: { product_id: IDS.soy, owner: "third_parties", season: "first" } }, false],
+  ])("offers the past months for what has them: %s", async (_, formula, hasHistory) => {
+    await openMenu(number(6, 4, { formula }), "Caixa");
+    await waitFor(() => expect(models()).toHaveLength(hasHistory ? 4 : 2));
+    const names = read().map(([name]) => name);
+    expect(names.includes("Número e gráfico")).toBe(hasHistory);
+    expect(names.includes("Número e comparação")).toBe(hasHistory);
+  });
+
   it("sends the choice, and null when a saved one goes back to automatic", async () => {
     const { fake, user } = await openMenu(number(6, 4, { model: "number" }), "Caixa");
     await waitFor(() => expect(models()).toHaveLength(4));

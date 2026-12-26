@@ -184,6 +184,12 @@ impl MetricLeaf {
         &self.params
     }
 
+    /// The stock of third parties has none: who is a sócio has no dates, so a change today would
+    /// change every past month.
+    pub fn has_month_end(&self) -> bool {
+        self.metric.has_month_end() && self.params.owner != Some(StockOwner::ThirdParties)
+    }
+
     pub fn reads_current_harvest(&self) -> bool {
         self.metric.takes(Param::Harvest)
             && !matches!(self.params.harvest, Some(HarvestChoice::Fixed(_)))

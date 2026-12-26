@@ -303,6 +303,7 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
         "Vinculado em",
         "Desvinculado por",
         "Desvinculado em",
+        "Id do pagamento da fatura",
     ]);
     for view in &exported.views {
         for link in &view.links {
@@ -312,8 +313,11 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
                 CsvField::text(match link.link.target.kind() {
                     crate::enterprise::value_objects::doc_type::TargetKind::Title => "Conta",
                     crate::enterprise::value_objects::doc_type::TargetKind::Settlement => "Baixa",
+                    crate::enterprise::value_objects::doc_type::TargetKind::CardBillPayment => {
+                        "Pagamento de fatura"
+                    }
                 }),
-                CsvField::uuid(link.title_id),
+                link.title_id.map(CsvField::uuid).unwrap_or_default(),
                 link.link
                     .target
                     .settlement_id()
@@ -329,6 +333,11 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
                 link.link
                     .unlinked_at
                     .map(CsvField::date_time)
+                    .unwrap_or_default(),
+                link.link
+                    .target
+                    .card_bill_payment_id()
+                    .map(CsvField::uuid)
                     .unwrap_or_default(),
             ]);
         }

@@ -32,7 +32,7 @@ pub struct CommissionData {
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
     broker_id: Uuid,
-    #[schema(required = true, example = "Vinicius")]
+    #[schema(required = true, example = "Valdemar")]
     broker_name: Option<String>,
     #[schema(example = "sale")]
     origin: String,

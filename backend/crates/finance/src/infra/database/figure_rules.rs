@@ -1,7 +1,9 @@
+/// A credit card with bills is not money: what it owes is in `GET /payables` (ADR 0053 D11).
 macro_rules! counted_accounts {
     () => {
         "SELECT id, name, opening_balance, opening_on, deleted_at
-         FROM finance.accounts WHERE company_id = $1"
+         FROM finance.accounts WHERE company_id = $1
+           AND id NOT IN (SELECT k.account_id FROM finance.credit_cards k WHERE k.company_id = $1)"
     };
 }
 

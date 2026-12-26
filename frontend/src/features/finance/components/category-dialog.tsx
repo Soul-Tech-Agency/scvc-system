@@ -196,6 +196,7 @@ export type CategoryDialogProps = {
   onOpenChange: (open: boolean) => void;
   category?: Category | null;
   defaultKind?: CategoryKind | null;
+  companyId?: string;
   onSaved?: (category: Category) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -205,10 +206,11 @@ export function CategoryDialog({
   onOpenChange,
   category = null,
   defaultKind = null,
+  companyId,
   onSaved,
   onCloseAutoFocus,
 }: CategoryDialogProps) {
-  const register = useRegisterCategory();
+  const register = useRegisterCategory(companyId);
   const rename = useRenameCategory();
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const pending = register.isPending || rename.isPending;

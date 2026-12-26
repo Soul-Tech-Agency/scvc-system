@@ -189,7 +189,7 @@ describe("ContractEditPage, the broker", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));
     expect(screen.getByText("O corretor sai deste contrato ao salvar.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Vinicius?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Valdemar?" });
     expect(dialog).toHaveAccessibleDescription(
       "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita.",
     );

@@ -8,6 +8,8 @@ pub enum ComparedSource {
     Ledger,
     Typed,
     Counted,
+    /// ADR 0053 D7: the printed total of a credit card's bill.
+    Bill,
 }
 
 impl ComparedSource {
@@ -16,6 +18,7 @@ impl ComparedSource {
             ComparedSource::Ledger => "ledger",
             ComparedSource::Typed => "typed",
             ComparedSource::Counted => "counted",
+            ComparedSource::Bill => "bill",
         }
     }
 }
@@ -301,6 +304,7 @@ mod tests {
         assert_eq!(ComparedSource::from(BalanceSource::File).as_str(), "ledger");
         assert_eq!(ComparedSource::from(BalanceSource::Typed).as_str(), "typed");
         assert_eq!(ComparedSource::Counted.as_str(), "counted");
+        assert_eq!(ComparedSource::Bill.as_str(), "bill");
     }
 
     #[test]

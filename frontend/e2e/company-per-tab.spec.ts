@@ -95,7 +95,7 @@ test.describe("The company of each tab", () => {
     const first = await firstTab(tabs);
     const second = await secondTabOnTheOther(tabs);
 
-    await second.locator("header").getByRole("button", { name: "Luan" }).click();
+    await second.locator("header").getByRole("button", { name: "Lauro" }).click();
     await second.getByRole("menuitem", { name: "Sair" }).click();
 
     await expect(second).toHaveURL(/\/entrar/);
@@ -107,12 +107,12 @@ test.describe("The company of each tab", () => {
     let user = aUser();
     const tabs = world(context, { "GET /me": () => ({ status: 200, body: { data: user } }) });
     const first = await firstTab(tabs);
-    await expect(first.locator("header").getByRole("button", { name: "Luan" })).toBeVisible();
+    await expect(first.locator("header").getByRole("button", { name: "Lauro" })).toBeVisible();
 
     user = aUser({ id: "01960000-0000-7000-8000-0000000000b2", name: "Mariana Souza" });
     await openTab(tabs, "/companhia");
 
     await expect(first.locator("header").getByRole("button", { name: "Mariana" })).toBeVisible();
-    await expect(first.locator("header").getByRole("button", { name: "Luan" })).toHaveCount(0);
+    await expect(first.locator("header").getByRole("button", { name: "Lauro" })).toHaveCount(0);
   });
 });

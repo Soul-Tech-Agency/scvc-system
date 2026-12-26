@@ -752,7 +752,7 @@ pub async fn account_months(
     Ok((past_months(window, reader.today()), by_month))
 }
 
-fn past_months(window: MonthWindow, today: NaiveDate) -> Vec<Column> {
+pub fn past_months(window: MonthWindow, today: NaiveDate) -> Vec<Column> {
     window
         .months()
         .map(|month| Column::Month {

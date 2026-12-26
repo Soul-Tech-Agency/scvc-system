@@ -156,8 +156,8 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
         failQueued(error.message, true);
       } else if (isApiError(error) && error.status === 401) {
         blocked = error.message;
-        patch(item.localId, { status: "failed", message: error.message, retryable: false });
-        failQueued(error.message);
+        patch(item.localId, { status: "failed", message: error.message, retryable: true });
+        failQueued(error.message, true);
         events.onSessionEnded?.();
       } else if (isApiError(error) && (error.code === "invoice_import_closed" || error.code === "invoice_import_in_progress")) {
         blocked = error.message;

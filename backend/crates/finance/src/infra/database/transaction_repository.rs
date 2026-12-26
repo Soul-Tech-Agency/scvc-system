@@ -42,7 +42,7 @@ macro_rules! entries {
            LEFT JOIN finance.settlements s ON l.origin = 'settlement' AND s.id = l.origin_id
            LEFT JOIN finance.titles ti ON ti.id = s.title_id
            LEFT JOIN finance.transactions other
-             ON l.origin = 'transfer' AND other.origin = 'transfer'
+             ON l.origin IN ('transfer', 'card_bill') AND other.origin = l.origin
             AND other.origin_id = l.origin_id AND other.id <> l.id
          )"
     };

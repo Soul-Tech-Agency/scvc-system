@@ -1,6 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 
 import { useRemoveCard } from "../api/cards";
@@ -24,7 +25,7 @@ export function RemoveCardDialog({
   onGone,
   onCloseAutoFocus,
 }: RemoveCardDialogProps) {
-  const remove = useRemoveCard();
+  const remove = useRemoveCard(useCompanyWhileOpen(open) ?? undefined);
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -33,6 +34,7 @@ export function RemoveCardDialog({
       description={CARD_TEXTS.removeDescription}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
+      codes={["card_has_balance"]}
       onConfirm={async () => {
         if (!target) return;
         try {

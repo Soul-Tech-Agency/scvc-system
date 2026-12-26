@@ -1255,7 +1255,7 @@ mod tests {
             assert_eq!(response.data.figures.commission_per_sack, Some(10));
             assert_eq!(
                 response.labels.partner(kit.broker),
-                Some("Vinicius Corretor")
+                Some("Valdemar Corretor")
             );
             let owed = response.data.owed.as_ref().unwrap();
             assert_eq!(owed.commissions_total, 0);

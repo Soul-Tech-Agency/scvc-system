@@ -6,6 +6,7 @@ use shared_kernel::{RepositoryError, contention, outbox};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::credit_card_repository::{bill_figure, hold_bill_to_close};
 use super::month_close_repository::{
     hold_month_close_keys, insert_month_close, live_month_close, open_required_accounts,
     share_company_key,
@@ -18,6 +19,7 @@ use crate::application::repositories::traits::period_close_repository::{
     StatementStamp,
 };
 use crate::enterprise::entities::bank_statement::last_day;
+use crate::enterprise::statement::close_check::ComparedSource;
 use crate::enterprise::statement::month_close::MonthCloseCause;
 use crate::enterprise::statement::reconcile::Exclusion;
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -258,6 +260,16 @@ async fn reopen_set_in(
 
 #[async_trait]
 impl PeriodCloseRepository for PgPeriodCloseRepository {
+    async fn bill_figure(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<i64>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        bill_figure(&mut conn, company_id, account_id, month).await
+    }
+
     async fn close_settings(
         &self,
         company_id: Uuid,
@@ -369,6 +381,9 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
     ) -> Result<CloseWrite, RepositoryError> {
         let mut tx = begin(&self.pool).await?;
         hold_month_close_keys(&mut tx, close.company_id, close.month).await?;
+        let printed = hold_bill_to_close(&mut tx, close.company_id, close.account_id, close.month)
+            .await
+            .map_err(contention)?;
         let Some(kind) = lock_account(&mut tx, close.company_id, close.account_id).await? else {
             return Err(conflict("accounts"));
         };
@@ -391,7 +406,9 @@ impl PeriodCloseRepository for PgPeriodCloseRepository {
             close.month,
         )
         .await?;
-        if &current != expected {
+        let compared =
+            (close.compared_source == ComparedSource::Bill).then_some(close.system_balance);
+        if &current != expected || compared != printed {
             return Err(conflict("account_period_closes"));
         }
         let matched_lines = i32::try_from(close.matched_lines)

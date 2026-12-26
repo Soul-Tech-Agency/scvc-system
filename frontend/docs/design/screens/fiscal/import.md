@@ -359,7 +359,7 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 | All refused | the table, the filter on "Recusados" is available, the button disabled, "Nenhuma nota pronta para importar." |
 | Forbidden (403), also a creator who lost `invoice:create` | `ForbiddenState` (AC-13) |
 | Not found (404: another member's, the owner included; another company's; a deleted batch) | Not found (6.7): "Lote não encontrado", "Este lote não existe, é de outra pessoa ou já foi apagado.", button "Importar notas" (goes to `/fiscal/importar`). Nothing says which |
-| No session (401) | `/entrar?retorno=/fiscal/importar/{id}&motivo=sessao` (section 9 of the system) |
+| No session (401) | `/entrar?retorno=/fiscal/importar/{id}&motivo=sessao` (section 9 of the system); the files not sent yet stay as "Não enviado" with "Tentar de novo" (same `Idempotency-Key`) for when the same person signs in again |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | Network drop while sending | the row's "Não enviado" with "Tentar de novo"; the other uploads continue |
 | Leaving while sending | `beforeunload`, and in-app "Sair agora?" (`simple`): "Os arquivos que ainda não foram enviados ficam de fora. Os enviados ficam no lote até {data, hora}." |

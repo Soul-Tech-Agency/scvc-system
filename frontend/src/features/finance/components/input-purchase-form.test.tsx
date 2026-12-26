@@ -11,6 +11,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import {
+  aCard,
   ACCOUNT_ID,
   DIESEL_ID,
   EXPENSE_ID,
@@ -36,7 +37,7 @@ function setup() {
   servePartners([posto]);
   serveProducts([diesel, soy]);
   serveCategories([aCategory({ name: "Combustível" })]);
-  serveAccounts([anAccount()]);
+  serveAccounts([anAccount(), aCard({ has_bills: true })]);
   const bodies: unknown[] = [];
   server.use(
     http.post("/input-purchases", async ({ request, response }) => {
