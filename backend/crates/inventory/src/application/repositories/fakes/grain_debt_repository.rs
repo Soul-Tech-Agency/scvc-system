@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -157,6 +158,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         action: &GrainDebtAction,
         movement: &Movement,
         expected_open_quantity: i64,
+        _attempt: Option<&Attempt>,
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
@@ -209,5 +211,22 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .unwrap()
             .push((action.clone(), settled.clone()));
         Ok(ChargeOutcome::Charged(settled))
+    }
+
+    /// The keys are tested with Postgres (`grain_debt_retry_tests`).
+    async fn find_attempt(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(None)
+    }
+
+    async fn find_action(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<GrainDebtAction>, RepositoryError> {
+        Ok(self
+            .actions
+            .iter()
+            .find(|(company, action)| *company == company_id && action.id() == id)
+            .map(|(_, action)| action.clone()))
     }
 }

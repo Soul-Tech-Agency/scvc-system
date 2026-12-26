@@ -82,6 +82,8 @@ The lines of each kind:
 
 `POST /movements` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `inventory.write_idempotency` for 7 days. The same key and body again answers 200 with the movement it saved, and saves nothing: no other movement, balance change, action or event. `negative_balances` comes empty. The permission is checked first, and for a transfer between companies also in the destination company. A movement reversed since answers `idempotency_record_removed`. `POST /movements/batch` doesn't take the header.
 
+`POST /grain-debts/charge` takes it too; see Charge in `docs/stock-balances.md`.
+
 ## Routes
 
 The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs` and `POST /movements/{id}/reverse`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.

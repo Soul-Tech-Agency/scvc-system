@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 use super::corrupt;
 use super::movement_repository::{lock_references, stage};
 use super::queries::find_negative_partner_balances;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
     ProductDebtTotals,
@@ -20,6 +22,16 @@ use crate::enterprise::entities::grain_debt_action::{
     GrainDebtAction, GrainDebtActionRecord, GrainDebtActionReversal,
 };
 use crate::enterprise::entities::movement::Movement;
+
+macro_rules! select_actions {
+    () => {
+        "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id,
+                a.from_harvest_id, a.quantity, a.price_per_sack, a.due_on,
+                a.reference_board_price_id, a.reference_price_per_sack, a.reason,
+                a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
+                a.reversed_by, a.reversed_at, a.reversal_reason"
+    };
+}
 
 macro_rules! filter_actions {
     () => {
@@ -178,10 +190,14 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         action: &GrainDebtAction,
         movement: &Movement,
         expected_open_quantity: i64,
+        attempt: Option<&Attempt>,
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
         let mut tx = self.pool.begin().await?;
+        if let Some(attempt) = attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, action.id()).await?;
+        }
         if let Err(entity) = lock_references(&mut tx, std::slice::from_ref(movement)).await? {
             return Ok(ChargeOutcome::Unavailable(entity));
         }
@@ -268,6 +284,27 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             RepositoryError::Unexpected("the staged charge registered no movement".into())
         })?;
         Ok(ChargeOutcome::Charged(movement))
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
+    async fn find_action(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<GrainDebtAction>, RepositoryError> {
+        sqlx::query_as::<_, ActionRow>(concat!(
+            select_actions!(),
+            " FROM inventory.grain_debt_actions a WHERE a.company_id = $1 AND a.id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(ActionRow::into_action)
+        .transpose()
     }
 
     async fn open_debts(
@@ -359,11 +396,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             .fetch_one(&self.pool)
             .await?;
         let rows: Vec<ActionRow> = sqlx::query_as(concat!(
-            "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id,
-                    a.from_harvest_id, a.quantity, a.price_per_sack, a.due_on,
-                    a.reference_board_price_id, a.reference_price_per_sack, a.reason,
-                    a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
-                    a.reversed_by, a.reversed_at, a.reversal_reason",
+            select_actions!(),
             filter_actions!(),
             " ORDER BY a.created_at DESC, a.id DESC LIMIT $7 OFFSET $8"
         ))
@@ -1371,7 +1404,7 @@ mod tests {
         let repository = PgGrainDebtRepository::new(pool.clone());
 
         let outcome = repository
-            .charge(&action, &movement, 300 * SACK, &charge_records)
+            .charge(&action, &movement, 300 * SACK, None, &charge_records)
             .await
             .unwrap();
 
@@ -1438,12 +1471,12 @@ mod tests {
 
         let (action, movement) = charge_of(&stock, ana, 100 * SACK);
         assert!(matches!(
-            repository.charge(&action, &movement, 300 * SACK, &charge_records).await.unwrap(),
+            repository.charge(&action, &movement, 300 * SACK, None, &charge_records).await.unwrap(),
             ChargeOutcome::InsufficientStock(Shortfall { current, .. }) if current == 50 * SACK
         ));
         assert_eq!(
             repository
-                .charge(&action, &movement, 200 * SACK, &charge_records)
+                .charge(&action, &movement, 200 * SACK, None, &charge_records)
                 .await
                 .unwrap(),
             ChargeOutcome::DebtChanged
@@ -1451,7 +1484,7 @@ mod tests {
         let (larger, larger_movement) = charge_of(&stock, ana, 301 * SACK);
         assert_eq!(
             repository
-                .charge(&larger, &larger_movement, 300 * SACK, &charge_records)
+                .charge(&larger, &larger_movement, 300 * SACK, None, &charge_records)
                 .await
                 .unwrap(),
             ChargeOutcome::DebtExceeded {
@@ -1461,7 +1494,7 @@ mod tests {
         let (settled, settled_movement) = charge_of(&stock, paid, SACK);
         assert_eq!(
             repository
-                .charge(&settled, &settled_movement, SACK, &charge_records)
+                .charge(&settled, &settled_movement, SACK, None, &charge_records)
                 .await
                 .unwrap(),
             ChargeOutcome::DebtNotFound
@@ -1505,7 +1538,7 @@ mod tests {
 
         assert_eq!(
             PgGrainDebtRepository::new(pool.clone())
-                .charge(&action, &movement, 300 * SACK, &charge_records)
+                .charge(&action, &movement, 300 * SACK, None, &charge_records)
                 .await
                 .unwrap(),
             ChargeOutcome::Residue
@@ -1548,7 +1581,7 @@ mod tests {
                     let (action, movement) = charge_of(&stock, ana, open);
                     tokio::spawn(async move {
                         PgGrainDebtRepository::new(pool)
-                            .charge(&action, &movement, open, &charge_records)
+                            .charge(&action, &movement, open, None, &charge_records)
                             .await
                             .unwrap()
                     })
@@ -1598,7 +1631,7 @@ mod tests {
         let before = written(&pool).await;
 
         let outcome = PgGrainDebtRepository::new(pool.clone())
-            .charge(&action, &movement, 300 * SACK, &charge_records)
+            .charge(&action, &movement, 300 * SACK, None, &charge_records)
             .await
             .unwrap();
 
@@ -1650,7 +1683,7 @@ mod tests {
                 let (action, movement) = charge_of(&stock, partner, 100 * SACK);
                 tokio::spawn(async move {
                     PgGrainDebtRepository::new(pool)
-                        .charge(&action, &movement, 100 * SACK, &charge_records)
+                        .charge(&action, &movement, 100 * SACK, None, &charge_records)
                         .await
                         .unwrap()
                 })
@@ -1707,7 +1740,7 @@ mod tests {
             handles.push(tokio::spawn(async move {
                 matches!(
                     PgGrainDebtRepository::new(charging)
-                        .charge(&action, &movement, 300 * SACK, &charge_records)
+                        .charge(&action, &movement, 300 * SACK, None, &charge_records)
                         .await
                         .unwrap(),
                     ChargeOutcome::Charged(_)
@@ -1796,7 +1829,7 @@ mod tests {
             let pool = pool.clone();
             tokio::spawn(async move {
                 PgGrainDebtRepository::new(pool)
-                    .charge(&action, &movement, 300 * SACK, &charge_records)
+                    .charge(&action, &movement, 300 * SACK, None, &charge_records)
                     .await
                     .unwrap()
             })

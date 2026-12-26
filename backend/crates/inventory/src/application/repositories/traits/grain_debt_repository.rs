@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
+use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -80,6 +81,15 @@ pub trait GrainDebtRepository: Send + Sync {
         action: &GrainDebtAction,
         movement: &Movement,
         expected_open_quantity: i64,
+        attempt: Option<&Attempt>,
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError>;
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
+
+    async fn find_action(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<GrainDebtAction>, RepositoryError>;
 }

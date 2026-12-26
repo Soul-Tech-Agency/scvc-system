@@ -8,6 +8,7 @@ import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
 import { resetNavigation } from "@/test/navigation";
+import { ALREADY_SAVED, LOST, REUSED, serveRegister } from "@/test/register-retries";
 
 import {
   aGrainDebt,
@@ -55,6 +56,25 @@ async function review(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElem
   await user.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), price);
   await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
   return screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+}
+
+function lostPartialCharge() {
+  const partial = anAction({ quantity: 6_000_000, price_per_sack: 6_000 });
+  serveSummary([aSummaryRow()]);
+  const charges = serveRegister("/grain-debts/charge", { data: partial });
+  serveGrainDebts(() => [aGrainDebt({ open_quantity: 18_000_000 - 6_000_000 * charges.saved.size })]);
+  serveBoardPrice(6_200);
+  charges.answers = false;
+  return charges;
+}
+
+async function chargePart(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });
+  await user.clear(quantity);
+  await user.type(quantity, "100");
+  const confirm = await review(user, dialog);
+  await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+  return confirm;
 }
 
 describe("GrainDebtChargeDialog", () => {
@@ -162,6 +182,81 @@ describe("GrainDebtChargeDialog", () => {
       },
     ]);
     expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 18.000,00 criada.");
+  });
+
+  it("sends the same charge again after a lost answer and says it was already saved", async () => {
+    const charges = lostPartialCharge();
+    const info = vi.spyOn(notify, "info");
+    const user = userEvent.setup();
+    const confirm = await chargePart(user, await openCharge(user));
+    expect(await within(confirm).findByText(LOST)).toBeInTheDocument();
+    expect(within(confirm).getByRole("button", { name: "Cobrar" })).toHaveFocus();
+
+    charges.answers = true;
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.sent).toHaveLength(2);
+    expect(charges.sent[1]).toEqual(charges.sent[0]);
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+  });
+
+  it("does not charge the rest of the debt when the window is closed and opened after a lost answer", async () => {
+    const charges = lostPartialCharge();
+    const user = userEvent.setup();
+    const lost = await chargePart(user, await openCharge(user));
+    await within(lost).findByText(LOST);
+    await user.click(within(lost).getByRole("button", { name: "Cancelar" }));
+    charges.answers = true;
+
+    expect(await screen.findAllByText(/200,00/)).not.toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
+    const again = await chargePart(user, await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" }));
+
+    expect(await within(again).findByText(REUSED)).toBeInTheDocument();
+    expect(charges.saved.size).toBe(1);
+    expect(charges.sent[1].key).toBe(charges.sent[0].key);
+    expect(within(again).getByRole("button", { name: "Cobrar" })).toBeDisabled();
+    expect(within(again).getByRole("link", { name: /^Ver o histórico/ })).toHaveAttribute(
+      "href",
+      `/estoque/dividas-de-grao?aba=historico&dono=${aGrainDebt().owner_id}`,
+    );
+
+    expect(within(again).getByRole("link", { name: /^Ver o histórico/ })).toHaveFocus();
+    expect(within(again).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+
+    await user.click(within(again).getByRole("button", { name: "Registrar outro" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.saved.size).toBe(2);
+    expect(charges.sent[2].key).not.toBe(charges.sent[0].key);
+  });
+
+  it("offers to refresh, not to register another, while the window still shows the debt from before the charge", async () => {
+    const charges = lostPartialCharge();
+    const user = userEvent.setup();
+    const lost = await chargePart(user, await openCharge(user));
+    await within(lost).findByText(LOST);
+    charges.answers = true;
+    await user.click(within(lost).getByRole("button", { name: "Voltar" }));
+    const form = await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" });
+    const quantity = within(form).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "50");
+    await user.click(within(form).getByRole("button", { name: "Conferir" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+
+    expect(await within(confirm).findByText(REUSED)).toBeInTheDocument();
+    expect(within(confirm).queryByRole("button", { name: "Registrar outro" })).not.toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.saved.size).toBe(1);
+
+    expect(await screen.findAllByText(/200,00/)).not.toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
+    await chargePart(user, await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.saved.size).toBe(2);
   });
 
   it("goes back to the form keeping what was typed", async () => {
