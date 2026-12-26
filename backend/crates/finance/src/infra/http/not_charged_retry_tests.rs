@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use shared_kernel::Actor;
@@ -31,6 +33,10 @@ impl World {
     }
 
     async fn previewed(&self, amount: i64, version: i64) -> Value {
+        self.previewed_by(&self.owner, amount, version).await
+    }
+
+    async fn previewed_by(&self, owner: &Actor, amount: i64, version: i64) -> Value {
         let mut body = json!({
             "amount": amount,
             "settled_on": today().to_string(),
@@ -38,7 +44,7 @@ impl World {
             "version": version,
         });
         let uri = format!("{}/preview", self.uri);
-        let preview = owner_posts(&self.http, &self.owner, &uri, body.clone()).await;
+        let preview = owner_posts(&self.http, owner, &uri, body.clone()).await;
         body["preview_token"] = preview["preview_token"].clone();
         body
     }
@@ -222,4 +228,94 @@ async fn without_the_header_a_second_send_is_refused_as_before(pool: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     assert_eq!(refused["error"]["code"], "conflict");
     assert_eq!(world.offsets().await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_key_of_another_owner_or_company_is_a_request_of_its_own(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let key = Uuid::now_v7();
+    let body = world.previewed(1_000, world.version()).await;
+    let (status, first) = world.post(&world.owner, Some(key), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+
+    let elsewhere = Actor::user(
+        None,
+        world.owner.user_id().unwrap(),
+        Uuid::now_v7(),
+        true,
+        BTreeSet::new(),
+    );
+    let (status, missing) = world.post(&elsewhere, Some(key), &body).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+
+    let partner = world.http.kit.owner();
+    let (status, stale) = world.post(&partner, Some(key), &body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+    assert_eq!(world.offsets().await, 1);
+
+    let version = first["data"]["version"].as_i64().unwrap();
+    let own = world.previewed_by(&partner, 2_000, version).await;
+    let (status, second) = world.post(&partner, Some(key), &own).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert_eq!(world.offsets().await, 2);
+    assert_eq!(world.settled().await, 3_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_key_on_another_title_is_refused(pool: PgPool) {
+    let mut world = World::new(&pool).await;
+    let key = Uuid::now_v7();
+    let body = world.previewed(1_000, world.version()).await;
+    let (status, first) = world.post(&world.owner, Some(key), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+
+    world.title = owner_posts(&world.http, &world.owner, "/titles", world.http.body()).await;
+    world.uri = format!(
+        "/titles/{}/not-charged",
+        world.title["id"].as_str().unwrap()
+    );
+    let other = world.previewed(1_000, world.version()).await;
+    let (status, refused) = world.post(&world.owner, Some(key), &other).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "idempotency_key_reused");
+    assert_eq!(world.offsets().await, 1);
+    assert_eq!(world.settled().await, 1_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn one_sent_again_after_a_later_payment_answers_the_title_as_it_is_now(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let key = Uuid::now_v7();
+    let body = world.previewed(1_000, world.version()).await;
+    let (status, first) = world.post(&world.owner, Some(key), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let account = owner_posts(
+        &world.http,
+        &world.owner,
+        "/accounts",
+        json!({ "name": "Caixa", "kind": "cash", "opening_balance": 1_000_000, "opening_on": "2026-01-01" }),
+    )
+    .await;
+    owner_posts(
+        &world.http,
+        &world.owner,
+        "/settlements",
+        json!({
+            "title_id": world.title["id"],
+            "version": first["data"]["version"],
+            "installment_number": 1,
+            "account_id": account["id"],
+            "amount": 5_000,
+            "settled_on": today().to_string(),
+        }),
+    )
+    .await;
+
+    let (status, again) = world.post(&world.owner, Some(key), &body).await;
+
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["open_amount"], world.open() - 6_000);
+    assert_eq!(world.offsets().await, 1);
+    assert_eq!(world.settled().await, 6_000);
 }
