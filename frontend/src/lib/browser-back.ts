@@ -7,3 +7,12 @@ export function watchBrowserBack(listener: (event: NavigateEvent) => void, captu
   navigation?.addEventListener("navigate", onNavigate, { capture });
   return () => navigation?.removeEventListener("navigate", onNavigate, { capture });
 }
+
+export function leaveTo(key: string): void {
+  const silence = (event: Event) => event.stopImmediatePropagation();
+  window.addEventListener("beforeunload", silence, { capture: true });
+  const { committed, finished } = window.navigation.traverseTo(key);
+  void Promise.allSettled([committed, finished]).then(() =>
+    window.removeEventListener("beforeunload", silence, { capture: true }),
+  );
+}

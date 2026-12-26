@@ -6,7 +6,7 @@ import { useFormState } from "react-hook-form";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
-import { watchBrowserBack } from "@/lib/browser-back";
+import { leaveTo, watchBrowserBack } from "@/lib/browser-back";
 
 import { EDITOR } from "../lib/texts";
 
@@ -73,6 +73,6 @@ export function useDiscard(isDirty: boolean, onLeave: (go?: () => void) => void)
       if (isDirty) setConfirming(true);
       else onLeave();
     },
-    leave: () => onLeave(backTo === null ? undefined : () => window.navigation.traverseTo(backTo)),
+    leave: () => onLeave(backTo === null ? undefined : () => leaveTo(backTo)),
   };
 }

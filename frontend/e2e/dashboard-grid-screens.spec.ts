@@ -431,7 +431,7 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     await expect(page).toHaveURL(/\/estoque\/saldos$/);
   });
 
-  test("asks only once, by the browser, when the page was reloaded before the edit", async ({ page }) => {
+  test("asks only once when the page was reloaded before the edit", async ({ page }) => {
     await open(page, PLACED);
     await page.getByRole("link", { name: "Saldos", exact: true }).first().click();
     await expect(page).toHaveURL(/\/estoque\/saldos$/);
@@ -450,8 +450,10 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     });
 
     await pressBack(page);
+    const question = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await question.getByRole("button", { name: "Descartar" }).click();
     await expect(page).toHaveURL(/\/estoque\/saldos$/);
-    expect(questions).toEqual(["beforeunload"]);
+    expect(questions).toEqual([]);
   });
 
   test("asks before the browser's Back leaves a card not saved", async ({ page }) => {

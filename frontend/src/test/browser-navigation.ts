@@ -1,7 +1,9 @@
 import { onTestFinished, vi } from "vitest";
 
 export function fakeNavigation() {
-  const navigation = Object.assign(new EventTarget(), { traverseTo: vi.fn() });
+  const navigation = Object.assign(new EventTarget(), {
+    traverseTo: vi.fn(() => ({ committed: Promise.resolve(), finished: Promise.resolve() })),
+  });
   vi.stubGlobal("navigation", navigation);
   onTestFinished(() => void vi.unstubAllGlobals());
   return {
