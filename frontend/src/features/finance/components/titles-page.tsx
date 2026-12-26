@@ -41,6 +41,8 @@ import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "..
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { cardBillPath, historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { peopleToReimburse } from "../lib/paid-by-other";
+import { toReimburseText } from "../lib/paid-by-other-texts";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
@@ -301,6 +303,7 @@ function useTitleActions(kind: TitleKind) {
 
 function SecondLine({ title }: { title: Title }) {
   const company = counterpartCompanyOf(title);
+  const reimbursed = peopleToReimburse(title);
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
       {company ? (
@@ -312,6 +315,7 @@ function SecondLine({ title }: { title: Title }) {
       ) : (
         `${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`
       )}
+      {reimbursed.map((person) => ` · ${toReimburseText(person)}`)}
       {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );

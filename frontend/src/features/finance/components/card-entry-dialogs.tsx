@@ -81,7 +81,7 @@ import { CardPurchasePreview } from "./card-purchase-preview";
 import { CategorySelect } from "./category-select";
 import { RefreshAlert } from "./detail-parts";
 
-const SHARED_CODES = {
+export const SHARED_CODES = {
   not_found: "alert",
   forbidden: "alert",
   network: "alert",
@@ -110,7 +110,7 @@ const CARRY_ERRORS: ApiErrorOptions<CarryInput> = {
   fields: { parts: "parts" },
 };
 
-type DialogProps = {
+export type DialogProps = {
   companyId: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -118,7 +118,7 @@ type DialogProps = {
   onCloseAutoFocus?: (event: Event) => void;
 };
 
-function FormDialog({
+export function FormDialog({
   title,
   description,
   pending,
@@ -155,7 +155,7 @@ function FormDialog({
   );
 }
 
-function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
+export function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
   return (
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel}>

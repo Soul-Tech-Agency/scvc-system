@@ -29,6 +29,16 @@ import { cn } from "@/lib/utils";
 import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
+import { installmentsForOther, pendingReimbursementOf } from "../lib/paid-by-other";
+import {
+  PAID_BY_OTHER_TEXTS,
+  paidToStoreText,
+  paidWithLabelText,
+  toReimburseText,
+  undoPaymentName,
+  undoReimbursementName,
+} from "../lib/paid-by-other-texts";
 import {
   BROKERAGE_ORIGIN,
   isIntercompanyOrigin,
@@ -65,6 +75,7 @@ import { DocumentsSection } from "../documents/components/documents-section";
 import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
+import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
@@ -228,6 +239,8 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
   const account = title.partner_payment_account;
   if (title.kind !== "payable" || account === undefined || !canReadAccounts) return null;
   if (title.partner_id === null || (account === null && title.partner_name === null)) return null;
+  const open = title.installments.filter((installment) => installment.open > 0);
+  if (open.length > 0 && open.every((installment) => pendingReimbursementOf(installment))) return null;
   return (
     <section aria-labelledby="como-pagar" className="flex flex-col gap-3">
       <SectionHeading id="como-pagar">{TITLE_PAGE_TEXTS.howToPay}</SectionHeading>
@@ -276,6 +289,37 @@ function InstallmentStatus({ installment, kind }: { installment: Installment; ki
   );
 }
 
+function InstallmentReimbursement({
+  installment,
+  store,
+  onUndo,
+}: {
+  installment: Installment;
+  store: string | null;
+  onUndo: ((number: number) => void) | null;
+}) {
+  const reimbursement = pendingReimbursementOf(installment);
+  if (!reimbursement) return null;
+  return (
+    <span className="flex flex-col items-start gap-1 text-sm whitespace-normal wrap-anywhere">
+      <span className="font-medium">{toReimburseText(reimbursement.partner_name)}</span>
+      <span className="text-muted-foreground">{paidToStoreText(store, reimbursement.paid_on)}</span>
+      {onUndo ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={undoReimbursementName(installment.number)}
+          className="h-auto min-h-8 whitespace-normal max-md:min-h-11"
+          onClick={() => onUndo(installment.number)}
+        >
+          {PAID_BY_OTHER_TEXTS.undoReimbursement}
+        </Button>
+      ) : null}
+    </span>
+  );
+}
+
 function InstallmentsSection({
   title,
   kind,
@@ -283,6 +327,7 @@ function InstallmentsSection({
   notChargedAmount,
   headingRef,
   onSettle,
+  onUndoReimbursement,
 }: {
   title: TitleDetail;
   kind: TitleKind;
@@ -290,6 +335,7 @@ function InstallmentsSection({
   notChargedAmount: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSettle: (number: number) => void;
+  onUndoReimbursement: ((number: number) => void) | null;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const showNotCharged = notChargedAmount > 0;
@@ -369,7 +415,14 @@ function InstallmentsSection({
                     <Money value={installment.open} />
                   </TableCell>
                   <TableCell className="px-3">
-                    <InstallmentStatus installment={installment} kind={kind} />
+                    <span className="flex flex-col gap-1.5 py-1">
+                      <InstallmentStatus installment={installment} kind={kind} />
+                      <InstallmentReimbursement
+                        installment={installment}
+                        store={title.partner_name}
+                        onUndo={onUndoReimbursement}
+                      />
+                    </span>
                   </TableCell>
                   <TableCell className="px-3 text-right">{settleButton(installment, false)}</TableCell>
                 </TableRow>
@@ -408,6 +461,11 @@ function InstallmentsSection({
                 </dd>
               </dl>
               <InstallmentStatus installment={installment} kind={kind} />
+              <InstallmentReimbursement
+                installment={installment}
+                store={title.partner_name}
+                onUndo={onUndoReimbursement}
+              />
               {settleButton(installment, true)}
             </li>
           ))}
@@ -447,6 +505,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
       </span>
     );
   }
+  if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -477,7 +536,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset) return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -508,22 +567,26 @@ function SettlementsSection({
   const moved = TITLE_KIND_TEXTS[kind].moved;
   const canUseShared = useCan("shared_account:use");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
         size={wide ? "default" : "sm"}
-        aria-label={settlementActionName(
-          settlement.offset ? "Estornar a compensação" : "Estornar a baixa",
-          settlement,
-          title.settlements,
-        )}
+        aria-label={
+          settlement.card_label
+            ? undoPaymentName(settlement.settled_on)
+            : settlementActionName(
+                settlement.offset ? "Estornar a compensação" : "Estornar a baixa",
+                settlement,
+                title.settlements,
+              )
+        }
         onClick={() => onReverse(settlement)}
         className={cn(wide && "h-11 flex-1")}
       >
-        Estornar
+        {settlement.card_label ? PAID_BY_OTHER_TEXTS.undoPayment : "Estornar"}
       </Button>
     ) : null;
   const editButton = (settlement: EditableSettlement, wide: boolean) =>
@@ -747,6 +810,19 @@ function TitleView({
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind);
+  const [markingOther, setMarkingOther] = useState(false);
+  const [undoing, setUndoing] = useState<UndoTarget | null>(null);
+  const [confirmingUndo, setConfirmingUndo] = useState(false);
+  const focusInstallments = (event: Event) => {
+    if (!settled.current) return;
+    settled.current = false;
+    event.preventDefault();
+    installmentsHeading.current?.focus();
+  };
+  const askUndo = (target: UndoTarget) => {
+    setUndoing(target);
+    setConfirmingUndo(true);
+  };
   const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
   const removeHint =
@@ -757,6 +833,9 @@ function TitleView({
         : null;
 
   const menu: RowAction[] = [
+    ...(CREDIT_CARDS_OFFERED && canSettle && installmentsForOther(title).length > 0
+      ? [{ kind: "select" as const, label: PAID_BY_OTHER_TEXTS.action, onSelect: () => setMarkingOther(true) }]
+      : []),
     ...(shareholderMark.action ? [shareholderMark.action] : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("title", title.id) }]
@@ -856,6 +935,7 @@ function TitleView({
         notChargedAmount={notCharged.live}
         headingRef={installmentsHeading}
         onSettle={(number) => setSettling({ number })}
+        onUndoReimbursement={canReverse ? (number) => askUndo({ number, payment: null }) : null}
       />
       <SettlementsSection
         title={{ ...title, settlements: listedSettlements }}
@@ -863,7 +943,14 @@ function TitleView({
         canReverse={canReverse}
         canEdit={canEditSettlements}
         headingRef={settlementsHeading}
-        onReverse={setReversing}
+        onReverse={(settlement) => {
+          if (settlement.card_label) {
+            askUndo({
+              number: settlement.installment_number,
+              payment: { label: settlement.card_label.name, amount: settlement.amount },
+            });
+          } else setReversing(settlement);
+        }}
         onEdit={(settlement) => void setEditingId(settlement.id)}
       />
       {notCharged.section}
@@ -884,12 +971,28 @@ function TitleView({
         onSettled={() => {
           settled.current = true;
         }}
-        onCloseAutoFocus={(event) => {
-          if (!settled.current) return;
-          settled.current = false;
-          event.preventDefault();
-          installmentsHeading.current?.focus();
+        onCloseAutoFocus={focusInstallments}
+      />
+      <PaidByOtherDialog
+        title={title}
+        companyId={companyId}
+        open={markingOther}
+        onOpenChange={setMarkingOther}
+        onDone={() => {
+          settled.current = true;
         }}
+        onCloseAutoFocus={focusInstallments}
+      />
+      <UndoPaidByOtherDialog
+        target={undoing}
+        titleId={title.id}
+        companyId={companyId}
+        open={confirmingUndo}
+        onOpenChange={setConfirmingUndo}
+        onDone={() => {
+          settled.current = true;
+        }}
+        onCloseAutoFocus={focusInstallments}
       />
       <SettlementEditDialog
         title={title}

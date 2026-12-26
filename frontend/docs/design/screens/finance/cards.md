@@ -39,6 +39,10 @@ Above the debit cards, only when there is one. Table "Lista de cartões de créd
 
 On a phone each card is a row with the same figures as pairs of label and value; the limit left is hidden without a limit, and the credit when it is zero. The row menu is the debit card's, with "Ver faturas" first, for `title:read` (`card-bills.md`); the card's page has the same link.
 
+## Section "Cartões de outras pessoas"
+
+The labels of what someone else paid and the company will not pay back: `paid-by-other.md`.
+
 ## Form
 
 | Label | Type | Required | Validation message | API field |

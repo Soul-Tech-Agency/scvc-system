@@ -48,7 +48,7 @@ Dar baixa, a conta a pagar with a partial payment possible, desktop:
 +--------------------------------------------------------------+
 ```
 
-The "Parcela" field shows only when the conta has more than one parcela not settled and the dialog did not come from a parcela's own button; otherwise the line under the title says "Parcela 2 de 2 · vence 13/12/2026 · falta R$ 10.980,00". The collapsible, open:
+A parcela someone else paid shows "A reembolsar: {pessoa}" under it (`paid-by-other.md`). The "Parcela" field shows only when the conta has more than one parcela not settled and the dialog did not come from a parcela's own button; otherwise the line under the title says "Parcela 2 de 2 · vence 13/12/2026 · falta R$ 10.980,00". The collapsible, open:
 
 ```
 | v Juros, multa ou desconto (opcional)                        |

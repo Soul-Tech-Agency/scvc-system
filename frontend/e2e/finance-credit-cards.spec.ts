@@ -18,7 +18,7 @@ import {
   anAccount,
   anInstallment,
 } from "@/features/finance/test/factories";
-import { pageOf } from "@/test/factories";
+import { aPartner, pageOf } from "@/test/factories";
 import { documentsOf } from "@/test/finance-documents/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -35,6 +35,8 @@ const UNDO = "Estornar o pagamento de 04/11/2026";
 const card = aCreditCard();
 const bank = anAccount();
 const cardAccount = aCard({ id: CARD_ID, name: "Conta do cartão", has_bills: true, balance: -150_000 });
+const label = { id: "01960000-0000-7000-8000-0000000000e1", name: "Cartão Pessoa Exemplo", version: 1, created_at: "2026-01-01T12:00:00Z" };
+const person = aPartner({ id: "01960000-0000-7000-8000-0000000000e2", name: "Pessoa Exemplo" });
 const title = aTitle({ installments: [anInstallment()] });
 
 function handlers(extra: Handlers = {}): Handlers {
@@ -42,6 +44,7 @@ function handlers(extra: Handlers = {}): Handlers {
     ...signedIn(),
     "GET /accounts": () => ({ status: 200, body: accountPageOf([bank, cardAccount]) }),
     "GET /accounts/*": () => ({ status: 200, body: { data: bank } }),
+    "GET /card-labels": () => ({ status: 200, body: pageOf([label]) }),
     "GET /cards": () => ({ status: 200, body: pageOf([card]) }),
     "GET /cards/*": () => ({ status: 200, body: { data: card } }),
     "GET /cards/*/bills": () => ({ status: 200, body: pageOf([aCardBill()]) }),
@@ -404,5 +407,166 @@ test("lists the bills beside the accounts in Contas a pagar", async ({ page }) =
   await expect(page.getByText("Parcialmente paga").filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: title.description }).filter({ visible: true })).toBeVisible();
   expect(calls).not.toContain("GET /titles");
+  await expectSound(page);
+});
+
+test("pays a bill under someone else's card, and undoes it", async ({ page }) => {
+  let paid = false;
+  let undone = false;
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /titles/*": () => ({
+      status: 200,
+      body: {
+        data: paid
+          ? aTitle({
+              status: "settled",
+              open_amount: 0,
+              settled_amount: 184_000,
+              has_settlements: true,
+              installments: [anInstallment({ status: "settled", open: 0, settled: 184_000, settled_money: 184_000 })],
+              settlements: [
+                aSettlement({
+                  kind: "offset",
+                  account_id: null,
+                  account_name: null,
+                  amount: 184_000,
+                  net: 184_000,
+                  settled_on: "2026-01-10",
+                  offset_purpose: "paid_by_other",
+                  card_label: { id: label.id, name: label.name },
+                }),
+              ],
+            })
+          : title,
+      },
+    }),
+    "POST /titles/*/paid-by-other": (request) => {
+      sent.push(request.postDataJSON());
+      paid = true;
+      return {
+        status: 201,
+        body: {
+          data: {
+            id: label.id,
+            title_id: TITLE_ID,
+            installment_number: 1,
+            paid_on: "2026-01-10",
+            reimburse: false,
+            label_id: label.id,
+            partner_id: null,
+            amount: 184_000,
+          },
+        },
+      };
+    },
+    "DELETE /titles/*/paid-by-other/*": () => {
+      paid = false;
+      undone = true;
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: /Mais ações/ }).click();
+  await page.getByRole("menuitem", { name: "Pago por outra pessoa" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pago por outra pessoa" });
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("textbox", { name: "Data em que a pessoa pagou" }).fill("10/01/2026");
+  await dialog.getByRole("radio", { name: "Não" }).click();
+  await expect(dialog.getByText(/para gastos que a companhia não vai devolver/)).toBeVisible();
+  await expectSound(page);
+  await dialog.getByRole("combobox", { name: "Cartão de outra pessoa" }).click();
+  await page.getByRole("option", { name: label.name }).click();
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { version: title.version, installment_number: 1, paid_on: "2026-01-10", reimburse: false, label_id: label.id },
+  ]);
+  await expect(page.getByText(`Pago com cartão de outra pessoa: ${label.name}`).filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+
+  await page.getByRole("button", { name: "Desfazer o pagamento de 10/01/2026" }).filter({ visible: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: `Desfazer pagamento feito por ${label.name}?` });
+  await expectSound(page);
+  await confirm.getByRole("button", { name: "Desfazer pagamento" }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(undone).toBe(true);
+});
+
+test("keeps a bill open for the person the company will pay back", async ({ page }) => {
+  let marked = false;
+  const sent: unknown[] = [];
+  await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+    "GET /partners": () => ({ status: 200, body: pageOf([person]) }),
+    "GET /partners/*": () => ({ status: 200, body: { data: person } }),
+    "GET /titles/*": () => ({
+      status: 200,
+      body: {
+        data: marked
+          ? aTitle({
+              partner_name: "Loja Exemplo",
+              installments: [
+                anInstallment({
+                  reimbursement: { partner_id: person.id, partner_name: person.name, paid_on: "2026-01-10" },
+                }),
+              ],
+            })
+          : title,
+      },
+    }),
+    "POST /titles/*/paid-by-other": (request) => {
+      sent.push(request.postDataJSON());
+      marked = true;
+      return {
+        status: 201,
+        body: {
+          data: {
+            id: label.id,
+            title_id: TITLE_ID,
+            installment_number: 1,
+            paid_on: "2026-01-10",
+            reimburse: true,
+            label_id: null,
+            partner_id: person.id,
+            amount: null,
+          },
+        },
+      };
+    },
+    "DELETE /titles/*/paid-by-other/*": () => {
+      marked = false;
+      return { status: 204 };
+    },
+  });
+
+  await page.getByRole("button", { name: /Mais ações/ }).click();
+  await page.getByRole("menuitem", { name: "Pago por outra pessoa" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pago por outra pessoa" });
+  await dialog.getByRole("textbox", { name: "Data em que a pessoa pagou" }).fill("10/01/2026");
+  await dialog.getByRole("radio", { name: "Sim, reembolsar" }).click();
+  await dialog.getByRole("combobox", { name: "Quem pagou" }).click();
+  await page.getByRole("option", { name: /Pessoa Exemplo/ }).click();
+  await expectSound(page);
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { version: title.version, installment_number: 1, paid_on: "2026-01-10", reimburse: true, partner_id: person.id },
+  ]);
+  await expect(page.getByText("A reembolsar: Pessoa Exemplo").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Pago à Loja Exemplo em 10/01/2026").filter({ visible: true })).toBeVisible();
+  await expectSound(page);
+  await page.getByRole("button", { name: "Desfazer reembolso a pagar da parcela 1" }).filter({ visible: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desfazer reembolso a pagar" }).click();
+  await expect(page.getByText("A reembolsar: Pessoa Exemplo")).toHaveCount(0);
+});
+
+test("lists someone else's cards in Contas e caixa", async ({ page }) => {
+  await open(page, "/financeiro/contas");
+  const section = page.getByRole("region", { name: "Cartões de outras pessoas" });
+  await expect(section.getByText(label.name)).toBeVisible();
+  await expectSound(page);
+  await section.getByRole("button", { name: `Ações de ${label.name}` }).click();
+  await page.getByRole("menuitem", { name: "Mudar o nome" }).click();
+  await expect(page.getByRole("dialog", { name: "Mudar o nome" }).getByRole("textbox", { name: "Nome" })).toHaveValue(label.name);
   await expectSound(page);
 });

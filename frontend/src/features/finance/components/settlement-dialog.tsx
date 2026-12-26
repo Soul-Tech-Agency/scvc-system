@@ -66,6 +66,8 @@ import {
   type TitleKind,
 } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { pendingReimbursementOf } from "../lib/paid-by-other";
+import { toReimburseText } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -298,6 +300,7 @@ function SettlementForm({
   const { rows: list, count: accountCount, only } = payableFrom(accounts.data);
   const onlyAccount = !cards.isPending && cardRows.length === 0 ? only : null;
   const chosen = open.find((installment) => String(installment.number) === values.installment) ?? null;
+  const reimbursement = chosen ? pendingReimbursementOf(chosen) : null;
   const amount = typeof values.amount === "number" ? values.amount : null;
   const interest = typeof values.interest === "number" ? values.interest : 0;
   const discount = typeof values.discount === "number" ? values.discount : 0;
@@ -562,6 +565,9 @@ function SettlementForm({
             />
           ) : chosen ? (
             <p className="text-sm tabular-nums">{installmentLine(chosen, title.installments.length)}</p>
+          ) : null}
+          {reimbursement ? (
+            <p className="text-sm font-medium wrap-anywhere">{toReimburseText(reimbursement.partner_name)}</p>
           ) : null}
           <FormField
             control={form.control}
@@ -915,7 +921,7 @@ export function ReverseSettlementDialog({
       }
       confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
           <Button
