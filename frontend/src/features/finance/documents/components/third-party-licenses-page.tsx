@@ -4,6 +4,7 @@ import { MAIN_CONTENT_ID, SkipLink } from "@/components/shared/skip-link";
 import { Button } from "@/components/ui/button";
 
 import {
+  DOCUMENT_FONT_LICENSES,
   GPL_FILE,
   HEIC_CONVERTER_FILE,
   HEIC_CONVERTER_SOURCE_PATH,
@@ -100,6 +101,32 @@ export function ThirdPartyLicensesPage({ lgplText, gplText }: { lgplText: string
               </a>
             </p>
           </div>
+        </section>
+
+        <section aria-labelledby="document-fonts" className="flex flex-col gap-4">
+          <h2 id="document-fonts" className="text-lg font-semibold">
+            Fontes dos documentos
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {DOCUMENT_FONT_LICENSES.map((font) => (
+              <li key={font.name} className="flex flex-col gap-1 rounded-md border bg-card p-4 text-sm">
+                <h3 className="font-medium">{font.name}</h3>
+                <p className="text-muted-foreground">{font.role}</p>
+                <p>{`Licença: ${font.license}`}</p>
+                <p>
+                  <a href={font.file} className={EXTERNAL_LINK_CLASS}>
+                    {`Licença de ${font.name} em inglês (arquivo de texto)`}
+                  </a>
+                </p>
+                <p>
+                  {"Origem: "}
+                  <a href={font.source} className={EXTERNAL_LINK_CLASS} rel="noopener noreferrer">
+                    {font.source}
+                  </a>
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section aria-labelledby="license-texts" className="flex flex-col gap-3">

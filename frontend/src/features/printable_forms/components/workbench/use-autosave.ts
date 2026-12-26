@@ -21,11 +21,13 @@ export type SaveState =
 export function useAutosave({
   templateId,
   rowVersion,
+  stopWhenForbidden = false,
   onSaved,
   onInvalid,
 }: {
   templateId: string;
   rowVersion: number;
+  stopWhenForbidden?: boolean;
   onSaved: (template: Template) => void;
   onInvalid: (details: PathMessage[]) => void;
 }) {
@@ -79,7 +81,7 @@ export function useAutosave({
           return false;
         }
         pending.current = pending.current ?? definition;
-        if (isApiError(error) && error.status === 403) {
+        if (stopWhenForbidden && isApiError(error) && error.status === 403) {
           setState({ kind: "failed", invalid: false, forbidden: true });
           return false;
         }
@@ -99,7 +101,7 @@ export function useAutosave({
       });
     running.current = attempt;
     return attempt;
-  }, [templateId]);
+  }, [stopWhenForbidden, templateId]);
 
   useEffect(() => {
     runRef.current = run;

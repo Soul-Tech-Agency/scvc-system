@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import type { ChipCatalog, ChipInfo } from "../../lib/catalog";
 import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/commands";
 import type { Design } from "../../lib/design";
-import { closingStart, pageEndText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
+import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
 import { documentSchema, lineSchema } from "../../lib/editor/schema";
 
@@ -26,7 +26,7 @@ export type ProseEditorHandle = {
   run: (command: Command) => boolean;
   insertChip: (type: "variable" | "free_field", value: string, triggerPos?: number | null) => void;
   select: (from: number, to: number) => void;
-  setDesign: (design: Design | null) => void;
+  setDesign: (design: Design | null, group?: string) => void;
   setDoc: (doc: PmNode) => void;
   getDoc: () => PmNode | null;
   undo: () => void;
@@ -180,7 +180,7 @@ function pageEndRule(page: number): HTMLElement {
   rule.contentEditable = "false";
   rule.setAttribute("aria-hidden", "true");
   rule.setAttribute("data-page-end-rule", String(page));
-  rule.textContent = pageEndText(page);
+  rule.textContent = pageStartText(page);
   return rule;
 }
 
@@ -219,7 +219,7 @@ function pagePlugin(): Plugin<PageLook | null> {
           if (state.doc.resolve(pos).depth !== 0) continue;
           const node = state.doc.nodeAt(pos);
           if (!crossing) decorations.push(Decoration.widget(pos, () => pageEndRule(page), { side: -1, key: `page-end-${page}`, ignoreSelection: true }));
-          else if (node) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-page-end": pageEndText(page) }));
+          else if (node) decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-page-end": pageStartText(page) }));
         }
         return DecorationSet.create(state.doc, decorations);
       },
@@ -478,9 +478,11 @@ export function ProseEditor({
       view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
       view.focus();
     },
-    setDesign: (design) => {
+    setDesign: (design, group) => {
       const view = viewRef.current;
-      if (view) view.dispatch(view.state.tr.setDocAttribute("design", design));
+      if (!view) return;
+      const tr = view.state.tr.setDocAttribute("design", design);
+      view.dispatch(group ? tr.setMeta("composition", group) : tr);
     },
     setDoc: (doc) => {
       const view = viewRef.current;

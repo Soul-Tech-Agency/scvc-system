@@ -28,13 +28,13 @@ export function FooterCard({
   footer: DocumentFooter | null;
   errors: Record<string, string>;
   disabled: boolean;
-  onChange: (footer: DocumentFooter | null) => void;
+  onChange: (footer: DocumentFooter | null, typing?: boolean) => void;
 }) {
   const id = useId();
   const value = footer ?? { company: [], text: null };
   const error = errors["footer.text"];
   const counter = counterFrom(value.text ?? "", FOOTER_TEXT_MAX);
-  const change = (next: DocumentFooter) => onChange(next.company.length === 0 && next.text === null ? null : next);
+  const change = (next: DocumentFooter, typing = false) => onChange(next.company.length === 0 && next.text === null ? null : next, typing);
   return (
     <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-4 rounded-md border p-3">
       <h3 id={`${id}-heading`} className="font-semibold">
@@ -66,7 +66,7 @@ export function FooterCard({
           disabled={disabled}
           aria-invalid={error ? "true" : undefined}
           aria-describedby={`${id}-help`}
-          onChange={(event) => change({ ...value, text: limited(event.target.value, FOOTER_TEXT_MAX) || null })}
+          onChange={(event) => change({ ...value, text: limited(event.target.value, FOOTER_TEXT_MAX) || null }, true)}
         />
         <div id={`${id}-help`} className="flex flex-col gap-1">
           {error ? <FieldError>{error}</FieldError> : null}

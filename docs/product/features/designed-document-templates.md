@@ -132,7 +132,7 @@ One list, all in pt-BR. Texts that exist today and don't change are not repeated
 3. Inserir imagem · Imagens já enviadas · Enviar imagem · Nome da imagem · Largura (mm) · Alinhamento · Esquerda · Centro · Direita · Remover imagem do documento
 4. Inserir tabela · Inserir quadro resumo · Colunas · Linhas · Primeira linha é cabeçalho · Aparência da tabela · Linhas · Grade · Faixas · Adicionar linha · Adicionar coluna · Remover linha · Remover coluna · Remover tabela
 5. Clássico · Moderno · Campo · Formal · Estilo ajustado · Cor de destaque · Outra cor · Fonte · Títulos de seção · Simples · Com linha · Em caixa · Espaçamento · Compacto · Normal · Amplo
-6. Ver como imprime · Voltar a editar · Fim da página {n}
+6. Ver como imprime · Voltar a editar · A página {n} começa por aqui
 7. Este modelo vai usar o novo visual. As versões já publicadas e os documentos emitidos não mudam. · Continuar
 8. Este rascunho tem mudanças feitas pelo Claude. Confira as páginas antes de publicar.
 9. Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora.

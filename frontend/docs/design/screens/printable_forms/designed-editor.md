@@ -28,7 +28,7 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 |        |         Safra 2026/27                    |             | [Estilo] [Dados e campos]|
 |        |  [ quadro resumo ]                       |             |  ...                     |
 |        |  VENDEDOR: [Vendedor › Nome], ...        |             |                          |
-|        |- - - - - - - - - - - Fim da página 1 - - |             |                          |
+|        |- - - - - - - - - - - a página 2 começa aqui |             |                          |
 |        |  ...                                     |             |                          |
 |        | Cerealista · CNPJ      Nº ____  1 de 2   |             |                          |
 |        +------------------------------------------+             |                          |
@@ -51,7 +51,7 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 
 - A4 surface in the current ProseMirror editor, with the template's font (the same files the engine uses, served from our origin), sizes, accent color, margins, section frames and table looks. Variables and free fields stay chips with their names; the chip is highlighted by background and border, not color alone. No real record is ever shown.
 - Everything on the page uses `overflow-wrap: anywhere`: a long word never leaves its block.
-- **Page ends** come from `page_starts` of the builder preview, requested about 400 ms after the last change (today's debounce). Between blocks: a dashed rule with "Fim da página {n}". A block that crosses a page: the same words in the right margin beside it. While updating, the marks are dimmed; with no answer yet there is no mark.
+- **Page ends** come from `page_starts` of the builder preview, requested about 400 ms after the last change (today's debounce). Between blocks: a dashed rule with "A página {n} começa por aqui". A page where no block begins: the same words in the right margin, beside the block that crosses it. The mark is a guide, not the exact place (see "Known limits"). While updating, the marks are dimmed; with no answer yet there is no mark.
 - Under the sheet: today's counters, then the page count "{n} páginas". Over 10 pages: today's `Alert` and "Publicar" `aria-disabled`.
 - **"Ver como imprime"** (`Button` `outline`, `Eye`, `aria-pressed`) swaps the sheet for `PagesPreview`; the label becomes **"Voltar a editar"** (`Pencil`). Toolbar editing controls are disabled meanwhile, with the visible line "Volte a editar para mudar o texto." Returning restores the cursor and the scroll. Line under it: "Estas são as páginas como vão sair no PDF."
 
@@ -149,6 +149,12 @@ Autosave, `SaveStatus` and leaving stay as `document-editor.md`.
 - The header, footer, images and tables are reached with the arrows; a selected block has a 2 px `ring` and a polite announcement ("Imagem selecionada."). **Alt+Enter** on a selected block moves focus into its card; **Esc** in the card returns to the block.
 - Page-end marks are `aria-hidden`; the page count is announced once when it changes.
 - The sheet's text color and accent keep 4,5:1; disabled controls have a visible reason.
+
+## Known limits
+
+- **Page marks are approximate.** `page_starts` says only which block is the first to begin on each page. When the paragraph or list before it continues on that page, the page starts inside that block, some lines above the mark. "Ver como imprime" shows the exact place.
+- **A draft changed elsewhere** with nothing unsaved here is loaded again on window focus: the screen is built anew, so the cursor, the scroll and the undo history start over.
+- **Fonts:** the four DejaVu Sans files add up to 2.7 MB and load on the first visit, with a placeholder sheet meanwhile. If a font doesn't load, the text shows in the browser's own font with the notice and "Tentar de novo".
 
 ## Reuse
 

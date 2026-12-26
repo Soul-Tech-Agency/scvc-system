@@ -128,7 +128,7 @@ export function PageSurface({
   const { cap, rise } = METRICS[style.font];
   const { leading, factor } = SPACING[style.spacing];
   const variables = {
-    "--family": `"${DOCUMENT_FONTS[style.font].family}"`,
+    "--family": `"${DOCUMENT_FONTS[style.font].family}", ${style.font === "liberation_serif" ? "serif" : "sans-serif"}`,
     "--accent-print": style.accent,
     "--cap": cap,
     "--rise": rise,
@@ -154,7 +154,7 @@ export function PageSurface({
       <div
         data-sheet=""
         style={variables}
-        className={cn("document-sheet", ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && "invisible")}
+        className={cn("document-sheet", ZOOM_CLASS[zoom], "mx-auto flex flex-col border bg-paper text-paper-foreground", !font.ready && !font.failed && "invisible")}
       >
         {header ? (
           <Part
