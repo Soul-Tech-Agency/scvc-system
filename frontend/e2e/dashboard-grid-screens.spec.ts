@@ -431,6 +431,29 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     await expect(page).toHaveURL(/\/estoque\/saldos$/);
   });
 
+  test("asks only once, by the browser, when the page was reloaded before the edit", async ({ page }) => {
+    await open(page, PLACED);
+    await page.getByRole("link", { name: "Saldos", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    await page.getByRole("link", { name: "Dashboard", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/painel$/);
+    await page.reload();
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await page.getByRole("button", { name: "Mover: Saldo das contas" }).focus();
+    for (const key of ["Enter", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeEnabled();
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.type());
+      return dialog.accept();
+    });
+
+    await pressBack(page);
+    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    expect(questions).toEqual(["beforeunload"]);
+  });
+
   test("asks before the browser's Back leaves a card not saved", async ({ page }) => {
     await open(page, PLACED);
     await page.getByRole("link", { name: "Adicionar card", exact: true }).click();
