@@ -343,7 +343,7 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone()),
+            party::router(pool.clone(), catalog.clone(), gateways.file_storage.clone()),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(

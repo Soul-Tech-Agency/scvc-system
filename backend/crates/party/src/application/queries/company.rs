@@ -25,3 +25,14 @@ pub struct CompanyLinkSummary {
     pub partner_id: Uuid,
     pub partner_removed: bool,
 }
+
+/// The company's logo to print. `file_key` is the print file, and `<file_key>.preview` the smaller
+/// one of the previews.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyLogo {
+    pub file_key: String,
+    pub media_type: &'static str,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub sha256: Vec<u8>,
+}

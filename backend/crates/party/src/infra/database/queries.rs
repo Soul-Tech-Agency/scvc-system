@@ -7,10 +7,13 @@ use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
+use super::company_logo_repository;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
-use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
+use crate::application::queries::company::{
+    AssistantCompany, CompanyLinkSummary, CompanyLogo, CompanySummary,
+};
 use crate::application::queries::member::{MemberContact, MemberName, MembershipSummary};
 use crate::application::queries::partner::{
     EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
@@ -513,6 +516,21 @@ pub async fn find_company_document(
     document
         .map(|value| Document::new(&value).map_err(corrupt))
         .transpose()
+}
+
+/// The logo the documents print. A removed company answers `None`.
+pub async fn find_company_logo(
+    executor: impl PgExecutor<'_>,
+    company_id: Uuid,
+) -> Result<Option<CompanyLogo>, RepositoryError> {
+    let logo = company_logo_repository::find_active(executor, company_id).await?;
+    Ok(logo.map(|logo| CompanyLogo {
+        file_key: logo.key(),
+        media_type: logo.format.mime(),
+        width_px: logo.width_px,
+        height_px: logo.height_px,
+        sha256: logo.sha256,
+    }))
 }
 
 type UserContactRow = (

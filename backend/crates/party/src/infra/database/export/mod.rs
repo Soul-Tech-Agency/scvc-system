@@ -7,6 +7,7 @@ use shared_kernel::value_objects::{CompanyKind, PartnerType};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::company_logo_repository;
 use super::corrupt;
 use super::payment_account_repository::AccountRow;
 use crate::enterprise::value_objects::member::role::Role;
@@ -26,7 +27,7 @@ pub async fn export_company(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let files = vec![
+    let mut files = vec![
         company(&mut tx, company_id).await?,
         members(&mut tx, company_id).await?,
         partners(&mut tx, company_id).await?,
@@ -34,8 +35,27 @@ pub async fn export_company(
         payment_accounts(&mut tx, company_id).await?,
         company_links(&mut tx, company_id).await?,
     ];
+    files.extend(logo(&mut tx, company_id).await?);
     tx.commit().await?;
     Ok(files)
+}
+
+async fn logo(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<Option<ExportEntry>, RepositoryError> {
+    company_logo_repository::find_any(conn, company_id)
+        .await?
+        .map(|logo| {
+            ExportEntry::stored_checked(
+                format!("companhia/{}", logo.file_name()),
+                logo.key(),
+                logo.size_bytes as u64,
+                hex::encode(&logo.sha256),
+            )
+            .map_err(corrupt)
+        })
+        .transpose()
 }
 
 #[derive(sqlx::FromRow)]

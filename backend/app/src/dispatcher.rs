@@ -835,10 +835,16 @@ mod tests {
         let occurred_at = event.occurred_at;
         let id = publish(&pool, event).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
-            .dispatch_batch()
-            .await
-            .unwrap();
+        let dispatched = Dispatcher::new(
+            pool.clone(),
+            party::subscribers(
+                pool.clone(),
+                std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+            ),
+        )
+        .dispatch_batch()
+        .await
+        .unwrap();
 
         assert_eq!(dispatched, 1);
         assert!(stored(&pool, id).await.is_none());
@@ -863,7 +869,13 @@ mod tests {
                 channel: None,
             },
         );
-        let dispatcher = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()));
+        let dispatcher = Dispatcher::new(
+            pool.clone(),
+            party::subscribers(
+                pool.clone(),
+                std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+            ),
+        );
 
         publish(&pool, event.clone()).await;
         dispatcher.dispatch_batch().await.unwrap();
@@ -900,10 +912,16 @@ mod tests {
         party::migrate(&pool).await.unwrap();
         let id = publish(&pool, user_purged()).await;
 
-        let dispatched = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()))
-            .dispatch_batch()
-            .await
-            .unwrap();
+        let dispatched = Dispatcher::new(
+            pool.clone(),
+            party::subscribers(
+                pool.clone(),
+                std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+            ),
+        )
+        .dispatch_batch()
+        .await
+        .unwrap();
 
         assert_eq!(dispatched, 0);
         assert_eq!(stored(&pool, id).await.unwrap().attempts, 0);

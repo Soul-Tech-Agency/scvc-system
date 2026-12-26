@@ -175,6 +175,14 @@ impl UserRateLimit {
                     counts_keys: true,
                 },
                 RouteLimit {
+                    method: Method::PUT,
+                    path: Path::Exact("/company/logo"),
+                    limiter: RateLimiter::shared(IMAGE_LIMIT, IMAGE_WINDOW),
+                    retry_after: IMAGE_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: true,
+                },
+                RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/purchase-requests"),
                     limiter: quoting.clone(),
@@ -295,6 +303,7 @@ mod tests {
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
             .route("/printable-forms/images", post(|| async { "ok" }))
+            .route("/company/logo", put(|| async { "ok" }))
             .route(
                 "/printable-forms/templates/document-preview",
                 post(|| async { "ok" }),
@@ -503,6 +512,21 @@ mod tests {
         assert_eq!(
             statuses_of_one(&router, "/printable-forms/images").await,
             StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn a_user_sends_twenty_logos_an_hour_apart_from_the_images() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let sent = statuses(&router, Method::PUT, "/company/logo", user, 21).await;
+
+        assert!(sent[..20].iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(sent[20], StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            statuses(&router, Method::POST, "/printable-forms/images", user, 1).await,
+            [StatusCode::OK]
         );
     }
 

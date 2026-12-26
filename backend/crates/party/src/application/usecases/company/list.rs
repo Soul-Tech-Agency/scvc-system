@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
 use shared_kernel::{Caller, PageMeta, PageRequest, UseCaseError};
+use uuid::Uuid;
 
+use crate::application::repositories::traits::company_logo_repository::CompanyLogoRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo::CompanyLogo;
 
 pub struct ListCompaniesRequest {
     pub page: Option<u32>,
@@ -13,16 +16,24 @@ pub struct ListCompaniesRequest {
 
 pub struct ListCompaniesResponse {
     pub data: Vec<Company>,
+    pub logos: Vec<CompanyLogo>,
     pub meta: PageMeta,
 }
 
 pub struct ListCompaniesUseCase {
     company_repository: Arc<dyn CompanyRepository>,
+    company_logo_repository: Arc<dyn CompanyLogoRepository>,
 }
 
 impl ListCompaniesUseCase {
-    pub fn new(company_repository: Arc<dyn CompanyRepository>) -> Self {
-        Self { company_repository }
+    pub fn new(
+        company_repository: Arc<dyn CompanyRepository>,
+        company_logo_repository: Arc<dyn CompanyLogoRepository>,
+    ) -> Self {
+        Self {
+            company_repository,
+            company_logo_repository,
+        }
     }
 
     pub async fn handle(
@@ -43,8 +54,12 @@ impl ListCompaniesUseCase {
                 .await?
         };
 
+        let ids: Vec<Uuid> = companies.items.iter().map(Company::id).collect();
+        let logos = self.company_logo_repository.find_many(&ids).await?;
+
         Ok(ListCompaniesResponse {
             data: companies.items,
+            logos,
             meta: PageMeta::new(&page, companies.total),
         })
     }
@@ -56,11 +71,12 @@ mod tests {
 
     use shared_kernel::DomainError;
     use shared_kernel::value_objects::{CompanyKind, Document};
-    use uuid::Uuid;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::usecases::fixtures::{anonymous, company_owned_by, user_caller};
+    use crate::application::usecases::fixtures::{
+        anonymous, company_owned_by, no_logos, user_caller,
+    };
     use crate::enterprise::value_objects::member::role::Role;
 
     fn request(page: u32, per_page: u32) -> ListCompaniesRequest {
@@ -99,7 +115,7 @@ mod tests {
             someone_elses,
         ]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(
                 &user_caller(user_id),
                 ListCompaniesRequest {
@@ -144,7 +160,7 @@ mod tests {
             created_first_removed_today.clone(),
         ]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(
                 &user_caller(user_id),
                 ListCompaniesRequest {
@@ -170,7 +186,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::default());
 
         assert!(matches!(
-            ListCompaniesUseCase::new(repository)
+            ListCompaniesUseCase::new(repository, no_logos())
                 .handle(
                     &anonymous(),
                     ListCompaniesRequest {
@@ -218,7 +234,7 @@ mod tests {
             other,
         ]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(&user_caller(user_id), request(1, 20))
             .await
             .unwrap();
@@ -235,7 +251,7 @@ mod tests {
         let second = farm_owned_by(user_id, "11444777000161");
         let repository = Arc::new(FakeCompanyRepository::with(vec![first.clone(), second]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(&user_caller(user_id), request(2, 1))
             .await
             .unwrap();
@@ -256,7 +272,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::default());
 
         assert!(matches!(
-            ListCompaniesUseCase::new(repository)
+            ListCompaniesUseCase::new(repository, no_logos())
                 .handle(&user_caller(Uuid::now_v7()), request(1, 101))
                 .await,
             Err(UseCaseError::Domain(DomainError::Invalid {
@@ -271,7 +287,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::default());
 
         assert!(matches!(
-            ListCompaniesUseCase::new(repository)
+            ListCompaniesUseCase::new(repository, no_logos())
                 .handle(&anonymous(), request(1, 20))
                 .await,
             Err(UseCaseError::Unauthenticated)
@@ -281,7 +297,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_page_zero_and_per_page_zero() {
         let repository = Arc::new(FakeCompanyRepository::default());
-        let usecase = ListCompaniesUseCase::new(repository);
+        let usecase = ListCompaniesUseCase::new(repository, no_logos());
         let caller = user_caller(Uuid::now_v7());
 
         for (page, per_page, field) in [(0, 20, "page"), (1, 0, "per_page")] {
@@ -299,7 +315,7 @@ mod tests {
         let user_id = Uuid::now_v7();
         let repository = Arc::new(FakeCompanyRepository::with(vec![company_owned_by(user_id)]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(&user_caller(user_id), request(1, 100))
             .await
             .unwrap();
@@ -317,7 +333,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_removed_list_rejects_bad_bounds_like_the_active_one() {
-        let usecase = ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()));
+        let usecase =
+            ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()), no_logos());
         let caller = user_caller(Uuid::now_v7());
 
         for (page, per_page, field) in [(0, 20, "page"), (1, 0, "per_page"), (1, 101, "per_page")] {
@@ -351,7 +368,7 @@ mod tests {
             newest.clone(),
             middle.clone(),
         ]));
-        let usecase = ListCompaniesUseCase::new(repository);
+        let usecase = ListCompaniesUseCase::new(repository, no_logos());
         let caller = user_caller(user_id);
 
         let first = usecase
@@ -393,7 +410,7 @@ mod tests {
         company.start_purge(chrono::Utc::now()).unwrap();
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
 
-        let response = ListCompaniesUseCase::new(repository)
+        let response = ListCompaniesUseCase::new(repository, no_logos())
             .handle(&user_caller(user_id), removed_request(1, 20))
             .await
             .unwrap();
@@ -411,7 +428,7 @@ mod tests {
         );
 
         assert!(matches!(
-            ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()))
+            ListCompaniesUseCase::new(Arc::new(FakeCompanyRepository::default()), no_logos())
                 .handle(&key, removed_request(1, 20))
                 .await,
             Err(UseCaseError::Forbidden("user"))
@@ -427,7 +444,7 @@ mod tests {
         );
 
         assert!(matches!(
-            ListCompaniesUseCase::new(repository)
+            ListCompaniesUseCase::new(repository, no_logos())
                 .handle(&key, request(1, 20))
                 .await,
             Err(UseCaseError::Forbidden("user"))

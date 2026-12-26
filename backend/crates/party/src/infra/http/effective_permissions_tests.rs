@@ -46,10 +46,14 @@ async fn send(
     if let Some(actor) = actor {
         extensions.insert(actor);
     }
-    let response = router(pool.clone(), catalog())
-        .oneshot(request)
-        .await
-        .unwrap();
+    let response = router(
+        pool.clone(),
+        catalog(),
+        crate::application::usecases::fixtures::no_files(),
+    )
+    .oneshot(request)
+    .await
+    .unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (

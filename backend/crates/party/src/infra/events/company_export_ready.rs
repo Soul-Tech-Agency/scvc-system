@@ -67,7 +67,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::usecases::fixtures::company_owned_by;
+    use crate::application::usecases::fixtures::{company_owned_by, no_files};
     use crate::enterprise::entities::company::Company;
 
     fn exporting(owner_id: Uuid) -> Company {
@@ -102,8 +102,10 @@ mod tests {
         let owner_id = Uuid::now_v7();
         let company = exporting(owner_id);
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let subscriber =
-            CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(repository.clone()));
+        let subscriber = CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(
+            repository.clone(),
+            no_files(),
+        ));
         let event = ready(&company, owner_id);
 
         subscriber.handle(&event).await.unwrap();
@@ -121,9 +123,10 @@ mod tests {
 
     #[tokio::test]
     async fn handles_only_company_export_ready() {
-        let subscriber = CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(Arc::new(
-            FakeCompanyRepository::default(),
-        )));
+        let subscriber = CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(
+            Arc::new(FakeCompanyRepository::default()),
+            no_files(),
+        ));
 
         assert_eq!(subscriber.event_type(), "CompanyExportReady");
         assert_eq!(subscriber.name(), "party.CompanyExportReady");
@@ -134,8 +137,10 @@ mod tests {
         let owner_id = Uuid::now_v7();
         let company = exporting(owner_id);
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let subscriber =
-            CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(repository.clone()));
+        let subscriber = CompanyExportReadySubscriber::new(PurgeCompanyUseCase::new(
+            repository.clone(),
+            no_files(),
+        ));
         let mut event = ready(&company, owner_id);
         event.payload = serde_json::json!({ "company_name": "Segredo Ltda" });
 

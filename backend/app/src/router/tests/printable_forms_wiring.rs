@@ -758,3 +758,55 @@ async fn an_image_is_sent_through_the_app_twenty_times_an_hour_and_kept_once(poo
         assert!(api.file_storage.get(&key).await.unwrap().is_some(), "{key}");
     }
 }
+
+#[sqlx::test]
+async fn the_companys_logo_goes_through_the_app_to_its_folder_of_the_storage(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let form = [
+        b"--limit\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n".as_slice(),
+        include_bytes!("../../../../crates/shared_kernel/src/progressive.jpg"),
+        b"\r\n--limit--\r\n",
+    ]
+    .concat();
+    let call = async |method: axum::http::Method, body: Vec<u8>| {
+        let request = Request::builder()
+            .method(method)
+            .uri("/company/logo")
+            .header("origin", "https://app.example.com")
+            .header("content-type", "multipart/form-data; boundary=limit")
+            .header("cookie", format!("session={}", desk.token))
+            .header("x-company-id", &desk.company)
+            .body(Body::from(body))
+            .unwrap();
+        api.router.clone().oneshot(request).await.unwrap()
+    };
+
+    let sent = call(axum::http::Method::PUT, form).await;
+    let read = call(axum::http::Method::GET, Vec::new()).await;
+
+    assert_eq!(sent.status(), StatusCode::OK);
+    assert_eq!(read.status(), StatusCode::OK);
+    assert_eq!(read.headers()["content-type"], "image/jpeg");
+    let company: Uuid = desk.company.parse().unwrap();
+    let logo = party::find_company_logo(&api.pool, company)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        logo.file_key
+            .starts_with(&format!("party/{}/", desk.company))
+    );
+    for key in [logo.file_key.clone(), format!("{}.preview", logo.file_key)] {
+        assert!(api.file_storage.get(&key).await.unwrap().is_some(), "{key}");
+    }
+    let removed = call(axum::http::Method::DELETE, Vec::new()).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    assert!(
+        api.file_storage
+            .get(&logo.file_key)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

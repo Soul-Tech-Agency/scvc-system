@@ -215,7 +215,10 @@ mod tests {
                 expires_at: Utc::now() + TimeDelta::days(30),
             },
         );
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::application::usecases::fixtures::no_files(),
+        );
         let subscriber = subscribers
             .iter()
             .find(|subscriber| subscriber.name() == "party.CompanyExportReady")
@@ -375,10 +378,13 @@ mod tests {
         }
 
         fn subscriber(pool: &PgPool, name: &str) -> Arc<dyn EventSubscriber> {
-            crate::infra::events::subscribers(pool.clone())
-                .into_iter()
-                .find(|subscriber| subscriber.name() == name)
-                .unwrap()
+            crate::infra::events::subscribers(
+                pool.clone(),
+                crate::application::usecases::fixtures::no_files(),
+            )
+            .into_iter()
+            .find(|subscriber| subscriber.name() == name)
+            .unwrap()
         }
 
         async fn deliver(subscriber: &Arc<dyn EventSubscriber>, event: &EventEnvelope) {

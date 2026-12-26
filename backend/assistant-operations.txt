@@ -404,6 +404,9 @@ party_company_link_list                    read       -        Listar vínculos 
 party_company_link_register                write      -        Cadastrar vínculo entre empresas
 party_company_link_remove                  write      physical Remover vínculo entre empresas
 party_company_list                         closed     -        -
+party_company_logo_get                     closed     -        -
+party_company_logo_remove                  closed     physical -
+party_company_logo_set                     closed     -        -
 party_company_register                     closed     -        -
 party_company_remove                       write_s    soft     Remover empresa
 party_company_request_purge                purge      physical -

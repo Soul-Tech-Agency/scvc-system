@@ -78,10 +78,14 @@ mod tests {
     use super::*;
 
     async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-        let response = party::router(pool.clone(), party::PERMISSIONS.into())
-            .oneshot(request)
-            .await
-            .unwrap();
+        let response = party::router(
+            pool.clone(),
+            party::PERMISSIONS.into(),
+            std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+        )
+        .oneshot(request)
+        .await
+        .unwrap();
         let status = response.status();
         let body: Value =
             serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
