@@ -65,7 +65,10 @@ done
 
 # 4. read the draft's assets back with the token and compare with the build's files.
 id="$(TAG="$tag" gh api --paginate "repos/$repo/releases" --jq '.[] | select(.tag_name == env.TAG and .draft) | .id')"
-[ -n "$id" ] && [ "$(printf '%s\n' "$id" | wc -l)" -eq 1 ] || { echo "::error::Expected exactly one draft for $tag, got: '$id'"; exit 1; }
+if [ -z "$id" ] || [ "$(printf '%s\n' "$id" | wc -l)" -ne 1 ]; then
+  echo "::error::Expected exactly one draft for $tag, got: '$id'"
+  exit 1
+fi
 verify="$(mktemp -d)"
 mkdir "$verify/$tag"
 count=0
@@ -84,7 +87,7 @@ gh release edit "$tag" --repo "$repo" --draft=false --latest
 
 # 6. without the token, what readers get.
 seen=""
-for attempt in 1 2 3 4 5 6; do
+for _ in 1 2 3 4 5 6; do
   seen="$(env -u GH_TOKEN curl -fsSL --max-time 20 "$BASE_URL/latest/download/download.json" \
     | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
   [ "$seen" = "$VERSION" ] && break
