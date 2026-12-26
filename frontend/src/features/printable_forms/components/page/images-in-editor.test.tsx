@@ -287,6 +287,23 @@ describe("images in the designed editor", () => {
     expect(await screen.findByRole("menuitem", { name: /O documento pode ter no máximo 1 imagens\./ })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it.each(["images", "image_width_mm"] as const)("offers no new image when the server's limits come without %s", async (missing) => {
+    const user = userEvent.setup();
+    serveImages([FRONT]);
+    const limits = { ...LIMITS.designed, [missing]: undefined };
+    server.use(http.get(url("/printable-forms/limits"), () => HttpResponse.json({ data: { ...LIMITS, designed: limits, designed_format: true } })));
+    serveTemplate(draftOf(designed({ body: [...aDefinition().body, block(FRONT.id)] })));
+    refuseImages("body.2.image_id");
+    renderForms(<DocumentEditorPage id={TEMPLATE_ID} />, { membership: MANAGER });
+    const editor = await screen.findByRole("textbox", { name: "Texto do documento" });
+    await user.click(await screen.findByRole("button", { name: "Ir à imagem" }));
+    await waitFor(() => expect(editor.querySelector(".ProseMirror-selectednode")).not.toBeNull());
+    expect(screen.queryByRole("region", { name: "Imagem" }) === null).toBe(missing === "image_width_mm");
+    await user.click(screen.getByRole("button", { name: "Inserir" }));
+    expect(await screen.findByRole("menuitem", { name: "Inserir tabela" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Inserir imagem/ })).not.toBeInTheDocument();
+  });
+
   it("takes no more than 10 images", async () => {
     const user = userEvent.setup();
     serveImages([FRONT]);

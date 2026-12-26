@@ -372,4 +372,28 @@ describe("pasted tables", () => {
     editor.run(pasted.command);
     expect(editor.texts()).toEqual([[["um<line_break>dois", "b"]]]);
   });
+
+  it.each<[string, BodyBlock, boolean]>([
+    ["a page break", { type: "page_break" }, false],
+    ["a picture", { type: "image", image_id: "0193a000-0000-7000-8000-000000000601", width_mm: 80, align: "center" }, true],
+  ])("keep the cells as they are when only %s is pasted", (_, block, dropped) => {
+    const slice = new Slice(bodyToDoc([block]).content, 0, 0);
+    const selections: ((state: EditorState) => EditorState["selection"])[] = [
+      ({ doc }) => TextSelection.create(doc, 4, 6),
+      ({ doc }) => CellSelection.create(doc, 2, 2 + (doc.nodeAt(2)?.nodeSize ?? 0)),
+    ];
+    for (const select of selections) {
+      const editor = editorOf([table([["um", "dois"]])], "body.0.rows.0.0");
+      editor.run((state, dispatch) => {
+        dispatch?.(state.tr.setSelection(select(state)));
+        return true;
+      });
+      const before = editor.state;
+      const pasted = pasteInTable(before, slice);
+      expect(before.selection.empty).toBe(false);
+      expect(editor.run(pasted.command)).toBe(true);
+      expect(pasted.dropped).toBe(dropped);
+      expect(editor.state).toBe(before);
+    }
+  });
 });

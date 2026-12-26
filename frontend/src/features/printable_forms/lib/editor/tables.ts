@@ -206,12 +206,14 @@ function inlineOfSlice(slice: Slice): PmNode[] {
 
 function pasteText(slice: Slice): Command {
   return (state, dispatch) => {
+    const content = Fragment.from(inlineOfSlice(slice));
+    if (content.size === 0) return true;
     const tr = state.tr;
     if (state.selection instanceof CellSelection) {
       const { $anchorCell } = state.selection;
       tr.setSelection(TextSelection.create(tr.doc, $anchorCell.pos + 2, $anchorCell.pos + ($anchorCell.nodeAfter?.nodeSize ?? 4) - 2));
     }
-    dispatch?.(tr.replaceSelection(new Slice(Fragment.from(inlineOfSlice(slice)), 0, 0)).scrollIntoView());
+    dispatch?.(tr.replaceSelection(new Slice(content, 0, 0)).scrollIntoView());
     return true;
   };
 }
@@ -231,12 +233,12 @@ function pasteCells(pasted: PmNode): Command {
   });
 }
 
-export function pasteInTable(state: EditorState, slice: Slice): { command: Command; over: boolean } {
+export function pasteInTable(state: EditorState, slice: Slice): { command: Command; dropped: boolean; over: boolean } {
   const blocks = slice.content.content.filter((node) => !node.isTextblock || !isBlank(node));
   const only = blocks.length === 1 ? blocks[0] : null;
-  if (only?.type !== schema.nodes.table) return { command: pasteText(slice), over: false };
+  if (only?.type !== schema.nodes.table) return { command: pasteText(slice), dropped: blocks.some((node) => node.type === schema.nodes.image), over: false };
   const { map, top, left } = selectedRect(state);
-  return { command: pasteCells(only), over: top + only.childCount > map.height || left + only.child(0).childCount > map.width };
+  return { command: pasteCells(only), dropped: false, over: top + only.childCount > map.height || left + only.child(0).childCount > map.width };
 }
 
 export function columnsPlugin(): Plugin {

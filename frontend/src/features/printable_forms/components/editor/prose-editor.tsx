@@ -636,6 +636,7 @@ export function ProseEditor({
           return true;
         }
         const inCell = isInTable(pasteView.state) ? pasteInTable(pasteView.state, slice) : null;
+        pasted.current.dropped ||= inCell?.dropped === true;
         pasted.current.over ||= inCell?.over === true;
         const found = pasted.current;
         window.setTimeout(() => {

@@ -64,7 +64,7 @@ A pasted table becomes a table with only the text. Over the limits it is cut at 
 - A table copied from this editor keeps its look, columns and bold, italic and underline too. Cells copied from it keep bold, italic and underline.
 - A caption becomes a paragraph before the table.
 - A table of one cell only lays the page out: its content goes in as text. A table inside a cell becomes lines of that cell.
-- Pasting with the cursor in a cell: text goes into the cell as lines; a table, even with empty paragraphs beside it, fills the cells from the cursor on, and what doesn't fit is left out with the limit's notice.
+- Pasting with the cursor in a cell: text goes into the cell as lines; a table, even with empty paragraphs beside it, fills the cells from the cursor on, and what doesn't fit is left out with the limit's notice. A page break or a picture alone changes nothing in the cells; the picture shows the paste notice.
 - In a draft in the old layout, a pasted table becomes paragraphs, with today's notice.
 
 # Images (V-8c)
@@ -112,6 +112,7 @@ Buttons "Trocar imagem", "Mover para cima", "Mover para baixo", "Remover imagem 
 | Case | Message |
 |---|---|
 | 11th image | "O documento pode ter no máximo 10 imagens." ("Inserir imagem" disabled with this text) |
+| Limits without the number of images or their width | no "Inserir imagem" and no image card |
 | Over 6 MB together | "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor." (the server's, shown under the text) |
 | Company at 200 | "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa." ("Enviar imagem" disabled with this text once the API says so) |
 | Image gone (deleted meanwhile) | the block shows a dashed box "Imagem não encontrada. Envie a imagem de novo." with "Trocar imagem" and "Remover imagem do documento" |

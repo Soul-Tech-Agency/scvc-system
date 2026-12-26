@@ -12,7 +12,7 @@ import { IMAGE_TEXTS } from "../editor/prose-editor";
 import { CardActions, TABLE_TEXTS, type CardAction } from "./table-card";
 import { Choices } from "./style-panel";
 
-type Range = DesignedLimits["image_width_mm"];
+type Range = NonNullable<DesignedLimits["image_width_mm"]>;
 
 export const IMAGE_CARD_TEXTS = {
   width: "Largura (mm)",

@@ -870,6 +870,7 @@ export function DocumentWorkbench({
     </div>
   );
 
+  const { images: imagesMax, image_width_mm: imageRange } = designedLimits ?? {};
   const otherCells = designedLimits ? cellCount(doc.current) : 0;
   const contractSource = dataSource === "purchase_contract" || dataSource === "sale_contract";
   const tableReason = designedLimits && (table ? TOOLBAR_TEXTS.notInTable : sizeProblem(1, 1, otherCells, designedLimits));
@@ -904,8 +905,8 @@ export function DocumentWorkbench({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
-        {designedLimits
-          ? menuItem("image", EDITOR_TEXTS.insertImage, usedImages.length >= designedLimits.images ? EDITOR_TEXTS.imagesLimit(designedLimits.images) : null, () => openLibrary("image", "send", null))
+        {imageRange && imagesMax !== undefined
+          ? menuItem("image", EDITOR_TEXTS.insertImage, usedImages.length >= imagesMax ? EDITOR_TEXTS.imagesLimit(imagesMax) : null, () => openLibrary("image", "send", null))
           : null}
         {designedLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
         {designedLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
@@ -1148,10 +1149,10 @@ export function DocumentWorkbench({
         disabled={readOnly || convertingDraft}
         onChange={(footer, typing) => changeDesign((value) => ({ ...value, footer }), { typing })}
       />
-    ) : image && designedLimits ? (
+    ) : image && imageRange ? (
       <ImageCard
         image={image}
-        range={designedLimits.image_width_mm}
+        range={imageRange}
         name={images[image.image_id]?.name ?? null}
         message={images[image.image_id]?.missing ? IMAGE_TEXTS.missing : (images[image.image_id]?.message ?? null)}
         actions={imageActions()}

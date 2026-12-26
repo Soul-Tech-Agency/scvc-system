@@ -132,7 +132,7 @@ export type DocumentLimits = {
 
 export type TableLimits = { table_columns: number; table_rows: number; table_cells: number; document_cells: number };
 
-export type DesignedLimits = TableLimits & { images: number; image_width_mm: { min: number; max: number } };
+export type DesignedLimits = TableLimits & { images?: number; image_width_mm?: { min: number; max: number } };
 
 export type TemplateLimits = { lengths?: { name?: number }; document: DocumentLimits; designed?: DesignedLimits; designed_format?: boolean } & Record<string, unknown>;
 
