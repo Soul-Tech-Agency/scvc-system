@@ -190,6 +190,7 @@ describe("GrainDebtChargeDialog", () => {
     const user = userEvent.setup();
     const confirm = await chargePart(user, await openCharge(user));
     expect(await within(confirm).findByText(LOST)).toBeInTheDocument();
+    expect(within(confirm).getByRole("button", { name: "Cobrar" })).toHaveFocus();
 
     charges.answers = true;
     await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
@@ -221,10 +222,41 @@ describe("GrainDebtChargeDialog", () => {
       `/estoque/dividas-de-grao?aba=historico&dono=${aGrainDebt().owner_id}`,
     );
 
+    expect(within(again).getByRole("link", { name: /^Ver o histórico/ })).toHaveFocus();
+    expect(within(again).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+
     await user.click(within(again).getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(charges.saved.size).toBe(2);
     expect(charges.sent[2].key).not.toBe(charges.sent[0].key);
+  });
+
+  it("offers to refresh, not to register another, while the window still shows the debt from before the charge", async () => {
+    const charges = lostPartialCharge();
+    const user = userEvent.setup();
+    const lost = await chargePart(user, await openCharge(user));
+    await within(lost).findByText(LOST);
+    charges.answers = true;
+    await user.click(within(lost).getByRole("button", { name: "Voltar" }));
+    const form = await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" });
+    const quantity = within(form).getByRole("textbox", { name: "Quantidade a cobrar" });
+    await user.clear(quantity);
+    await user.type(quantity, "50");
+    await user.click(within(form).getByRole("button", { name: "Conferir" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+
+    expect(await within(confirm).findByText(REUSED)).toBeInTheDocument();
+    expect(within(confirm).queryByRole("button", { name: "Registrar outro" })).not.toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.saved.size).toBe(1);
+
+    expect(await screen.findAllByText(/200,00/)).not.toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
+    await chargePart(user, await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(charges.saved.size).toBe(2);
   });
 
   it("goes back to the form keeping what was typed", async () => {

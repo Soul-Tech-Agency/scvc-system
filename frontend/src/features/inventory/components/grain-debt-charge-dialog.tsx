@@ -126,7 +126,7 @@ export function chargedToast(action: Pick<GrainDebtAction, "quantity" | "price_p
 type Blocking =
   | { kind: "message"; message: string }
   | { kind: "changed" }
-  | { kind: "earlier"; message: string }
+  | { kind: "earlier"; message: string; readBeforeCharge: boolean }
   | { kind: "insufficient"; quantity: number }
   | { kind: "below"; reference: number | null };
 
@@ -195,9 +195,15 @@ function BlockingAlert({
                 {CHARGE_TEXTS.seeHistory} <span className="sr-only">(abre em outra aba)</span>
               </Link>
             </Button>
-            <Button type="button" variant="outline" className="text-foreground" onClick={onRegisterAsNew}>
-              {REGISTER_AS_NEW_LABEL}
-            </Button>
+            {blocking.readBeforeCharge ? (
+              <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
+                {CHARGE_TEXTS.refresh}
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" className="text-foreground" onClick={onRegisterAsNew}>
+                {REGISTER_AS_NEW_LABEL}
+              </Button>
+            )}
           </div>
         </AlertDescription>
       </Alert>
@@ -445,16 +451,26 @@ function ChargeReview({
   onRegisterAsNew: () => void;
 }) {
   const back = useRef<HTMLButtonElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const lines = chargePreviewLines(debt, values.quantity, values.price_per_sack, values.due_on);
 
+  const blocked = blocking?.kind === "changed" || blocking?.kind === "earlier";
+
   useEffect(() => {
-    back.current?.focus();
-  }, []);
+    if (pending) box.current?.focus();
+    else if (blocked) notice.current?.querySelector<HTMLElement>("a, button")?.focus();
+    else if (blocking) submit.current?.focus();
+    else back.current?.focus();
+  }, [pending, blocking, blocked]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none">
       {blocking ? (
-        <BlockingAlert blocking={blocking} debt={debt} onRefresh={onRefresh} onRegisterAsNew={onRegisterAsNew} />
+        <div ref={notice}>
+          <BlockingAlert blocking={blocking} debt={debt} onRefresh={onRefresh} onRegisterAsNew={onRegisterAsNew} />
+        </div>
       ) : null}
       <LabeledValueList>
         <LabeledValue
@@ -484,10 +500,11 @@ function ChargeReview({
           {CANCEL_LABEL}
         </Button>
         <PendingButton
+          ref={submit}
           type="button"
           pending={pending}
           pendingLabel={CHARGE_TEXTS.pending}
-          disabled={blocking?.kind === "changed" || blocking?.kind === "earlier"}
+          disabled={blocked}
           onClick={onConfirm}
         >
           {CHARGE_TEXTS.submit}
@@ -556,7 +573,11 @@ function ChargeFlow({
         return;
       }
       if (isEarlierRecordError(error.code)) {
-        setBlocking({ kind: "earlier", message: error.message });
+        setBlocking({
+          kind: "earlier",
+          message: error.message,
+          readBeforeCharge: error.details.readBeforeCharge === true,
+        });
         return;
       }
       const field = error.field ? FIELD_OF[error.field] : undefined;
@@ -612,6 +633,7 @@ function ChargeFlow({
           void confirm(reviewed);
         }}
         onRefresh={() => {
+          if (blocking?.kind === "earlier") renewKey();
           void refresh();
           onClose();
         }}

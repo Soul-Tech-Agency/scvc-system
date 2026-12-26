@@ -67,6 +67,7 @@ test.describe("the charge of a grain debt whose answer was lost", () => {
     const charge = dialog.getByRole("button", { name: "Cobrar", exact: true });
     await charge.click();
     await expect(dialog.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
+    await expect(charge).toBeFocused();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath("lost.png") });
 
@@ -89,7 +90,7 @@ test.describe("the charge of a grain debt whose answer was lost", () => {
     dialog = await review(page);
     await dialog.getByRole("button", { name: "Cobrar", exact: true }).click();
     await expect(dialog.getByRole("alert").filter({ hasText: REUSED })).toBeVisible();
-    await expect(dialog.getByRole("link", { name: /^Ver o histórico/ })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: /^Ver o histórico/ })).toBeFocused();
     await expect(dialog.getByRole("button", { name: "Cobrar", exact: true })).toBeDisabled();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

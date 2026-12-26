@@ -8,8 +8,9 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
+import { isEarlierRecordError, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components, operations } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
@@ -178,7 +179,16 @@ export function useChargeGrainDebt() {
   return useMutation({
     mutationFn: ({ answerLost, ...body }: ChargeGrainDebtBody & { answerLost?: boolean }) => {
       const { companyId, send } = keyOf(chargeFormOf(body));
-      return send(async (key) => refuseUnexpectedRepeat(await chargeGrainDebt(body, key, companyId), answerLost));
+      const open = String(body.expected_open_quantity);
+      return send(async (key, openThen) => {
+        try {
+          return refuseUnexpectedRepeat(await chargeGrainDebt(body, key, companyId), answerLost);
+        } catch (error) {
+          if (!isApiError(error) || !isEarlierRecordError(error.code)) throw error;
+          const { status, code, message } = error;
+          throw new ApiError({ status, code, message, details: { readBeforeCharge: openThen === open } });
+        }
+      }, open);
     },
     onError: (error) => {
       if (mayHaveBeenSaved(error)) void refreshAfterCharge(queryClient);

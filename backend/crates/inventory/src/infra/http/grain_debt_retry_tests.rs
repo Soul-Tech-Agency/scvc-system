@@ -214,6 +214,31 @@ async fn only_the_owner_gets_the_answer_of_a_charge_again(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn another_owner_and_another_company_with_the_same_key_have_their_own_charge(pool: PgPool) {
+    let debt = Debt::new(&pool).await;
+    let other = Debt::new(&pool).await;
+    let key = Some(Uuid::now_v7());
+    let second = owner(debt.http.company_id);
+
+    let mut charges = Vec::new();
+    for (debt, actor, open) in [
+        (&debt, &debt.owner, OWED),
+        (&debt, &second, OWED - 100 * SACK),
+        (&other, &other.owner, OWED),
+    ] {
+        let (status, answer) = debt.charge(actor, key, &debt.body(100 * SACK, open)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        charges.push(answer["data"]["action_id"].to_string());
+    }
+
+    charges.sort();
+    charges.dedup();
+    assert_eq!(charges.len(), 3);
+    let (_, actions, keys) = debt.written().await;
+    assert_eq!((actions, keys), (3, 3));
+}
+
+#[sqlx::test(migrations = false)]
 async fn without_the_header_a_charge_follows_the_open_quantity_as_before(pool: PgPool) {
     let debt = Debt::new(&pool).await;
     let body = debt.body(100 * SACK, OWED);
