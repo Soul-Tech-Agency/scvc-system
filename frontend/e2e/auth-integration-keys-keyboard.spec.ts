@@ -180,6 +180,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
 
   test("shows a visible focus on the list and on the edit page", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/chaves-de-integracao");
+    await expect(page.getByRole("link", { name: scale.name })).toBeVisible();
     expect(await focusIndicatorProblems(page, 10)).toEqual([]);
 
     await page.goto(`/chaves-de-integracao/${scale.id}`);
