@@ -491,7 +491,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
         pendingLabel={ISSUE_PAGE_TEXTS.issuing}
         aria-disabled={tooLong || undefined}
         aria-describedby={tooLong ? `${id}-too-long` : undefined}
-        className="max-lg:h-11 max-lg:w-full"
+        className="max-lg:w-full"
       >
         {ISSUE_PAGE_TEXTS.issue}
       </SubmitButton>
