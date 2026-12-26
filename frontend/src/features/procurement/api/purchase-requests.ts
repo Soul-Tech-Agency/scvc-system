@@ -173,15 +173,15 @@ export function useRegisterQuote(id: string) {
   const { companyId, send } = useRegisterKey(REGISTER_QUOTE_PATH, id);
   return useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterQuoteBody & Retry) =>
-      send(async (key): Promise<Registered> => {
+      send(async (key, version): Promise<Registered> => {
         const result = await api.POST(REGISTER_QUOTE_PATH, {
-          body,
+          body: version ? { ...body, version: Number(version) } : body,
           params: { path: { id }, header: { "Idempotency-Key": key } },
           headers: companyHeaders(companyId),
         });
         const saved = { request: dataOf(result).data, alreadySaved: result.response.status === 200 };
         return refuseUnexpectedRepeat(saved, answerLost);
-      }),
+      }, String(body.version ?? "")),
     onSuccess: ({ request }) => save(request),
     onError: refresh,
   });

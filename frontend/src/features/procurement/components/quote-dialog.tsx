@@ -359,6 +359,10 @@ function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onCl
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return null;
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (isApiError(error) && error.code === "conflict") {
+        renewKey();
+        answerLost.current = false;
+      }
       if (request && isApiError(error) && isEarlierRecordError(error.code)) onRefresh(true);
       throw error;
     }
@@ -508,7 +512,13 @@ function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onCl
         {status}
       </p>
       <ChangedAlert changes={changes} />
-      <StaleAlert message={stale.message} onRefresh={() => onRefresh(stale.isConflict)} />
+      <StaleAlert
+        message={stale.message}
+        onRefresh={() => {
+          stale.reset();
+          onRefresh(stale.isConflict);
+        }}
+      />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
           {BACK_LABEL}

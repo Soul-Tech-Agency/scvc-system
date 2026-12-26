@@ -4,7 +4,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router } from "@/test/navigation";
 import { describeRegisterRetries, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { tasksKeys } from "../api/keys";
@@ -47,6 +47,21 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+const fillTask = async () => {
+  const step = await screen.findByRole("heading", { level: 2 });
+  if (step.textContent !== "A tarefa") await press("Voltar");
+  await type("Tarefa", "Limpar a moega");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Área" })).toHaveTextContent("Silos e Armazenagem"));
+  await press("Continuar");
+  const people = await screen.findByRole("combobox", { name: "Responsáveis" });
+  if (screen.queryByRole("button", { name: /^Remover .* dos responsáveis$/ })) return;
+  await userEvent.click(people);
+  await userEvent.click(await screen.findByRole("option", { name: "João Silva" }));
+  await userEvent.keyboard("{Escape}");
+};
+
+const raisePriority = async () => userEvent.click(screen.getByRole("radio", { name: "Alta" }));
+
 describeRegisterRetries([
   {
     path: "/tasks",
@@ -61,19 +76,8 @@ describeRegisterRetries([
     steps: true,
     refreshed: [tasksKeys.all],
     serve,
-    fill: async () => {
-      const step = await screen.findByRole("heading", { level: 2 });
-      if (step.textContent !== "A tarefa") await press("Voltar");
-      await type("Tarefa", "Limpar a moega");
-      await waitFor(() => expect(screen.getByRole("combobox", { name: "Área" })).toHaveTextContent("Silos e Armazenagem"));
-      await press("Continuar");
-      const people = await screen.findByRole("combobox", { name: "Responsáveis" });
-      if (screen.queryByRole("button", { name: /^Remover .* dos responsáveis$/ })) return;
-      await userEvent.click(people);
-      await userEvent.click(await screen.findByRole("option", { name: "João Silva" }));
-      await userEvent.keyboard("{Escape}");
-    },
-    edit: async () => userEvent.click(screen.getByRole("radio", { name: "Alta" })),
+    fill: fillTask,
+    edit: raisePriority,
   },
   {
     path: "/observations",
@@ -95,6 +99,21 @@ describeRegisterRetries([
     edit: () => see("Tudo limpo"),
   },
 ]);
+
+it("opens the task with the main button after Registrar outro got no answer", async () => {
+  serve();
+  const world = serveRegister("/tasks", wire({ data: aTask({ id: "new-task" }) }));
+  open(<TaskCreatePage />);
+  await fillTask();
+  await lose(world, "Registrar e adicionar outra");
+  await raisePriority();
+  await press("Registrar e adicionar outra");
+  await screen.findByRole("button", { name: "Registrar outro" });
+  await lose(world, "Registrar outro");
+
+  await press("Registrar tarefa");
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/new-task"));
+});
 
 it("offers the task, and a key of its own, in the observation of a task", async () => {
   serve();

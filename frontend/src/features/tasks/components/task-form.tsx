@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CircleAlert, Info } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -405,6 +406,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const [repeatAnother, setRepeatAnother] = useState(false);
+  const wantedAnother = useRef(false);
   const cleared = useRef("");
   const areas = useAreas();
   const [top, setTop] = useState<{ message: string; missing: boolean } | null>(null);
@@ -429,14 +431,13 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
       ({ task, alreadySaved } = await register.mutateAsync({ ...registerBodyOf(values), answerLost: answerLost.current }));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
+      if (isApiError(error) && isEarlierRecordError(error.code)) wantedAnother.current = context.another || repeatAnother;
       if (isApiError(error) && error.status === 404 && !error.field) setTop({ message: error.message, missing: true });
       if (isApiError(error) && error.status === 403) setTop({ message: error.message, missing: false });
       if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
       throw error;
     }
     answerLost.current = false;
-    setRepeatAnother(false);
     outcome.saved(alreadySaved, TASK_FORM_TEXTS.registered);
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
@@ -488,6 +489,8 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
             onRegisterAsNew={() => {
               renewKey();
               answerLost.current = false;
+              flushSync(() => setRepeatAnother(wantedAnother.current));
+              queueMicrotask(() => setRepeatAnother(false));
             }}
           />
           <WhoStepFields form={form} names={names} onNames={setNames} consequence />

@@ -4,8 +4,12 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
+import { ALREADY_SAVED_MESSAGE } from "@/lib/api/register-key";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
-import { choose, describeRegisterRetries, finished, lose, open, press, serveRegister, type } from "@/test/register-retries";
+import { choose, describeRegisterRetries, finished, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { purchaseRequestKeys } from "../api/keys";
 import type { PurchaseRequest } from "../api/purchase-requests";
@@ -120,6 +124,55 @@ it("takes the request as it is now before registering another quote", async () =
   await press("Registrar outro");
   await waitFor(() => expect(world.saved.size).toBe(2));
   expect(world.sent.map(({ body }) => body.version)).toEqual([0, 0, 7]);
+});
+
+it("sends the version of the first try when the quote is typed again over a newer request", async () => {
+  serve();
+  const world = serveRegister("/purchase-requests/{id}/quotes", { data: quoting({ quotes: [aQuote()] }) });
+  const first = open(<OpenQuote />);
+  await fillStore();
+  await lose(world, "Salvar cotação");
+  first.unmount();
+
+  open(<OpenQuote request={quoting({ quotes: [aQuote()], version: 7 })} />);
+  await fillStore();
+  await press("Salvar cotação");
+  await waitFor(() => expect(formAlert()).toHaveTextContent(ALREADY_SAVED_MESSAGE));
+  expect(world.sent[1]).toEqual(world.sent[0]);
+  expect(world.saved.size).toBe(1);
+});
+
+it("takes a new key and the version of now after the conflict of a quote that never arrived", async () => {
+  serve();
+  const path = "/purchase-requests/{id}/quotes";
+  const world = serveRegister(path, { data: quoting({ quotes: [aQuote()] }) });
+  const first = open(<OpenQuote />);
+  await fillStore();
+  await lose(world, "Salvar cotação");
+  first.unmount();
+
+  const sent: { key: string | null; version?: number | null }[] = [];
+  server.use(
+    http.post(path, async ({ request, response }) => {
+      const { version } = await request.json();
+      sent.push({ key: request.headers.get("Idempotency-Key"), version });
+      return version === 7
+        ? response(201).json({ data: quoting({ quotes: [aQuote()], version: 8 }) })
+        : response.untyped(Response.json(errorBody("conflict", "O pedido mudou."), { status: 409 }));
+    }),
+  );
+  open(<OpenQuote request={quoting({ quotes: [], version: 7 })} />);
+  await fillStore();
+  await press("Salvar cotação");
+  expect(await screen.findByText("O pedido mudou.")).toBeInTheDocument();
+  expect(sent).toEqual([{ key: world.sent[0].key, version: 0 }]);
+  await press("Atualizar");
+  expect(screen.queryByText("O pedido mudou.")).not.toBeInTheDocument();
+
+  await press("Salvar cotação");
+  await finished({ detail: null } as never);
+  expect(sent[1].version).toBe(7);
+  expect(sent[1].key).not.toBe(sent[0].key);
 });
 
 it("keeps one key per task for the first quote", async () => {

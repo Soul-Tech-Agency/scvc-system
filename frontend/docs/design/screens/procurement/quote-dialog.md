@@ -99,7 +99,7 @@ Every call answers the whole request.
 The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/purchase-requests/{id}/quotes` and the request. The first quote of a task registers a request, so its key is of `/purchase-requests` and the task.
-- The dialog keeps the `version` it sent while the answer is unknown, so the same quote goes again as it was.
+- **The version goes with the key:** while a key is pending, the quote goes with the request's version of its first try, also when the dialog was opened again over a newer request. A `conflict` then means the quote was not saved: the key is renewed, "Atualizar" reads the request again, and the next save goes with the version of now.
 - When the earlier quote was saved, the dialog takes the request as it is now, so "Registrar outro" sends the new `version`.
 - "Registrar outro" after "Salvar e adicionar outra" keeps the dialog open for another.
 
