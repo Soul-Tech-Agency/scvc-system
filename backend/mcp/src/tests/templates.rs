@@ -26,6 +26,9 @@ struct World {
     room: usize,
     failing: bool,
     designed: bool,
+    drafted: bool,
+    /// Templates and images beyond the named ones.
+    more: usize,
     link: Value,
     definition: Value,
     preview: Value,
@@ -54,6 +57,8 @@ impl Default for World {
             room: 100,
             failing: false,
             designed: true,
+            drafted: true,
+            more: 0,
             link: json!("https://app.example.com/formularios/modelos/x/imagens/enviar?empresa=y"),
             definition: json!({
                 "format": 2, "partner_role": "seller",
@@ -81,6 +86,18 @@ fn summary(id: &str, name: &str) -> Value {
     json!({ "id": id, "name": name, "status": "published" })
 }
 
+fn extra(kind: usize, index: usize) -> String {
+    format!("0190a8a8-7b1c-7c3e-8f0{kind}-{index:012}")
+}
+
+fn page_of(rows: Vec<Value>, query: &HashMap<String, String>) -> Json<Value> {
+    assert_eq!(query["per_page"], "100");
+    let page: usize = query["page"].parse().unwrap();
+    let total = rows.len();
+    let rows: Vec<Value> = rows.into_iter().skip((page - 1) * 100).take(100).collect();
+    Json(json!({ "data": rows, "meta": { "page": page, "per_page": 100, "total": total } }))
+}
+
 fn refused(status: StatusCode, code: &str, message: &str) -> Response {
     let error = json!({ "error": { "code": code, "message": message } });
     (status, Json(error)).into_response()
@@ -88,7 +105,8 @@ fn refused(status: StatusCode, code: &str, message: &str) -> Response {
 
 fn templates_api(resource: String, ledger: Shared, world: Shown) -> Router {
     let (texts, one, version) = (world.clone(), world.clone(), world.clone());
-    let (limits, link, edit) = (world.clone(), world.clone(), world);
+    let (limits, link, edit) = (world.clone(), world.clone(), world.clone());
+    let (images, list) = (world.clone(), world);
     let (creates, edits) = (ledger.clone(), ledger.clone());
     write_api(resource, ledger)
         .route(
@@ -111,52 +129,80 @@ fn templates_api(resource: String, ledger: Shared, world: Shown) -> Router {
         )
         .route(
             "/printable-forms/images",
-            get(|| async {
-                Json(json!({ "data": [
-                    { "id": PHOTO, "name": "Fachada" },
-                    { "id": PORTRAIT, "name": "Foto do Funcionário" },
-                ], "meta": { "page": 1, "per_page": 100, "total": 2 } }))
-            }),
+            get(
+                move |Query(query): Query<HashMap<String, String>>| async move {
+                    let mut rows = vec![
+                        json!({ "id": PHOTO, "name": "Fachada" }),
+                        json!({ "id": PORTRAIT, "name": "Foto do Funcionário" }),
+                    ];
+                    rows.extend((0..images.lock().unwrap().more).map(
+                        |index| json!({ "id": extra(2, index), "name": format!("Imagem {index}") }),
+                    ));
+                    page_of(rows, &query)
+                },
+            ),
         )
         .route(
             "/printable-forms/assistant/template-texts",
-            get(move |Query(query): Query<HashMap<String, String>>| async move {
-                let mut world = texts.lock().unwrap();
-                world.asked.push(query["ids"].clone());
-                if world.failing {
-                    return refused(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Erro.");
-                }
-                let data: Vec<Value> = query["ids"]
-                    .split(',')
-                    .filter_map(|id| Some((id, world.texts.get(id)?)))
-                    .enumerate()
-                    .map(|(index, (id, texts))| {
-                        let texts = (index < world.room).then_some(texts);
-                        json!({ "id": id, "texts": texts })
-                    })
-                    .collect();
-                Json(json!({ "data": data })).into_response()
-            }),
+            get(
+                move |Query(query): Query<HashMap<String, String>>| async move {
+                    let mut world = texts.lock().unwrap();
+                    world.asked.push(query["ids"].clone());
+                    if world.failing {
+                        return refused(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Erro.");
+                    }
+                    let data: Vec<Value> = query["ids"]
+                        .split(',')
+                        .filter_map(|id| {
+                            let more = (0..world.more).any(|index| extra(1, index) == id);
+                            let texts = world.texts.get(id).cloned();
+                            Some((id, texts.or(more.then(|| vec!["Modelo"]))?))
+                        })
+                        .enumerate()
+                        .map(|(index, (id, texts))| {
+                            let texts = (index < world.room).then_some(texts);
+                            json!({ "id": id, "texts": texts })
+                        })
+                        .collect();
+                    Json(json!({ "data": data })).into_response()
+                },
+            ),
         )
         .route(
             "/printable-forms/templates",
-            get(|Query(query): Query<HashMap<String, String>>| async move {
-                assert_eq!(query["per_page"], "100");
-                Json(json!({ "data": [
-                    summary(NOTICE, "Aviso"), summary(CONTRACT, "Contrato"), summary(RECEIPT, "Recibo"),
-                ], "meta": { "page": 1, "per_page": 100, "total": 3 } }))
-            })
+            get(
+                move |Query(query): Query<HashMap<String, String>>| async move {
+                    let mut rows = vec![
+                        summary(NOTICE, "Aviso"),
+                        summary(CONTRACT, "Contrato"),
+                        summary(RECEIPT, "Recibo"),
+                    ];
+                    rows.extend(
+                        (0..list.lock().unwrap().more)
+                            .map(|index| summary(&extra(1, index), &format!("Modelo {index}"))),
+                    );
+                    page_of(rows, &query)
+                },
+            )
             .post(move |headers: HeaderMap, Json(body): Json<Value>| {
-                write(creates.clone(), headers, "POST", "/printable-forms/templates".to_owned(), body)
+                write(
+                    creates.clone(),
+                    headers,
+                    "POST",
+                    "/printable-forms/templates".to_owned(),
+                    body,
+                )
             }),
         )
         .route(
             "/printable-forms/templates/{id}",
             get(move |Path(id): Path<String>| async move {
-                let definition = one.lock().unwrap().definition.clone();
+                let world = one.lock().unwrap();
+                let draft =
+                    json!({ "number": 2, "row_version": 7, "definition": world.definition });
                 Json(json!({ "data": {
                     "id": id, "name": "Contrato", "published_version": 1,
-                    "draft": { "number": 2, "row_version": 7, "definition": definition },
+                    "draft": world.drafted.then_some(draft),
                 } }))
             }),
         )
@@ -190,10 +236,12 @@ fn templates_api(resource: String, ledger: Shared, world: Shown) -> Router {
         )
         .route(
             "/printable-forms/templates/{id}/draft",
-            patch(move |headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>| {
-                let path = format!("/printable-forms/templates/{id}/draft");
-                write(edits.clone(), headers, "PATCH", path, body)
-            }),
+            patch(
+                move |headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>| {
+                    let path = format!("/printable-forms/templates/{id}/draft");
+                    write(edits.clone(), headers, "PATCH", path, body)
+                },
+            ),
         )
 }
 
@@ -450,7 +498,6 @@ async fn the_identity_of_the_draft_is_neither_described_nor_accepted() {
 async fn an_edit_that_names_an_employee_is_refused_wherever_the_name_is() {
     let by = |change: fn(&mut World)| async move { refusal(desk(change).await.edit().await) };
     for text in [
-        by(|world| world.preview["updated_by_name"] = json!("Funcionário")).await,
         by(|world| world.preview["changes"][0]["after"] = paragraph(json!([said("Funcionário")])))
             .await,
         by(|world| {
@@ -551,6 +598,7 @@ async fn a_new_template_and_a_new_draft_say_what_they_make() {
         shown["items"][0]["lines"][1],
         "Modelo novo: \"Recibo \\\"novo\\\"\""
     );
+    desk.world.lock().unwrap().drafted = false;
     let (_, shown) = desk
         .preview("template_draft_start", Some(CONTRACT), Value::Null)
         .await;
@@ -558,6 +606,92 @@ async fn a_new_template_and_a_new_draft_say_what_they_make() {
         shown["items"][0]["lines"][2],
         "O rascunho começa igual à versão 1"
     );
+}
+
+#[tokio::test]
+async fn a_template_with_an_open_draft_starts_no_other() {
+    let desk = desk(|_| {}).await;
+    let started = desk
+        .preview("template_draft_start", Some(CONTRACT), Value::Null)
+        .await;
+    assert!(refusal(started).ends_with(templates::DRAFT_OPEN));
+    assert!(desk.ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn an_employee_who_changed_the_draft_is_another_person_and_the_edit_goes_on() {
+    let sentence = "Rascunho alterado por outra pessoa em 25/12/2026.";
+    for (another, expected) in [(true, Some(sentence)), (false, None)] {
+        let desk = desk(|world| {
+            world.preview["updated_by_name"] = json!("Funcionário");
+            world.preview["updated_by_another"] = json!(another);
+        })
+        .await;
+        let (is_error, shown) = desk.edit().await;
+        assert!(!is_error, "{shown}");
+        let changed = shown["items"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|line| line.starts_with("Rascunho alterado"));
+        assert_eq!(changed, expected);
+        let writes = json!(desk.ledger.lock().unwrap().previews);
+        assert_eq!(writes[0][0]["body"]["draft"]["row_version"], 7);
+        for said in [shown.to_string(), writes.to_string()] {
+            assert!(!said.contains("Funcionário"), "{said}");
+            assert!(!said.contains("updated_by"), "{said}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_draft_replaced_while_it_is_read_refuses_the_preview() {
+    for part in ["number", "row_version"] {
+        let desk = desk(|world| world.preview["draft"][part] = json!(3)).await;
+        assert!(refusal(desk.edit().await).ends_with(templates::DRAFT_CHANGED));
+        assert!(desk.ledger.lock().unwrap().previews.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn long_lists_have_no_gap_and_no_repetition() {
+    for more in [197, 230] {
+        let desk = desk(|world| {
+            world.more = more;
+            world.room = 40;
+            world.texts.insert(CONTRACT, vec!["Funcionário"]);
+        })
+        .await;
+        for (operation, named, prefix) in [
+            ("template_list", vec!["Aviso", "Recibo"], "Modelo"),
+            ("image_list", vec!["Fachada"], "Imagem"),
+        ] {
+            let mut expected: Vec<String> = named.into_iter().map(str::to_owned).collect();
+            expected.extend((0..more).map(|index| format!("{prefix} {index}")));
+            let mut found = Vec::new();
+            for page in 1.. {
+                let query = json!({ "page": page, "per_page": 50 });
+                let (is_error, list) = desk.read(operation, json!({}), query).await;
+                assert!(!is_error, "{list}");
+                found.extend(names(&list).into_iter().map(str::to_owned));
+                if list["meta"]["has_more"] == false {
+                    break;
+                }
+            }
+            assert_eq!(found, expected);
+        }
+    }
+
+    let desk = desk(|world| {
+        world.more = 230;
+        world.preview["changes"][0]["after"] = json!({
+            "type": "image", "image_id": extra(2, 225), "width_mm": 40, "align": "left",
+        });
+    })
+    .await;
+    let (_, shown) = desk.edit().await;
+    assert!(shown.to_string().contains("Imagem 225"), "{shown}");
 }
 
 #[tokio::test]

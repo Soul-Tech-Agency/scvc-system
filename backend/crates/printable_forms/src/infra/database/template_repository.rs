@@ -542,6 +542,22 @@ impl TemplateRepository for PgTemplateRepository {
             .collect())
     }
 
+    async fn documents_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM printable_forms.templates
+             WHERE company_id = $1 AND id = ANY($2) AND kind = 'document'
+             ORDER BY id",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn active_name_holder(
         &self,
         company_id: Uuid,

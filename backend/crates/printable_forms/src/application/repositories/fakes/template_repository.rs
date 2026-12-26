@@ -307,6 +307,15 @@ impl TemplateRepository for FakeTemplateRepository {
             .collect())
     }
 
+    async fn documents_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let found = self.texts(company_id, ids).await?;
+        Ok(found.into_iter().map(|template| template.id).collect())
+    }
+
     async fn active_name_holder(
         &self,
         company_id: Uuid,

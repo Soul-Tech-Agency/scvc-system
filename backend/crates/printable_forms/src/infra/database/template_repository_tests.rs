@@ -831,3 +831,27 @@ async fn a_draft_this_release_cannot_read_blocks_neither_the_issue_nor_the_templ
             .is_none()
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn only_the_companys_document_templates_are_known(pool: PgPool) {
+    let repository = repository(pool.clone()).await;
+    let empty = DocumentDefinition::empty;
+    let first = created(&repository, company(), "Contrato", empty()).await;
+    let second = created(&repository, company(), "Recibo", empty()).await;
+    let foreign = created(&repository, Uuid::now_v7(), "Alheio", empty()).await;
+    let form: Uuid = sqlx::query_scalar(
+        "INSERT INTO printable_forms.templates
+           (id, company_id, kind, name, name_key, created_by, created_at)
+         SELECT gen_random_uuid(), company_id, 'form', 'Ficha', 'ficha', created_by, created_at
+         FROM printable_forms.templates WHERE id = $1 RETURNING id",
+    )
+    .bind(first.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let ids = [second.id(), form, foreign.id(), Uuid::now_v7(), first.id()];
+    let mut expected = vec![first.id(), second.id()];
+    expected.sort();
+    let known = repository.documents_among(company(), &ids).await.unwrap();
+    assert_eq!(known, expected);
+}

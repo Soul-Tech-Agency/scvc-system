@@ -9,6 +9,7 @@ use crate::application::repositories::template_repository::{TemplateRepository, 
 
 pub const MAX_IDS: usize = 100;
 pub const MAX_BYTES: usize = 900 * 1024;
+const TEMPLATES_AT_A_TIME: usize = 10;
 pub const BAD_IDS: &str = "Informe de 1 a 100 modelos.";
 const BYTES_AROUND_A_TEMPLATE: usize = 80;
 
@@ -72,20 +73,23 @@ impl GetTemplateTextsUseCase {
                     .into(),
             );
         }
-        let found = self
-            .template_repository
-            .texts(actor.company_id(), &request.ids)
-            .await?;
+        let mut ids = request.ids;
+        ids.sort_unstable();
+        ids.dedup();
         let mut room = self.max_bytes;
-        let data = found
-            .into_iter()
-            .map(|template| {
+        let mut data = Vec::new();
+        let mut groups = ids.chunks(TEMPLATES_AT_A_TIME);
+        for group in groups.by_ref() {
+            let found = self
+                .template_repository
+                .texts(actor.company_id(), group)
+                .await?;
+            data.extend(found.into_iter().map(|template| {
                 let id = template.id;
-                room = room.saturating_sub(BYTES_AROUND_A_TEMPLATE);
                 let texts = texts_of(template);
-                let bytes = texts
-                    .iter()
-                    .fold(0_usize, |sum, text| sum.saturating_add(bytes_of(text)));
+                let bytes = texts.iter().fold(BYTES_AROUND_A_TEMPLATE, |sum, text| {
+                    sum.saturating_add(bytes_of(text))
+                });
                 let fits = bytes <= room;
                 if fits {
                     room -= bytes;
@@ -94,8 +98,27 @@ impl GetTemplateTextsUseCase {
                     id,
                     texts: fits.then(|| texts.into_iter().collect()),
                 }
-            })
-            .collect();
+            }));
+            let answered = |fitted: bool| {
+                data.iter()
+                    .any(|template| template.texts.is_some() == fitted)
+            };
+            if answered(true) && answered(false) {
+                break;
+            }
+        }
+        let rest: Vec<Uuid> = groups.flatten().copied().collect();
+        if !rest.is_empty() {
+            let known = self
+                .template_repository
+                .documents_among(actor.company_id(), &rest)
+                .await?;
+            data.extend(
+                known
+                    .into_iter()
+                    .map(|id| AnsweredTexts { id, texts: None }),
+            );
+        }
         Ok(GetTemplateTextsResponse { data })
     }
 }
@@ -184,6 +207,44 @@ mod tests {
             .map(|template| (template.id, template.texts.is_some()))
             .collect();
         assert_eq!(fitted, [(ids[0], true), (ids[1], false), (ids[2], true)]);
+    }
+
+    #[tokio::test]
+    async fn the_templates_after_a_full_answer_are_marked_and_every_one_is_answered_in_the_end() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let mut ids = Vec::new();
+        for index in 0..35 {
+            let size = if index < 12 { 5_000 } else { 200 };
+            let versions = vec![draft(1, saying(&"a".repeat(size)))];
+            let name = format!("Modelo {index}");
+            ids.push(seed(&repository, company(), &name, versions, false));
+        }
+        let form = seed_form(&repository, "Ficha", vec![draft(1, saying("a"))]);
+        let mut pending = ids.clone();
+        pending.extend([form, Uuid::now_v7()]);
+        let mut read = Vec::new();
+        let mut calls = 0;
+        loop {
+            let found = answered(&repository, 2_000, pending.clone()).await;
+            calls += 1;
+            assert!(found.is_sorted_by_key(|template| template.id));
+            if calls == 1 {
+                let known: Vec<Uuid> = found.iter().map(|template| template.id).collect();
+                assert_eq!(known, ids);
+            }
+            let fitted = found.iter().filter(|template| template.texts.is_some());
+            let before = read.len();
+            read.extend(fitted.map(|template| template.id));
+            pending.retain(|id| {
+                let of_id = found.iter().find(|template| template.id == *id);
+                of_id.is_some_and(|template| template.texts.is_none())
+            });
+            if read.len() == before {
+                break;
+            }
+        }
+        assert_eq!(read, ids[12..]);
+        assert_eq!(pending, ids[..12]);
     }
 
     #[tokio::test]
