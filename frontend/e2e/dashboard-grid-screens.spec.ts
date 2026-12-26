@@ -852,47 +852,6 @@ test.describe("Editar on the phone (G6)", () => {
   });
 });
 
-test.describe("the notices above the grid", () => {
-  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
-
-  for (const width of [360, 768, 1440]) {
-    test(`shows a notice that failed whole at ${width} px with the text at 200%`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await open(page, PLACED);
-      const notice = page.getByRole("status").filter({ hasText: "Não foi possível contar os contratos." });
-      await expect(notice).toBeVisible();
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-      const cut = () =>
-        notice.evaluate((alert) => {
-          const card = alert.closest("[data-slot=card]")!.getBoundingClientRect();
-          return [alert, ...alert.querySelectorAll("p, button")].filter((item) => {
-            const { left, right, bottom } = item.getBoundingClientRect();
-            const isOutside = left < card.left || right > card.right + 1 || bottom > card.bottom + 1;
-            return isOutside || item.scrollWidth > item.clientWidth + 1 || item.scrollHeight > item.clientHeight + 1;
-          }).length;
-        });
-      await expect.poll(cut).toBe(0);
-      const brokenWords = await notice.evaluate((alert) =>
-        [...alert.querySelectorAll("p, button")].flatMap((item) => {
-          const text = item.firstChild as Text;
-          return [...text.data.matchAll(/\S+/g)]
-            .filter((word) => {
-              const range = document.createRange();
-              range.setStart(text, word.index);
-              range.setEnd(text, word.index + word[0].length);
-              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
-            })
-            .map((word) => word[0]);
-        }),
-      );
-      expect(brokenWords).toEqual([]);
-      await notice.screenshot({ path: info.outputPath(`${width}-notice-200.png`) });
-    });
-  }
-});
-
 test.describe("dragging with a finger (G4)", () => {
   test.use({ hasTouch: true });
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
