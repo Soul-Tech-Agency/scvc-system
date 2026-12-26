@@ -303,7 +303,7 @@ function InstallmentsSection({
         size={wide ? "default" : "sm"}
         aria-label={`Dar baixa na parcela ${installment.number}`}
         onClick={() => onSettle(installment.number)}
-        className={cn(wide && "h-11 w-full")}
+        className={cn(wide && "w-full")}
       >
         {TITLE_PAGE_TEXTS.settle}
       </Button>
@@ -521,7 +521,7 @@ function SettlementsSection({
           title.settlements,
         )}
         onClick={() => onReverse(settlement)}
-        className={cn(wide && "h-11 flex-1")}
+        className={cn(wide && "flex-1")}
       >
         Estornar
       </Button>
@@ -535,7 +535,7 @@ function SettlementsSection({
         aria-label={settlementActionName("Editar a baixa", settlement, title.settlements)}
         data-settlement-edit={settlement.id}
         onClick={() => onEdit(settlement)}
-        className={cn(wide && "h-11 flex-1")}
+        className={cn(wide && "flex-1")}
       >
         {SETTLEMENT_EDIT_TEXTS.edit}
       </Button>

@@ -167,7 +167,7 @@ function MoreDetails({
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {MORE_DETAILS}
         </Button>
@@ -418,7 +418,7 @@ function TransactionForm() {
             <Button
               type="button"
               variant="outline"
-              className="h-11 w-full md:hidden"
+              className="w-full md:hidden"
               disabled={blockers.length > 0}
               onClick={submitAnother}
             >
