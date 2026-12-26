@@ -374,8 +374,9 @@ async fn a_card_payment_made_before_a_reimbursement_mark_is_not_reversed(pool: P
     assert_eq!(status, StatusCode::CREATED, "{body}");
     sqlx::query(
         "INSERT INTO finance.title_reimbursements
-           (id, company_id, title_id, installment_number, partner_id, created_at)
-         VALUES (gen_random_uuid(), $1, $2, 1, gen_random_uuid(), now())",
+           (id, company_id, title_id, installment_number, partner_id, paid_on,
+            created_at)
+         VALUES (gen_random_uuid(), $1, $2, 1, gen_random_uuid(), '2026-01-20', now())",
     )
     .bind(api.grain)
     .bind(title)
