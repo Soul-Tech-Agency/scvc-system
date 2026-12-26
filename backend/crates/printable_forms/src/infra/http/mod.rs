@@ -27,6 +27,9 @@ use crate::application::ports::print_sources::{
 use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::repositories::issued_form_repository::IssuedFormRepository;
 use crate::application::repositories::template_repository::TemplateRepository;
+use crate::application::usecases::image::delete::DeleteImageUseCase;
+use crate::application::usecases::image::list::ListImagesUseCase;
+use crate::application::usecases::image::thumbnail::GetImageThumbnailUseCase;
 use crate::application::usecases::image::upload::UploadImageUseCase;
 use crate::application::usecases::issue::IssueSources;
 use crate::application::usecases::issue::contracts::PickContractUseCase;
@@ -84,6 +87,9 @@ struct UseCases {
     issued_get: GetIssuedFormUseCase,
     issued_pdf: GetIssuedPdfUseCase,
     upload_image: UploadImageUseCase,
+    list_images: ListImagesUseCase,
+    image_thumbnail: GetImageThumbnailUseCase,
+    delete_image: DeleteImageUseCase,
 }
 
 pub struct PrintableFormsPorts {
@@ -124,11 +130,14 @@ pub fn router(
     };
     let usecases = UseCases {
         upload_image: UploadImageUseCase::new(
-            images,
-            ports.file_storage,
+            images.clone(),
+            ports.file_storage.clone(),
             company_directory.clone(),
             clock.clone(),
         ),
+        list_images: ListImagesUseCase::new(images.clone()),
+        image_thumbnail: GetImageThumbnailUseCase::new(images.clone(), ports.file_storage),
+        delete_image: DeleteImageUseCase::new(images),
         limits: GetLimitsUseCase::new(designed_format),
         catalog: GetDocumentCatalogUseCase::new(),
         list: ListTemplatesUseCase::new(templates.clone()),
@@ -232,7 +241,17 @@ pub fn router(
         )
         .route(
             "/printable-forms/images",
-            post(images::upload).layer(DefaultBodyLimit::max(images::BODY_LIMIT)),
+            post(images::upload)
+                .layer(DefaultBodyLimit::max(images::BODY_LIMIT))
+                .get(images::list),
+        )
+        .route(
+            "/printable-forms/images/{id}",
+            axum::routing::delete(images::delete),
+        )
+        .route(
+            "/printable-forms/images/{id}/thumbnail",
+            get(images::thumbnail),
         )
         .route(
             "/printable-forms/issued",
@@ -270,6 +289,9 @@ pub fn router(
         issued::get,
         issued::pdf,
         images::upload,
+        images::list,
+        images::thumbnail,
+        images::delete,
     ),
     components(schemas(
         dto::KindData,
@@ -322,6 +344,7 @@ pub fn router(
         images::ImagePurposeData,
         images::TemplateImageData,
         images::TemplateImageBody,
+        images::TemplateImageListBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "printable_forms", description = "Printable documents: templates with variables, drafts, publishing and the builder preview"))

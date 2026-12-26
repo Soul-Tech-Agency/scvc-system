@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -70,7 +70,7 @@ impl PreviewDocumentUseCase {
             company_kind,
             DefinitionRoute::BuilderPreview,
             self.font_coverage.as_ref(),
-            &HashSet::new(),
+            &HashMap::new(),
         )?;
         let limits = LayoutRevision::of(&definition).limits();
         let bounded = build_document_tree(&definition, RenderValues::Bracketed);

@@ -23,7 +23,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/templates.md` | templates, drafts, publish, the builder preview, validation levels, limits, catalog, routes and errors | changing templates, the definition, validation or the builder |
-| `docs/images.md` | the library of images and logos: sending, checks, limits, files, the lock | changing the images |
+| `docs/images.md` | the library of images and logos: sending, checks, limits, files, the lock, list, deletion, export | changing the images |
 | `docs/issue.md` | issue preview, contract picker, the issue transaction, numbering, the snapshot, issued reads and the PDF | changing the issue or the issued documents |
 | `docs/personal-data.md` | what is personal, where it lives, the legal basis, audit, export and purge | touching personal data, audit, export or purge |
 | `docs/export.md` | the files of the company export (AC-42, AC-70) | changing the export |

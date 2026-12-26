@@ -1,18 +1,22 @@
 use axum::Json;
+use axum::body::Body;
 use axum::extract::State;
 use axum::extract::multipart::{Multipart, MultipartError, MultipartRejection};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::BytesMut;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
-use shared_kernel::http::{ErrorBody, error_response};
-use shared_kernel::print_image::ImagePurpose;
-use shared_kernel::{Actor, DomainError, UseCaseError};
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, error_response};
+use shared_kernel::print_image::{ImagePurpose, PrintFormat};
+use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::PrintableFormsState;
+use crate::application::usecases::image::delete::DeleteImageRequest;
+use crate::application::usecases::image::list::ListImagesRequest;
+use crate::application::usecases::image::thumbnail::GetImageThumbnailRequest;
 use crate::application::usecases::image::upload::UploadImageRequest;
 use crate::enterprise::entities::template_image::TemplateImage;
 
@@ -32,7 +36,7 @@ pub struct UploadImageForm {
 }
 
 /// `logo` is offered only in the header, `image` only in the text
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ImagePurposeData {
     Logo,
@@ -46,6 +50,25 @@ impl From<ImagePurpose> for ImagePurposeData {
             ImagePurpose::Image => Self::Image,
         }
     }
+}
+
+impl From<ImagePurposeData> for ImagePurpose {
+    fn from(purpose: ImagePurposeData) -> Self {
+        match purpose {
+            ImagePurposeData::Logo => Self::Logo,
+            ImagePurposeData::Image => Self::Image,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ListImagesQuery {
+    #[param(inline)]
+    pub purpose: Option<ImagePurposeData>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -85,6 +108,12 @@ impl From<TemplateImage> for TemplateImageData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TemplateImageBody {
     data: TemplateImageData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TemplateImageListBody {
+    data: Vec<TemplateImageData>,
+    meta: PageMeta,
 }
 
 enum Refused {
@@ -203,4 +232,111 @@ pub async fn upload(
         }
         Err(error) => error.into_response(),
     }
+}
+
+#[utoipa::path(
+    get,
+    path = "/printable-forms/images",
+    operation_id = "printable_forms_image_list",
+    tag = "printable_forms",
+    security(("session" = [])),
+    params(ListImagesQuery),
+    responses(
+        (status = 200, description = "The company's images and logos, newest first", body = TemplateImageListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `page` or `per_page`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): PrintableFormsState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<ListImagesQuery>,
+) -> Result<Json<TemplateImageListBody>, UseCaseError> {
+    let response = usecases
+        .list_images
+        .handle(
+            &actor,
+            ListImagesRequest {
+                purpose: query.purpose.map(Into::into),
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(TemplateImageListBody {
+        data: response.data.into_iter().map(Into::into).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/printable-forms/images/{id}/thumbnail",
+    operation_id = "printable_forms_image_thumbnail",
+    tag = "printable_forms",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The image's id")),
+    responses(
+        (status = 200, description = "The preview, at most 400 px on its longest side, a PNG or a JPEG as the image's `media_type`, with `Cache-Control: no-store`", content_type = "application/octet-stream"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such image in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 502, description = "The file storage failed (`gateway_error`)", body = ErrorBody),
+    )
+)]
+pub async fn thumbnail(
+    State(usecases): PrintableFormsState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Response, UseCaseError> {
+    let response = usecases
+        .image_thumbnail
+        .handle(&actor, GetImageThumbnailRequest { id })
+        .await?;
+    let disposition = match response.format {
+        PrintFormat::Png => "inline; filename=\"imagem.png\"",
+        PrintFormat::Jpeg => "inline; filename=\"imagem.jpg\"",
+    };
+    let headers = [
+        (header::CONTENT_TYPE, response.format.mime()),
+        (header::CONTENT_DISPOSITION, disposition),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    Ok((headers, Body::from_stream(response.file.body)).into_response())
+}
+
+#[utoipa::path(
+    delete,
+    path = "/printable-forms/images/{id}",
+    operation_id = "printable_forms_image_delete",
+    tag = "printable_forms",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The image's id")),
+    responses(
+        (status = 204, description = "Deleted for good; its files follow at once"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `printable_form_template:manage`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such image in the company, or already deleted (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A version of a template uses it, published or draft, archived templates included (`image_in_use`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Another change of the company's images is under way (`render_busy`)", body = ErrorBody),
+    )
+)]
+pub async fn delete(
+    State(usecases): PrintableFormsState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<StatusCode, UseCaseError> {
+    usecases
+        .delete_image
+        .handle(&actor, DeleteImageRequest { id })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

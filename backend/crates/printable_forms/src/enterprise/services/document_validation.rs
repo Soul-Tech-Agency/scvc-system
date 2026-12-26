@@ -1,6 +1,7 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use shared_kernel::PathMessage;
+use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::CompanyKind;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
@@ -405,13 +406,13 @@ fn check_images_and_tables(definition: &DocumentDefinition, details: &mut Vec<Pa
 
 pub fn images_not_found(
     definition: &DocumentDefinition,
-    company_images: &HashSet<Uuid>,
+    company_images: &HashMap<Uuid, ImagePurpose>,
 ) -> Vec<PathMessage> {
     definition
         .image_ids()
         .into_iter()
-        .filter(|(_, id)| !company_images.contains(id))
-        .map(|(path, _)| PathMessage::new(path, IMAGE_NOT_FOUND))
+        .filter(|(_, id, purpose)| company_images.get(id) != Some(purpose))
+        .map(|(path, _, _)| PathMessage::new(path, IMAGE_NOT_FOUND))
         .collect()
 }
 
@@ -2078,13 +2079,27 @@ mod tests {
     #[test]
     fn an_image_or_logo_outside_the_company_is_not_found() {
         let definition = fixtures::designed();
-        let owned = HashSet::from([Uuid::from_u128(11)]);
+        let owned = HashMap::from([(Uuid::from_u128(11), ImagePurpose::Image)]);
         assert_eq!(
             messages(&images_not_found(&definition, &owned)),
             [("header.logo.logo_id", IMAGE_NOT_FOUND)]
         );
         assert_eq!(
-            messages(&images_not_found(&definition, &HashSet::new())),
+            messages(&images_not_found(&definition, &HashMap::new())),
+            [
+                ("header.logo.logo_id", IMAGE_NOT_FOUND),
+                ("body.0.image_id", IMAGE_NOT_FOUND),
+            ]
+        );
+    }
+    #[test]
+    fn a_logo_in_the_text_or_an_image_in_the_header_is_not_found() {
+        let swapped = HashMap::from([
+            (Uuid::from_u128(11), ImagePurpose::Logo),
+            (Uuid::from_u128(12), ImagePurpose::Image),
+        ]);
+        assert_eq!(
+            messages(&images_not_found(&fixtures::designed(), &swapped)),
             [
                 ("header.logo.logo_id", IMAGE_NOT_FOUND),
                 ("body.0.image_id", IMAGE_NOT_FOUND),

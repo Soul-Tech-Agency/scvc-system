@@ -4,7 +4,7 @@ use serde_json::Value;
 use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
-use super::{TemplateDetails, load, not_found, on_draft_conflict, require_manage};
+use super::{TemplateDetails, load, not_found, on_draft_conflict, require_manage, saved};
 use crate::application::definition::check::{DefinitionRoute, check_accepted_level_one};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::font_coverage::FontCoverage;
@@ -84,16 +84,22 @@ impl SaveTemplateDraftUseCase {
             self.designed_format,
         )?;
         let user = actor.caller().require_user()?;
-        let saved = TemplateVersion {
+        let version = TemplateVersion {
             definition,
             updated_at: shared_kernel::now(),
             updated_by: user,
             ..stored
         };
-        repository
-            .save_draft(actor.company_id(), request.id, &saved, request.row_version)
+        let written = repository
+            .save_draft(
+                actor.company_id(),
+                request.id,
+                &version,
+                request.row_version,
+            )
             .await
             .map_err(on_draft_conflict)?;
+        saved(written)?;
         let state = load(repository, actor, request.id).await?;
         Ok(SaveTemplateDraftResponse {
             data: TemplateDetails {

@@ -280,8 +280,9 @@ pub async fn delete(
         (status = 404, description = "Another company's template, no draft, or purchase_contract on a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The draft changed meanwhile (`conflict`)", body = ErrorBody),
         (status = 413, description = "Over 512 KB (`payload_too_large`)", body = ErrorBody),
-        (status = 422, description = "A shape, limit, character or removal-guard refusal (`invalid`, with `details`)", body = ErrorBody),
+        (status = 422, description = "A shape, limit, character or removal-guard refusal, or an image the company doesn't have (`invalid`, with `details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Another change of the company's images or of this draft is under way (`render_busy`)", body = ErrorBody),
     )
 )]
 pub async fn save_draft(
@@ -491,6 +492,7 @@ pub async fn reactivate(
         (status = 409, description = "An active template holds the name (`template_name_in_use`)", body = ErrorBody),
         (status = 422, description = "A bad name (`invalid`, with `field`) or a template of a newer layout (`template_newer_format`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "Another change of the company's images or of this draft is under way (`render_busy`)", body = ErrorBody),
     )
 )]
 pub async fn copy(

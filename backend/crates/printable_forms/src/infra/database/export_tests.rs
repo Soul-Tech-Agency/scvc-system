@@ -3,16 +3,21 @@ use serde_json::json;
 use shared_kernel::Actor;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::export::ExportContent;
+use shared_kernel::print_image::ImagePurpose;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::export::export_company_page;
+use super::image_repository::PgImageRepository;
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
 use crate::application::ports::fakes::member_names::FakeMemberNames;
+use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::repositories::issued_form_repository::{IssuedForm, IssuedFormRepository};
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
+use crate::application::usecases::image::testing::sample;
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateVersion};
+use crate::enterprise::entities::template_image::{ImageName, TemplateImage};
 use crate::enterprise::services::fixtures::ac_72;
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
@@ -136,6 +141,7 @@ async fn exports_the_issued_csv_the_versions_and_the_pdfs_by_page(pool: PgPool) 
             "formularios/emitidos.csv".to_string(),
             format!("formularios/modelos/{folder}/v1.json"),
             format!("formularios/modelos/{folder}/rascunho.json"),
+            "formularios/imagens.csv".to_string(),
         ]
     );
     let csv = String::from_utf8(tables[0].bytes().to_vec()).unwrap();
@@ -189,7 +195,7 @@ async fn a_company_without_issued_documents_has_one_page(pool: PgPool) {
         .await
         .unwrap();
     assert!(!more);
-    assert_eq!(tables.len(), 3);
+    assert_eq!(tables.len(), 4);
 }
 
 async fn many_issued(pool: &PgPool, template: &Template, count: i64) {
@@ -841,4 +847,85 @@ async fn bulk_issue_one_more_numbered(pool: &PgPool, template: &Template, number
     .execute(pool)
     .await
     .unwrap();
+}
+
+async fn sent(pool: &PgPool, image: &TemplateImage) {
+    PgImageRepository::new(pool.clone())
+        .add(image, &action(image.company_id, image.id))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_with_images_and_no_document_exports_them(pool: PgPool) {
+    let company = Uuid::now_v7();
+    seed(&pool, company, "Ficha").await;
+    let logo = TemplateImage {
+        purpose: ImagePurpose::Logo,
+        name: ImageName::new("=Marca da Fazenda").unwrap(),
+        ..sample(company, "x")
+    };
+    sent(&pool, &logo).await;
+    sent(&pool, &sample(Uuid::from_u128(0xC1), "Alheia")).await;
+    let members = FakeMemberNames::default().with(company, logo.uploaded_by, "Ana Lima");
+
+    let (tables, more) = export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+    let (files, last) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+
+    assert!(more && !last);
+    let tail = &logo.id.simple().to_string()[20..];
+    let path = format!("formularios/imagens/marca-da-fazenda-{tail}.jpg");
+    let csv = String::from_utf8(tables.last().unwrap().bytes().to_vec()).unwrap();
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(
+        lines[0],
+        "id;arquivo;nome;finalidade;tipo;tamanho_bytes;enviado_em;enviado_por_id;enviado_por"
+    );
+    assert!(lines[1].starts_with(&format!(
+        "{};{path};'=Marca da Fazenda;logotipo;image/jpeg;1234;",
+        logo.id
+    )));
+    assert!(lines[1].ends_with(&format!(";{};Ana Lima", logo.uploaded_by)));
+    assert!(!csv.contains("Alheia"));
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path(), path);
+    let check = files[0].stored_check().unwrap();
+    assert_eq!(
+        (check.size_bytes, check.sha256.as_str()),
+        (1_234, "07".repeat(32).as_str())
+    );
+    assert!(matches!(
+        files[0].content(),
+        ExportContent::Stored { key } if *key == format!("printable_forms/{company}/{}", logo.file_id)
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn images_follow_the_documents_across_the_page_boundary(pool: PgPool) {
+    let company = Uuid::now_v7();
+    let template = seed(&pool, company, "Ficha").await;
+    many_issued(&pool, &template, 499).await;
+    for name in ["Um", "Dois"] {
+        sent(&pool, &sample(company, name)).await;
+    }
+    let members = FakeMemberNames::default();
+    export_company_page(&pool, &members, company, 1)
+        .await
+        .unwrap();
+
+    let (first, more) = export_company_page(&pool, &members, company, 2)
+        .await
+        .unwrap();
+    let (second, last) = export_company_page(&pool, &members, company, 3)
+        .await
+        .unwrap();
+
+    assert_eq!((first.len(), more), (500, true));
+    assert!(first[499].path().starts_with("formularios/imagens/um-"));
+    assert_eq!((second.len(), last), (1, false));
+    assert!(second[0].path().starts_with("formularios/imagens/dois-"));
 }

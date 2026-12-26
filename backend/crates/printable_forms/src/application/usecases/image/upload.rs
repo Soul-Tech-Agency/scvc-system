@@ -11,9 +11,9 @@ use shared_kernel::{Actor, CONTENTION, DomainError, RepositoryError, UseCaseErro
 use tracing::Instrument;
 use uuid::Uuid;
 
+use super::image_keys;
 use crate::application::ports::clock::Clock;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::ports::pdf_store::company_folder;
 use crate::application::repositories::image_repository::{Added, ImageRepository};
 use crate::application::usecases::template::require_manage;
 use crate::enterprise::entities::template_image::{
@@ -45,13 +45,6 @@ fn purpose(value: &str) -> Result<ImagePurpose, DomainError> {
         field: "purpose",
         message: "Escolha se o arquivo é um logotipo ou uma imagem.".to_string(),
     })
-}
-
-/// The print file's key and the preview's.
-fn keys(image: &TemplateImage) -> [String; 2] {
-    let key = format!("{}{}", company_folder(image.company_id), image.file_id);
-    let preview = format!("{key}.preview");
-    [key, preview]
 }
 
 impl UploadImageUseCase {
@@ -171,7 +164,10 @@ impl UploadImageUseCase {
     }
 
     async fn store(&self, image: &TemplateImage, files: &PrintImage) -> Result<(), UseCaseError> {
-        for (key, file) in keys(image).iter().zip([files.print(), files.preview()]) {
+        for (key, file) in image_keys(image.company_id, image.file_id)
+            .iter()
+            .zip([files.print(), files.preview()])
+        {
             let bytes = file.bytes().clone();
             let body = futures_util::stream::once(async move { Ok(bytes) }).boxed();
             self.file_storage.put(key, body).await?;
@@ -180,7 +176,7 @@ impl UploadImageUseCase {
     }
 
     async fn delete(&self, image: &TemplateImage) {
-        for key in keys(image) {
+        for key in image_keys(image.company_id, image.file_id) {
             if let Err(error) = self.file_storage.delete(&key).await {
                 tracing::error!(
                     image_id = %image.id,

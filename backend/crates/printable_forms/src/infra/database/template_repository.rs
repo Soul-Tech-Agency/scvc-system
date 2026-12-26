@@ -3,16 +3,18 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::text::normalize_for_search;
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, contention, outbox};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::image_lock;
 use crate::application::definition::json::{
     document_definition_json, is_newer_format, parse_accepted_definition,
 };
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, NEWER_FORMAT, Publication, PublishedTemplate,
     Reactivation, ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
+    Written,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateRecord, TemplateState, TemplateVersion, VersionStatus,
@@ -158,6 +160,7 @@ const SUMMARY_FROM: &str = "
 pub struct PgTemplateRepository {
     pool: PgPool,
     designed_format: bool,
+    lock_timeout_ms: u64,
 }
 
 impl PgTemplateRepository {
@@ -165,7 +168,14 @@ impl PgTemplateRepository {
         Self {
             pool,
             designed_format,
+            lock_timeout_ms: 5_000,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_lock_timeout(mut self, milliseconds: u64) -> Self {
+        self.lock_timeout_ms = milliseconds;
+        self
     }
 
     async fn template(
@@ -477,8 +487,13 @@ impl TemplateRepository for PgTemplateRepository {
         template: &Template,
         draft: &TemplateVersion,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+    ) -> Result<Written, RepositoryError> {
+        let mut tx = image_lock::begin(&self.pool, self.lock_timeout_ms).await?;
+        let missing =
+            image_lock::missing_images(&mut tx, template.company_id(), &draft.definition).await?;
+        if !missing.is_empty() {
+            return Ok(Written::ImagesNotFound(missing));
+        }
         sqlx::query(
             "INSERT INTO printable_forms.templates
                (id, company_id, kind, name, name_key, archived_at, copied_from_id, created_by,
@@ -496,7 +511,7 @@ impl TemplateRepository for PgTemplateRepository {
         .bind(template.created_at())
         .execute(&mut *tx)
         .await
-        .map_err(mapped)?;
+        .map_err(|error| contention(mapped(error)))?;
         Self::insert_version(
             &mut tx,
             template.company_id(),
@@ -507,7 +522,7 @@ impl TemplateRepository for PgTemplateRepository {
         .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(Written::Saved)
     }
 
     async fn rename(
@@ -617,7 +632,12 @@ impl TemplateRepository for PgTemplateRepository {
         template_id: Uuid,
         draft: &TemplateVersion,
         expected_row_version: i64,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Written, RepositoryError> {
+        let mut tx = image_lock::begin(&self.pool, self.lock_timeout_ms).await?;
+        let missing = image_lock::missing_images(&mut tx, company_id, &draft.definition).await?;
+        if !missing.is_empty() {
+            return Ok(Written::ImagesNotFound(missing));
+        }
         let updated = sqlx::query(
             "UPDATE printable_forms.template_versions
              SET definition = $4, row_version = row_version + 1, updated_at = $5, updated_by = $6
@@ -631,12 +651,14 @@ impl TemplateRepository for PgTemplateRepository {
         .bind(draft.updated_at)
         .bind(draft.updated_by)
         .bind(expected_row_version)
-        .execute(&self.pool)
-        .await?;
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| contention(error.into()))?;
         if updated.rows_affected() == 0 {
             return Err(conflict(DRAFT_CHANGED));
         }
-        Ok(())
+        tx.commit().await?;
+        Ok(Written::Saved)
     }
 
     async fn start_draft(

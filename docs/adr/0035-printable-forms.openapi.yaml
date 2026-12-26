@@ -387,6 +387,24 @@ paths:
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
   /printable-forms/images:
+    get:
+      operationId: printable_forms_image_list
+      description: M (A3.5, V-5b). The company's images and logos, newest first.
+      parameters:
+        - { name: purpose, in: query, schema: { enum: [logo, image] } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: per_page, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: A page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/TemplateImageData' } }
+                  meta: { type: object }
     post:
       operationId: printable_forms_image_upload
       description: >-
@@ -415,41 +433,29 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               example: { error: { code: invalid, message: "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa.", field: file } }
         "429": { $ref: '#/components/responses/TooManyRequests' }
-  /printable-forms/logos:
-    get:
-      operationId: printable_forms_logo_list
-      description: M. The active company's template logos, newest first, for the picker of "Logotipo próprio do modelo" (AC-39, U-c (a)).
-      parameters:
-        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+  /printable-forms/images/{id}:
+    delete:
+      operationId: printable_forms_image_delete
+      description: M (A3.5, V-5b). Deletes for good an image or logo that no version of any template of the company uses; its files follow.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
-        "200":
-          description: OK
+        "204": { description: Deleted }
+        "404": { description: Unknown, already deleted or of another company }
+        "409":
+          description: In use
           content:
             application/json:
-              schema:
-                type: object
-                required: [data, meta]
-                properties:
-                  data:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, media_type, width_px, height_px, uploaded_at]
-                      properties:
-                        id: { type: string, format: uuid }
-                        media_type: { enum: [image/png, image/jpeg] }
-                        width_px: { type: integer }
-                        height_px: { type: integer }
-                        uploaded_at: { type: string, format: date-time }
-                  meta: { $ref: '#/components/schemas/PageMeta' }
-  /printable-forms/logos/{id}:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: image_in_use, message: "Esta imagem está em um modelo e não pode ser excluída." } }
+        "503": { description: "`render_busy`: another change of the company's images is under way" }
+  /printable-forms/images/{id}/thumbnail:
     get:
-      operationId: printable_forms_logo_get
-      description: M. The image, inline, for the builder's thumbnail.
+      operationId: printable_forms_image_thumbnail
+      description: M (A3.5, V-5b). The preview file, PNG or JPEG, at most 400 px; no-store and nosniff.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
-        "200": { description: Image, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
-        "404": { $ref: '#/components/responses/NotFound' }
+        "200": { description: The preview, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { description: Unknown or of another company }
   /printable-forms/issued:
     post:
       operationId: printable_forms_issued_form_issue
@@ -695,18 +701,19 @@ components:
       type: object
       required: [data]
       properties:
-        data:
-          type: object
-          required: [id, name, purpose, media_type, width_px, height_px, size_bytes, uploaded_at]
-          properties:
-            id: { type: string, format: uuid }
-            name: { type: string }
-            purpose: { enum: [logo, image] }
-            media_type: { enum: [image/png, image/jpeg] }
-            width_px: { type: integer }
-            height_px: { type: integer }
-            size_bytes: { type: integer }
-            uploaded_at: { type: string, format: date-time }
+        data: { $ref: '#/components/schemas/TemplateImageData' }
+    TemplateImageData:
+      type: object
+      required: [id, name, purpose, media_type, width_px, height_px, size_bytes, uploaded_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        purpose: { enum: [logo, image] }
+        media_type: { enum: [image/png, image/jpeg] }
+        width_px: { type: integer }
+        height_px: { type: integer }
+        size_bytes: { type: integer }
+        uploaded_at: { type: string, format: date-time }
     ErrorBody:
       type: object
       required: [error]

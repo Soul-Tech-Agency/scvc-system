@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use serde_json::Value;
+use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
@@ -52,6 +53,7 @@ pub fn check_document_level_one(
     level_one(definition, company_kind, route, fonts)
 }
 
+/// Leaves the images to the repository, which checks them in the transaction that stores them.
 pub fn check_accepted_level_one(
     value: &Value,
     company_kind: CompanyKind,
@@ -59,11 +61,13 @@ pub fn check_accepted_level_one(
     fonts: &dyn FontCoverage,
     designed_format: bool,
 ) -> Result<DocumentDefinition, UseCaseError> {
-    if designed_format {
-        check_any_level_one(value, company_kind, route, fonts, &HashSet::new())
+    let definition = if designed_format {
+        parse_any_definition(value)
     } else {
-        check_document_level_one(value, company_kind, route, fonts)
+        parse_document_definition(value)
     }
+    .map_err(|details| invalid_definition(details, route))?;
+    level_one(definition, company_kind, route, fonts)
 }
 
 pub fn check_any_level_one(
@@ -71,7 +75,7 @@ pub fn check_any_level_one(
     company_kind: CompanyKind,
     route: DefinitionRoute<'_>,
     fonts: &dyn FontCoverage,
-    company_images: &HashSet<Uuid>,
+    company_images: &HashMap<Uuid, ImagePurpose>,
 ) -> Result<DocumentDefinition, UseCaseError> {
     let definition =
         parse_any_definition(value).map_err(|details| invalid_definition(details, route))?;
@@ -88,7 +92,7 @@ pub fn convert_to_designed(
     value: &Value,
     company_kind: CompanyKind,
     fonts: &dyn FontCoverage,
-    company_images: &HashSet<Uuid>,
+    company_images: &HashMap<Uuid, ImagePurpose>,
 ) -> Result<Value, UseCaseError> {
     let check = |value: &Value| {
         check_any_level_one(
@@ -500,7 +504,7 @@ mod tests {
             &value,
             CompanyKind::Farm,
             &FakeFontCoverage::default(),
-            &HashSet::new(),
+            &HashMap::new(),
         )
         .unwrap();
         let mut expected = value.clone();
@@ -513,7 +517,7 @@ mod tests {
                 &converted,
                 CompanyKind::Farm,
                 &FakeFontCoverage::default(),
-                &HashSet::new(),
+                &HashMap::new(),
             )
             .unwrap(),
             converted
@@ -523,7 +527,7 @@ mod tests {
     #[test]
     fn a_designed_definition_needs_the_images_of_the_company() {
         let value = document_definition_json(&designed());
-        let check = |images: HashSet<Uuid>| {
+        let check = |images: HashMap<Uuid, ImagePurpose>| {
             check_any_level_one(
                 &value,
                 CompanyKind::GrainMerchant,
@@ -532,9 +536,12 @@ mod tests {
                 &images,
             )
         };
-        let images = HashSet::from([Uuid::from_u128(11), Uuid::from_u128(12)]);
+        let images = HashMap::from([
+            (Uuid::from_u128(11), ImagePurpose::Image),
+            (Uuid::from_u128(12), ImagePurpose::Logo),
+        ]);
         assert_eq!(check(images).unwrap(), designed());
-        let refused = detailed(check(HashSet::new()).unwrap_err());
+        let refused = detailed(check(HashMap::new()).unwrap_err());
         assert_eq!(refused.message, IMAGE_NOT_FOUND);
     }
 

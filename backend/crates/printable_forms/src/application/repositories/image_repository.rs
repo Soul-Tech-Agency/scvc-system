@@ -1,6 +1,7 @@
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::print_image::ImagePurpose;
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::template_image::TemplateImage;
@@ -12,6 +13,16 @@ pub enum Added {
     Same(TemplateImage),
     Full,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deletion {
+    Deleted,
+    InUse,
+    NotFound,
+}
+
+pub type MakeDeletion<'a> =
+    &'a (dyn Fn(&TemplateImage) -> (ActionPerformed, EventEnvelope) + Send + Sync);
 
 #[async_trait]
 pub trait ImageRepository: Send + Sync {
@@ -25,4 +36,25 @@ pub trait ImageRepository: Send + Sync {
         image: &TemplateImage,
         action: &ActionPerformed,
     ) -> Result<Added, RepositoryError>;
+
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TemplateImage>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        purpose: Option<ImagePurpose>,
+        page: &PageRequest,
+    ) -> Result<Page<TemplateImage>, RepositoryError>;
+
+    /// Deletes an image that no version of any template of the company uses.
+    async fn delete(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        make: MakeDeletion<'_>,
+    ) -> Result<Deletion, RepositoryError>;
 }

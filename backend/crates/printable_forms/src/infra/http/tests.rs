@@ -24,7 +24,7 @@ use crate::application::usecases::template::TemplateDetails;
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateState, TemplateVersion,
 };
-use crate::enterprise::services::fixtures::{ac_71, ac_72};
+use crate::enterprise::services::fixtures::{ac_71, ac_72, designed};
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 

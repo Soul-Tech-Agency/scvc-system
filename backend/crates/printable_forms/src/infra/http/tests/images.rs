@@ -235,3 +235,146 @@ async fn a_bad_form_is_refused_and_stores_nothing(pool: PgPool) {
     assert_eq!(images(&api).await, 0);
     assert!(api.storage.keys().is_empty());
 }
+
+async fn sent_image(api: &Api, who: As, title: &str, use_as: &str) -> Uuid {
+    let form = closed(&[name(title), purpose(use_as), file(PHOTO)]);
+    let created = send(api, who, form).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+    created.data()["id"].as_str().unwrap().parse().unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_library_lists_shows_and_deletes_only_what_is_of_the_company(pool: PgPool) {
+    let api = api(pool).await;
+    let photo = sent_image(&api, As::Manager, "Fachada", "image").await;
+    let logo = sent_image(&api, As::Manager, "Marca", "logo").await;
+    let foreign = sent_image(&api, As::OtherOwner, "Alheia", "image").await;
+    let list = |query: &str| format!("{IMAGES}{query}");
+
+    let all = api.call(As::Owner, Method::GET, IMAGES, None).await;
+    let logos = api
+        .call(As::Owner, Method::GET, &list("?purpose=logo"), None)
+        .await;
+    let unknown = api
+        .call(As::Owner, Method::GET, &list("?purpose=photo"), None)
+        .await;
+
+    assert_eq!(all.status, StatusCode::OK);
+    assert_eq!(keys(&all.body), ["data", "meta"]);
+    assert_eq!(all.body["meta"]["total"], 2);
+    assert_eq!(all.data()[0]["id"], logo.to_string());
+    assert_eq!(all.data()[1]["id"], photo.to_string());
+    assert_eq!(logos.data().as_array().unwrap().len(), 1);
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+
+    let thumbnail = format!("{IMAGES}/{photo}/thumbnail");
+    let mut request = Request::builder()
+        .uri(thumbnail)
+        .body(Body::empty())
+        .unwrap();
+    let user = Uuid::from_u128(0xA0);
+    let actor = Actor::user(None, user, api.company, true, BTreeSet::new());
+    request.extensions_mut().insert(actor);
+    let shown = api.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(shown.status(), StatusCode::OK);
+    for (header, value) in [
+        ("content-type", "image/jpeg"),
+        ("content-disposition", "inline; filename=\"imagem.jpg\""),
+        ("cache-control", "no-store"),
+        ("x-content-type-options", "nosniff"),
+    ] {
+        assert_eq!(shown.headers()[header], value);
+    }
+    let bytes = to_bytes(shown.into_body(), usize::MAX).await.unwrap();
+    assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+    for (method, uri) in [
+        (Method::GET, format!("{IMAGES}/{foreign}/thumbnail")),
+        (Method::DELETE, format!("{IMAGES}/{foreign}")),
+        (Method::DELETE, format!("{IMAGES}/{}", Uuid::now_v7())),
+    ] {
+        let reply = api.call(As::Owner, method, &uri, None).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let uri = format!("{IMAGES}/{photo}");
+    let deleted = api.call(As::Manager, Method::DELETE, &uri, None).await;
+    let again = api.call(As::Manager, Method::DELETE, &uri, None).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+    assert_eq!(images(&api).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_who_manages_templates_uses_the_library(pool: PgPool) {
+    let api = api(pool).await;
+    let id = sent_image(&api, As::Owner, "Fachada", "image").await;
+
+    for who in [As::Issuer, As::Reader, As::Nobody, As::Assistant, As::Key] {
+        for (method, uri) in [
+            (Method::GET, IMAGES.to_string()),
+            (Method::GET, format!("{IMAGES}/{id}/thumbnail")),
+            (Method::DELETE, format!("{IMAGES}/{id}")),
+        ] {
+            let reply = api.call(who, method.clone(), &uri, None).await;
+            assert_eq!(reply.status, StatusCode::FORBIDDEN, "{method} {who:?}");
+        }
+    }
+    assert_eq!(images(&api).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_draft_holds_its_images_by_an_id_in_any_case(pool: PgPool) {
+    let api = api(pool).await;
+    let photo = sent_image(&api, As::Owner, "Fachada", "image").await;
+    let logo = sent_image(&api, As::Owner, "Marca", "logo").await;
+    let foreign = sent_image(&api, As::OtherOwner, "Alheia", "image").await;
+    let template = api.create("Contrato").await;
+    let definition = |image: String, logo: Uuid| {
+        let mut definition = document_definition_json(&designed());
+        definition["body"][0]["image_id"] = json!(image);
+        definition["header"]["logo"]["logo_id"] = json!(logo);
+        definition
+    };
+
+    let refused = api
+        .save(template, definition(foreign.to_string(), photo), 1)
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.body["error"]["message"],
+        "Imagem não encontrada. Envie a imagem de novo."
+    );
+    let paths: Vec<&str> = refused.body["error"]["details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|detail| detail["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["header.logo.logo_id", "body.0.image_id"]);
+
+    let upper = photo.to_string().to_uppercase();
+    let saved = api.save(template, definition(upper, logo), 1).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    let copy = api
+        .call(
+            As::Owner,
+            Method::POST,
+            &format!("/printable-forms/templates/{template}/copy"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(copy.status, StatusCode::CREATED, "{:?}", copy.body);
+
+    for id in [photo, logo] {
+        let reply = api
+            .call(As::Owner, Method::DELETE, &format!("{IMAGES}/{id}"), None)
+            .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT);
+        assert_eq!(reply.code(), "image_in_use");
+        assert_eq!(
+            reply.body["error"]["message"],
+            "Esta imagem está em um modelo e não pode ser excluída."
+        );
+    }
+    assert_eq!(images(&api).await, 3);
+}

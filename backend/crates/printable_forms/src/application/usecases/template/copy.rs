@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TemplateDetails, ensure_name_free, load, not_found, on_name_conflict, require_manage,
+    TemplateDetails, ensure_name_free, load, not_found, on_name_conflict, require_manage, saved,
     template_action, template_name, template_snapshot,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
@@ -61,15 +61,18 @@ impl CopyTemplateUseCase {
         );
         let draft = TemplateVersion::draft(1, definition, user, now);
         let action = template_action(actor, "copy", &template).after(template_snapshot(&template));
-        if let Err(error) = repository.create(&template, &draft, &action).await {
-            return Err(on_name_conflict(
-                repository,
-                error,
-                actor.company_id(),
-                template.name(),
-                None,
-            )
-            .await);
+        match repository.create(&template, &draft, &action).await {
+            Ok(written) => saved(written)?,
+            Err(error) => {
+                return Err(on_name_conflict(
+                    repository,
+                    error,
+                    actor.company_id(),
+                    template.name(),
+                    None,
+                )
+                .await);
+            }
         }
         let state = load(repository, actor, template.id()).await?;
         Ok(CopyTemplateResponse {

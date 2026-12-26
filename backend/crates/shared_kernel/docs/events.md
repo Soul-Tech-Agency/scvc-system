@@ -116,6 +116,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyAssistantDisabled` | `company_id` | `party` | `auth` |
 | `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff` |
 | `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |
+| `PrintImageDeleted` | `company_id`, `file_id` | `printable_forms` | `printable_forms` (deletes the image's files) |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |
 | `TicketStockRequested` | `ticket_id`, `company_id`, `kind: TicketStockKind`, `product_id`, `owner_id: Option<Uuid>`, `counterparty_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `quantity_grams: i64`, `occurred_at`, `impurity_grams: Option<i64>` (`#[serde(default)]`; an `Entry` ticket's discounts on impurity-marked aliases, `Some` only when > 0; ADR 0046 I-0, D7.3) | `weighing` | `inventory` |

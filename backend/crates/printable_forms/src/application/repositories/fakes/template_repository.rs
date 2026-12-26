@@ -1,20 +1,22 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::text::normalize_for_search;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, PathMessage, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::template_repository::{
     DRAFT_CHANGED, MakeAction, NAME_TAKEN, Publication, PublishedTemplate, Reactivation,
-    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary,
+    ShownTemplate, StatusFilter, TemplateFilter, TemplateRepository, TemplateSummary, Written,
 };
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
 };
+use crate::enterprise::services::document_validation::images_not_found;
 use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 
@@ -49,9 +51,21 @@ impl Stored {
 pub struct FakeTemplateRepository {
     templates: Mutex<BTreeMap<Uuid, Stored>>,
     actions: Mutex<Vec<ActionPerformed>>,
+    images: Mutex<HashMap<Uuid, HashMap<Uuid, ImagePurpose>>>,
 }
 
 impl FakeTemplateRepository {
+    pub fn seed_image(&self, company_id: Uuid, id: Uuid, purpose: ImagePurpose) {
+        let mut images = self.images.lock().unwrap();
+        images.entry(company_id).or_default().insert(id, purpose);
+    }
+
+    fn missing_images(&self, company_id: Uuid, draft: &TemplateVersion) -> Vec<PathMessage> {
+        let images = self.images.lock().unwrap();
+        let company = images.get(&company_id).cloned().unwrap_or_default();
+        images_not_found(&draft.definition, &company)
+    }
+
     pub fn actions(&self) -> Vec<ActionPerformed> {
         self.actions.lock().unwrap().clone()
     }
@@ -279,13 +293,17 @@ impl TemplateRepository for FakeTemplateRepository {
         template: &Template,
         draft: &TemplateVersion,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Written, RepositoryError> {
+        let missing = self.missing_images(template.company_id(), draft);
+        if !missing.is_empty() {
+            return Ok(Written::ImagesNotFound(missing));
+        }
         if self.name_taken(template) {
             return Err(conflict(NAME_TAKEN));
         }
         self.seed(template.clone(), vec![draft.clone()], 0);
         self.record(action);
-        Ok(())
+        Ok(Written::Saved)
     }
 
     async fn rename(
@@ -370,7 +388,11 @@ impl TemplateRepository for FakeTemplateRepository {
         template_id: Uuid,
         draft: &TemplateVersion,
         expected_row_version: i64,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Written, RepositoryError> {
+        let missing = self.missing_images(company_id, draft);
+        if !missing.is_empty() {
+            return Ok(Written::ImagesNotFound(missing));
+        }
         let mut templates = self.templates.lock().unwrap();
         let version = templates
             .get_mut(&template_id)
@@ -387,7 +409,7 @@ impl TemplateRepository for FakeTemplateRepository {
             row_version: expected_row_version + 1,
             ..draft.clone()
         };
-        Ok(())
+        Ok(Written::Saved)
     }
 
     async fn start_draft(

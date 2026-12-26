@@ -28,6 +28,8 @@ impl PurgeCompanyDataUseCase {
         Self { issued_forms, pdfs }
     }
 
+    /// Files go before the rows, and once more after them: a sending under way may have stored its
+    /// files in between.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -46,12 +48,16 @@ impl PurgeCompanyDataUseCase {
             .issued_forms
             .purge_company(company_id, &request.inbox, &action)
             .await?;
+        self.pdfs.delete_prefix(&company_folder(company_id)).await?;
         Ok(PurgeCompanyDataResponse { data: counts })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
     use uuid::Uuid;
 
     use super::*;
@@ -105,5 +111,55 @@ mod tests {
             .unwrap();
         assert!(again.data.is_none());
         assert_eq!(issued.actions().len(), 1);
+    }
+
+    struct LateFile {
+        pdfs: FakePdfStore,
+        key: Mutex<Option<String>>,
+    }
+
+    #[async_trait]
+    impl PdfStore for LateFile {
+        async fn put(&self, key: &str, pdf: Vec<u8>) -> Result<StoredPdf, UseCaseError> {
+            self.pdfs.put(key, pdf).await
+        }
+
+        async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, UseCaseError> {
+            self.pdfs.get(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+            let deleted = self.pdfs.delete_prefix(prefix).await?;
+            let late = self.key.lock().unwrap().take();
+            if let Some(key) = late {
+                self.put(&key, b"late".to_vec()).await?;
+            }
+            Ok(deleted)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_stored_during_the_purge_is_deleted_too() {
+        let issued = Arc::new(FakeIssuedFormRepository::new(Arc::new(
+            FakeTemplateRepository::default(),
+        )));
+        let late = pdf_key(company(), Uuid::from_u128(1));
+        let store = Arc::new(LateFile {
+            pdfs: FakePdfStore::default(),
+            key: Mutex::new(Some(late)),
+        });
+
+        PurgeCompanyDataUseCase::new(issued, store.clone())
+            .handle(
+                &Actor::system(None, company()),
+                PurgeCompanyDataRequest {
+                    inbox: entry(Uuid::now_v7()),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(store.key.lock().unwrap().is_none());
+        assert!(store.pdfs.keys().is_empty());
     }
 }

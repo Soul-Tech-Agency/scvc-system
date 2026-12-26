@@ -20,12 +20,13 @@ pub mod version;
 
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, CONTENTION, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::definition::check::{DefinitionRoute, invalid_definition};
 use crate::application::ports::document_pages::PagesFailure;
 use crate::application::repositories::template_repository::{
-    DRAFT_CHANGED, NAME_TAKEN, NEWER_FORMAT, PublishedTemplate, TemplateRepository,
+    DRAFT_CHANGED, NAME_TAKEN, NEWER_FORMAT, PublishedTemplate, TemplateRepository, Written,
 };
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
 use crate::enterprise::services::record_permissions::required_permissions;
@@ -161,7 +162,7 @@ pub async fn on_name_conflict(
             name_in_use(holder)
         }
         RepositoryError::Conflict(what) if what == DRAFT_CHANGED => draft_changed(),
-        other => other.into(),
+        other => busy_on_contention(other),
     }
 }
 
@@ -181,10 +182,27 @@ pub fn on_read_error(error: RepositoryError) -> UseCaseError {
     }
 }
 
+pub fn busy_on_contention(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(what) if what == CONTENTION => render_busy(),
+        other => other.into(),
+    }
+}
+
 pub fn on_draft_conflict(error: RepositoryError) -> UseCaseError {
     match error {
-        RepositoryError::Conflict(_) => draft_changed(),
-        other => other.into(),
+        RepositoryError::Conflict(what) if what != CONTENTION => draft_changed(),
+        other => busy_on_contention(other),
+    }
+}
+
+pub fn saved(written: Written) -> Result<(), UseCaseError> {
+    match written {
+        Written::Saved => Ok(()),
+        Written::ImagesNotFound(details) => Err(invalid_definition(
+            details,
+            DefinitionRoute::DraftSave { stored: None },
+        )),
     }
 }
 

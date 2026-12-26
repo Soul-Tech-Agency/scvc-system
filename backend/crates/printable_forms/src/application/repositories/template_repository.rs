@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, PathMessage, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::template::{
@@ -75,6 +75,13 @@ pub enum Reactivation {
     NameTaken(Uuid),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    Saved,
+    /// Nothing was stored: images of the definition that the company doesn't have.
+    ImagesNotFound(Vec<PathMessage>),
+}
+
 #[async_trait]
 pub trait TemplateRepository: Send + Sync {
     async fn find(
@@ -127,7 +134,7 @@ pub trait TemplateRepository: Send + Sync {
         template: &Template,
         draft: &TemplateVersion,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Written, RepositoryError>;
 
     async fn rename(
         &self,
@@ -158,7 +165,7 @@ pub trait TemplateRepository: Send + Sync {
         template_id: Uuid,
         draft: &TemplateVersion,
         expected_row_version: i64,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Written, RepositoryError>;
 
     async fn start_draft(
         &self,

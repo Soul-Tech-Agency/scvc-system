@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use shared_kernel::{Actor, PathMessage, UseCaseError};
@@ -89,7 +89,7 @@ impl PublishTemplateUseCase {
             company_kind,
             DefinitionRoute::Publish,
             self.font_coverage.as_ref(),
-            &HashSet::new(),
+            &HashMap::new(),
         )?;
         let published = repository
             .published_definitions(actor.company_id(), request.id)

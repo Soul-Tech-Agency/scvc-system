@@ -1,11 +1,14 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::events::ActionPerformed;
-use shared_kernel::{CONTENTION, RepositoryError};
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::print_image::ImagePurpose;
+use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::application::repositories::image_repository::{Added, ImageRepository};
+use crate::application::repositories::image_repository::{
+    Added, Deletion, ImageRepository, MakeDeletion,
+};
 use crate::enterprise::entities::template_image::{MAX_IMAGES, TemplateImage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +24,8 @@ pub struct FakeImageRepository {
     pub images: Mutex<Vec<TemplateImage>>,
     pub actions: Mutex<Vec<ActionPerformed>>,
     pub failure: Mutex<Option<AddFailure>>,
+    pub used: Mutex<Vec<Uuid>>,
+    pub events: Mutex<Vec<EventEnvelope>>,
 }
 
 fn lost() -> RepositoryError {
@@ -82,5 +87,64 @@ impl ImageRepository for FakeImageRepository {
             return Err(lost());
         }
         Ok(Added::Saved)
+    }
+
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TemplateImage>, RepositoryError> {
+        let images = self.images.lock().unwrap();
+        Ok(images
+            .iter()
+            .find(|image| image.company_id == company_id && image.id == id)
+            .cloned())
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        purpose: Option<ImagePurpose>,
+        page: &PageRequest,
+    ) -> Result<Page<TemplateImage>, RepositoryError> {
+        let mut items: Vec<TemplateImage> = self
+            .images
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|image| image.company_id == company_id)
+            .filter(|image| purpose.is_none_or(|purpose| image.purpose == purpose))
+            .cloned()
+            .collect();
+        items.sort_by_key(|image| std::cmp::Reverse((image.uploaded_at, image.id)));
+        let total = items.len() as i64;
+        let items = items
+            .into_iter()
+            .skip(page.offset() as usize)
+            .take(page.limit() as usize)
+            .collect();
+        Ok(Page { items, total })
+    }
+
+    async fn delete(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        make: MakeDeletion<'_>,
+    ) -> Result<Deletion, RepositoryError> {
+        if *self.failure.lock().unwrap() == Some(AddFailure::Contention) {
+            return Err(RepositoryError::Conflict(CONTENTION.to_string()));
+        }
+        let Some(image) = self.find(company_id, id).await? else {
+            return Ok(Deletion::NotFound);
+        };
+        if self.used.lock().unwrap().contains(&id) {
+            return Ok(Deletion::InUse);
+        }
+        self.images.lock().unwrap().retain(|image| image.id != id);
+        let (action, event) = make(&image);
+        self.actions.lock().unwrap().push(action);
+        self.events.lock().unwrap().push(event);
+        Ok(Deletion::Deleted)
     }
 }
