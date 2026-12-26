@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::not_a_bank;
@@ -91,6 +91,18 @@ pub struct ConversionPreview {
     pub open_payables_after: i64,
 }
 
+/// Names the account in `field`, as `cards.<account_id>.<field>`: one request answers many.
+pub fn of_account(account_id: Uuid, error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Domain(DomainError::Invalid { field, message }) => {
+            Detailed::new(DetailedStatus::UnprocessableEntity, "invalid", message)
+                .with_field(format!("cards.{account_id}.{field}"))
+                .into()
+        }
+        error => error,
+    }
+}
+
 pub struct PreviewCardAccountsUseCase {
     reader: Arc<dyn CardAccountReader>,
     dashboards: Arc<dyn SavedDashboardCards>,
@@ -121,7 +133,10 @@ impl PreviewCardAccountsUseCase {
                 return Err(UseCaseError::NotFound("account"));
             }
             if answers.insert(account_id, answer).is_some() {
-                return Err(invalid("cards", "Informe cada conta uma vez só."));
+                return Err(of_account(
+                    account_id,
+                    invalid("account_id", "Informe cada conta uma vez só."),
+                ));
             }
         }
         let named = self.dashboards.naming(company_id, &ids).await?;
@@ -131,7 +146,10 @@ impl PreviewCardAccountsUseCase {
                 let (answer, conversion) = match answers.remove(&account.id) {
                     Some(CardAccountAnswer::Credit(credit)) => (
                         Some("credit"),
-                        Some(convert(company_id, &found, &account, credit)?),
+                        Some(
+                            convert(company_id, &found, &account, credit)
+                                .map_err(|error| of_account(account.id, error))?,
+                        ),
                     ),
                     Some(CardAccountAnswer::OtherPerson) => (Some("other_person"), None),
                     Some(CardAccountAnswer::Keep) => (Some("keep"), None),

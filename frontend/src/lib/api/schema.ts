@@ -692,6 +692,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/card-accounts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries. */
+        post: operations["finance_card_account_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/card-bill-payments/{id}": {
         parameters: {
             query?: never;
@@ -7997,6 +8014,242 @@ export interface components {
             /** @example Não precisa mais */
             reason: string;
         };
+        CardAccountAnswerBody: {
+            /** Format: uuid */
+            account_id: string;
+            credit?: components["schemas"]["CardAccountCreditBody"] | null;
+            /**
+             * @description `credit` (a credit card, with `credit`), `other_person` (someone else's card: nothing is converted for it) or `keep` (leave it as it is)
+             * @example credit
+             */
+            kind: string;
+        };
+        CardAccountBillData: {
+            /** Format: date */
+            closes_on: string;
+            /**
+             * Format: int64
+             * @description The credit left by the bill before
+             * @example 0
+             */
+            credit_in: number;
+            /**
+             * Format: int64
+             * @description What passes this bill and lowers the next one
+             * @example 0
+             */
+            credit_out: number;
+            /** Format: date */
+            due_on: string;
+            /**
+             * @description The calendar month the bill closes in, `yyyy-MM`
+             * @example 2026-02
+             */
+            month: string;
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            open_amount: number;
+            /**
+             * Format: int64
+             * @example 60000
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @example 100000
+             */
+            total: number;
+        };
+        CardAccountConversionData: {
+            /**
+             * Format: int64
+             * @description "Saldo das contas" if only this account were converted
+             * @example 1000000
+             */
+            accounts_balance_after: number;
+            bills: components["schemas"]["CardAccountBillData"][];
+            /** @description `undecided`, `starting_credit`, `credit_left` and `difference` */
+            blockers: string[];
+            /** @description Whether nothing stops it. This route converts nothing */
+            convertible: boolean;
+            /**
+             * Format: int64
+             * @description A credit after the last bill
+             * @example 0
+             */
+            credit_left: number;
+            /**
+             * Format: int64
+             * @description What the bills say is owed minus what the balance says; it must be zero
+             * @example 0
+             */
+            difference: number;
+            /**
+             * @description How many entries the bills would have: the starting debts and the purchases
+             * @example 14
+             */
+            entries: number;
+            /**
+             * Format: int64
+             * @description All that the bills would have open
+             * @example 40000
+             */
+            open_amount: number;
+            /**
+             * Format: int64
+             * @description "A pagar em aberto" if only this account were converted
+             * @example 540000
+             */
+            open_payables_after: number;
+            payments: components["schemas"]["CardAccountPaymentData"][];
+        };
+        CardAccountCreditBody: {
+            /**
+             * Format: uuid
+             * @description The bank account that pays the bills
+             */
+            bank_account_id: string;
+            /** @example Mastercard */
+            brand: string;
+            /**
+             * Format: int32
+             * @example 25
+             */
+            closing_day: number;
+            /**
+             * Format: int32
+             * @example 5
+             */
+            due_day: number;
+            /**
+             * @description Only the last 4 digits, never the whole number
+             * @example 1234
+             */
+            last_digits: string;
+            /** @description The starting debt, by bill. It must add up to the account's `starting_debt` */
+            opening?: components["schemas"]["OpeningDebtBody"][];
+        };
+        CardAccountGroupData: {
+            /**
+             * Format: int64
+             * @description Always positive, except in `undecided`: there, what came in less what went out
+             * @example 340000
+             */
+            amount: number;
+            /** @example 12 */
+            count: number;
+        };
+        /** @description A transfer from a bank or cash account, read as the payment of a bill */
+        CardAccountPaymentData: {
+            /**
+             * Format: int64
+             * @example 60000
+             */
+            amount: number;
+            /**
+             * @description The month of the bill it would pay, the oldest one that owes, `yyyy-MM`
+             * @example 2026-02
+             */
+            bill_month: string;
+            /** Format: date */
+            paid_on: string;
+            /** Format: uuid */
+            transaction_id: string;
+        };
+        CardAccountPreviewData: {
+            /** Format: uuid */
+            account_id: string;
+            /**
+             * @description The answer sent: `credit`, `other_person`, `keep`, or `null` without one
+             * @example credit
+             */
+            answer: string | null;
+            /**
+             * Format: int64
+             * @description Negative when the card owes
+             * @example -40000
+             */
+            balance: number;
+            conversion: components["schemas"]["CardAccountConversionData"] | null;
+            /**
+             * Format: int64
+             * @description How many cards saved on the dashboards of the company's members name this account
+             * @example 2
+             */
+            dashboard_cards: number;
+            /**
+             * @description `yyyy-MM`; `null` when no month was ever closed on the account
+             * @example 2026-01
+             */
+            last_closed_month: string | null;
+            /**
+             * @description How many entries the account has from `starts_on` on
+             * @example 15
+             */
+            movements: number;
+            /** @example Cartão da fazenda */
+            name: string;
+            /** Format: date */
+            opening_on: string;
+            payments: components["schemas"]["CardAccountGroupData"] | null;
+            purchases: components["schemas"]["CardAccountGroupData"] | null;
+            /**
+             * Format: int64
+             * @description What was owed before `starts_on`, to be split by bill in `opening`; negative when the account had money in it
+             * @example 15000
+             */
+            starting_debt: number;
+            /**
+             * Format: date
+             * @description The day the bills would start: the first one after the last closed month, or the account's opening
+             */
+            starts_on: string;
+            undecided: components["schemas"]["CardAccountGroupData"] | null;
+            /** @description The first 200, by date; empty with the answer `other_person` */
+            undecided_movements: components["schemas"]["CardAccountUndecidedData"][];
+        };
+        CardAccountUndecidedData: {
+            /**
+             * Format: int64
+             * @example 5000
+             */
+            amount: number;
+            description: string;
+            /**
+             * @description `in` or `out`
+             * @example in
+             */
+            direction: string;
+            /** Format: date */
+            occurred_on: string;
+            /**
+             * @description `income` (manual income), `receipt` (what a receivable brought), `transfer_out`, `transfer_from_card` or `other`
+             * @example income
+             */
+            reason: string;
+            /** Format: uuid */
+            transaction_id: string;
+        };
+        CardAccountsPreviewBody: {
+            data: components["schemas"]["CardAccountsPreviewData"];
+        };
+        CardAccountsPreviewData: {
+            accounts: components["schemas"]["CardAccountPreviewData"][];
+            /**
+             * Format: int64
+             * @description "Saldo das contas" now
+             * @example 960000
+             */
+            accounts_balance: number;
+            /**
+             * Format: int64
+             * @description "A pagar em aberto" now
+             * @example 500000
+             */
+            open_payables: number;
+        };
         /** @description The rest of the bill, taken to the next ones */
         CardBillCarryData: {
             /**
@@ -14454,6 +14707,10 @@ export interface components {
             resulting: number;
             /** @example kilogram */
             unit: string;
+        };
+        /** @description What the owner says each account is. Nothing of it is saved */
+        PreviewCardAccountsBody: {
+            cards?: components["schemas"]["CardAccountAnswerBody"][];
         };
         PreviewMonthData: {
             /** @example 2026-11 */
@@ -26126,6 +26383,88 @@ export interface operations {
                 };
             };
             /** @description Unexpected error, or the view start could not be recorded (`internal`); no token was issued */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_card_account_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewCardAccountsBody"];
+            };
+        };
+        responses: {
+            /** @description One block for each card account not removed and with no bills, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardAccountsPreviewBody"];
+                };
+            };
+            /** @description Malformed request, or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner in their own session: a member, an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An `account_id` that isn't one of these accounts, or a bank account that doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field` as `cards.<account_id>.<field>`): the same account twice (`account_id`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
                     [name: string]: unknown;
