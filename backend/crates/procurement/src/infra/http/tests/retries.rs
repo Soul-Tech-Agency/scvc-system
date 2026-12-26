@@ -374,16 +374,16 @@ async fn a_quote_removed_since_is_never_saved_again(pool: PgPool) {
 async fn a_quote_sent_again_with_its_key_takes_files_as_the_one_it_is(pool: PgPool) {
     let api = api(&pool).await;
     let owner = api.owner();
-    let case = api.quote_case().await;
-    let saved = api.saved(&owner, &case, Some("cotacao-1")).await;
-    let again = api.repeated(&owner, &case, "cotacao-1").await;
+    let (case, key) = (api.quote_case().await, new_key());
+    let saved = api.saved(&owner, &case, Some(&key)).await;
+    let again = api.repeated(&owner, &case, &key).await;
     assert_eq!(again["quotes"], saved["quotes"]);
     let text = |value: &Value| value.as_str().unwrap().to_string();
     let (id, quote) = (text(&again["id"]), text(&again["quotes"][0]["id"]));
 
     let file = api.sent(&owner, &id, &quote, MediaType::Pdf, PDF).await;
 
-    let later = api.repeated(&owner, &case, "cotacao-1").await;
+    let later = api.repeated(&owner, &case, &key).await;
     assert_eq!(later["quotes"], saved["quotes"]);
     let (_, listed) = api
         .as_actor(owner.clone(), Method::GET, &files_uri(&id, &quote), None)
@@ -397,7 +397,7 @@ async fn a_quote_sent_again_with_its_key_takes_files_as_the_one_it_is(pool: PgPo
     )
     .await;
     assert!(api.storage.keys().is_empty());
-    let refused = api.refused(&owner, &case, "cotacao-1", &case.body).await;
+    let refused = api.refused(&owner, &case, &key, &case.body).await;
     assert_eq!(refused, "idempotency_record_removed");
 }
 
