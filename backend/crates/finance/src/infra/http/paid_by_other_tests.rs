@@ -26,7 +26,7 @@ impl Api {
                     name: name.to_string(),
                     retry: Some(RequestKey {
                         key,
-                        request_hash: name.to_string(),
+                        request_hash: "a".repeat(64),
                     }),
                 },
             )
