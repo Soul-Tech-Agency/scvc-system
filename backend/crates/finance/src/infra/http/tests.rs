@@ -2159,6 +2159,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/settlements",
                     "/transactions",
                     "/intercompany-payments",
+                    "/intercompany-payments/{id}/refunds",
                     "/accounts/{id}/transfer",
                     "/purchases",
                     "/employee-payments",
