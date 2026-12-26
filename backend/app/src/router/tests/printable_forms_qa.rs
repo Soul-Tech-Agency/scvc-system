@@ -3,6 +3,7 @@
 //! adapters, the export and the purge.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use shared_kernel::PageRequest;
@@ -573,7 +574,8 @@ async fn the_full_assistant_reaches_only_what_a_draft_needs(pool: PgPool) {
     let spec = serde_json::to_value(openapi::spec()).unwrap();
     let lines = crate::assistant_operations::parse(crate::assistant_operations::FILE).unwrap();
 
-    let mut refused = Vec::new();
+    let mut closed = 0;
+    let mut refused = BTreeSet::new();
     for (path, item) in spec["paths"].as_object().unwrap() {
         if !path.starts_with("/printable-forms/") {
             continue;
@@ -582,18 +584,25 @@ async fn the_full_assistant_reaches_only_what_a_draft_needs(pool: PgPool) {
             let id = operation["operationId"].as_str().unwrap();
             let status =
                 assistant_status(&api, &access, &method.to_uppercase(), &concrete(path)).await;
-            let closed = lines[id].class == crate::assistant_operations::Class::Closed;
-            if status == StatusCode::FORBIDDEN {
-                refused.push(id.to_string());
-            } else {
-                assert!(!closed, "{id}: {status}");
+            if lines[id].class == crate::assistant_operations::Class::Closed {
+                assert_eq!(status, StatusCode::FORBIDDEN, "{id}");
+                closed += 1;
+            } else if status == StatusCode::FORBIDDEN {
+                refused.insert(id.to_string());
             }
         }
     }
 
-    assert_eq!(refused.len(), 20, "{refused:?}");
-    let while_the_design_is_off = "printable_forms_template_draft_edit_preview".to_string();
-    assert!(refused.contains(&while_the_design_is_off), "{refused:?}");
+    assert_eq!(closed, 19);
+    let without_a_confirmation_or_the_design = [
+        "printable_forms_template_create",
+        "printable_forms_template_draft_edit",
+        "printable_forms_template_draft_edit_preview",
+    ];
+    assert_eq!(
+        refused,
+        BTreeSet::from(without_a_confirmation_or_the_design.map(String::from))
+    );
     assert_eq!(count(&api.pool, "printable_forms.templates").await, 0);
 }
 

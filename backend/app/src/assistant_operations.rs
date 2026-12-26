@@ -319,7 +319,7 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 18] = [
+    const SENSITIVE: [&str; 19] = [
         "auth_assistant_connection_remove",
         "finance_account_transfer",
         "finance_document_link",
@@ -337,6 +337,7 @@ mod tests {
         "party_company_remove",
         "party_company_update",
         "party_company_update_assistant",
+        "printable_forms_template_draft_edit",
         "procurement_settings_update",
     ];
     const WAITING_FOR_AN_ENRICHER: [&str; 18] = [

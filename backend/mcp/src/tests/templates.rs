@@ -601,6 +601,36 @@ async fn the_link_of_an_image_comes_from_the_system_or_is_unavailable() {
 }
 
 #[tokio::test]
+async fn no_answer_of_a_tool_holds_what_only_this_server_read() {
+    const ONLY_HERE: &str = "Texto que so o servidor le";
+    let desk = desk(|world| {
+        world.texts.insert(CONTRACT, vec!["Contrato", ONLY_HERE]);
+    })
+    .await;
+    let id = json!({ "id": CONTRACT });
+    let version = json!({ "id": CONTRACT, "number": 1 });
+    let (_, edited) = desk.edit().await;
+    let applied = desk
+        .server
+        .call_as(FULL, "apply_confirmed", edited["apply"].clone())
+        .await;
+    let answers = [
+        desk.read("template_list", json!({}), json!({})).await.1,
+        desk.read("template_get", id, json!({})).await.1,
+        desk.read("template_version_get", version, json!({}))
+            .await
+            .1,
+        json!(desk.link(json!([CONTRACT])).await.1),
+        edited,
+        json!(applied.1),
+    ];
+    assert!(desk.world.lock().unwrap().asked.len() >= answers.len());
+    for answer in answers {
+        assert!(!answer.to_string().contains(ONLY_HERE), "{answer}");
+    }
+}
+
+#[tokio::test]
 async fn no_tool_offers_or_reads_what_only_this_server_reads() {
     let desk = desk(|_| {}).await;
     let (_, listed) = desk

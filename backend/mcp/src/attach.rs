@@ -563,7 +563,7 @@ fn requested_links(body: &Value) -> Result<Vec<(Kind, Uuid)>, ToolFailure> {
         let kind = link["target"]
             .as_str()
             .and_then(Kind::parse)
-            .filter(|kind| *kind != Kind::Contract)
+            .filter(|kind| matches!(kind, Kind::Title | Kind::Settlement))
             .ok_or_else(invalid)?;
         let id = link["id"]
             .as_str()
@@ -587,7 +587,7 @@ fn already_linked(document: &Value, kind: Kind, id: Uuid) -> bool {
         .any(|link| match kind {
             Kind::Title => link["target"] == "title" && same_id(&link["title_id"], id),
             Kind::Settlement => same_id(&link["settlement_id"], id),
-            Kind::Contract => false,
+            Kind::Contract | Kind::TemplateImage => false,
         })
 }
 
