@@ -46,13 +46,13 @@ export const TOOLBAR_TEXTS = {
   notInTable: "Não vale dentro de uma tabela.",
   help: "Atalhos do teclado",
   more: "Mais formatação",
+  helpInTable: "Tab muda de célula.",
   helpItems: [
     "Negrito (Ctrl+B)",
     "Itálico (Ctrl+I)",
     "Sublinhado (Ctrl+U)",
     "[ abre as variáveis",
     "Shift+Enter quebra a linha",
-    "Tab muda de célula.",
     "Alt+F10 vai para a barra de ferramentas",
     "Esc volta para o texto",
   ],
@@ -171,7 +171,7 @@ export function EditorToolbar({
     >
       <Select value={state.style ?? ""} onValueChange={(value) => actions.setStyle(value as Style)} disabled={blocked}>
         <Toolbar.Button asChild>
-          <SelectTrigger aria-label={TOOLBAR_TEXTS.style} {...blockedReason} className="h-8 w-32 max-md:h-11 max-md:w-28">
+          <SelectTrigger aria-label={TOOLBAR_TEXTS.style} {...blockedReason} className={cn("h-8 w-32 max-md:h-11", insertMenu && "max-md:w-28")}>
             <SelectValue />
           </SelectTrigger>
         </Toolbar.Button>
@@ -276,7 +276,7 @@ export function EditorToolbar({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 max-md:h-11"
+          className={cn("h-8 max-md:h-11", !insertMenu && "max-md:order-last max-md:w-full")}
           aria-label={TOOLBAR_TEXTS.insertVariable}
           disabled={disabled}
           onClick={actions.insertVariable}
@@ -303,7 +303,7 @@ export function EditorToolbar({
           <PopoverContent className="w-72">
             <p className="mb-2 text-sm font-medium">{TOOLBAR_TEXTS.help}</p>
             <ul className="flex flex-col gap-1 text-sm">
-              {TOOLBAR_TEXTS.helpItems.map((item) => (
+              {[...TOOLBAR_TEXTS.helpItems, ...(insertMenu ? [TOOLBAR_TEXTS.helpInTable] : [])].map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
