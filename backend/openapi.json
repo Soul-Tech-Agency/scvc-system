@@ -6205,6 +6205,110 @@
         ]
       }
     },
+    "/card-accounts/preview": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone.",
+        "operationId": "finance_card_account_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewCardAccountsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One block for each card account not removed and with no bills, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardAccountsPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner in their own session: a member, an integration key or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An `account_id` that isn't one of these accounts, or a bank account that doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`): the same account twice (`cards`), `kind`, `credit`, `bank_account_id` of another kind, `brand`, `last_digits`, `closing_day`, `due_day`, `opening`, or the account's own name with a card number (`name`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/card-bill-payments/{id}": {
       "delete": {
         "tags": [
@@ -75809,6 +75913,442 @@
           }
         }
       },
+      "CardAccountAnswerBody": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "kind"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountCreditBody",
+                "description": "Only with `kind: credit`, and then required"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`credit` (a credit card, with `credit`), `other_person` (someone else's card: nothing is converted for it) or `keep` (leave it as it is)",
+            "example": "credit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CardAccountBillData": {
+        "type": "object",
+        "required": [
+          "month",
+          "closes_on",
+          "due_on",
+          "total",
+          "paid",
+          "credit_in",
+          "credit_out",
+          "open_amount"
+        ],
+        "properties": {
+          "closes_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "credit_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The credit left by the bill before",
+            "example": 0
+          },
+          "credit_out": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What passes this bill and lowers the next one",
+            "example": 0
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "month": {
+            "type": "string",
+            "description": "The calendar month the bill closes in, `yyyy-MM`",
+            "example": "2026-02"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 100000
+          }
+        }
+      },
+      "CardAccountConversionData": {
+        "type": "object",
+        "required": [
+          "bills",
+          "payments",
+          "entries",
+          "open_amount",
+          "credit_left",
+          "difference",
+          "convertible",
+          "blockers",
+          "accounts_balance_after",
+          "open_payables_after"
+        ],
+        "properties": {
+          "accounts_balance_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "\"Saldo das contas\" if only this account were converted",
+            "example": 1000000
+          },
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAccountBillData"
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`undecided`, `starting_credit`, `credit_left` and `difference`"
+          },
+          "convertible": {
+            "type": "boolean",
+            "description": "Whether nothing stops it. This route converts nothing"
+          },
+          "credit_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A credit after the last bill",
+            "example": 0
+          },
+          "difference": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the bills say is owed minus what the balance says; it must be zero",
+            "example": 0
+          },
+          "entries": {
+            "type": "integer",
+            "description": "How many entries the bills would have: the starting debts and the purchases",
+            "example": 14,
+            "minimum": 0
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All that the bills would have open",
+            "example": 40000
+          },
+          "open_payables_after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "\"A pagar em aberto\" if only this account were converted",
+            "example": 540000
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAccountPaymentData"
+            }
+          }
+        }
+      },
+      "CardAccountCreditBody": {
+        "type": "object",
+        "required": [
+          "bank_account_id",
+          "brand",
+          "last_digits",
+          "closing_day",
+          "due_day"
+        ],
+        "properties": {
+          "bank_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The bank account that pays the bills"
+          },
+          "brand": {
+            "type": "string",
+            "example": "Mastercard"
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 25,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "due_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "last_digits": {
+            "type": "string",
+            "description": "Only the last 4 digits, never the whole number",
+            "example": "1234"
+          },
+          "opening": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningDebtBody"
+            },
+            "description": "The starting debt, by bill. It must add up to the account's `starting_debt`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CardAccountGroupData": {
+        "type": "object",
+        "required": [
+          "count",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Always positive, except in `undecided`: there, what came in less what went out",
+            "example": 340000
+          },
+          "count": {
+            "type": "integer",
+            "example": 12,
+            "minimum": 0
+          }
+        }
+      },
+      "CardAccountPaymentData": {
+        "type": "object",
+        "description": "A transfer from a bank or cash account, read as the payment of a bill",
+        "required": [
+          "transaction_id",
+          "paid_on",
+          "amount",
+          "bill_month"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000
+          },
+          "bill_month": {
+            "type": "string",
+            "description": "The month of the bill it would pay, the oldest one that owes, `yyyy-MM`",
+            "example": "2026-02"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CardAccountPreviewData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "name",
+          "balance",
+          "opening_on",
+          "last_closed_month",
+          "starts_on",
+          "starting_debt",
+          "purchases",
+          "payments",
+          "undecided",
+          "undecided_movements",
+          "dashboard_cards",
+          "answer",
+          "conversion"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The answer sent: `credit`, `other_person`, `keep`, or `null` without one",
+            "example": "credit"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Negative when the card owes",
+            "example": -40000
+          },
+          "conversion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardAccountConversionData",
+                "description": "Only with the answer `credit`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dashboard_cards": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many cards saved on the dashboards of the company's members name this account",
+            "example": 2
+          },
+          "last_closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`yyyy-MM`; `null` when no month was ever closed on the account",
+            "example": "2026-01"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão da fazenda"
+          },
+          "opening_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/CardAccountGroupData"
+          },
+          "purchases": {
+            "$ref": "#/components/schemas/CardAccountGroupData"
+          },
+          "starting_debt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What was owed before `starts_on`, to be split by bill in `opening`; negative when the account had money in it",
+            "example": 15000
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the bills would start: the first one after the last closed month, or the account's opening"
+          },
+          "undecided": {
+            "$ref": "#/components/schemas/CardAccountGroupData"
+          },
+          "undecided_movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAccountUndecidedData"
+            },
+            "description": "The first 200, by date"
+          }
+        }
+      },
+      "CardAccountUndecidedData": {
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "occurred_on",
+          "direction",
+          "amount",
+          "description",
+          "reason"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 5000
+          },
+          "description": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "description": "`in` or `out`",
+            "example": "in"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`income` (manual income), `receipt` (what a receivable brought), `transfer_out`, `transfer_from_card` or `other`",
+            "example": "income"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CardAccountsPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardAccountsPreviewData"
+          }
+        }
+      },
+      "CardAccountsPreviewData": {
+        "type": "object",
+        "required": [
+          "accounts_balance",
+          "open_payables",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAccountPreviewData"
+            }
+          },
+          "accounts_balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "\"Saldo das contas\" now",
+            "example": 960000
+          },
+          "open_payables": {
+            "type": "integer",
+            "format": "int64",
+            "description": "\"A pagar em aberto\" now",
+            "example": 500000
+          }
+        }
+      },
       "CardBillCarryData": {
         "type": "object",
         "description": "The rest of the bill, taken to the next ones",
@@ -95356,6 +95896,19 @@
             "example": "kilogram"
           }
         }
+      },
+      "PreviewCardAccountsBody": {
+        "type": "object",
+        "description": "What the owner says each account is. Nothing of it is saved",
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardAccountAnswerBody"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "PreviewMonthData": {
         "type": "object",
