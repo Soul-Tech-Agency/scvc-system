@@ -61,6 +61,10 @@ export function UndecidedMovements({
 }) {
   const movements = account.undecided_movements;
   const count = account.undecided?.count ?? 0;
+  const until = movements.reduce(
+    (latest, movement) => (movement.occurred_on > latest ? movement.occurred_on : latest),
+    todayInBrasilia(),
+  );
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger asChild>
@@ -93,7 +97,7 @@ export function UndecidedMovements({
         {count > movements.length ? <p>{firstMovementsText(movements.length, count)}</p> : null}
         <p className="text-muted-foreground">{TEXTS.notGuessed}</p>
         <TextLink
-          href={statementPeriodPath(account.account_id, account.starts_on, todayInBrasilia())}
+          href={statementPeriodPath(account.account_id, account.starts_on, until)}
           className="self-start max-md:py-3"
         >
           {TEXTS.seeStatement}

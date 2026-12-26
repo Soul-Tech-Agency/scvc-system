@@ -12,7 +12,7 @@ Let the owner say what each old card account is and see how it would look with b
 
 ## Where it is reached from
 
-Contas e caixa (`cards.md`, `accounts.md`): for an owner, when the accounts list has an account of kind Cartão, an `Alert` (default, `CreditCard`) under the page header: "Você tem contas de cartão no formato antigo. Veja como ficariam com faturas." with the link button "Conferir cartões" (`outline`). **Off for now, behind `CARD_PREVIEW_NOTICE`:** the user has not decided when it shows. **Condition to turn it on:** today it looks only at the page of accounts on the screen (100), so a company with more could miss it; `GET /accounts` has no filter by kind, so it needs one, or a field that says an old card account exists. Not drawn for anyone else; no menu entry. Breadcrumb: "Contas e caixa / Conferir cartões".
+Contas e caixa (`cards.md`, `accounts.md`): for an owner, when the company has an account of kind Cartão with no bills (`GET /accounts?kind=card`, so on any page of the list), an `Alert` (default, `CreditCard`) under the page header: "Você tem contas de cartão no formato antigo. Veja como ficariam com faturas." with the link button "Conferir cartões" (`outline`). **Off for now, behind `CARD_PREVIEW_NOTICE`:** the user has not decided when it shows. While it is off, the accounts are not asked by kind. Not drawn for anyone else; no menu entry. Breadcrumb: "Contas e caixa / Conferir cartões".
 
 ## Layout
 
@@ -63,7 +63,7 @@ Then the counts, from `starts_on` on:
 | `transfer_from_card` | Transferência vinda de outro cartão |
 | `other` | Outro movimento |
 
-Under it, when `count` passes 200: "Mostrando os 200 primeiros de {n}." Always: "Ver no extrato" (`/financeiro/lancamentos?conta={account_id}&periodo=personalizado&de={starts_on}&ate={today}`), and "O sistema não adivinha o que são. Enquanto houver um deles, este cartão não pode ser convertido."
+Under it, when `count` passes 200: "Mostrando os 200 primeiros de {n}." Always: "Ver no extrato" (`/financeiro/lancamentos?conta={account_id}&periodo=personalizado&de={starts_on}&ate={until}`, `until` being the later of today and the date of the newest listed movement, which may be in the future), and "O sistema não adivinha o que são. Enquanto houver um deles, este cartão não pode ser convertido."
 
 ## The questions
 

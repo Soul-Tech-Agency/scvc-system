@@ -24,6 +24,7 @@ import {
 } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { CardPreviewPage } from "./card-preview-page";
+import { UndecidedMovements } from "./undecided-movements";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -290,6 +291,21 @@ describe("CardPreviewPage", () => {
       "href",
       `/financeiro/lancamentos?conta=${CARD_ID}&periodo=personalizado&de=2026-10-01&ate=${todayInBrasilia()}`,
     );
+  });
+
+  it("ends the statement at the newest movement when it is dated in the future", () => {
+    const movement = { amount: 100, direction: "in", reason: "income" };
+    const account = {
+      ...old,
+      undecided: { amount: 200, count: 2 },
+      undecided_movements: [
+        { ...movement, description: "Antigo", occurred_on: "2026-10-05", transaction_id: OLD_ID },
+        { ...movement, description: "Futuro", occurred_on: "2099-01-15", transaction_id: CARD_ID },
+      ],
+    };
+    renderPage(<UndecidedMovements account={account} open onOpenChange={() => undefined} triggerRef={null} />);
+    const href = screen.getByRole("link", { name: "Ver no extrato" }).getAttribute("href");
+    expect(href).toMatch(/&ate=2099-01-15$/);
   });
 
   it("says only what differs when the account has no starting debt", async () => {

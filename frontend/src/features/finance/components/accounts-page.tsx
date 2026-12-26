@@ -96,6 +96,22 @@ function BankCell({ account }: { account: Account }) {
   return text ? <span className="tabular-nums">{text}</span> : <EmptyValue />;
 }
 
+function OldCardAccountsNotice() {
+  const cards = useAccounts({ page: 1, per_page: ACCOUNT_PAGE_SIZE, kind: "card" });
+  if (!cards.data?.data.some((account) => !account.has_bills)) return null;
+  return (
+    <Alert role="status" className="mb-4">
+      <CreditCard aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{CARD_PREVIEW_TEXTS.entryNotice}</p>
+        <Button asChild variant="outline" className="text-foreground max-md:h-11">
+          <Link href={FINANCE_PATHS.cardPreview}>{CARD_PREVIEW_TEXTS.title}</Link>
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function AccountsList() {
   const canCreate = useCan("account:create");
   const isOwner = useIsOwner();
@@ -187,19 +203,7 @@ function AccountsList() {
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
         }
       />
-      {CARD_PREVIEW_NOTICE &&
-      isOwner &&
-      accounts.data?.data.some((account) => account.kind === "card" && !account.has_bills) ? (
-        <Alert role="status" className="mb-4">
-          <CreditCard aria-hidden="true" />
-          <AlertDescription className="flex flex-col items-start gap-3">
-            <p>{CARD_PREVIEW_TEXTS.entryNotice}</p>
-            <Button asChild variant="outline" className="text-foreground max-md:h-11">
-              <Link href={FINANCE_PATHS.cardPreview}>{CARD_PREVIEW_TEXTS.title}</Link>
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {CARD_PREVIEW_NOTICE && isOwner ? <OldCardAccountsNotice /> : null}
       {accounts.isPending && !accounts.data ? (
         <LoadingState rows={4} mobileRows={3} />
       ) : (
