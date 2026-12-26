@@ -46,7 +46,11 @@ impl DashboardEvaluationSources {
             .execute(&mut *transaction)
             .await
             .map_err(RepositoryError::from)?;
-        Ok(Snapshot { transaction, at })
+        Ok(Snapshot {
+            transaction,
+            at,
+            accounts_balance: None,
+        })
     }
 }
 
@@ -60,6 +64,7 @@ impl dashboard::EvaluationSources for DashboardEvaluationSources {
 struct Snapshot {
     transaction: Transaction<'static, Postgres>,
     at: DateTime<Utc>,
+    accounts_balance: Option<i64>,
 }
 
 impl Snapshot {
@@ -113,6 +118,9 @@ impl dashboard::FinanceFigures for Snapshot {
         account_id: Option<Uuid>,
     ) -> Result<Result<i128, AccountProblem>, UseCaseError> {
         let balance = source_call!(self, call, finance::find_account_balance_total, account_id)?;
+        if account_id.is_none() {
+            self.accounts_balance = balance.ok();
+        }
         Ok(balance.map(i128::from).map_err(account_problem))
     }
 
@@ -195,6 +203,7 @@ impl dashboard::FinanceFigures for Snapshot {
             self,
             call,
             finance::find_receiving_capacity_totals,
+            self.accounts_balance,
             &balances,
             self.at
         )?;
