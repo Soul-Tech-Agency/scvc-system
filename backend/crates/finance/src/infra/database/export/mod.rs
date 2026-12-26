@@ -685,6 +685,7 @@ enum ExportPurpose {
     TransactionLink,
     Ledger,
     PaidByOther,
+    IntercompanyRefund,
 }
 
 impl ExportPurpose {
@@ -700,6 +701,7 @@ impl ExportPurpose {
             "transaction_link" => Self::TransactionLink,
             "ledger" => Self::Ledger,
             "paid_by_other" => Self::PaidByOther,
+            "intercompany_refund" => Self::IntercompanyRefund,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -722,6 +724,7 @@ impl ExportPurpose {
             Self::TransactionLink => "Lançamento",
             Self::Ledger => "Conta corrente de sócios",
             Self::PaidByOther => "Pago com cartão de outra pessoa",
+            Self::IntercompanyRefund => "Reembolso entre companhias",
         }
     }
 

@@ -91,6 +91,8 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::EmployeePayment => "Pagamento a funcionário",
         TitleOriginKind::IntercompanyReceivable => "Acerto entre companhias (a receber)",
         TitleOriginKind::IntercompanyPayable => "Acerto entre companhias (a pagar)",
+        TitleOriginKind::IntercompanyRefundReceivable => "Reembolso entre companhias (a receber)",
+        TitleOriginKind::IntercompanyRefundPayable => "Reembolso entre companhias (a pagar)",
         TitleOriginKind::ServiceStatement => "Medição de contrato de serviço",
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
     }

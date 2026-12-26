@@ -3,21 +3,29 @@
 //! account A offered to it; one commit writes B's settlement and payable, and A's `Out` and
 //! receivable. Only names cross the companies.
 pub mod list;
+pub mod refund;
 pub mod register;
 pub mod remove;
+pub mod remove_refund;
 #[cfg(test)]
 mod tests;
 
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
 
+use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
+use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{
-    OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED, closed_period_of,
+    INTERCOMPANY_REFUND_GONE, OFFER_GONE, OfferUse, PAYMENT_GONE, PAYMENT_REFUNDED,
+    PAYMENT_SETTLED, closed_period_of,
 };
-use crate::application::usecases::card::check_bills;
+use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
 use crate::application::usecases::period_lock::{
     first_closed, first_closed_month, intercompany_closed, saved_transactions,
 };
+use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
 use crate::application::usecases::{invalid, rule};
+use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
 pub const ACCOUNT_NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
@@ -29,6 +37,8 @@ pub const TITLE_HAS_SETTLEMENTS: &str =
     "O acerto entre as companhias já tem baixas. Estorne-as antes.";
 pub const SIDE_PURGED: &str =
     "A outra companhia foi excluída; este pagamento não pode mais ser estornado.";
+pub const REFUND_SIDE_PURGED: &str =
+    "A outra companhia foi excluída; este reembolso não pode mais ser lançado nem estornado.";
 pub const TRANSACTION_FROM_PAYMENT: &str =
     "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento.";
 
@@ -57,6 +67,8 @@ fn before_opening() -> UseCaseError {
 pub(crate) enum OnTheirCard {
     Payment,
     Reversal,
+    Refund,
+    RefundReversal,
 }
 
 impl OnTheirCard {
@@ -64,6 +76,8 @@ impl OnTheirCard {
         let refused = match self {
             OnTheirCard::Payment => "Este cartão não pode ser usado agora",
             OnTheirCard::Reversal => "Este pagamento não pode ser estornado agora",
+            OnTheirCard::Refund => "Este reembolso não pode ser lançado agora",
+            OnTheirCard::RefundReversal => "Este reembolso não pode ser estornado agora",
         };
         rule(
             "card_unavailable_in_other_company",
@@ -78,6 +92,83 @@ fn title_has_settlements() -> UseCaseError {
 
 fn side_purged() -> UseCaseError {
     rule("intercompany_payment_side_purged", SIDE_PURGED)
+}
+
+fn refund_side_purged() -> UseCaseError {
+    rule("intercompany_payment_side_purged", REFUND_SIDE_PURGED)
+}
+
+/// What a refund, or its reversal with `settlement:delete`, asks of a member of B.
+fn may_refund(actor: &Actor, permission: &'static str) -> Result<(), UseCaseError> {
+    actor.require(permission)?;
+    actor.require(SHARED_ACCOUNT_USE)
+}
+
+/// B refunds while the two companies share an owner, and once the offer is gone only by its
+/// owner; an owner of A always may (ADR 0053 D10). Answers the live offer B uses.
+async fn may_refund_now(
+    sharing: &Sharing,
+    actor: &Actor,
+    side: PaymentSide,
+    expense_company_id: Uuid,
+    account_company_id: Uuid,
+    account_id: Uuid,
+) -> Result<Option<OfferUse>, UseCaseError> {
+    if side == PaymentSide::Account {
+        return Ok(None);
+    }
+    let offer_use = match sharing
+        .repositories
+        .sharing
+        .offer_state(expense_company_id, account_id)
+        .await?
+    {
+        OfferState::Live(offer) => Some(OfferUse {
+            link_id: offer.link_id,
+            offer_id: offer.offer_id,
+            offered_to_company_id: expense_company_id,
+        }),
+        OfferState::Gone | OfferState::Never => {
+            actor.require_owner()?;
+            None
+        }
+    };
+    if !sharing
+        .owners
+        .share_an_owner(account_company_id, expense_company_id)
+        .await?
+    {
+        return Err(account_not_offered());
+    }
+    Ok(offer_use)
+}
+
+/// Fills the live refunds of the payments one company reads.
+async fn with_refunds(
+    sharing: &Sharing,
+    company_id: Uuid,
+    mut views: Vec<PaymentView>,
+) -> Result<Vec<PaymentView>, UseCaseError> {
+    let ids: Vec<Uuid> = views.iter().map(|view| view.id).collect();
+    for refund in sharing
+        .repositories
+        .sharing
+        .intercompany_refunds_of(company_id, &ids)
+        .await?
+    {
+        if let Some(view) = views.iter_mut().find(|view| view.id == refund.payment_id) {
+            view.refunds.push(refund);
+        }
+    }
+    Ok(views)
+}
+
+/// What a refund took off the debt leaves only with the refund.
+pub fn settlement_of_refund() -> UseCaseError {
+    rule(
+        "settlement_of_intercompany_refund",
+        "Esta baixa é de um reembolso entre companhias: estorne o reembolso.",
+    )
 }
 
 pub fn transaction_from_payment() -> UseCaseError {
@@ -180,6 +271,12 @@ fn commit_error(error: RepositoryError) -> UseCaseError {
         UseCaseError::NotFound("intercompany_payment")
     } else if is_conflict(&error, PAYMENT_SETTLED) {
         title_has_settlements()
+    } else if is_conflict(&error, PAYMENT_REFUNDED) {
+        purchase_has_refund()
+    } else if is_conflict(&error, REFUND_OVER_PURCHASE) {
+        over_purchase()
+    } else if is_conflict(&error, INTERCOMPANY_REFUND_GONE) {
+        UseCaseError::NotFound("intercompany_refund")
     } else {
         error.into()
     }

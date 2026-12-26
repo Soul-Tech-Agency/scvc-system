@@ -24,6 +24,7 @@ use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
+use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
@@ -80,6 +81,10 @@ pub struct OfferUse {
 
 /// The conflict a commit answers when the offer or its link stopped being live before it.
 pub const OFFER_GONE: &str = "finance.account_offers.gone";
+/// The conflict a payment's reversal answers when, under its lock, a refund of it stands.
+pub const PAYMENT_REFUNDED: &str = "finance.intercompany_payments.refunded";
+/// The conflict a refund's reversal answers when, under its payment's lock, it is reversed.
+pub const INTERCOMPANY_REFUND_GONE: &str = "finance.intercompany_refunds.gone";
 /// The conflict a reversal's commit answers when the payment row, locked, is already reversed.
 pub const PAYMENT_GONE: &str = "finance.intercompany_payments.gone";
 /// The conflict a reversal's commit answers when an inter-company title, locked, has a live
@@ -252,6 +257,9 @@ pub struct Changes {
     /// is a reversal: its row is locked `FOR UPDATE` at the very top of the commit, then the
     /// `titles` of these changes in id order, and it is marked reversed last.
     pub intercompany_payments: Vec<Stored<IntercompanyPayment>>,
+    /// ADR 0053 D10: each one's payment is locked `FOR UPDATE` where a reversal locks its own, and
+    /// what was refunded is read after it.
+    pub intercompany_refunds: Vec<Stored<IntercompanyRefund>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
     /// ADR 0053 D4, step 4 of the lock order: after the name key, before any other row.
@@ -331,6 +339,7 @@ impl Changes {
                 "intercompany_payments",
                 self.intercompany_payments.is_empty(),
             ),
+            ("intercompany_refunds", self.intercompany_refunds.is_empty()),
             ("offer_uses", self.offer_uses.is_empty()),
             ("sharing_links", self.sharing_links.is_empty()),
             ("account_offers", self.account_offers.is_empty()),

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -11,6 +13,7 @@ use crate::application::repositories::traits::sharing_repository::{
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::account_offer::{AccountOffer, AccountOfferData, OfferWithdrawal};
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
+use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::sharing_link::{LinkRemoval, SharingLink, SharingLinkData, pair};
 
 const SELECT_LINKS: &str = "SELECT id, low_company_id, high_company_id, created_by, created_at,
@@ -273,6 +276,30 @@ impl SharingRepository for PgSharingRepository {
         ids: &[Uuid],
     ) -> Result<Vec<PaymentView>, RepositoryError> {
         payments::views_of(&self.pool, company_id, ids).await
+    }
+
+    async fn intercompany_refund(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyRefund>, RepositoryError> {
+        payments::find_refund(&self.pool, company_id, id).await
+    }
+
+    async fn intercompany_refunds_of(
+        &self,
+        company_id: Uuid,
+        payment_ids: &[Uuid],
+    ) -> Result<Vec<IntercompanyRefund>, RepositoryError> {
+        payments::refunds_of(&self.pool, company_id, payment_ids).await
+    }
+
+    async fn intercompany_refund_companies(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        payments::refund_companies(&self.pool, company_id, ids).await
     }
 }
 

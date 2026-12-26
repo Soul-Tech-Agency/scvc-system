@@ -15,6 +15,7 @@ use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
+use super::intercompany_repository::write_refund as write_intercompany_refund;
 use super::intercompany_repository::{
     insert_payment, lock_offer_use, lock_reversed_payments, lock_reversed_titles, mark_reversed,
 };
@@ -2876,6 +2877,9 @@ impl PgUnitOfWork {
             write_mark(&mut tx, mark).await?;
         }
         write_card_entries(&mut tx, &changes.credit).await?;
+        for change in &changes.intercompany_refunds {
+            write_intercompany_refund(&mut tx, change).await?;
+        }
         for change in &changes.intercompany_payments {
             if let Stored::Changed(payment) = change {
                 mark_reversed(&mut tx, payment).await?;

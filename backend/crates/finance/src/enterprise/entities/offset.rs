@@ -65,6 +65,8 @@ pub struct PaidByOtherDraft {
 
 const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
 const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
+const REFUNDED: &str = "Reembolso entre companhias.";
+const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
 
 pub fn not_charged_purpose(kind: TitleKind) -> OffsetPurpose {
     match kind {
@@ -300,6 +302,56 @@ impl Offset {
             offset,
             settlements: vec![settlement],
         })
+    }
+
+    /// ADR 0053 D10: takes a refund off the debt between two companies, in one of them, with no
+    /// account and no transaction.
+    pub fn refund(
+        title: &mut Title,
+        amount: i64,
+        refunded_on: NaiveDate,
+        created_by: Uuid,
+    ) -> Result<PlannedOffset, DomainError> {
+        if amount > title.open_amount() {
+            return Err(exceeds_open());
+        }
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: title.company_id(),
+            purpose: OffsetPurpose::IntercompanyRefund,
+            contract_id: None,
+            sale_id: None,
+            amount,
+            settled_on: refunded_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(REFUNDED.to_string()),
+            created_by: Some(created_by),
+            reversed_by: None,
+            reversal_reason: None,
+        };
+        let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
+            Settlement::offset(
+                offset.company_id,
+                offset.id,
+                title.id(),
+                number,
+                part,
+                offset.settled_on,
+            )
+        })?;
+        Ok(PlannedOffset {
+            offset,
+            settlements,
+        })
+    }
+
+    pub fn undo_refund(&mut self, by: Uuid) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+            self.reversed_by = Some(by);
+            self.reversal_reason = Some(REFUND_UNDONE.to_string());
+        }
     }
 
     pub fn undo_paid_by_other(&mut self, by: Uuid) {

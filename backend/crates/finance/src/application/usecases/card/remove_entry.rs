@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{bill_touches, card_of_entry, check_not_refunded, check_unpaid, entry_json};
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{Repositories, period_lock};
 use crate::enterprise::value_objects::card_entry_kind::CardEntryKind;
@@ -51,6 +52,9 @@ impl RemoveCardEntryUseCase {
             CardEntryKind::Purchase | CardEntryKind::Opening => {
                 return Err(UseCaseError::NotFound("card_entry"));
             }
+        }
+        if matches!(view.origin, Some(TransactionOrigin::Intercompany(_))) {
+            return Err(transaction_from_payment());
         }
         check_not_refunded(&view)?;
         check_unpaid(&self.repositories, &view.entry).await?;

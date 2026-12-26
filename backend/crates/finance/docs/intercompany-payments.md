@@ -99,7 +99,21 @@ A payment with a credit card, and its reversal by either side, is refused when B
 - Migration `20261111210000_count_intercompany_receipts`: the four views by `CREATE OR REPLACE`, guarded by content in up and down; `settlements_active_payment_idx` dropped (no new index: the M4 EXPLAIN test is green without one).
 - `settlements_kind_check` in `20261111190000` is written on top of the live definition: it adds the `intercompany` branch to a known shape (`payment`/`offset`, or ADR 0024's `payment`/`offset`/`credit`) and raises on any other; its down takes back only that branch.
 
+## Refund of a purchase with the credit card (ADR 0053 D10, AC-36b)
+
+`POST /intercompany-payments/{id}/refunds` `{ amount, refunded_on }` with a required `Idempotency-Key`, and `DELETE /intercompany-refunds/{id}`. One commit and one `intercompany_refunds` row:
+
+- A: a `credit` entry on the bill of the date, with an `In` of origin `intercompany`; no income.
+- B: an `expense_refunds` row on the payment's settlement; the paid account stays paid.
+- Both: the debt falls by the smaller open amount, by an offset of purpose `intercompany_refund`; what is left becomes a receivable of B and a payable of A (`intercompany_refund_receivable`/`_payable`, `origin_id` the refund's), due on the refund date.
+- Who: B with `settlement:create` (undo: `settlement:delete`) and `shared_account:use` while the offer is live, an owner of B after it, always with a common owner; an owner of A at any time.
+- Refused: more than what is left of the payment (`card_refund_over_purchase`), a date before it, a payment without a credit card (`intercompany_refund_card_only`), B's closed month, then what A's card refuses. While it stands the payment isn't reversed (`card_purchase_has_refund`), and its own reductions leave only with it (`settlement_of_intercompany_refund`). It isn't undone once A paid any of what it owes.
+- Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
+
 ## Purge (D4.3)
+
+The company's side of `intercompany_refunds` leaves by the same rule, always just before `intercompany_payments`.
+
 
 `PURGE_ORDER`: the company's payment rows `FOR UPDATE` in id order first; after the settlements, transactions and titles: rows whose other side is already gone are deleted, then this company's side and `link_id` are nulled (one `UPDATE` per side); the links (offers by cascade) before the accounts; the same delete-and-null last as a sweep. The other company keeps its rows, readable by the snapshot names (`other_company_purged: true`), and the reversal answers 422 `intercompany_payment_side_purged` (AC-28). `created_by`/`deleted_by` stay until the row is deleted (I-3). `CompanyFinanceCounts` appends `sharing_links`, `account_offers`, `intercompany_payments`.
 

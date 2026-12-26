@@ -254,13 +254,24 @@ pub async fn check_unpaid(
     }
 }
 
+pub fn purchase_has_refund() -> UseCaseError {
+    rule(
+        "card_purchase_has_refund",
+        "Esta compra tem reembolso. Estorne o reembolso antes.",
+    )
+}
+
+pub fn over_purchase() -> UseCaseError {
+    rule(
+        REFUND_OVER_PURCHASE,
+        "O reembolso passa do valor da compra.",
+    )
+}
+
 /// A purchase or a charge with a live refund stays (ADR 0053 D8).
 pub fn check_not_refunded(view: &EntryView) -> Result<(), UseCaseError> {
     if view.refunded > 0 {
-        return Err(rule(
-            "card_purchase_has_refund",
-            "Esta compra tem reembolso. Estorne o reembolso antes.",
-        ));
+        return Err(purchase_has_refund());
     }
     Ok(())
 }

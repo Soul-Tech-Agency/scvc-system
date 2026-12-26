@@ -61,6 +61,14 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
             "/intercompany-payments/{id}",
             get(super::intercompany::get).delete(super::intercompany::remove),
         )
+        .route(
+            "/intercompany-payments/{id}/refunds",
+            post(super::intercompany::refund),
+        )
+        .route(
+            "/intercompany-refunds/{id}",
+            delete(super::intercompany::remove_refund),
+        )
         .with_state(Arc::new(state))
 }
 

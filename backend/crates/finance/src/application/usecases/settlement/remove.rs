@@ -7,6 +7,7 @@ use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
+use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
@@ -64,6 +65,9 @@ impl RemoveSettlementUseCase {
             {
                 if offset.purpose() == OffsetPurpose::PaidByOther {
                     return Err(settlement_paid_by_other());
+                }
+                if offset.purpose() == OffsetPurpose::IntercompanyRefund {
+                    return Err(settlement_of_refund());
                 }
                 if offset.purpose() != OffsetPurpose::Barter {
                     return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));
