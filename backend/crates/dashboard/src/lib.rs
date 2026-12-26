@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_export_pages_every_dashboard_of_one_company(pool: PgPool) {
+    async fn the_export_reads_every_dashboard_of_one_company_at_once(pool: PgPool) {
         migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();
         for _ in 0..201 {
@@ -117,11 +117,8 @@ mod tests {
             .await
             .unwrap();
 
-        let (first, more) = find_company_dashboards(&pool, company_id, 1).await.unwrap();
-        let (second, end) = find_company_dashboards(&pool, company_id, 2).await.unwrap();
+        let found = find_company_dashboards(&pool, company_id).await.unwrap();
 
-        assert_eq!((first.len(), more), (200, true));
-        assert_eq!((second.len(), end), (1, false));
-        assert!(!first.iter().any(|row| row.user_id == second[0].user_id));
+        assert_eq!(found.len(), 201);
     }
 }
