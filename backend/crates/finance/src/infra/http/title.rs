@@ -181,6 +181,7 @@ pub struct TitleData {
     #[schema(required = true, example = "Fazenda São Carlos")]
     counterpart_company_name: Option<String>,
     /// The same origins only: the payment to open with `GET /intercompany-payments/{id}`; for a refund's titles, the payment it refunds
+    #[schema(required = true)]
     intercompany_payment_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
