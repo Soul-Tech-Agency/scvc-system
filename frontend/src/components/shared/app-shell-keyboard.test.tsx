@@ -35,7 +35,7 @@ function renderShell() {
       kind="grain_merchant"
       membership={member}
       companySwitcher={<button type="button">Cerealista Boa Safra</button>}
-      userMenu={<button type="button">Luan</button>}
+      userMenu={<button type="button">Lauro</button>}
     >
       <h1>Parceiros</h1>
       <button type="button">Cadastrar parceiro</button>
@@ -86,7 +86,7 @@ describe("AppShell with the keyboard", () => {
       "Requisições",
       "Abrir ou fechar o menu",
       "Cerealista Boa Safra",
-      "Luan",
+      "Lauro",
     ]);
   });
 

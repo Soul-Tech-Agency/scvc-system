@@ -46,7 +46,7 @@ export function SimpleConfirm({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter className="max-sm:flex-col-reverse">
-          <Button type="button" variant="outline" disabled={pending} onClick={onCancel} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
             Voltar
           </Button>
           <PendingButton
@@ -55,7 +55,6 @@ export function SimpleConfirm({
             pending={pending}
             pendingLabel={pendingLabel}
             onClick={onConfirm}
-            className="max-md:h-11"
           >
             {confirmLabel}
           </PendingButton>

@@ -12,11 +12,14 @@ pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
 pub mod contract_repository;
+pub mod credit_card_repository;
+pub mod dashboard_chart_queries;
 pub mod dashboard_queries;
 pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod expense_report_repository;
 pub mod export;
+mod figure_rules;
 pub mod fiscal_note_titles;
 pub mod fixation_repository;
 pub mod freight_repository;
@@ -68,6 +71,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
     Repositories {
         accounts: Arc::new(account_repository::PgAccountRepository::new(pool.clone())),
         cards: Arc::new(card_repository::PgCardRepository::new(pool.clone())),
+        credit_cards: Arc::new(credit_card_repository::PgCreditCardRepository::new(
+            pool.clone(),
+        )),
         transactions: Arc::new(transaction_repository::PgTransactionRepository::new(
             pool.clone(),
         )),
@@ -175,6 +181,12 @@ mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
+mod card_bill_explain_tests;
+#[cfg(test)]
+mod card_bill_guard_tests;
+#[cfg(test)]
+mod card_bill_migration_tests;
+#[cfg(test)]
 mod card_tests;
 #[cfg(test)]
 mod competence_tests;
@@ -184,6 +196,8 @@ mod contract_attachment_tests;
 mod contract_buyer_tests;
 #[cfg(test)]
 mod correction_tests;
+#[cfg(test)]
+mod dashboard_chart_queries_tests;
 #[cfg(test)]
 mod dashboard_queries_tests;
 #[cfg(test)]
@@ -255,7 +269,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 12] = [
+    const LATEST: [(&str, &str, &str); 15] = [
         (
             "20261202100000",
             include_str!(
@@ -342,6 +356,25 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20261215100200_add_offsets_not_charged_reason.down.sql"
+            ),
+        ),
+        (
+            "20261226100000",
+            include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.up.sql"),
+            include_str!("../../../migrations/20261226100000_add_credit_cards_and_bills.down.sql"),
+        ),
+        (
+            "20261226100100",
+            include_str!("../../../migrations/20261226100100_validate_credit_card_checks.up.sql"),
+            include_str!("../../../migrations/20261226100100_validate_credit_card_checks.down.sql"),
+        ),
+        (
+            "20261226100200",
+            include_str!(
+                "../../../migrations/20261226100200_read_card_bill_payment_documents.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20261226100200_read_card_bill_payment_documents.down.sql"
             ),
         ),
     ];

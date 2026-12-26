@@ -50,6 +50,7 @@ import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { stockBalanceListQueryOptions, type StockBalance } from "@/lib/records/stock-balances";
 import { formatQuantity } from "@/lib/units";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -274,7 +275,7 @@ function TaxesBlock({
   }
   if (query.isError) {
     return (
-      <Button type="button" variant="outline" className="self-start max-md:h-11" onClick={() => void query.refetch()}>
+      <Button type="button" variant="outline" className="self-start" onClick={() => void query.refetch()}>
         {PURCHASE_FORM_TEXTS.taxesRetry}
       </Button>
     );
@@ -382,6 +383,7 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
+  const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
@@ -507,9 +509,7 @@ function PurchaseForm({
   const productMissing = useMissingProduct(locked ? null : product);
   const harvestMissing = useMissingHarvest(locked || harvest === WITHOUT_HARVEST ? null : harvest);
 
-  useEffect(() => {
-    form.setFocus(locked ? "quantity" : "producer");
-  }, [form, locked]);
+  useInitialFocus(true, () => form.setFocus(locked ? "quantity" : "producer"));
 
   useEffect(() => {
     if (producerMissing && form.getValues("producer") !== null) form.setValue("producer", null);
@@ -637,11 +637,11 @@ function PurchaseForm({
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(COMMERCIAL_PATHS.purchases);
+      router.push(leavePath);
       return;
     }
     if (!again) {
-      router.push(purchasePath(id));
+      router.push(canReadPurchases ? purchasePath(id) : leavePath);
       return;
     }
     const current = form.getValues();
@@ -675,7 +675,7 @@ function PurchaseForm({
     }
   };
 
-  const cancelHref = locked ? contractPath(locked.id) : COMMERCIAL_PATHS.purchases;
+  const cancelHref = locked ? contractPath(locked.id) : leavePath;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -684,7 +684,7 @@ function PurchaseForm({
         title={PURCHASE_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+            trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
             current={PURCHASE_FORM_TEXTS.title}
           />
         }
@@ -1025,6 +1025,7 @@ function PurchaseForm({
 function PurchaseCreate() {
   const companyId = useActiveCompany()?.company.id;
   const [url, setUrl] = useQueryStates(prefillParsers);
+  const canReadPurchases = useCan("purchase:read");
   const canReadContracts = useCan("contract:read");
   const contractId = url.contrato;
   const contract = useQuery({
@@ -1048,7 +1049,7 @@ function PurchaseCreate() {
           title={PURCHASE_FORM_TEXTS.title}
           breadcrumb={
             <PageBreadcrumb
-              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: COMMERCIAL_PATHS.purchases }]}
+              trail={[{ label: PURCHASE_FORM_TEXTS.list, href: canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined }]}
               current={PURCHASE_FORM_TEXTS.title}
             />
           }

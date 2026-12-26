@@ -179,7 +179,7 @@ function ProgramDialog({
               variant="outline"
               disabled={program.isFetching}
               onClick={() => void program.refetch()}
-              className="max-sm:h-11 max-sm:w-full sm:self-start"
+              className="max-sm:w-full sm:self-start"
             >
               {program.isFetching ? <Spinner aria-hidden="true" /> : null}
               {RETRY_LABEL}
@@ -187,12 +187,12 @@ function ProgramDialog({
           </div>
         ) : null}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} className="max-sm:h-11">
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
             Fechar
           </Button>
           {program.isPending ? <Skeleton className="h-11 w-24" /> : null}
           {data?.status === "available" ? (
-            <Button asChild className="max-sm:h-11">
+            <Button asChild>
               <a
                 href={data.url}
                 download
@@ -224,7 +224,7 @@ export function ScaleProgramDownload({ className }: { className?: string }) {
         type="button"
         variant="outline"
         onClick={() => setOpen(true)}
-        className={cn("max-sm:h-11 max-sm:w-full", className)}
+        className={cn("max-sm:w-full", className)}
       >
         <Download aria-hidden="true" data-icon="inline-start" />
         {DOWNLOAD_BUTTON_LABEL}

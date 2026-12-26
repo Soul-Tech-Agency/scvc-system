@@ -191,7 +191,7 @@ function ComparisonTable({
 }) {
   const head = "bg-muted px-3";
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto surface">
       <Table>
         <caption className="sr-only">{caption}</caption>
         <TableHeader>
@@ -305,7 +305,7 @@ function ComparisonBlocks({
   return (
     <ul className="flex flex-col gap-3">
       {rows.map((row) => (
-        <li key={row.planting_id} className="flex flex-col gap-3 rounded-lg border p-3">
+        <li key={row.planting_id} className="flex flex-col gap-3 surface p-3">
           <div className="flex items-start justify-between gap-2">
             <span className="flex min-w-0 flex-col">
               <TextLink href={plantingPath(row.planting_id)} className="min-h-11 pt-2.5 wrap-anywhere">
@@ -383,7 +383,7 @@ function ComparisonList() {
   const harvest = harvests.data?.data.find((each) => each.id === harvestId) ?? null;
   const data = comparison.data;
   const addAction = canCreatePlanting && harvest ? (
-    <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setAdding(true)}>
+    <Button type="button" className="max-sm:w-full" onClick={() => setAdding(true)}>
       {HARVEST_COMPARISON_TEXTS.addPlanting}
     </Button>
   ) : null;

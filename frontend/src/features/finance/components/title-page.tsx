@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
-import { withCard } from "../lib/card-texts";
+import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import {
   BROKERAGE_ORIGIN,
   isIntercompanyOrigin,
@@ -48,6 +48,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   WITHHOLDING_PATHS,
   brokerageCommissionsPath,
+  cardBillPath,
   contractPath,
   historyPath,
   newPartnerPaymentAccountPath,
@@ -313,7 +314,7 @@ function InstallmentsSection({
         {TITLE_PAGE_TEXTS.installments}
       </SectionHeading>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{TITLE_PAGE_TEXTS.installmentsCaption}</caption>
             <TableHeader>
@@ -379,7 +380,7 @@ function InstallmentsSection({
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.installmentsCaption} className="flex flex-col gap-3">
           {title.installments.map((installment) => (
-            <li key={installment.number} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={installment.number} className="flex flex-col gap-2 surface p-3">
               <h3 className={cn("font-medium", installment.overdue && "text-destructive")}>
                 {`${installment.number} · `}
                 <DateTime value={installment.due_on} format="date" />
@@ -419,7 +420,20 @@ function InstallmentsSection({
   );
 }
 
-function AccountName({ settlement, kind }: { settlement: Settlement; kind: TitleKind }) {
+function CardPurchase({ settlement, card, total }: { settlement: Settlement; card: string; total: number }) {
+  return (
+    <span className="flex flex-col gap-1 wrap-anywhere">
+      <span>{paidOnCardText(card, { amount: settlement.amount, installments: settlement.bills.length }, total)}</span>
+      {settlement.bills.map((bill) => (
+        <TextLink key={bill.installment} href={cardBillPath(bill.bill_id)} className="text-sm">
+          {purchaseBillText(bill.installment, settlement.bills.length, bill.due_on, bill.amount)}
+        </TextLink>
+      ))}
+    </span>
+  );
+}
+
+function AccountName({ settlement, kind, total }: { settlement: Settlement; kind: TitleKind; total: number }) {
   const canRead = useCan("transaction:read");
   const canReadContracts = useCan("contract:read");
   const canReadSales = useCan("sale:read");
@@ -441,6 +455,9 @@ function AccountName({ settlement, kind }: { settlement: Settlement; kind: Title
         {kind === "payable" && canReadSales ? <TextLink href={salePath(offset.sale_id)}>Ver venda</TextLink> : null}
       </span>
     );
+  }
+  if (settlement.card?.kind === "credit") {
+    return <CardPurchase settlement={settlement} card={settlement.card.name} total={total} />;
   }
   const account =
     settlement.account_name === null || settlement.account_id === null ? (
@@ -535,7 +552,7 @@ function SettlementsSection({
           role="region"
           tabIndex={0}
           aria-label={TITLE_PAGE_TEXTS.settlementsCaption}
-          className="overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="overflow-x-auto surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <table data-slot="table" className="w-full caption-bottom text-sm">
             <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
@@ -576,7 +593,7 @@ function SettlementsSection({
                   </TableCell>
                   <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
                   <TableCell className="min-w-24 px-2 whitespace-normal">
-                    <AccountName settlement={settlement} kind={kind} />
+                    <AccountName settlement={settlement} kind={kind} total={title.amount} />
                   </TableCell>
                   <TableCell className="px-2 text-right">
                     <Money value={settlement.amount} />
@@ -621,7 +638,7 @@ function SettlementsSection({
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
           {title.settlements.map((settlement) => (
-            <li key={settlement.id} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={settlement.id} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-medium">
                 <DateTime value={settlement.settled_on} format="date" />
                 {` · Parcela ${settlement.installment_number}`}
@@ -629,7 +646,7 @@ function SettlementsSection({
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="text-right">
-                  <AccountName settlement={settlement} kind={kind} />
+                  <AccountName settlement={settlement} kind={kind} total={title.amount} />
                 </dd>
                 <dt className="text-muted-foreground">Valor</dt>
                 <dd className="text-right">
@@ -779,14 +796,14 @@ function TitleView({
             {canSettle && title.status !== "settled" && title.status !== "not_charged" ? (
               <Button
                 type="button"
-                className="max-sm:h-11 max-sm:w-full"
+                className="max-sm:w-full"
                 onClick={() => setSettling({ number: null })}
               >
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
             {canUpdate ? (
-              <Button asChild variant="outline" className="max-sm:h-11">
+              <Button asChild variant="outline">
                 <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
               </Button>
             ) : null}

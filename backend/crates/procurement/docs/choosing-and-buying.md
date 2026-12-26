@@ -40,7 +40,7 @@ A quote can be marked "Escolhida" before the purchase, with an optional `reason`
 
 ## Choosing the store
 
-- **On a request with a task**, `choose` and `buy` require `version` (`invalid` on `version`: "Atualize o pedido e tente novamente."), so nobody buys a value changed after he read it.
+- **On a request with a task**, `choose` and `buy` require `version` (`invalid` on `version`: "Atualize o pedido e tente de novo."), so nobody buys a value changed after he read it.
 - **With quotes**, the store chosen is one of them: the body carries `quote_id` (another answers 404 `not_found`); a store typed instead answers `invalid` on `quote_id` ("Escolha uma das cotações do pedido."). To buy from a store that wasn't quoted, its quote is registered first.
 - **Without quotes**, the body carries `store_name` ("Informe a loja.") and `amount`, the value in cents, greater than 0 ("Informe o valor da compra."); a `quote_id` answers 404 `not_found`.
 - **`quote_id` wins:** when the body carries `quote_id`, its `store_name` and `amount` are ignored, and the store and value are the quote's.

@@ -6,7 +6,7 @@
 )]
 
 use num_rational::Ratio;
-use num_traits::{CheckedAdd, CheckedDiv, CheckedMul, CheckedSub};
+use num_traits::{CheckedAdd, CheckedDiv, CheckedMul, CheckedSub, Signed};
 
 const MAGNITUDE_LIMIT: u128 = 1_000_000_000_000_000_000_000_000_000_000_000_000;
 const MAX_INTEGER_DIGITS: usize = 13;
@@ -18,7 +18,7 @@ pub enum ArithmeticError {
     TooLarge,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Amount(Ratio<i128>);
 
 impl Amount {
@@ -49,6 +49,27 @@ impl Amount {
         Self::bounded(self.0.checked_div(&other.0))
     }
 
+    pub fn absolute(self) -> Self {
+        Self(self.0.abs())
+    }
+
+    /// The nearest value with these decimals, half away from zero.
+    pub fn rounded_to(self, decimals: u32) -> Result<Self, ArithmeticError> {
+        let part = |value: u128| i128::try_from(value).map_err(|_| ArithmeticError::TooLarge);
+        let (whole, fraction) = self
+            .rounded_parts(decimals)
+            .ok_or(ArithmeticError::TooLarge)?;
+        let scale = 10_i128
+            .checked_pow(decimals)
+            .ok_or(ArithmeticError::TooLarge)?;
+        let magnitude =
+            Self::integer(part(whole)?)?.plus(Self::fraction(part(fraction)?, scale)?)?;
+        if self.0.is_negative() {
+            return Self::integer(0)?.minus(magnitude);
+        }
+        Ok(magnitude)
+    }
+
     pub fn rounded(self, decimals: u32) -> Result<String, ArithmeticError> {
         self.rounded_text(decimals).ok_or(ArithmeticError::TooLarge)
     }
@@ -63,7 +84,7 @@ impl Amount {
             .ok_or(ArithmeticError::TooLarge)
     }
 
-    fn rounded_text(self, decimals: u32) -> Option<String> {
+    fn rounded_parts(self, decimals: u32) -> Option<(u128, u128)> {
         let divisor = self.0.denom().unsigned_abs();
         let magnitude = self.0.numer().unsigned_abs();
         let mut whole = magnitude.checked_div(divisor)?;
@@ -83,6 +104,11 @@ impl Amount {
                 whole = whole.checked_add(1)?;
             }
         }
+        Some((whole, fraction))
+    }
+
+    fn rounded_text(self, decimals: u32) -> Option<String> {
+        let (whole, fraction) = self.rounded_parts(decimals)?;
         let negative = *self.0.numer() < 0 && (whole != 0 || fraction != 0);
         let sign = if negative { "-" } else { "" };
         if decimals == 0 {
@@ -227,6 +253,47 @@ mod tests {
             "1.0000"
         );
         assert_eq!(whole(limit).rounded(2).unwrap(), format!("{limit}.00"));
+    }
+
+    #[test]
+    fn rounds_to_a_value_half_away_from_zero() {
+        let limit = 10_i128.pow(36);
+        for ((numerator, denominator), decimals, expected) in [
+            ((2345, 1000), 2, Amount::fraction(235, 100)),
+            ((-2345, 1000), 2, Amount::fraction(-235, 100)),
+            ((-2344, 1000), 2, Amount::fraction(-234, 100)),
+            ((1, 3), 6, Amount::fraction(333_333, 1_000_000)),
+            ((-4, 10), 0, Amount::integer(0)),
+            ((5, 10), 0, Amount::integer(1)),
+            ((999_999, 1_000_000), 5, Amount::integer(1)),
+            ((7, 1), 6, Amount::integer(7)),
+            ((limit, 1), 6, Amount::integer(limit)),
+            ((-limit, 1), 0, Amount::integer(-limit)),
+            ((limit - 1, limit), 6, Amount::integer(1)),
+            ((limit, 3), 6, Err(ArithmeticError::TooLarge)),
+        ] {
+            assert_eq!(
+                Amount::fraction(numerator, denominator)
+                    .unwrap()
+                    .rounded_to(decimals),
+                expected,
+                "{numerator}/{denominator} with {decimals}"
+            );
+        }
+    }
+
+    #[test]
+    fn values_with_the_largest_parts_are_compared_exactly() {
+        let limit = 10_i128.pow(36);
+        let below_one = Amount::fraction(limit - 2, limit - 1).unwrap();
+        let nearer_one = Amount::fraction(limit - 1, limit).unwrap();
+
+        assert!(below_one < nearer_one);
+        assert!(nearer_one < whole(1));
+        assert!(whole(-limit) < below_one);
+        assert!(Amount::fraction(1, 3).unwrap() > Amount::fraction(333_333, 1_000_000).unwrap());
+        assert_eq!(Amount::fraction(2, 4), Amount::fraction(1, 2));
+        assert_eq!(whole(-limit).absolute(), whole(limit));
     }
 
     #[test]

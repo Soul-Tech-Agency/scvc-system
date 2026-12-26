@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -53,6 +54,15 @@ fn store(state: &mut State, request: &PurchaseRequest) -> Result<(), RepositoryE
     saved.saved();
     *stored = saved;
     Ok(())
+}
+
+impl FakeProcurement {
+    async fn check_unclaimed(&self, attempt: &Attempt) -> Result<(), RepositoryError> {
+        match self.find_attempt(attempt).await? {
+            Some(_) => Err(RepositoryError::Conflict(CLAIMED.to_string())),
+            None => Ok(()),
+        }
+    }
 }
 
 #[async_trait]
@@ -152,6 +162,37 @@ impl PurchaseRequestRepository for FakeProcurement {
         Ok(Some(numbered))
     }
 
+    async fn register_attempt(
+        &self,
+        request: &PurchaseRequest,
+        task_limit: Option<i64>,
+        audit: &Audit<'_>,
+        attempt: &Attempt,
+    ) -> Result<Option<PurchaseRequest>, RepositoryError> {
+        self.check_unclaimed(attempt).await?;
+        let registered =
+            PurchaseRequestRepository::register(self, request, task_limit, audit).await?;
+        if registered.is_some() {
+            self.state().attempts.push((attempt.clone(), request.id()));
+        }
+        Ok(registered)
+    }
+
+    async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
+        Ok(self
+            .state()
+            .attempts
+            .iter()
+            .find(|(saved, _)| {
+                (saved.company_id, saved.caller_id, saved.key)
+                    == (attempt.company_id, attempt.caller_id, attempt.key)
+            })
+            .map(|(saved, record_id)| Stored {
+                request_hash: saved.request_hash.clone(),
+                record_id: *record_id,
+            }))
+    }
+
     async fn save(
         &self,
         request: &PurchaseRequest,
@@ -162,6 +203,19 @@ impl PurchaseRequestRepository for FakeProcurement {
         store(&mut state, request)?;
         state.actions.push(action.clone());
         state.events.extend_from_slice(events);
+        Ok(())
+    }
+
+    async fn save_attempt(
+        &self,
+        request: &PurchaseRequest,
+        action: &ActionPerformed,
+        attempt: &Attempt,
+        quote_id: Uuid,
+    ) -> Result<(), RepositoryError> {
+        self.check_unclaimed(attempt).await?;
+        PurchaseRequestRepository::save(self, request, action, &[]).await?;
+        self.state().attempts.push((attempt.clone(), quote_id));
         Ok(())
     }
 

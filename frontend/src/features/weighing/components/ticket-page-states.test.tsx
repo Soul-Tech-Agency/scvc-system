@@ -85,12 +85,12 @@ describe("TicketPage header", () => {
         corrected: true,
         corrections: [
           { corrected_at: "2026-10-13T12:00:00Z", user_id: "u1", user_name: "Ana Souza", reason: "Primeira", fields: ["scale_code"] },
-          { corrected_at: "2026-10-14T17:40:00Z", user_id: "u2", user_name: "Luan Dias", reason: "Segunda", fields: ["direction"] },
+          { corrected_at: "2026-10-14T17:40:00Z", user_id: "u2", user_name: "Lauro Tavares", reason: "Segunda", fields: ["direction"] },
         ],
       }),
     );
 
-    expect(await screen.findByText(/Corrigido em 14\/10\/2026 14:40 por Luan Dias\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Corrigido em 14\/10\/2026 14:40 por Lauro Tavares\./)).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Histórico do ticket, da mais recente para a mais antiga" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Segunda");
@@ -802,12 +802,12 @@ describe("TicketPage on a phone", () => {
     expect(within(producer).getByRole("button", { name: "Vincular: Produtor" })).toHaveClass("w-full");
   });
 
-  it("gives the status block's buttons the full width and 44 px", async () => {
+  it("gives the status block's buttons the full width and 48 px", async () => {
     show(aTicket({ stock_status: "reverted" }));
 
     const block = await findStatus("Lançamento desfeito");
     const button = within(block).getByRole("button", { name: "Relançar no estoque" });
-    expect(button).toHaveClass("max-sm:h-11");
+    expect(button).toHaveClass("h-12");
     expect(button).toHaveClass("max-sm:w-full");
   });
 });

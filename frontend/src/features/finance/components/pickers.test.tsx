@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { ACCOUNT_ID, CASH_ID, aCashBox, aCategory, anAccount } from "../test/factories";
+import { ACCOUNT_ID, ACCOUNT_TOTALS, CASH_ID, aCashBox, aCategory, anAccount } from "../test/factories";
 import { renderPage, serveAccounts, serveCategories } from "../test/helpers";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
@@ -71,9 +71,10 @@ describe("AccountSelect", () => {
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Conta: Caixa da balança" })).toBeInTheDocument(),
     );
+    expect(screen.getByRole("combobox", { name: "Conta: Caixa da balança" })).toHaveAttribute("data-active", "true");
     await userEvent.click(screen.getByRole("combobox", { name: "Conta: Caixa da balança" }));
     await userEvent.click(await screen.findByRole("option", { name: "Todas as contas" }));
-    expect(screen.getByRole("combobox", { name: "Conta: Todas" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Conta: Todas" })).toHaveAttribute("data-active", "false");
     expect(screen.getByRole("status")).toHaveTextContent("nenhuma");
   });
 
@@ -92,7 +93,7 @@ describe("AccountSelect", () => {
         calls += 1;
         return calls === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
-          : response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } });
+          : response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0, totals: ACCOUNT_TOTALS } });
       }),
     );
     renderPage(<AccountHarness />);

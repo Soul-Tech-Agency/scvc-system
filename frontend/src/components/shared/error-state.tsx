@@ -55,7 +55,7 @@ export function ErrorAlert({
         <Button
           type="button"
           variant="outline"
-          className="text-foreground"
+          className="text-foreground max-md:h-auto max-md:min-h-11 max-md:whitespace-normal @max-[10rem]/alert:px-2"
           onClick={onRetry}
         >
           {RETRY_LABEL}

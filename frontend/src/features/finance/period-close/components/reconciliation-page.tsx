@@ -26,6 +26,7 @@ import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
+import { useAccount } from "@/features/finance/api/accounts";
 import { isForbidden, isNotFound } from "@/features/finance/lib/page-errors";
 
 import { useCloseMonth, useCreateMatch, useReconciliation, useRemoveMatch } from "../api/period-close";
@@ -55,7 +56,8 @@ import {
   toggle,
   type Selection,
 } from "../lib/reconciliation";
-import { LOCK_TEXTS, MONTH_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+import { BILL_TEXTS, LOCK_TEXTS, MONTH_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+import { CardBillClosing, NO_PRINTED_TOTAL, printedCents, type PrintedTotal } from "./card-bill-closing";
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
 import { isValidCloseMonth } from "./month-page";
@@ -228,6 +230,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const isDesktop = useMediaQuery(DESKTOP_QUERY, true);
   const query = useReconciliation(accountId, month);
   const monthDetail = useCloseMonth(month);
+  const isCard = query.data?.account.kind === "card";
+  const cardAccount = useAccount(accountId, { enabled: isCard });
   const createMatch = useCreateMatch();
   const removeMatch = useRemoveMatch();
   const closeReasonId = useId();
@@ -240,6 +244,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const [dialogOpen, setDialogOpen] = useState(false);
   const [focusHeading, setFocusHeading] = useState(false);
   const [counted, setCounted] = useState<NumberFieldValue>(null);
+  const [printed, setPrinted] = useState<PrintedTotal>(NO_PRINTED_TOTAL);
   const [outcome, setOutcome] = useState<StatementUploadResult | null>(
     () => queryClient.getQueryData<StatementUploadResult>(periodCloseKeys.uploadOutcome(accountId, month)) ?? null,
   );
@@ -288,7 +293,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     { label: spokenMonth(month), href: closeMonthPath(month) },
   ] as const;
 
-  if (query.isPending) {
+  if (query.isPending || (isCard && cardAccount.isPending)) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-4 w-60" />
@@ -312,7 +317,10 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
             )
           }
         />
-        <ErrorAlert message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+        <ErrorAlert
+          message={errorMessage(query.error)}
+          onRetry={() => void query.refetch()}
+        />
       </div>
     );
   }
@@ -336,10 +344,11 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
   const settingsRow = detail?.accounts.find((row) => row.account.id === accountId) ?? null;
   const beforeFirstMonth =
     !closed && reconciliation.can_close.reason === "period_close_order" && reconciliation.can_close.month === null;
-  const countedCents = typeof counted === "number" ? counted : null;
+  const hasBills = cardAccount.data?.has_bills === true;
+  const countedCents = hasBills ? printedCents(printed) : typeof counted === "number" ? counted : null;
   let reason: string | null;
   let canClose: boolean;
-  if (closed) {
+  if (closed || cardAccount.isError) {
     reason = null;
     canClose = false;
   } else if (withStatement) {
@@ -349,8 +358,8 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
     reason = closeReason(reconciliation.can_close, reconciliationFallback(reconciliation));
     canClose = false;
   } else {
-    if (countedCents === null) reason = RECONCILIATION_TEXTS.countedMissing;
-    else if (countedCents !== reconciliation.balances.system_cents) {
+    if (countedCents === null) reason = hasBills ? BILL_TEXTS.totalMissing : RECONCILIATION_TEXTS.countedMissing;
+    else if (!hasBills && countedCents !== reconciliation.balances.system_cents) {
       reason = RECONCILIATION_TEXTS.countedDiffers(countedCents, reconciliation.balances.system_cents);
     } else reason = null;
     canClose = reason === null;
@@ -444,7 +453,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       <Button
         type="button"
         variant={hasStatement ? "outline" : "default"}
-        className="max-sm:h-11"
         onClick={() => openDialog("upload")}
       >
         <Upload aria-hidden="true" data-icon="inline-start" />
@@ -460,7 +468,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           variant={withStatement && !hasStatement ? "outline" : "default"}
           disabled={!canClose}
           aria-describedby={reason ? closeReasonId : undefined}
-          className="max-sm:h-11"
           onClick={() => openDialog("close")}
         >
           <Lock aria-hidden="true" data-icon="inline-start" />
@@ -486,7 +493,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
 
   const reopenButton =
     closed && isOwner ? (
-      <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => openDialog("reopen")}>
+      <Button type="button" variant="outline" onClick={() => openDialog("reopen")}>
         <LockOpen aria-hidden="true" data-icon="inline-start" />
         {RECONCILIATION_TEXTS.reopen}
       </Button>
@@ -638,7 +645,20 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
         )
       ) : (
         <>
-          <CashFigures data={reconciliation} counted={counted} onCountedChange={setCounted} canCount={isOwner} />
+          {cardAccount.isError ? (
+            <ErrorAlert message={errorMessage(cardAccount.error)} onRetry={() => void cardAccount.refetch()} />
+          ) : hasBills ? (
+            <CardBillClosing
+              data={reconciliation}
+              accountId={accountId}
+              month={month}
+              isOwner={isOwner}
+              printed={printed}
+              onChange={setPrinted}
+            />
+          ) : (
+            <CashFigures data={reconciliation} counted={counted} onCountedChange={setCounted} canCount={isOwner} />
+          )}
           <CashMovements accountId={accountId} month={month} />
         </>
       )}
@@ -665,11 +685,13 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           mode={mode}
           balanceCents={reconciliation.balances.system_cents}
           countedCents={countedCents ?? undefined}
+          countedSummary={hasBills ? BILL_TEXTS.summary : undefined}
           isLastAccount={isLastOpenAccount(detail, accountId)}
           withFunrural={withFunrural}
           stockLocked={stockLocked}
           onClosed={() => {
             setCounted(null);
+            setPrinted(NO_PRINTED_TOTAL);
             setFocusHeading(true);
           }}
           onRefresh={refresh}

@@ -108,6 +108,7 @@ function RecordSelect({
         id={id}
         ref={ref}
         aria-label={filterName ? `${filterName}: ${closed}` : undefined}
+        data-active={variant === "filter" ? value !== null : undefined}
         className={cn("w-full max-md:h-11", variant === "filter" && "md:w-auto", className)}
         {...aria}
       >

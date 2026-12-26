@@ -143,7 +143,7 @@ mod tests {
                 .reference_price
                 .as_ref()
                 .and_then(|price| price.set_by_name.as_deref()),
-            Some("Luan")
+            Some("Lauro")
         );
         assert_eq!(detail.totals.company_owes, 15_000_000);
         assert_eq!(detail.totals.shareholder_owes, 22_037_980);
@@ -362,7 +362,7 @@ mod tests {
             Some(crate::application::usecases::fixtures::date("2026-08-10"))
         );
         assert_eq!(line.payee_name, None);
-        assert_eq!(line.marked_by_name.as_deref(), Some("Luan"));
+        assert_eq!(line.marked_by_name.as_deref(), Some("Lauro"));
         assert_eq!(detail.totals.shareholder_owes, 10_300);
     }
 

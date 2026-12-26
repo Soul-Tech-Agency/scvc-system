@@ -16,7 +16,7 @@ import { ATTACH_TEXTS, describeTarget, sharedLine, targetsHeading } from "../lib
 
 export function GoToSystem({ variant = "default" }: { variant?: "default" | "ghost" | "outline" }) {
   return (
-    <Button asChild variant={variant} className="max-md:h-11">
+    <Button asChild variant={variant}>
       <Link href={HOME_PATH}>{ATTACH_TEXTS.toSystem}</Link>
     </Button>
   );
@@ -122,7 +122,7 @@ export function TargetsSection({ kind, targets }: { kind: AttachKind; targets: A
       {rest.length > 0 ? (
         <Collapsible className="flex flex-col gap-2">
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" className="w-fit max-md:h-11">{`Ver as ${rest.length}`}</Button>
+            <Button type="button" variant="ghost" className="w-fit">{`Ver as ${rest.length}`}</Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="flex flex-col gap-2">

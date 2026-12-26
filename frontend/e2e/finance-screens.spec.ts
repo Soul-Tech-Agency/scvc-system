@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
 import {
+  accountPageOf,
   ACCOUNT_ID,
   CASH_ID,
   aCashBox,
@@ -12,6 +14,7 @@ import {
 import { pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { followHeaderLink } from "./support/page-header";
 import {
   horizontalOverflow,
   mockApi,
@@ -58,7 +61,7 @@ const transactions = [
 function finance(extra: Handlers = {}): Handlers {
   return {
     ...signedIn(),
-    "GET /accounts": () => ({ status: 200, body: pageOf(accounts) }),
+    "GET /accounts": () => ({ status: 200, body: accountPageOf(accounts) }),
     "GET /accounts/*": (_request, [id]) => ({
       status: 200,
       body: { data: accounts.find((account) => account.id === id) ?? anAccount() },
@@ -127,7 +130,7 @@ test.describe("Contas e caixa", () => {
       }),
     );
 
-    await page.getByRole("link", { name: "Contas removidas" }).click();
+    await followHeaderLink(page, "Contas removidas");
     await expect(page).toHaveURL(/\/financeiro\/contas\/removidas$/);
     await expect(page).toHaveTitle("Contas removidas · SCVC Sistemas");
     await expect(page.getByText("2 contas")).toBeVisible();
@@ -175,6 +178,16 @@ test.describe("Contas e caixa", () => {
       expect.soft(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  test("offers only debit cards in the production build", async ({ page }) => {
+    test.skip(CREDIT_CARDS_OFFERED, "Credit cards are offered.");
+    await openAs(page, "/financeiro/contas/cartoes/novo");
+    await expect(page.getByRole("heading", { level: 1, name: "Novo cartão" })).toBeVisible();
+    await expect(page.getByText("Cartão de débito", { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await page.goto("/financeiro/contas/nova");
+    await expect(page.getByRole("radio", { name: "Cartão", exact: true })).toBeVisible();
+  });
 
   test("registers a caixa", { tag: "@visual" }, async ({ page }) => {
     let body: unknown = null;

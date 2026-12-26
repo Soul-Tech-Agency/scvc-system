@@ -109,11 +109,11 @@ describe("Contract form: accessibility of each step", () => {
     await continueTo(STEP_NAMES.saleExtras);
     await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
-    await userEvent.click(await screen.findByRole("option", { name: /^Vinicius/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Valdemar/ }));
     await userEvent.type(await screen.findByRole("textbox", { name: /Comissão por saca/ }), "10");
     await userEvent.type(screen.getByRole("textbox", { name: /Data de pagamento ao corretor/ }), "30062026");
     expect(
-      await screen.findAllByText("O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026."),
+      await screen.findAllByText("O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A companhia paga em 30/06/2026."),
     ).not.toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
     await screen.findByRole("textbox", { name: "Nome do item 1" });
@@ -133,7 +133,7 @@ describe("Contract form: accessibility of each step", () => {
     await continueTo(STEP_NAMES.purchaseExtras);
     expect(screen.queryByText("Padrão de classificação")).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Corretor (opcional)" }));
-    await choose(/^Corretor/, "Vinicius");
+    await choose(/^Corretor/, "Valdemar");
     await userEvent.click(screen.getByRole("radio", { name: /Valor fixo/ }));
     expect(await screen.findByRole("textbox", { name: /Valor da comissão/ })).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
@@ -150,7 +150,7 @@ describe("Contract form: accessibility of each step", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Limpar corretor" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Vinicius?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Tirar o corretor Valdemar?" });
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
@@ -242,7 +242,7 @@ describe("Contract page: accessibility and focus of its dialogs", () => {
   it("has no serious or critical axe violation in the date dialog, and gives the focus back to the button", async () => {
     serveContractPage({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    const trigger = await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Vinicius" });
+    const trigger = await screen.findByRole("button", { name: "Definir a data de pagamento ao corretor Valdemar" });
     await userEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     const date = within(dialog).getByRole("textbox", { name: "Data de pagamento" });
@@ -340,7 +340,7 @@ describe("Contracts list and commissions: accessibility", () => {
     setViewportWidth(360);
     serveCommissions(() => rows, totals);
     renderPage(<CommissionsPage />);
-    await screen.findAllByText("Vinicius");
+    await screen.findAllByText("Valdemar");
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
@@ -348,7 +348,7 @@ describe("Contracts list and commissions: accessibility", () => {
     serveCommissions(() => [aCommission({ due_on: null, title_id: null, title_status: null })]);
     serveContract(() => ({ ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_amount: null, title_status: null }) }));
     renderPage(<CommissionsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Vinicius em 12/03/2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da comissão de Valdemar em 12/03/2026" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Definir a data de pagamento" }));
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Data de pagamento" })).toHaveFocus());

@@ -10,6 +10,7 @@ use super::{
 };
 use crate::application::repositories::traits::account_repository::{AccountCloseView, AccountView};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::account_of_card;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Repositories, conflict};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -55,6 +56,9 @@ impl UpdateAccountUseCase {
             .view(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
+        if view.has_bills {
+            return Err(account_of_card());
+        }
         let mut account = view.account.clone();
 
         if let Some(name) = &request.name {
@@ -172,6 +176,7 @@ impl UpdateAccountUseCase {
             data: AccountView {
                 balance: view.balance - view.account.opening_balance() + account.opening_balance(),
                 has_transactions: view.has_transactions,
+                has_bills: view.has_bills,
                 close: AccountCloseView {
                     statement_mode: StatementMode::of(account.kind(), view.close.setting),
                     ..view.close.clone()

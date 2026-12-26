@@ -20,7 +20,7 @@ const PAYMENT_EXPENSE_SIDE: &str = "UPDATE finance.intercompany_payments
      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
      WHERE expense_company_id = $1";
 
-const PURGE_ORDER: [&str; 79] = [
+const PURGE_ORDER: [&str; 87] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -30,6 +30,8 @@ const PURGE_ORDER: [&str; 79] = [
     "SELECT id FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1
      ORDER BY id FOR UPDATE",
     "DELETE FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1",
+    // ADR 0053 D4: the company's credit cards, by id, before the first row that hangs on them.
+    "SELECT card_id FROM finance.credit_cards WHERE company_id = $1 ORDER BY card_id FOR UPDATE",
     // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
     "DELETE FROM finance.write_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_idempotency WHERE company_id = $1",
@@ -62,6 +64,13 @@ const PURGE_ORDER: [&str; 79] = [
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transaction_cards WHERE company_id = $1",
+    "DELETE FROM finance.card_bill_payments WHERE company_id = $1",
+    "DELETE FROM finance.card_carries WHERE company_id = $1",
+    "DELETE FROM finance.card_installments WHERE company_id = $1",
+    "DELETE FROM finance.card_entries WHERE company_id = $1",
+    "DELETE FROM finance.card_bills WHERE company_id = $1",
+    "DELETE FROM finance.credit_card_terms WHERE company_id = $1",
+    "DELETE FROM finance.credit_cards WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
@@ -259,10 +268,14 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let cards: (i64, i64) = sqlx::query_as(
+        let cards: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.cards WHERE company_id = $1),
-               (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.transaction_cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.credit_cards WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_bills WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_entries WHERE company_id = $1),
+               (SELECT count(*) FROM finance.card_bill_payments WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -276,6 +289,10 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         Ok(CompanyFinanceCounts {
             cards: cards.0,
             transaction_cards: cards.1,
+            credit_cards: cards.2,
+            card_bills: cards.3,
+            card_entries: cards.4,
+            card_bill_payments: cards.5,
             write_idempotency,
             shareholder_reference_prices: shareholder.0,
             shareholder_bill_marks: shareholder.1,

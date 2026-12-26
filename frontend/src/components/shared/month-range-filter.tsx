@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { useInsideFilterSheet } from "@/components/shared/filter-bar";
+import { useFilterOnPaper, useInsideFilterSheet } from "@/components/shared/filter-bar";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { MonthInput } from "@/components/shared/month-input";
 import {
@@ -24,7 +24,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
+import { MONTH_MESSAGES, currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import {
   MONTH_PERIOD_LABEL,
   MONTH_PERIOD_PRESET_LABELS,
@@ -32,6 +32,7 @@ import {
   isMonthRangeValid,
   monthPeriodLabel,
   monthPeriodPresets,
+  monthRange,
   type MonthPeriodPreset,
   type MonthPeriodValue,
 } from "@/lib/month-period";
@@ -44,6 +45,7 @@ export type MonthRangeFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  active?: boolean;
   className?: string;
 };
 
@@ -60,6 +62,7 @@ export function MonthRangeFilter({
   allowAll = false,
   label = MONTH_PERIOD_LABEL,
   description,
+  active,
   className,
 }: MonthRangeFilterProps) {
   const fromId = useId();
@@ -75,6 +78,8 @@ export function MonthRangeFilter({
   const [to, setTo] = useState("");
   const [errors, setErrors] = useState<RangeErrors>({});
   const presets = monthPeriodPresets({ allowAll });
+  const { start, end } = monthRange(value, currentMonthInBrasilia());
+  useFilterOnPaper(label, start && end ? `${formatYearMonth(start)} a ${formatYearMonth(end)}` : null);
 
   const changeOpen = (next: boolean) => {
     if (next) {
@@ -119,7 +124,15 @@ export function MonthRangeFilter({
 
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("w-full md:w-auto", className)}>
+    <Button
+      type="button"
+      variant="outline"
+      data-active={active ?? !isAll}
+      className={cn(
+        "h-11 w-full justify-between border-input bg-transparent px-3 font-normal shadow-none md:h-10 dark:bg-input/30 md:w-auto",
+        className,
+      )}
+    >
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}

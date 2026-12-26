@@ -12,7 +12,7 @@ Rules (the same everywhere):
 - **Error text** under the control (`FieldError`) replaces the helper: `AlertCircle` icon + the message in `text-destructive`, the control gets `aria-invalid="true"` and a destructive border. The message says what to do ("Informe o nome.", "Confira o e-mail. Exemplo: nome@empresa.com.br."). Never "Campo inválido".
 - **Masks and paste:** every masked input accepts pasting both formatted and unformatted text, and strips what it does not need.
 - **Autocomplete:** identity fields carry the right `autocomplete` (`name`, `email`, `tel-national`, `one-time-code`, `street-address`, `postal-code`, `username`); fields that must not be remembered use `autocomplete="off"`.
-- **Autofocus:** the first field of a form that opens on its own (not inside a long page) takes focus.
+- **Autofocus:** the first field of a form that opens on its own (not inside a long page) takes focus. A form that waits for data first uses `useInitialFocus` (`src/lib/use-initial-focus.ts`): it takes the focus once, and only when the person has not tapped or typed yet.
 - **Enter** submits (not inside a `Textarea`). The primary action is the form's `type="submit"` button.
 - **Submitting:** the form is wrapped in a `fieldset` that becomes `disabled`; the submit button shows `Spinner` + the pending label ("Salvando…") and is disabled. The form never submits twice.
 - **On submit with errors:** focus goes to the first invalid control and it scrolls into view. A form with more than 8 fields also shows an `Alert` (destructive) at the top: "Corrija os campos marcados para continuar."

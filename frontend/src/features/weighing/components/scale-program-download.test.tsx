@@ -288,7 +288,7 @@ describe("ScaleProgramDownload", () => {
     renderPage(<ScalesPage />);
 
     const button = await screen.findByRole("button", { name: BUTTON });
-    expect(button).toHaveClass("max-sm:w-full", "max-sm:h-11", "max-sm:order-last");
+    expect(button).toHaveClass("max-sm:w-full", "h-12", "max-sm:order-last");
     expect(screen.getByRole("link", { name: "Nova balança" }).parentElement).toHaveClass("max-sm:w-full");
     await userEvent.click(button);
     const dialog = await screen.findByRole("dialog", { name: "Programa da balança" });

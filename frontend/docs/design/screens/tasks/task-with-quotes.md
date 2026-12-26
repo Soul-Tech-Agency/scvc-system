@@ -29,9 +29,9 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
 - **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
-- **Steps** are checkboxes; the new step field keeps the focus after "Adicionar".
+- **Steps** are checkboxes; the new step field keeps the focus after "Adicionar". A rename or a move sends what the screen showed; when it changed meanwhile, nothing is saved, the API's message shows and the list is read again. Who may put the steps in order keeps the block after removing the last one.
 - **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
-- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending gets no answer, the block reloads before the form can be sent again.
+- **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending a quote gets no answer, the dialog says so and the same quote may be sent again (`../procurement/quote-dialog.md`, "Sending again").
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
 
 ## New texts
@@ -47,7 +47,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Preencha só se for diferente, como em um kit. | Cotação | Ajuda de Quantidade nesta loja |
 | Mais campos | Cotação e Nova tarefa | Abre os campos menos usados |
 | Todos os modelos | Tarefa | Filtro das cotações |
-| Escolher · Escolher esta · Escolher a {loja}? | Cotação | Marca a cotação escolhida |
+| Escolher · Escolher esta · Escolher {loja}? | Cotação | Marca a cotação escolhida |
 | Escolhida: {loja}, {total} · Motivo: {motivo} · É o menor preço. · {valor} a mais que o menor preço. | Tarefa | Resumo da escolha |
 | Menor preço do modelo | Cotação | Selo da mais barata de cada modelo, quando há mais de um |
 | Há uma mais barata: {loja}, {modelo}, {total}. | Escolher e Compra | Explica por que o motivo é pedido |
@@ -56,7 +56,7 @@ Approved by the user with the design. What is not here already exists in the sys
 | Tirar a escolha | Cotação | Desfaz a marca |
 | Transformar em compra | Tarefa | Leva a escolhida para a compra |
 | Enviar para aprovação | Tarefa | No lugar do anterior, se a companhia exige aprovação |
-| Por que não é o menor preço? | Compra | Campo, só quando há uma mais barata |
+| Por que não escolheu o menor preço? | Compra | Campo, só quando há uma mais barata |
 | Total com frete | Compra | Linha do resumo |
 | Cole um endereço que comece com http:// ou https://. | Cotação | Erro do link |
 | O frete não pode ser negativo. | Cotação | Erro do frete |
@@ -68,15 +68,27 @@ Approved by the user with the design. What is not here already exists in the sys
 | Já preenchido com a cotação escolhida. | Lançar despesa | Aviso no alto do formulário |
 | Passos · {n} de {total} · Novo passo | Tarefa | Lista de passos |
 | Falta 1 passo. / Faltam {n} passos. | Concluir | Aviso, não impede |
+| Não foi possível saber quantos passos faltam. · Tentar de novo | Concluir | A leitura dos passos falhou; não impede |
+| Passo {n} de {total} | Passos | Só para o leitor de tela, depois de mover um passo |
+| Nome atual: {nome} | Renomear o passo | O passo mudou enquanto o diálogo estava aberto (409); o nome digitado fica |
+| Texto atual: {texto} | Editar comentário | O comentário mudou enquanto o diálogo estava aberto (409); o texto digitado fica |
 | O pedido de compra {número} continua aberto em Compras. | Concluir e Cancelar | Aviso, não impede |
+| Verificando se esta tarefa tem pedido de compra aberto… | Concluir e Cancelar | Enquanto lê os pedidos abertos |
+| Não foi possível saber se esta tarefa tem pedido de compra aberto. · Tentar de novo | Concluir e Cancelar | A leitura falhou; não impede. Quem não pode ver os pedidos não vê aviso |
 | Arquivos · Adicionar arquivo · Tirar foto · Escolher arquivo | Tarefa | Bloco e botões |
 | Nenhum arquivo ainda. Envie PDF, foto, Word ou Excel. | Tarefa | Sem arquivos |
 | PDF, foto, Word ou Excel. Fotos até 10 MB, os outros até 20 MB. | Adicionar arquivo | Limites |
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
+| O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
+| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio |
+| Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |
+| Remover o arquivo “{nome}”? · Esta ação não pode ser desfeita. · Remover · Arquivo removido. | Tarefa | Confirmação e aviso |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
+| Editar comentário · Detalhes · Mostrar mais · Fotos e vídeos ({n}) | Tarefa | the dialog's title, the block's title, the button for older items, the files of an observation |
+| Escreva o comentário. · O comentário tem caracteres inválidos. · O comentário deve ter no máximo 2.000 caracteres. | Comentar | the refusals of the API |
 | Tarefa criada · Tarefa concluída · Integração | Histórico | Tarefa antiga, sem o nome de quem fez; mudança feita por uma integração |
-| criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
+| criou a tarefa · mudou de {situação} para {situação} · concluiu a tarefa · adicionou o arquivo {nome} · adicionou uma foto · adicionou um arquivo (já removido) · removeu um arquivo · registrou uma observação | Histórico | Depois do nome de quem fez |
 | Completar a tarefa | Tarefa criada só com o título | Abre a edição |
 | Você fica como responsável. Prazo, área e o resto podem ser completados depois. | Nova tarefa | Explica o que falta |
 | O que precisa ser feito | Nova tarefa | Exemplo dentro do campo |

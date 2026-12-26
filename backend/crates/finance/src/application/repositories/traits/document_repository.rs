@@ -16,11 +16,12 @@ use crate::enterprise::value_objects::doc_type::DocType;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetInfo {
     pub target: LinkTarget,
-    /// The title: the target itself or the settlement's.
-    pub title_id: Uuid,
+    /// The title: the target itself or the settlement's; `None` for a bill's payment.
+    pub title_id: Option<Uuid>,
     /// `None` for a payable without a payee (build/be-payables-payee, DBA N-M2).
     pub partner_id: Option<Uuid>,
-    /// `Title::is_payroll()` through the `finance.payroll_titles` view.
+    /// `Title::is_payroll()` through the `finance.payroll_titles` view; for a bill's payment, any
+    /// purchase of the bill is one (ADR 0053 D5).
     pub payroll: bool,
     pub settlement_reversed: bool,
     pub settlement_offset: bool,
@@ -50,11 +51,12 @@ pub struct SettlementLabel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkView {
     pub link: DocumentLink,
-    /// The title: the target itself or the settlement's.
-    pub title_id: Uuid,
+    /// The title: the target itself or the settlement's; `None` for a bill's payment.
+    pub title_id: Option<Uuid>,
     pub settlement_reversed: bool,
     pub visible: bool,
-    /// The title's kind (`payable`/`receivable`) and description, to name the target.
+    /// The title's kind (`payable`/`receivable`) and description, to name the target; a bill's
+    /// payment is named by its transaction.
     pub title_kind: String,
     pub title_description: String,
 }
@@ -142,6 +144,7 @@ pub struct DocumentFilter {
     pub to: Option<NaiveDate>,
     pub title_id: Option<Uuid>,
     pub settlement_id: Option<Uuid>,
+    pub card_bill_payment_id: Option<Uuid>,
     /// Already normalized by the kernel rule.
     pub q: Option<String>,
     pub duplicate: Option<bool>,

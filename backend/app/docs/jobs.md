@@ -7,7 +7,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Audit partitions | at startup and daily | `audit`'s `EnsurePartitionsUseCase`: the partitions of the current month and the next two |
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
-| Request keys | daily | `sweep_write_idempotency` of `inventory`, `weighing`, `farming`, `party` and `staff`: forgets the registers' idempotency keys older than 7 days (see `crates/shared_kernel/docs/register-retries.md`); every module runs, and then the first error fails the job |
+| Request keys | daily | `sweep_write_idempotency` of `inventory`, `weighing`, `farming`, `party`, `staff`, `procurement` and `tasks`: forgets the registers' idempotency keys older than 7 days (see `crates/shared_kernel/docs/register-retries.md`); every module runs, and then the first error fails the job |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
 | Ticket reposts | every minute, first five minutes after startup | `weighing`'s `RepostDueTicketsUseCase` (`repost_due_tickets`): reposts once, up to 100 a run, the producer tickets refused for `insufficient_stock` before the negative-balance rule (ADR 0013, D6); the delay keeps an old instance still consuming events during a rolling deploy from refusing them again |
 | Scale removals | every minute | `weighing`'s `resolve_scale_removals` with `FinanceTicketLinkDirectory`: the resolver of tickets deleted at the scale, then of tickets changed at the scale, then the redo pairing (ADR 0008 Delta 1; `crates/weighing/docs/scale-removals.md`) |
@@ -32,6 +32,7 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 
 ## Uploads in parts: claims and purges
 
+- **A new purpose** replaces the `sessions_purpose_known` `CHECK` of `upload.sessions` in a migration of `app` that lists every purpose already there, `tasks_task_file` included: leaving one out refuses its uploads, and the migration itself fails while a session has it.
 - A claim interrupted between its `UPDATE` and the answer (a crash, or a connection lost at that moment) leaves the upload `claimed` with nobody holding it. A new claim or a cancel answers 409 `upload_in_use` until the lease runs out, at most 15 minutes; after that, a claim takes it at once, and the sweep returns it to `complete`.
 - `settle` and `release` that change nothing (the lease was lost) log a warning, without the ids.
 - `src/upload_events.rs` holds `app`'s own subscribers, registered before the modules': `MemberRemoved` cancels the member's live uploads in the company created up to 5 seconds after `removed_at` (once per event, through `upload.inbox`); `UserPurged` cancels the user's live uploads and deletes the ended ones already cleaned; `CompanyPurged` deletes the objects under `upload/{company_id}/`, then the rows, then the objects once more, for a part in flight. The sweep deletes the parts of the canceled ones.

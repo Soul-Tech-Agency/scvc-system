@@ -625,7 +625,7 @@ mod tests {
         let ids: Vec<Uuid> = listed.data.iter().map(|view| view.contract.id()).collect();
         assert_eq!(ids, [brokered.id()]);
         assert_ne!(ids[0], ended.id());
-        assert_eq!(listed.labels.partner(kit.broker), Some("Vinicius Corretor"));
+        assert_eq!(listed.labels.partner(kit.broker), Some("Valdemar Corretor"));
         assert!(listed.data[0].owed.is_none());
     }
 }

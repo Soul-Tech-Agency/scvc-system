@@ -44,6 +44,7 @@ auth_session_remove                        closed     soft     Encerrar sessão
 auth_session_remove_all                    closed     soft     Encerrar todas as sessões
 auth_session_remove_current                closed     soft     -
 dashboard_catalog                          closed     -        -
+dashboard_chart_preview                    closed     -        -
 dashboard_get                              closed     -        -
 dashboard_preview                          closed     -        -
 dashboard_put                              closed     -        -
@@ -126,8 +127,14 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_card_bill_get                      read       -        Consultar fatura do cartão
+finance_card_bill_list                     read       -        Listar faturas do cartão
+finance_card_bill_pay                      closed     -        Pagar fatura do cartão
+finance_card_bill_payment_remove           closed     soft     Estornar pagamento de fatura
+finance_card_bill_to_close                 closed     -        -
 finance_card_get                           read       -        Consultar cartão
 finance_card_list                          read       -        Listar cartões
+finance_card_purchase_bills                closed     -        -
 finance_card_register                      write      -        Cadastrar cartão
 finance_card_remove                        write      soft     Remover cartão
 finance_card_update                        write      -        Atualizar cartão
@@ -218,6 +225,7 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_payable_list                       read       -        Listar contas a pagar
 finance_period_month                       read       -        Consultar fechamento do mês
 finance_period_months                      read       -        Listar fechamentos dos meses
 finance_producer_withholding_get           read       -        Consultar retenção do produtor
@@ -559,12 +567,25 @@ tasks_sector_register                      write      -        Cadastrar setor
 tasks_sector_remove                        write      soft     Remover setor
 tasks_sector_update                        write      -        Atualizar setor
 tasks_task_change_status                   write      -        Mudar situação da tarefa
+tasks_task_comment_get                     read       -        Consultar comentário da tarefa
+tasks_task_comment_register                write      -        Cadastrar comentário da tarefa
+tasks_task_comment_update                  write      -        Atualizar comentário da tarefa
+tasks_task_file_file                       closed     -        -
+tasks_task_file_list                       closed     -        -
+tasks_task_file_preview                    closed     -        -
+tasks_task_file_remove                     closed     physical -
+tasks_task_file_send                       closed     -        -
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas
 tasks_task_people                          read       -        Listar pessoas para tarefas
 tasks_task_register                        write      -        Cadastrar tarefa
+tasks_task_step_list                       read       -        Listar passos da tarefa
+tasks_task_step_register                   write      -        Cadastrar passo da tarefa
+tasks_task_step_remove                     write      physical Remover passo da tarefa
+tasks_task_step_update                     write      -        Atualizar passo da tarefa
 tasks_task_summary                         read       -        Resumo das tarefas
+tasks_task_timeline_list                   read       -        Listar histórico da tarefa
 tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto

@@ -15,7 +15,7 @@ import { restrictedTo } from "@/test/render";
 
 import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
 import { CARD_OFFER, PAYMENT_ID, failure } from "../shared-accounts/test/serve";
-import { aSettlement, aTitle, anAccount } from "../test/factories";
+import { ACCOUNT_TOTALS, aSettlement, aTitle, anAccount } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
@@ -45,7 +45,7 @@ beforeEach(() => {
       const company = companyOf(request);
       asked.push(`accounts ${company}`);
       const name = company === "first" ? "Caixa da primeira" : "Caixa da outra";
-      return response(200).json({ data: [anAccount({ name })], meta: META });
+      return response(200).json({ data: [anAccount({ name })], meta: { ...META, totals: ACCOUNT_TOTALS } });
     }),
     http.get("/offered-accounts", ({ request, response }) => {
       asked.push(`offered ${companyOf(request)}`);

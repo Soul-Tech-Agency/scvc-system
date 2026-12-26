@@ -40,7 +40,7 @@ One dialog, two buttons that open it in two modes (they are two buttons in the s
 
 The summary: the store and its total (`choice.amount`, right-aligned); "Escolhida por {chosen_by_name}." when it is known; the buyer's reason when there is one. With **two quotes or more**: when the store is not the cheapest, the difference line with the name and total of the cheapest ("As de menor preço são a Loja A e a Loja B (R$ 410,00)." in a tie); when it is the cheapest, "É a loja de menor preço." (so a missing line never reads as an omission). With a **single quote** there is nothing to compare, and neither line is drawn. For a store typed without a quote (`choice.quote_id` is `null`, `choose-buy-dialog.md`) the summary is the store and the value, with the line "Compra sem cotação: não há outras lojas para comparar." and no reason. The values come from `choice` (`store_name`, `amount`, `lowest`, `reason`, `chosen_by_name`) and `lowest_total`; from the list's row they come from the same fields of the list item.
 
-Phone: full width with 16 px margins, the footer stacked with the confirm on top. Focus goes to "Observação"; the confirm button is one tap away.
+Phone: full width at the bottom, with rounded top corners, the footer stacked with the confirm on top. Focus goes to "Observação"; the confirm button is one tap away.
 
 ## Components
 

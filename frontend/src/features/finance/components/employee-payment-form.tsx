@@ -43,7 +43,7 @@ import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useAccounts } from "../api/accounts";
+import { payableFrom, useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
@@ -433,8 +433,7 @@ function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => 
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
   const accounts = useAccounts(undefined, { enabled: canReadAccounts && paid });
-  const list = accounts.data?.data ?? [];
-  const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
+  const { rows: list, only: onlyAccount } = payableFrom(accounts.data);
   const account = list.find((each) => each.id === values.paidAccount) ?? null;
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
@@ -588,6 +587,7 @@ function EmployeePaymentForm() {
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
   const canReadPayments = useCan("employee_payment:read");
+  const leavePath = canReadPayments ? OPERATION_PATHS.employeePayments : "/";
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
   const employment = useEmploymentKind(employee, { enabled: canReadEmployees });
@@ -612,13 +612,13 @@ function EmployeePaymentForm() {
     categories.data?.data.find((category) => category.name === EMPLOYEE_PAYMENT_FORM_TEXTS.salaryCategory) ?? null;
 
   useEffect(() => {
-    if (kindTouched.current || employee === null || employment.isPending) return;
+    if (kindTouched.current || employee === null || employeeName === null || employment.isPending) return;
     const daily = employment.data === "day_laborer";
     const next = daily ? "daily_wage" : "salary";
     form.setValue("kind", next);
     applyDefaultMonth(next);
     setSuggested(daily);
-  }, [employee, employment.isPending, employment.data, form]);
+  }, [employee, employeeName, employment.isPending, employment.data, form]);
 
   useEffect(() => {
     if (categoryDefaulted.current || salaries === null) return;
@@ -680,11 +680,11 @@ function EmployeePaymentForm() {
     if (outcome.hasLeft()) return;
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
-      router.push(OPERATION_PATHS.employeePayments);
+      router.push(leavePath);
       return;
     }
     if (!context.another && !repeatAnother) {
-      router.push(alreadySaved ? OPERATION_PATHS.employeePayments : employeePaymentPath(saved.data.id));
+      router.push(canReadPayments && !alreadySaved ? employeePaymentPath(saved.data.id) : leavePath);
       return;
     }
     const kept = form.getValues();
@@ -760,7 +760,7 @@ function EmployeePaymentForm() {
         submitLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.submit}
         pendingLabel={EMPLOYEE_PAYMENT_FORM_TEXTS.pending}
         onSubmit={onSubmit}
-        onCancel={() => router.push(OPERATION_PATHS.employeePayments)}
+        onCancel={() => router.push(leavePath)}
         apiErrors={API_ERRORS}
         submitDisabled={blockers.length > 0}
         restartOnSave={repeatAnother ? { announcement: () => announcement.current } : undefined}
@@ -776,6 +776,7 @@ function EmployeePaymentForm() {
 
 export function EmployeePaymentFormPage() {
   const canCreate = useCan("employee_payment:create");
+  const canReadPayments = useCan("employee_payment:read");
   const companyId = useActiveCompany()?.company.id;
   if (!canCreate) return <ForbiddenState />;
   return (
@@ -784,7 +785,9 @@ export function EmployeePaymentFormPage() {
         title={EMPLOYEE_PAYMENT_FORM_TEXTS.title}
         breadcrumb={
           <PageBreadcrumb
-            trail={[{ label: "Pagamentos a funcionários", href: OPERATION_PATHS.employeePayments }]}
+            trail={[
+              { label: "Pagamentos a funcionários", href: canReadPayments ? OPERATION_PATHS.employeePayments : undefined },
+            ]}
             current={EMPLOYEE_PAYMENT_FORM_TEXTS.breadcrumb}
           />
         }

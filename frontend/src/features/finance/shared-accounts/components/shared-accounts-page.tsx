@@ -228,7 +228,7 @@ function LinkCard({
           )}
         </section>
         <div className="flex max-sm:flex-col sm:justify-end">
-          <Button type="button" variant="destructive" className="max-sm:h-11" onClick={onUndo}>
+          <Button type="button" variant="destructive" onClick={onUndo}>
             {TEXTS.undo}
           </Button>
         </div>
@@ -261,7 +261,7 @@ function SharedAccountsContent() {
   };
 
   const linkButton = (
-    <Button type="button" className="max-sm:h-11" onClick={() => setLinking(true)}>
+    <Button type="button" onClick={() => setLinking(true)}>
       {TEXTS.link}
     </Button>
   );

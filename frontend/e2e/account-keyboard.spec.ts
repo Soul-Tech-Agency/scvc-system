@@ -110,7 +110,7 @@ test.describe("Keyboard only", () => {
     await mockApi(page, signedIn());
     await page.goto("/companhia");
     await waitForHydration(page);
-    const trigger = page.locator("header").getByRole("button", { name: "Luan" });
+    const trigger = page.locator("header").getByRole("button", { name: "Lauro" });
 
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");

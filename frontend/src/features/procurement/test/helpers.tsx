@@ -97,7 +97,7 @@ export function serveList(rows: ListItemData[], counts: Partial<Record<string, n
   return recorded;
 }
 
-type Action = "quotes" | "choose" | "buy" | "approve" | "reject" | "cancel" | "undo-choice" | "undo-buy";
+type Action = "quotes" | "mark" | "unmark" | "choose" | "buy" | "approve" | "reject" | "cancel" | "undo-choice" | "undo-buy";
 
 export function servePost(action: Action, answer: PurchaseRequestData | { status: number; body: unknown }): Recorded {
   const recorded: Recorded = { bodies: [], queries: [] };
@@ -105,6 +105,17 @@ export function servePost(action: Action, answer: PurchaseRequestData | { status
     mswHttp.post(`${API_URL}/purchase-requests/:id/${action}`, async ({ request }) => {
       recorded.bodies.push(await request.json());
       if ("body" in answer) return HttpResponse.json(answer.body as object, { status: answer.status });
+      return HttpResponse.json({ data: answer }, { status: action === "quotes" ? 201 : 200 });
+    }),
+  );
+  return recorded;
+}
+
+export function serveQuotePatch(answer: PurchaseRequestData): Recorded {
+  const recorded: Recorded = { bodies: [], queries: [] };
+  server.use(
+    mswHttp.patch(`${API_URL}/purchase-requests/:id/quotes/:quote`, async ({ request }) => {
+      recorded.bodies.push(await request.json());
       return HttpResponse.json({ data: answer });
     }),
   );

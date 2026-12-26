@@ -18,7 +18,7 @@ const EXTERNAL_LINK_CLASS = "font-medium text-primary underline underline-offset
 
 function LicenseText({ title, file, text }: { title: string; file: string; text: string }) {
   return (
-    <details className="rounded-md border bg-card">
+    <details className="surface">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium max-md:min-h-11">{title}</summary>
       <div className="flex flex-col gap-3 border-t px-4 py-3">
         <a href={file} className={EXTERNAL_LINK_CLASS}>
@@ -53,7 +53,7 @@ export function ThirdPartyLicensesPage({ lgplText, gplText }: { lgplText: string
           </p>
           <ul className="flex flex-col gap-3">
             {HEIC_COMPONENTS.map((component) => (
-              <li key={component.name} className="flex flex-col gap-1 rounded-md border bg-card p-4 text-sm">
+              <li key={component.name} className="flex flex-col gap-1 surface p-4 text-sm">
                 <h3 className="font-medium">{`${component.name} ${component.version}`}</h3>
                 <p className="text-muted-foreground">{component.role}</p>
                 <p>{`Licença: ${component.license}`}</p>

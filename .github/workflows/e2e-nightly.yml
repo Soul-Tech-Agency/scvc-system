@@ -4,7 +4,8 @@ name: E2E nightly
 # desktop-dark, tablet and mobile), split in 8 shards. On push, frontend.yml runs only the smoke
 # subset. The real-backend specs (e2e/real-backend*.spec.ts) skip themselves without
 # E2E_BACKEND_LOG and do not run here either. A second job runs the long lists and the public forms
-# on WebKit, at a phone's size. See docs/deploy/ci.md.
+# on WebKit, at a phone's size. A third one builds the app with credit cards on, which no deploy does, and
+# runs their specs; it keeps its build out of the shared cache. See docs/deploy/ci.md.
 
 on:
   workflow_call:
@@ -68,13 +69,6 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Cache the Next.js build
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: frontend/.next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/next.config.ts', 'frontend/tsconfig.json') }}
-          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
-
       - name: Build
         run: pnpm build
 
@@ -129,13 +123,6 @@ jobs:
       - name: Install WebKit
         run: pnpm exec playwright install --with-deps webkit
 
-      - name: Cache the Next.js build
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: frontend/.next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-${{ hashFiles('frontend/src/**', 'frontend/public/**', 'frontend/next.config.ts', 'frontend/tsconfig.json') }}
-          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}-
-
       - name: Build
         run: pnpm build
 
@@ -147,6 +134,55 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-nightly-webkit-${{ github.run_id }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  credit-cards:
+    name: Playwright credit cards (built with them on, phone and desktop)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'schedule' && 'build/first-round' || github.sha }}
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build with credit cards on, and Playwright (credit card specs)
+        run: pnpm exec playwright test --config playwright.credit-cards.config.ts
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-nightly-credit-cards-${{ github.run_id }}
           path: |
             frontend/test-results/
             frontend/playwright-report/

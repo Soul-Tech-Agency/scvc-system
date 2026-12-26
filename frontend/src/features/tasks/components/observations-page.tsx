@@ -263,7 +263,7 @@ function ObservationsList() {
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={draft.period} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
+                <PeriodFilter value={draft.period} active={draft.period.preset !== (filters.tarefa ? "todos" : DEFAULT_PERIOD)} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect

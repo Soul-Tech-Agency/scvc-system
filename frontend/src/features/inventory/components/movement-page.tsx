@@ -124,7 +124,7 @@ function MovementLines({ movement, companyId }: { movement: Movement; companyId:
     return (
       <ul aria-label="Linhas do movimento" className="flex flex-col gap-3">
         {views.map((view) => (
-          <li key={view.line.line} className="rounded-lg border p-4">
+          <li key={view.line.line} className="surface p-4">
             <h3 className="mb-3 text-base font-semibold">
               <LineProduct view={view} />
             </h3>
@@ -145,7 +145,7 @@ function MovementLines({ movement, companyId }: { movement: Movement; companyId:
   }
 
   return (
-    <div className="rounded-lg border">
+    <div className="surface overflow-clip">
       <Table>
         <caption className="sr-only">Linhas do movimento</caption>
         <TableHeader>
@@ -360,7 +360,7 @@ function MovementDetail({ id }: { id: string }) {
       <Button
         type="button"
         variant="outline"
-        className="max-sm:h-11 max-sm:w-full"
+        className="max-sm:w-full"
         onClick={() => {
           setReversed(false);
           setDialogRecord(record);

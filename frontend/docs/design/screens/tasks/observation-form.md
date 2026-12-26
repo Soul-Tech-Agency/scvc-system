@@ -174,7 +174,17 @@ On 201 without files: toast "Observação registrada." (with a task: "Observaç�
 | 404 `not_found` with no field (the task, run, or sector no longer exists) | `Alert` (destructive) at the top of the last step with the API's message and the button "Atualizar listas" |
 | 403 `forbidden` | `Alert` (destructive) at the top of the step with the API's message |
 | 409 `conflict` | toast with the API's message; what was typed stays |
-| network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the person stays on the last step with everything typed (the files too) |
+| Lost answer (no response, a timeout, a 5xx) | `Alert` destructive at the top of the last step, focused: "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; what was typed stays (see "Sending again") |
+| Already saved (200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
+| Already saved (200) in any other case, 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top of the last step, focused, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message; under it, the link "Ver observações" (only with `observation:read`), or "Ver a tarefa" in the observation of a task, in another tab, and the button "Registrar outro"; what was typed stays |
+
+## Sending again
+
+The same rules as in `../finance/title-form.md`, "Sending again". What is particular here:
+
+- The pending key is of the path `/observations` and the task, when the observation is of one.
+- The task a finding opens is saved with it, so it is opened once too.
+- After a lost answer or an earlier record the observations and the tasks are read again.
 
 ## Edit (one page)
 

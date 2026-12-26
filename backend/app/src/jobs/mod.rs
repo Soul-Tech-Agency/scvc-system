@@ -612,6 +612,8 @@ mod tests {
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
         monitoring::migrate(&pool).await.unwrap();
+        procurement::migrate(&pool).await.unwrap();
+        tasks::migrate(&pool).await.unwrap();
 
         let mut jobs = all(&gateways(), HOURLY, false, true);
         jobs.push(awaiting_alerts::job());

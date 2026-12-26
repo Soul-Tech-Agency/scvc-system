@@ -1207,7 +1207,7 @@ export function DocumentWorkbench({
       aria-disabled={tooLong || readOnly || undefined}
       aria-describedby={tooLong ? tooLongId : undefined}
       disabled={readOnly}
-      className="max-md:h-11 max-md:flex-1"
+      className="max-md:flex-1"
     >
       {EDITOR_TEXTS.publish}
     </Button>
@@ -1308,7 +1308,7 @@ export function DocumentWorkbench({
         {problemsResolved ? PROBLEMS_TEXTS.allFixed : announcement}
       </p>
       {designed ? (
-        <main className={cn("min-w-0", desktop && "grid grid-cols-[minmax(0,1fr)_320px] divide-x rounded-md border", phone && "pb-24")}>
+        <main className={cn("min-w-0", desktop && "grid grid-cols-[minmax(0,1fr)_320px] divide-x surface", phone && "pb-24")}>
           {pagePane}
           {desktop ? (
             <section aria-labelledby={`${id}-settings`} className="min-w-0 overflow-y-auto p-3 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem]">
@@ -1336,13 +1336,13 @@ export function DocumentWorkbench({
           )}
         </main>
       ) : wide ? (
-        <main className="grid min-h-[70vh] grid-cols-[320px_minmax(520px,1fr)_minmax(0,1fr)] divide-x rounded-md border">
+        <main className="grid min-h-[70vh] grid-cols-[320px_minmax(520px,1fr)_minmax(0,1fr)] divide-x surface">
           {section(`${id}-panel`, EDITOR_TEXTS.panesPanel, panelPane)}
           {section(`${id}-text`, EDITOR_TEXTS.panesText, textPane)}
           {section(`${id}-preview`, EDITOR_TEXTS.panesPreview, previewPane)}
         </main>
       ) : desktop ? (
-        <main className="grid min-h-[70vh] grid-cols-2 divide-x rounded-md border">
+        <main className="grid min-h-[70vh] grid-cols-2 divide-x surface">
           {section(`${id}-text`, EDITOR_TEXTS.panesText, textPane)}
           <Tabs value={sideTab} onValueChange={(value) => setSideTab(value as "preview" | "panel")} className="min-w-0 p-3">
             <TabsList>
@@ -1378,7 +1378,7 @@ export function DocumentWorkbench({
         </main>
       )}
       {phone ? (
-        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {saveStatus}
           {designed ? (
             <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => setSettingsOpen(true)}>

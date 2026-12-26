@@ -1,9 +1,13 @@
 mod media;
 mod memory;
 mod memory_staged;
+#[cfg(feature = "office")]
+mod office;
 mod original_name;
 mod purpose;
 mod staged;
+#[cfg(feature = "office")]
+pub mod zip_directory;
 
 use std::fmt;
 
@@ -14,11 +18,13 @@ use futures_util::stream::BoxStream;
 use crate::error::{RepositoryError, UseCaseError};
 
 pub use media::{
-    ARCHIVE_LIMIT, DOCUMENT_LIMIT, MediaKind, MediaPolicy, MediaType, PHOTO_OR_VIDEO_REFUSED,
-    XML_LIMIT,
+    ARCHIVE_LIMIT, DOCUMENT_LIMIT, MediaKind, MediaPolicy, MediaType, OFFICE_LIMIT,
+    PHOTO_OR_VIDEO_REFUSED, XML_LIMIT,
 };
 pub use memory::InMemoryFileStorage;
 pub use memory_staged::{InMemoryStagedUploads, StagedContent, StagedUploadState};
+#[cfg(feature = "office")]
+pub use office::{OfficeTurn, office_turn, office_type};
 pub use original_name::{ORIGINAL_NAME_MAX_CHARS, OriginalName};
 pub use purpose::UploadPurpose;
 pub use staged::{

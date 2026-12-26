@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::figure_rules::{is_open, is_past_due, open_amount};
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
@@ -25,13 +26,24 @@ macro_rules! select_titles {
 
 macro_rules! filtered_titles {
     () => {
-        "WITH summary AS (
+        concat!(
+            "WITH summary AS (
            SELECT t.id,
-                  SUM(i.amount - i.settled) AS open_amount,
+                  SUM(",
+            open_amount!(),
+            ") AS open_amount,
                   SUM(i.settled) AS settled_amount,
-                  MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on,
-                  COALESCE(SUM(i.amount - i.settled)
-                    FILTER (WHERE i.settled < i.amount AND i.due_on < $9), 0) AS overdue_amount,
+                  MIN(i.due_on) FILTER (WHERE ",
+            is_open!(),
+            ") AS next_due_on,
+                  COALESCE(SUM(",
+            open_amount!(),
+            ")
+                    FILTER (WHERE ",
+            is_open!(),
+            " AND ",
+            is_past_due!("$9"),
+            "), 0) AS overdue_amount,
                   BOOL_OR(($7::date IS NULL OR i.due_on >= $7)
                       AND ($8::date IS NULL OR i.due_on <= $8)) AS due_in_period
            FROM finance.titles t
@@ -67,6 +79,7 @@ macro_rules! filtered_titles {
                         AND o.purpose IN ('not_charged', 'creditor_forgave',
                                           'intercompany_not_charged'))))
          )"
+        )
     };
 }
 
@@ -247,7 +260,7 @@ pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> 
 }
 
 /// `%q%` with `\`, `%` and `_` escaped, so the search text is never a pattern.
-fn like_pattern(q: Option<&str>) -> Option<String> {
+pub(super) fn like_pattern(q: Option<&str>) -> Option<String> {
     let q = q?.trim();
     if q.is_empty() {
         return None;
@@ -262,13 +275,33 @@ fn like_pattern(q: Option<&str>) -> Option<String> {
     Some(format!("%{escaped}%"))
 }
 
-fn status_text(status: TitleStatusFilter) -> &'static str {
+pub(super) fn status_text(status: TitleStatusFilter) -> &'static str {
     match status {
         TitleStatusFilter::Open => "open",
         TitleStatusFilter::Overdue => "overdue",
         TitleStatusFilter::Settled => "settled",
         TitleStatusFilter::NotCharged => "not_charged",
     }
+}
+
+pub(super) async fn titles_by_id(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Title>, RepositoryError> {
+    let rows = sqlx::query_as::<_, TitleRow>(concat!(
+        select_titles!(),
+        " WHERE t.company_id = $1 AND t.id = ANY($2)"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(assemble(conn, rows)
+        .await?
+        .into_iter()
+        .map(|title| (title.id(), title))
+        .collect())
 }
 
 #[async_trait]

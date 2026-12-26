@@ -239,7 +239,7 @@ function ProducerWithholdingsReadOnly({ partnerId, taxes }: { partnerId: string;
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(partnerPath(partnerId))}
         >
           {PRODUCER_WITHHOLDINGS_TEXTS.back}

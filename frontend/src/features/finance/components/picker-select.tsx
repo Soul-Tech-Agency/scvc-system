@@ -167,6 +167,7 @@ export function PickerSelect({
           ref={ref}
           aria-label={isFilter ? (shown ?? undefined) : undefined}
           title={selectedName ?? undefined}
+          data-active={isFilter ? value !== null : undefined}
           className="w-full max-md:h-11"
           {...aria}
         >

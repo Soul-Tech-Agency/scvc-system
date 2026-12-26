@@ -109,7 +109,7 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Contas pagas pela Cerealista em nome do sócio                        R$ 40.000,00          |
 | +----------------------------------------------------------------------------------------+ |
 | | Conta                  Último pagto  Valor pago     Marcada por             (Ações)     | |
-| | Energia fazenda        10/08/2026    R$ 40.000,00   Luan, 11/12/2026   [ Desmarcar ]    | |
+| | Energia fazenda        10/08/2026    R$ 40.000,00   Lauro, 11/12/2026  [ Desmarcar ]    | |
 | | Copel                                                                                  | |
 | +----------------------------------------------------------------------------------------+ |
 | Para marcar outra conta, abra-a em Contas a pagar e escolha “Pago em nome do sócio”.       |
@@ -311,7 +311,7 @@ The mark is made **on the conta**, not on this screen: the office finds the cand
 |                                                              |
 | Preço de referência *                                        |
 | R$ [ 60,00 ] por saca                                        |
-| Preço atual: R$ 60,00/sc, definido em 11/12/2026 por Luan.   |
+| Preço atual: R$ 60,00/sc, definido em 11/12/2026 por Lauro.  |
 |                                                              |
 | Grão devido: 3.006,35 sc                                     |
 | Valor de referência: R$ 180.381,00                           |

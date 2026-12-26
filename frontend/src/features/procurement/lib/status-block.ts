@@ -122,7 +122,7 @@ export function statusBlock(request: PurchaseRequest, { approvalRequired, canSee
             ? `Escolhida por ${choice.chosen_by_name} em ${formatDateTimeText(choice.chosen_at)}.`
             : `Escolhida em ${formatDateTimeText(choice?.chosen_at)}.`,
           choice?.quote_id === null ? "Compra sem cotação." : choice?.reason ? `Motivo da escolha: ${choice.reason}.` : "",
-          canUndoChoice ? "Para mudar a loja, use «Desfazer escolha» em «Mais ações»." : "",
+          canUndoChoice ? "Para mudar a loja, use “Desfazer escolha” em “Mais ações”." : "",
           approvalRequired === false ? APPROVAL_OFF_LINE : "",
         ].filter(Boolean),
       };

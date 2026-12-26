@@ -14,8 +14,8 @@ pub async fn find_purchase_requests(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, i32, i32, String, String)> = sqlx::query_as(
-        "SELECT id, year, sequence, status, item FROM procurement.purchase_requests
+    let rows: Vec<(Uuid, i32, i32, String, String, i64)> = sqlx::query_as(
+        "SELECT id, year, sequence, status, item, version FROM procurement.purchase_requests
          WHERE company_id = $1 AND id = ANY($2)
          ORDER BY year, sequence",
     )
@@ -24,7 +24,7 @@ pub async fn find_purchase_requests(
     .fetch_all(pool)
     .await?;
     rows.into_iter()
-        .map(|(id, year, sequence, status, item)| {
+        .map(|(id, year, sequence, status, item, version)| {
             Ok(PurchaseRequestSummary {
                 id,
                 number: RequestNumber::new(year, sequence)
@@ -32,6 +32,7 @@ pub async fn find_purchase_requests(
                     .to_string(),
                 status,
                 item,
+                version,
             })
         })
         .collect()

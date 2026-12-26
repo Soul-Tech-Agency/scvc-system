@@ -189,11 +189,10 @@ export function CancelInvoiceDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {CANCEL_TEXTS.back}
             </Button>
-            <SubmitButton variant="destructive" pendingLabel={CANCEL_TEXTS.pending} className="max-sm:h-11">
+            <SubmitButton variant="destructive" pendingLabel={CANCEL_TEXTS.pending}>
               {CANCEL_TEXTS.confirm}
             </SubmitButton>
           </DialogFooter>

@@ -163,6 +163,7 @@ impl Locked {
                 &self.owner(),
                 RegisterSettlementRequest {
                     card_id: None,
+                    installments: None,
                     retry: None,
                     title_id: title.id(),
                     version: None,
@@ -527,6 +528,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                     settled_on: date("2026-10-10"),
                 }),
                 purchase_request_id: None,
+                purchase_request_version: None,
             },
         )
         .await;
@@ -757,6 +759,8 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
         hits,
         [
             "account/transfer.rs",
+            "card/pay_bill.rs",
+            "card/remove_payment.rs",
             "commercial.rs",
             "intercompany/register.rs",
             "intercompany/remove.rs",
@@ -774,6 +778,8 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
+        ("card/pay_bill.rs", "period_lock::commit("),
+        ("card/remove_payment.rs", "period_lock::commit("),
         ("account/register.rs", "period_lock::commit_opening("),
         ("account/update.rs", "period_lock::commit_opening("),
         ("input_purchase/register.rs", "period_lock::commit("),
@@ -1212,6 +1218,7 @@ fn an_unknown_account_reads_a_neutral_sentence() {
             month: date("2026-10-01"),
         },
         None,
+        false,
     );
 
     let (message, scope, _, id) = refusal::<()>(Err(error.into()));

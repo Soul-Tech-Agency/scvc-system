@@ -42,7 +42,7 @@ pub const PARTNER_NAMES: [&str; 6] = [
     "Posto Estrada",
     "Transportes Rápidos",
     "Receita Federal",
-    "Vinicius Corretor",
+    "Valdemar Corretor",
 ];
 
 pub fn sacks(count: i64) -> i64 {
@@ -223,6 +223,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
     Repositories {
         accounts: store.clone(),
         cards: store.clone(),
+        credit_cards: store.clone(),
         transactions: store.clone(),
         categories: store.clone(),
         titles: store.clone(),
@@ -786,6 +787,7 @@ impl Kit {
                 number: number.to_string(),
                 status: status.to_string(),
                 item: "Cimento".to_string(),
+                version: 3,
             },
         );
         id

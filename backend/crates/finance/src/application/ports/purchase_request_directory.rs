@@ -8,6 +8,7 @@ pub struct PurchaseRequestInfo {
     pub number: String,
     pub status: String,
     pub item: String,
+    pub version: i64,
 }
 
 impl PurchaseRequestInfo {

@@ -263,7 +263,7 @@ function AboutSection({
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <NamedLink name={contract.partner_name} href={partnerPath(contract.partner_id)} canOpen={canPartner} />
                 {canChangeBuyers ? (
-                  <Button ref={buyersButton} type="button" variant="ghost" className="max-sm:h-11" onClick={onBuyers}>
+                  <Button ref={buyersButton} type="button" variant="ghost" onClick={onBuyers}>
                     {BUYERS_DIALOG_TEXTS.change}
                   </Button>
                 ) : null}
@@ -387,7 +387,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
         ) : null}
       </LabeledValueList>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{CONTRACT_PAGE_TEXTS.barterPurchases}</caption>
             <TableHeader>
@@ -425,7 +425,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
       ) : (
         <ul aria-label={CONTRACT_PAGE_TEXTS.barterPurchases} className="flex flex-col gap-3">
           {barter.input_purchases.map((purchase) => (
-            <li key={purchase.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+            <li key={purchase.id} className="flex flex-col gap-1 surface p-3 text-sm">
               <span className="font-medium tabular-nums">
                 {date(purchase)} · {invoiceText(purchase.invoice_number)}
               </span>
@@ -560,7 +560,7 @@ function ContractView({ contract }: { contract: Contract }) {
   if (open && saleToBeFixed) {
     if (can.fix) {
       primary = (
-        <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => show({ kind: "fix" })}>
+        <Button type="button" className="max-sm:w-full" onClick={() => show({ kind: "fix" })}>
           Registrar fixação
         </Button>
       );
@@ -568,7 +568,7 @@ function ContractView({ contract }: { contract: Contract }) {
   } else if (open && kind === "purchase") {
     if (can.buy) {
       primary = (
-        <Button asChild className="max-sm:h-11 max-sm:w-full">
+        <Button asChild className="max-sm:w-full">
           <Link href={contractPurchasePath(contract.id)}>{toBeFixed ? "Registrar fixação" : "Registrar compra"}</Link>
         </Button>
       );
@@ -576,7 +576,7 @@ function ContractView({ contract }: { contract: Contract }) {
   } else if (open && can.link) {
     linkIsPrimary = true;
     primary = (
-      <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => show({ kind: "link", link: null })}>
+      <Button type="button" className="max-sm:w-full" onClick={() => show({ kind: "link", link: null })}>
         {linkLabel}
       </Button>
     );
@@ -699,7 +699,7 @@ function ContractView({ contract }: { contract: Contract }) {
           <div className="flex flex-wrap gap-2 max-sm:w-full">
             {primary}
             {open && can.update ? (
-              <Button asChild variant="outline" className="max-sm:h-11">
+              <Button asChild variant="outline">
                 <Link href={contractEditPath(contract.id)}>{CONTRACT_PAGE_TEXTS.edit}</Link>
               </Button>
             ) : null}

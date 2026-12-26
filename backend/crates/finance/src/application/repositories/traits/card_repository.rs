@@ -5,12 +5,23 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::card::Card;
+use crate::enterprise::entities::credit_card::{BillFigures, CreditCard};
 use crate::enterprise::value_objects::card_kind::CardKind;
+
+/// The credit side of a card: what its account holds and the bill of today, `None` while nothing
+/// entered it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditView {
+    pub card: CreditCard,
+    pub balance: i64,
+    pub current_bill: Option<BillFigures>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardView {
     pub card: Card,
     pub bank_account_name: String,
+    pub credit: Option<CreditView>,
 }
 
 /// The card a payment was made with, as payments and statement lines show it: never its digits.

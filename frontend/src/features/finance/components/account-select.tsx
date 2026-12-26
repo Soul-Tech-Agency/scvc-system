@@ -12,7 +12,7 @@ import { isForbidden } from "@/lib/account/refresh-permissions";
 
 import { accountListQueryOptions, accountQueryOptions, type Account } from "../api/accounts";
 import { useCards } from "../api/cards";
-import { CARD_TEXTS, debitedFrom } from "../lib/card-texts";
+import { CARD_TEXTS, debitedFrom, owedOnCard } from "../lib/card-texts";
 import { ACCOUNTS_NO_PERMISSION, accountDetailText } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
 import { useOfferedAccounts } from "../shared-accounts/api/shared-accounts";
@@ -31,8 +31,9 @@ export type AccountSelectProps = PickerAriaProps & {
   label?: string;
   exclude?: string | null;
   offered?: boolean;
-  kind?: string;
+  kind?: string | readonly string[];
   cards?: boolean;
+  creditCards?: boolean;
   savedCard?: { id: string; name: string } | null;
   companyId?: string;
   placeholder?: string;
@@ -52,6 +53,7 @@ export function AccountSelect({
   offered = false,
   kind,
   cards = false,
+  creditCards = false,
   savedCard = null,
   companyId,
   placeholder,
@@ -74,7 +76,7 @@ export function AccountSelect({
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
   const wantsCards = cards && canRead;
   const cardList = useCards({ enabled: wantsCards, companyId });
-  const cardRows = wantsCards ? (cardList.data?.data ?? []) : [];
+  const cardRows = wantsCards ? (cardList.data?.data ?? []).filter((card) => creditCards || card.credit === null) : [];
   const cardChoice =
     value === null
       ? undefined
@@ -99,7 +101,8 @@ export function AccountSelect({
     value !== null && name === null && (list.isPending || detail.isPending || cardsLoading || (wantsOffered && offeredList.isPending));
   const shownValue = name === null && !loadingName ? null : value;
   const items = accounts
-    .filter((account) => account.id !== exclude && (kind === undefined || account.kind === kind))
+    .filter((account) => variant === "filter" || !account.has_bills)
+    .filter((account) => account.id !== exclude && (kind === undefined || [kind].flat().includes(account.kind)))
     .map((account) => ({
       value: account.id,
       label: account.name,
@@ -128,7 +131,7 @@ export function AccountSelect({
     : cardRows.map((card) => ({
         value: card.id,
         label: card.name,
-        details: [debitedFrom(card.bank_account_name)],
+        details: [card.credit ? owedOnCard(card.credit.owed) : debitedFrom(card.bank_account_name)],
       }));
   const showOffered = wantsOffered && offeredItems.length > 0;
   const showCards = cardItems.length > 0;

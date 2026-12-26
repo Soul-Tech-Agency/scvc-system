@@ -1,6 +1,6 @@
 # tasks: integration
 
-**What `app` wires.** `router(pool, file_storage, member_directory)`, `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
+**What `app` wires.** `router(pool, file_storage, member_directory, employee_directory, staged_uploads)`, `task_file_precheck(pool, member_directory, employee_directory)` (the uploads in parts of a task's file), `sweep_write_idempotency(pool)` (daily, the registers' retry keys older than 7 days), `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
 
 ## Ports
 
@@ -19,7 +19,7 @@
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company_page(company_id, page)` | the company's files for its data export, in `tarefas/`, in the format of `crates/data_export/docs/contents-and-format.md`; page 1: every CSV below, read in one `REPEATABLE READ` transaction; from page 2: the photos and videos not removed, 100 per page, as stored entries (`ExportEntry::stored`, see `crates/shared_kernel/docs/data-export.md`), in the order of the files' paths; nothing for a company without areas, tasks, or routines; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company_page(company_id, page)` | the company's files for its data export, in `tarefas/`, in the format of `crates/data_export/docs/contents-and-format.md`; page 1: every CSV below, read in one `REPEATABLE READ` transaction; from page 2: the photos and videos of the observations and the files of the tasks not removed, as one list, 100 per page, as stored entries (`ExportEntry::stored`, see `crates/shared_kernel/docs/data-export.md`), in the order of the files' paths; nothing for a company without areas, tasks, or routines; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 | `find_task_summaries(company_id, ids)` | `Vec<TaskSummary>`: `id`, `number`, and `title` of the company's tasks that exist, whatever their status; the query checks no permission, so its reader decides who sees the title | `procurement`, through its `TaskDirectory` port |
 | `find_task_responsibles(company_id, ids)` | `Vec<TaskResponsible>`: each responsible stored on those tasks, a `Member` (`user_id`) or an `Employee` (`partner_id`), as stored: whoever reads it matches an employee to an account by his current record (see The responsible's own tasks in `docs/tasks.md`) | `procurement`, through its `TaskDirectory` port |
 
@@ -31,8 +31,12 @@
 | `setores.csv` | id, area id, area, name, what to look at, every how many days, created at, removed at |
 | `responsaveis.csv` | record (Setor, Tarefa, Rotina, or Execução da rotina), record id, user id, kind (membro or funcionário), employee (partner) id: the caretakers and responsibles |
 | `tarefas.csv` | id, number, title, description, notes, area id, area, sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
+| `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
+| `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
+| `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at, approximate time (Sim or Não); only since the history exists. A conclusion older than it, kept when the task was reopened, has no status before, nobody in changed by, and Sim: only its day is known, so its time is 23:59:59 of that day (Brasília), or just before the reopening when that came first |
 | `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |
+| `arquivos.csv` | id, task id, task number, kind (Foto, PDF, Word or Excel), name (empty when removed), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed): `tarefas/arquivos/tarefa-<number>/<n>.<ext>` |
 | `rotinas.csv` | id, title, area id, area, sector id, sector, recurrence ("Todo dia", "A cada 3 dias", "Semanal: seg, qui"), start date, items (separated by ` \| `), created at, removed at |
 | `execucoes_das_rotinas.csv` | id, routine id, day, title, status (Pendente, Não feita, or Feita), concluded by, concluded at, items checked, items not checked |
 | `destinatarios_do_relatorio.csv` | user id |
@@ -59,9 +63,9 @@ The payload holds free texts and names: it lives in the outbox only until delive
 
 ## Audit
 
-Every write records an `ActionPerformed` (`tasks.<entity>.<usecase>`: `area`, `sector`, `task`, `observation`, `attachment`, `routine`, `routine_run`, `report_settings`, `daily_report`). Personal data (see Audit in `backend/docs/gateways-and-audit.md`):
+Every write records an `ActionPerformed` (`tasks.<entity>.<usecase>`: `area`, `sector`, `task`, `task_step`, `task_comment`, `observation`, `attachment`, `routine`, `routine_run`, `report_settings`, `daily_report`). Personal data (see Audit in `backend/docs/gateways-and-audit.md`):
 
-- `personal_fields`: a task's `/title`, `/description`, `/notes`, and `/cancel_reason`; an observation's `/text` and `/point`; a sector's `/what_to_look_at`. A free text added later is marked too.
+- `personal_fields`: a task's `/title`, `/description`, `/notes`, and `/cancel_reason`; a step's and a comment's `/text`; an observation's `/text` and `/point`; a sector's `/what_to_look_at`. A free text added later is marked too.
 - Not marked: the names of areas and sectors, routines' titles and items (labels, like a scale's name); an attachment's record holds its kind, type, size, SHA-256, observation, and who sent or removed it, never the content, the key, or a file name.
 - `subject_ids`: none. Users (requesters, responsibles, authors) aren't subjects, as in `weighing`; a person named in a free text leaves only with the company's purge.
 

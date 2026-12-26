@@ -151,7 +151,12 @@ tasks_sector_register sector:create
 tasks_sector_remove sector:delete
 tasks_sector_update sector:update
 tasks_task_change_status usecase
+tasks_task_comment_register usecase
+tasks_task_comment_update usecase
 tasks_task_register task:create
+tasks_task_step_register usecase
+tasks_task_step_remove usecase
+tasks_task_step_update usecase
 tasks_task_update task:update
 weighing_discount_alias_update discount_alias:update
 weighing_participant_alias_update participant_alias:update

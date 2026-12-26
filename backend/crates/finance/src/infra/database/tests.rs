@@ -22,17 +22,19 @@ use crate::application::usecases::settlement::register::{
 };
 use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
-use crate::application::usecases::{Ports, Repositories};
+use crate::application::usecases::{Ports, Repositories, ensure_categories, system_category_of};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
@@ -189,6 +191,7 @@ fn is_conflict(result: &Result<impl Sized, UseCaseError>) -> bool {
 fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
     RegisterSettlementRequest {
         card_id: None,
+        installments: None,
         retry: None,
         title_id,
         version: None,
@@ -432,6 +435,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                     planting_id: None,
                     retry: None,
                     purchase_request_id: None,
+                    purchase_request_version: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -1225,15 +1229,20 @@ mod ledger_and_totals {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
+    use crate::application::repositories::traits::credit_card_repository::PaymentChange;
     use crate::application::repositories::traits::transaction_repository::{
         TransactionEntry, TransactionFilter,
     };
+    use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
+    use crate::enterprise::entities::card::Card;
     use crate::enterprise::entities::contract_link::ContractLink;
+    use crate::enterprise::entities::credit_card::{BillDays, BillPayment, CreditCard};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
     use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+    use crate::enterprise::value_objects::card_kind::CardKind;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -1407,7 +1416,48 @@ mod ledger_and_totals {
         let pg = Pg::new(&pool).await;
         let categories = pg.categories().await;
         let cash = pg.account("Caixa", 10_000).await;
-        let bank = pg.account("Banco", 0).await;
+        let bank = Account::new(
+            pg.company_id(),
+            "Banco",
+            AccountKind::Bank,
+            Some(BankDetails::new("001", "1234", "56789").unwrap()),
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let mut changes = pg.audited(bank.id());
+        changes.accounts.push(Stored::New(bank.clone()));
+        pg.save(changes).await;
+        let card = Card::new(
+            CardKind::Credit,
+            pg.company_id(),
+            "Cartão",
+            "Bandeira Exemplo",
+            "0000",
+            bank.id(),
+        )
+        .unwrap();
+        let on_card = Account::new(
+            pg.company_id(),
+            card.name(),
+            AccountKind::Card,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let credit = CreditCard::new(
+            card.id(),
+            pg.company_id(),
+            on_card.id(),
+            date("2026-01-01"),
+            None,
+            BillDays::new(25, 5).unwrap(),
+            std::iter::empty(),
+        )
+        .unwrap();
+        let bill = credit.bill(date("2026-03-01"));
+        let payment_id = Uuid::now_v7();
         let transaction = |account: &Account,
                            direction: CashDirection,
                            amount: i64,
@@ -1485,9 +1535,44 @@ mod ledger_and_totals {
                 "2026-03-06",
                 TransactionOrigin::Transfer(transfer_id),
             ),
+            transaction(
+                &bank,
+                CashDirection::Out,
+                1_500,
+                "2026-03-07",
+                TransactionOrigin::CardBill(payment_id),
+            ),
+            transaction(
+                &on_card,
+                CashDirection::In,
+                1_500,
+                "2026-03-07",
+                TransactionOrigin::CardBill(payment_id),
+            ),
             removed,
         ];
+        let payment = BillPayment {
+            id: payment_id,
+            company_id: pg.company_id(),
+            card_id: card.id(),
+            bill_id: bill.id,
+            amount: 1_500,
+            paid_on: date("2026-03-07"),
+            bank_transaction_id: rows[5].id(),
+            card_transaction_id: rows[6].id(),
+            interest_transaction_id: None,
+            created_at: Utc::now(),
+            reversed_at: None,
+        };
         let mut changes = pg.audited(cash.id());
+        changes.accounts.push(Stored::New(on_card.clone()));
+        changes.cards.push(Stored::New(card));
+        changes.credit.cards.push(credit);
+        changes.credit.bills.push(bill);
+        changes.credit.payments.push(PaymentChange::Paid {
+            payment,
+            expected_open_amount: 0,
+        });
         changes.settlements.push(Stored::New(settlement.clone()));
         for row in &rows {
             changes.transactions.push(Stored::New(row.clone()));
@@ -1497,7 +1582,9 @@ mod ledger_and_totals {
         changes.titles.push(Stored::Changed(settled_title.clone()));
         pg.save(changes).await;
         pg.kit.store.seed(|state| {
-            state.accounts.extend([cash.clone(), bank.clone()]);
+            state
+                .accounts
+                .extend([cash.clone(), bank.clone(), on_card.clone()]);
             state.titles.push(settled_title.clone());
             state.settlements.push(settlement.clone());
             state.transactions.extend(rows.iter().cloned());
@@ -1512,6 +1599,10 @@ mod ledger_and_totals {
             },
             TransactionFilter {
                 account_id: Some(bank.id()),
+                ..TransactionFilter::default()
+            },
+            TransactionFilter {
+                account_id: Some(on_card.id()),
                 ..TransactionFilter::default()
             },
             TransactionFilter {
@@ -1558,6 +1649,27 @@ mod ledger_and_totals {
             };
             assert_eq!(shape(&real), shape(&fake), "{filter:?}");
             assert_eq!(real.total, fake.total, "{filter:?}");
+
+            let total = u32::try_from(real.total).unwrap();
+            for number in 1..=total + 1 {
+                let one = pg
+                    .repositories
+                    .transactions
+                    .list(
+                        pg.company_id(),
+                        &filter,
+                        &PageRequest::new(Some(number), Some(1)).unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let expected: Vec<EntryShape> = shape(&real)
+                    .into_iter()
+                    .skip(usize::try_from(number - 1).unwrap())
+                    .take(1)
+                    .collect();
+                assert_eq!(shape(&one), expected, "{filter:?}, page {number}");
+                assert_eq!(one.total, real.total, "{filter:?}, page {number}");
+            }
         }
 
         let statement = pg
@@ -6627,6 +6739,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         planting_id,
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let spraying = register
         .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
@@ -6857,6 +6970,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         planting_id: Some(talhao),
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(
@@ -7906,6 +8020,7 @@ mod barter {
             planting_id: None,
             retry: None,
             purchase_request_id: None,
+            purchase_request_version: None,
         };
         let bare = register
             .handle(&pg.owner(), request("Energia 10/2026", None))
@@ -8708,4 +8823,172 @@ mod contracts_totals {
         assert_eq!(new_sale, sacks(3_200));
         assert_eq!(new_purchase, sacks(2_750));
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_first_uses_at_once_share_the_one_system_category(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let key = SystemCategory::IntercompanyPayable;
+    let companies: Vec<Uuid> = (0..500).map(|_| Uuid::now_v7()).collect();
+
+    for company_id in &companies {
+        let actor = Actor::system(None, *company_id);
+        let (first, second) = tokio::join!(
+            system_category_of(&pg.repositories, &actor, *company_id, key),
+            system_category_of(&pg.repositories, &actor, *company_id, key),
+        );
+        let (first, second) = (first.unwrap(), second.unwrap());
+
+        assert_eq!(first.id(), second.id());
+        assert_eq!(first.name(), key.name());
+    }
+
+    let saved: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.categories WHERE company_id = ANY($1)")
+            .bind(&companies)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events
+         WHERE payload->'payload'->>'action' = 'finance.category.register_system'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((saved, audited), (500, 500));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_first_reads_at_once_add_the_missing_system_categories_once(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let companies: Vec<Uuid> = (0..100).map(|_| Uuid::now_v7()).collect();
+
+    for company_id in &companies {
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES (gen_random_uuid(), $1, 'Arrendamento', 'expense', now())",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let actor = Actor::system(None, *company_id);
+        let (first, second) = tokio::join!(
+            ensure_categories(&pg.repositories, &actor),
+            ensure_categories(&pg.repositories, &actor),
+        );
+        first.unwrap();
+        second.unwrap();
+    }
+
+    let saved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.categories
+         WHERE company_id = ANY($1) AND system_key IS NOT NULL",
+    )
+    .bind(&companies)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events
+         WHERE payload->'payload'->>'action' = 'finance.category.register_system'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((saved, audited), (600, 600));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_system_category_never_takes_the_one_a_person_named_the_same(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let key = SystemCategory::IntercompanyPayable;
+    let company_id = pg.company_id();
+    let actor = Actor::system(None, company_id);
+    let named = |name: &str| Category::new(company_id, name, CategoryKind::Expense).unwrap();
+    let own = named(key.name());
+    let insert = "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+                  VALUES ($1, $2, $3, 'expense', now())";
+    let mut person = pool.begin().await.unwrap();
+    sqlx::query(insert)
+        .bind(own.id())
+        .bind(company_id)
+        .bind(own.name())
+        .execute(&mut *person)
+        .await
+        .unwrap();
+
+    let (at_once, ()) = tokio::join!(
+        system_category_of(&pg.repositories, &actor, company_id, key),
+        async {
+            let waiting = async {
+                while sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                    == 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+                .await
+                .unwrap();
+            person.commit().await.unwrap();
+        }
+    );
+    assert!(
+        matches!(
+            at_once,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ),
+        "{at_once:?}"
+    );
+
+    let system = system_category_of(&pg.repositories, &actor, company_id, key)
+        .await
+        .unwrap();
+    assert_eq!(system.name(), format!("{} (sistema)", key.name()));
+    assert_eq!(system.system_key(), Some(key));
+
+    let kept = pg
+        .repositories
+        .categories
+        .find(company_id, own.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((kept.name(), kept.system_key()), (key.name(), None));
+
+    let other = Uuid::now_v7();
+    for name in [key.name().to_string(), format!("{} (sistema)", key.name())] {
+        sqlx::query(insert)
+            .bind(Uuid::now_v7())
+            .bind(other)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let both_taken =
+        system_category_of(&pg.repositories, &Actor::system(None, other), other, key).await;
+    assert!(
+        matches!(
+            both_taken,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ),
+        "{both_taken:?}"
+    );
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.categories WHERE company_id = $1 AND system_key IS NULL",
+    )
+    .bind(other)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 2);
 }

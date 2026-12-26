@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
+use shared_kernel::idempotency::key_reused;
 use shared_kernel::{Actor, CallerKind, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -154,7 +155,7 @@ pub async fn find_for_purchase(
     if request.task_id().is_some() && version.is_none() {
         return Err(DomainError::Invalid {
             field: "version",
-            message: "Atualize o pedido e tente novamente.".to_string(),
+            message: "Atualize o pedido e tente de novo.".to_string(),
         }
         .into());
     }
@@ -217,6 +218,21 @@ pub async fn authorize(
     } else {
         Ok(Access::TaskResponsible)
     }
+}
+
+/// A replay shows the request as it is now, so only to who may read it.
+pub async fn check_replay(
+    ports: &Ports,
+    actor: &Actor,
+    request: &PurchaseRequest,
+) -> Result<(), UseCaseError> {
+    authorize(ports, actor, &["purchase_request:read"], request.task_id())
+        .await
+        .map(|_| ())
+        .map_err(|error| match error {
+            UseCaseError::Forbidden(_) => key_reused(),
+            other => other,
+        })
 }
 
 pub async fn find_allowed(
@@ -679,6 +695,7 @@ mod tests {
                     requested_by: Some("Zé (oficina)".to_string()),
                     notes: Some("Para a obra".to_string()),
                     quote: None,
+                    retry: None,
                 },
             )
             .await
@@ -692,6 +709,7 @@ mod tests {
             product_unit_price: price,
             service_unit_price: 0,
             details: Default::default(),
+            retry: None,
         };
         let register_quote = RegisterQuoteUseCase::new(repositories(), ports());
         register_quote

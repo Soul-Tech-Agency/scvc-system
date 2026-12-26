@@ -118,6 +118,13 @@ impl PurgeCompanyFinanceUseCase {
                 "transaction_cards".to_string(),
                 json!(counts.transaction_cards),
             );
+            fields.insert("credit_cards".to_string(), json!(counts.credit_cards));
+            fields.insert("card_bills".to_string(), json!(counts.card_bills));
+            fields.insert("card_entries".to_string(), json!(counts.card_entries));
+            fields.insert(
+                "card_bill_payments".to_string(),
+                json!(counts.card_bill_payments),
+            );
             fields.insert(
                 "write_idempotency".to_string(),
                 json!(counts.write_idempotency),

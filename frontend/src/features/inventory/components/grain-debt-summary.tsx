@@ -100,7 +100,7 @@ function SummaryBlocks({ rows }: { rows: readonly GrainDebtSummaryRow[] }) {
   return (
     <ul aria-label={GRAIN_DEBT_TEXTS.summaryCaption} className="flex flex-col gap-3">
       {rows.map((row) => (
-        <li key={row.product_id} className="rounded-lg border p-3">
+        <li key={row.product_id} className="surface p-3">
           <h3 className="font-medium">{row.product_name}</h3>
           <dl className="mt-2 flex flex-col gap-1 text-sm">
             <div className="flex justify-between gap-3">

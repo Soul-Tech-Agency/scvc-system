@@ -15,7 +15,7 @@ export function AuthCard({
 }) {
   return (
     <>
-      <Card className="gap-6 shadow-none max-sm:rounded-none max-sm:bg-transparent max-sm:ring-0 max-sm:[--card-spacing:--spacing(0)] sm:ring-border">
+      <Card className="gap-6 max-sm:overflow-visible max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none max-sm:[--card-spacing:--spacing(0)]">
         <CardHeader>
           <h1 className="text-xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
           <CardDescription className="text-base wrap-anywhere">{description}</CardDescription>

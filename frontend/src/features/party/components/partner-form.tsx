@@ -349,7 +349,7 @@ function AddressSection({
   return (
     <Collapsible open={expanded} onOpenChange={changeOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+        <Button type="button" variant="ghost" className="group -ml-2.5 self-start">
           <ChevronRight
             aria-hidden="true"
             data-icon="inline-start"
@@ -361,7 +361,7 @@ function AddressSection({
       <p className="text-sm text-muted-foreground">{ADDRESS_HELP}</p>
       <CollapsibleContent ref={content} className="flex flex-col gap-4 pt-4">
         <AddressFields control={form.control} name="address" />
-        <Button type="button" variant="ghost" className="self-end max-md:h-11" onClick={clear}>
+        <Button type="button" variant="ghost" className="self-end" onClick={clear}>
           Limpar endereço
         </Button>
       </CollapsibleContent>
@@ -670,7 +670,7 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
         )}
       </LabeledValueList>
       <div>
-        <Button asChild variant="outline" className="max-md:h-11">
+        <Button asChild variant="outline">
           <Link href={PARTNERS_PATH}>Voltar</Link>
         </Button>
       </div>
@@ -691,13 +691,14 @@ function Shell({
   nav?: ReactNode;
   children: ReactNode;
 }) {
+  const canReadPartners = useCan("partner:read");
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
         title={title}
         badges={badges}
         actions={actions}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
+        breadcrumb={<PageBreadcrumb trail={canReadPartners ? TRAIL : [{ label: TRAIL[0].label }]} current={title} />}
       />
       {nav}
       {children}
@@ -739,7 +740,7 @@ function RemovePartnerButton({ partner }: { partner: Partner }) {
       <Button
         type="button"
         variant="outline"
-        className="text-destructive hover:text-destructive max-md:h-11"
+        className="text-destructive hover:text-destructive"
         onClick={() => setOpen(true)}
       >
         Remover parceiro
@@ -779,7 +780,7 @@ function FormSkeleton() {
 
 function NewPaymentAccountButton({ partnerId }: { partnerId: string }) {
   return (
-    <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+    <Button asChild variant="outline" className="max-sm:w-full">
       <Link href={newPaymentAccountPath(partnerId)}>
         <Plus aria-hidden="true" data-icon="inline-start" />
         {NEW_PAYMENT_ACCOUNT_LABEL}

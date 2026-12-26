@@ -71,11 +71,11 @@ The total is a helper of the form: the module has no "total" field, only parcela
 The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of a bought purchase request as a plain payable (nothing enters the stock). Either kind of expense is valid for any request; the payable is the one **suggested** when the request names no stock product, and when it names one the form opens with an info `Alert` that says when the input purchase fits and a button to it (`expense-from-request.md`, "Entry points"). A conta a receber never takes `pedido`, and the parameter is ignored there. What the form reads, checks, fills, shows, and does afterwards is specified once in `screens/procurement/expense-from-request.md`. This form keeps all of its own rules and changes only this:
 
 - **Filled from the request:** "Descrição" = "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (editable, 200 characters at most); "Valor total" = the value bought, the chosen quote's total or the value typed without a quote (editable); the single parcela, and the generator's "A partir de", due on the purchase date. "Pagar a" and "Categoria" stay empty and required.
-- **"Pagar a"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, and the line under it "Na compra, a loja foi «Loja B». Procure o fornecedor com esse nome ou cadastre um novo."
+- **"Pagar a"** is the `PartnerCombobox` with `typeFirst="supplier"` and `initialSearch` set to the store's name, and the line under it "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo."
 - **The notice** "Despesa do pedido 012/2026" (an `Alert` info) is under the page header on every step.
 - **The body** of `POST /titles` carries `purchase_request_id`, besides the fields above.
 - **Not offered:** "Registrar e cadastrar outra". `Cancelar` goes to the request.
-- **Errors:** 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; 422 `invalid` on `purchase_request_id` cannot happen from this form (a pagar only).
+- **Errors:** 422 `purchase_request_changed` as in `screens/procurement/expense-from-request.md`; 422 `purchase_request_not_bought` and `purchase_request_has_expense` show as an `Alert` destructive at the top of the last step with the API's message and the button "Ver o pedido"; 422 `invalid` on `purchase_request_id` cannot happen from this form (a pagar only).
 - **After 201:** the usual toast "Conta a pagar registrada.", then the request's page with `despesa=lancada` (not the conta's page).
 - **In steps (6.20):** `formId` `conta-a-pagar:pedido:{id}`; the form opens on the first step with a required question empty ("A conta").
 
@@ -86,7 +86,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | Registrar conta a pagar, Registrar conta a receber (submit; Enter) | on 201: toast "Conta a pagar registrada." ("Conta a receber registrada."), goes to the conta's page | `POST /titles` with `kind` (`payable` or `receivable`, from the route), `partner_id`, `description`, `category_id`, `installments` (a list of `{ due_on: yyyy-MM-dd, amount: cents }`) (`finance_title_register`) |
 | Registrar e cadastrar outra (new only) | registers, shows the toast, clears the description, the total, and the parcelas, keeps the category, and puts the focus on "Descrição" | `POST /titles` |
 | Salvar (edit) | sends only what changed (the parcelas as a whole when any changed); toast "Alterações salvas."; back to the conta | `PATCH /titles/{id}` with the conta's `version` (optional in the API; the screen sends it) and only `description`, `category_id`, or `installments`; any other field is a 400 `bad_request` (`finance_title_update`) |
-| Cancelar | back to the list (new) or to the conta (edit); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to the list (new) or to the conta (edit); with unsaved changes, asks "Descartar as alterações?"; a new one without `title:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
@@ -106,7 +106,7 @@ The route `/financeiro/contas-a-pagar/nova?pedido={id}` registers the expense of
 | Already saved (new: 200), in the form that lost the answer of the key's first request | info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then as a success |
 | 422 `idempotency_key_reused`, `idempotency_record_removed` (new) | `Alert` destructive at the top, focused, with the API's message ("O registro anterior já foi salvo. Confira na lista antes de registrar outro." or "Este registro já tinha sido salvo e depois foi removido. Para registrar outra vez, toque em Registrar outro."); under it, the link "Ver contas a pagar" ("Ver contas a receber"), in another tab (only with `title:read`), and the button "Registrar outro"; what was typed stays |
 | Network failure (edit) | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
-| Success | the toasts above |
+| Success | the toasts above; a member without `title:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

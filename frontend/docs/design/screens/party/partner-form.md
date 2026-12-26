@@ -194,7 +194,7 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 | Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. When nothing changed, no request is made at all, and the screen still shows the toast and goes back, as if it had saved. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
 | Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
 | Nova conta para pagamento (header, edit and read-only views; `partner_payment_account:create` without `:read`) | goes to `/parceiros/{id}/contas-para-pagamento/nova` (Q122) | none |
-| Cancelar | back to `/parceiros` (or to `retorno`); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/parceiros` (or to `retorno`); with unsaved changes, asks "Descartar as alterações?"; a new one without `partner:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 

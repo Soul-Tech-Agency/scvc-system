@@ -32,6 +32,30 @@ export const THREE_QUOTES: QuoteData[] = [
   aQuote({ id: "quote-c", store_name: "Loja C", product_unit_price: 3650, service_unit_price: 800, total: 44500 }),
 ];
 
+export const CAMERA_QUOTES: QuoteData[] = [
+  aQuote({ id: "cam-a", store_name: "Loja A", model: "Modelo 1", link: "https://loja-a.example/modelo-1", product_unit_price: 25000, service_unit_price: 0, freight: 8000, total: 208000 }),
+  aQuote({ id: "cam-b", store_name: "Loja B", model: "Modelo 2", quantity: "2", product_unit_price: 90000, service_unit_price: 0, total: 180000, lowest: true, notes: "Kit com 4" }),
+  aQuote({ id: "cam-c", store_name: "Loja C", model: "Modelo 1", product_unit_price: 27000, service_unit_price: 0, total: 216000 }),
+];
+
+export function aMark(overrides: Partial<components["schemas"]["MarkData"]> = {}): components["schemas"]["MarkData"] {
+  return { quote_id: "cam-a", reason: null, marked_by: ANA_ID, marked_by_name: "Ana", marked_at: "2026-10-14T15:00:00-03:00", ...overrides };
+}
+
+export function cameras(overrides: Partial<PurchaseRequestData> = {}): PurchaseRequestData {
+  return quoting({
+    id: "request-20",
+    number: "020/2026",
+    item: "Câmera externa",
+    quantity: "8",
+    unit: "unit",
+    quotes: CAMERA_QUOTES,
+    lowest_total: 180000,
+    task: { id: "task-1", number: 12, title: "Cotação das câmeras" },
+    ...overrides,
+  });
+}
+
 export function aChoice(overrides: Partial<ChoiceData> = {}): ChoiceData {
   return {
     quote_id: "quote-c",

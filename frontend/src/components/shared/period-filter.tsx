@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { DateInput } from "@/components/shared/date-input";
-import { useInsideFilterSheet } from "@/components/shared/filter-bar";
+import { useFilterOnPaper, useInsideFilterSheet } from "@/components/shared/filter-bar";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -18,6 +18,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
+import { formatCalendarPeriod } from "@/lib/formatters";
 import {
   PERIOD_LABEL,
   PERIOD_PRESET_LABELS,
@@ -25,6 +26,8 @@ import {
   isPeriodRangeValid,
   periodLabel,
   periodPresets,
+  periodRange,
+  todayInBrasilia,
   type PeriodKind,
   type PeriodPreset,
   type PeriodValue,
@@ -45,6 +48,7 @@ export type PeriodFilterProps = {
   allowAll?: boolean;
   label?: string;
   description?: string;
+  active?: boolean;
   error?: string;
   errorField?: "from" | "to";
   className?: string;
@@ -156,6 +160,7 @@ export function PeriodFilter({
   allowAll = false,
   label = PERIOD_LABEL,
   description,
+  active,
   error,
   errorField = "to",
   className,
@@ -173,6 +178,8 @@ export function PeriodFilter({
   const [to, setTo] = useState("");
   const [errors, setErrors] = useState<RangeErrors>({});
   const presets = periodPresets(kind, { allowAll });
+  const { start, end } = periodRange(value, todayInBrasilia());
+  useFilterOnPaper(label, start && end ? formatCalendarPeriod(start, end) : null);
 
   const changeOpen = (next: boolean) => {
     if (next) {
@@ -226,7 +233,11 @@ export function PeriodFilter({
       variant="outline"
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${toId}-api-error` : undefined}
-      className={cn("w-full font-normal md:w-auto", className)}
+      data-active={active ?? !isAll}
+      className={cn(
+        "h-11 w-full justify-between border-input bg-transparent px-3 font-normal shadow-none md:h-10 dark:bg-input/30 md:w-auto",
+        className,
+      )}
     >
       {isAll ? null : (
         <>

@@ -139,6 +139,15 @@ pub enum ReopenWrite {
 
 #[async_trait]
 pub trait PeriodCloseRepository: Send + Sync {
+    /// ADR 0053 D7: what the printed bill of the month must show; `None` for an account without
+    /// bills. A close compared by bill is checked against it again under the card's lock.
+    async fn bill_figure(
+        &self,
+        company_id: Uuid,
+        account_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<i64>, RepositoryError>;
+
     async fn close_settings(
         &self,
         company_id: Uuid,

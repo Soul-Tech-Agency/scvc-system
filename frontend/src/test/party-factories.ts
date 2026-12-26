@@ -18,7 +18,7 @@ export function aScheduledPurge(overrides: Partial<CompanyPurge> = {}): CompanyP
     status: "scheduled",
     purge_at: SCHEDULED_AT,
     requested_by: "01960000-0000-7000-8000-000000000001",
-    requested_by_name: "Luan Dias",
+    requested_by_name: "Lauro Tavares",
     ...overrides,
   };
 }

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import type { Formula, LayoutCard } from "@/features/dashboard/api/types";
+import { aChartCard, aSampleValue, catalogWithCharts } from "@/features/dashboard/test/chart-factories";
 import {
   aCard,
   aCatalog,
@@ -94,8 +95,98 @@ async function expectClean(page: Page) {
   expect(await wcagViolations(page)).toEqual([]);
 }
 
+const CHART_CARDS = [
+  aCard(1, { title: "Saldo das contas" }),
+  aChartCard("money_in_and_out", { id: cardId(2), title: "Entradas e saídas por mês" }),
+  aChartCard("expenses_by_category", { id: cardId(3), title: "Despesas por categoria" }),
+  aChartCard("account_balance_by_month", { id: cardId(4), title: "Fora da tela" }),
+];
+
+const LAST_CHARTS = [
+  aChartCard("withdrawals_by_month", { id: cardId(1), title: "Retiradas por mês · Soja", grid: { x: 0, y: 0, w: 8, h: 6 } }),
+  aChartCard("harvested_by_month", { id: cardId(2), title: "Colheita por mês · Soja", grid: { x: 0, y: 6, w: 8, h: 6 } }),
+  aChartCard("field_cost_per_hectare", { id: cardId(3), title: "Custo por hectare", grid: { x: 0, y: 12, w: 6, h: 5 } }),
+  aChartCard("field_yield_per_hectare", { id: cardId(4), title: "Produtividade", grid: { x: 6, y: 12, w: 6, h: 5 } }),
+];
+
+function chartHandlers(asked: string[], cards: readonly LayoutCard[] = CHART_CARDS): Handlers {
+  return {
+    "GET /dashboard/catalog": () => ({ status: 200, body: { data: catalogWithCharts() } }),
+    "POST /dashboard/charts/preview": (request) => {
+      const body = request.postDataJSON() as { card_id?: string; card?: LayoutCard };
+      const card = body.card ?? cards.find(({ id }) => id === body.card_id);
+      asked.push(card?.id ?? "");
+      const id = card?.kind === "chart" ? card.ready.chart : "money_in_and_out";
+      return {
+        status: 200,
+        body: {
+          data: { ...aSampleValue(id), id: card?.id },
+          meta: { version: 1, evaluated_at: "2026-12-24T17:30:00Z" },
+        },
+      };
+    },
+  };
+}
+
 test.describe("#80 the custom dashboard", () => {
-  test("shows every kind of card and organizes them", { tag: "@visual" }, async ({ page }) => {
+  test("draws the charts near the screen, and the others as they come", async ({ page }) => {
+    const asked: string[] = [];
+    await page.setViewportSize({ width: 360, height: 400 });
+    await open(page, "/painel", CHART_CARDS, owner, chartHandlers(asked));
+    const last = page.getByRole("region", { name: "Fora da tela" });
+    await page.getByRole("region", { name: "Entradas e saídas por mês" }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("region", { name: "Entradas e saídas por mês" }).getByText("dez/26").first()).toBeVisible();
+    expect(asked).not.toContain(cardId(4));
+    await last.scrollIntoViewIfNeeded();
+    await expect(last.getByText("R$ 195.331,00").first()).toBeVisible();
+    expect(new Set(asked).size).toBe(asked.length);
+    await expect(page.getByText("Atualizado às 14:30", { exact: true })).toBeVisible();
+    await expectClean(page);
+  });
+
+  for (const width of [390, 1440]) {
+    test(`draws the withdrawals, the harvest and the fields at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, "/painel", LAST_CHARTS, owner, chartHandlers([], LAST_CHARTS));
+      const region = async (title: string) => {
+        const card = page.getByRole("region", { name: title, exact: true });
+        await card.scrollIntoViewIfNeeded();
+        await expect(card.getByText("Carregando gráfico…")).toHaveCount(0);
+        return card;
+      };
+      const thisMonth = (card: Awaited<ReturnType<typeof region>>) => card.getByRole("row").filter({ hasText: "(em andamento)" });
+      const bar = (card: Awaited<ReturnType<typeof region>>, name: string) => card.getByRole("listitem").filter({ hasText: name });
+
+      await expect(thisMonth(await region("Retiradas por mês · Soja"))).toContainText("120,50 sc");
+      const harvested = await region("Colheita por mês · Soja");
+      await expect(thisMonth(harvested)).toContainText("310,00 sc");
+      await expect(harvested.getByText("Soja · Todas as safras · Últimos 6 meses", { exact: true })).toBeVisible();
+      const cost = await region("Custo por hectare");
+      await expect(bar(cost, "Sede · Fazenda Exemplo")).toContainText("R$ 2.700,00/ha");
+      await expect(cost.getByText("Mais 2 talhões fora do gráfico.")).toBeVisible();
+      await expect(bar(await region("Produtividade"), "Talhão 3")).toContainText("68,42 sc/ha");
+      await expectClean(page);
+    });
+  }
+
+  test("builds a chart with the keyboard", async ({ page }) => {
+    await open(page, "/painel/novo", CHART_CARDS, owner, chartHandlers([]));
+    await page.getByRole("radio", { name: "Número", exact: true }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "Gráfico", exact: true })).toBeChecked();
+    await page.getByRole("combobox", { name: "Qual gráfico" }).focus();
+    await page.keyboard.press("Enter");
+    const option = page.getByRole("option", { name: "Despesas por categoria" });
+    await expect(option).toBeVisible();
+    await page.keyboard.type("Despesas por cat");
+    await expect(option).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Despesas por categoria");
+    await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("Óleo diesel").first()).toBeVisible();
+    await expectClean(page);
+  });
+
+  test("shows every kind of card, and edits the dashboard", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel");
     await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
     await expect(page.getByText("1.200,00 sc", { exact: true })).toBeVisible();
@@ -103,12 +194,11 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByText("Divisão por zero.")).toBeVisible();
     await expectClean(page);
 
-    await page.getByRole("button", { name: "Mais ações do dashboard" }).click();
-    await page.getByRole("menuitem", { name: "Organizar cards" }).click();
-    await expect(page.getByRole("heading", { name: "Organizando os cards" })).toBeFocused();
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
     await expectClean(page);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Mais ações do dashboard" })).toBeFocused();
+    await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Editar", exact: true })).toBeFocused();
   });
 
   test("shows a card of a newer version among the others", { tag: "@visual" }, async ({ page }) => {
@@ -166,22 +256,43 @@ test.describe("#80 the custom dashboard", () => {
 
   test("builds a new card from one choice", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel/novo");
-    const measure = page.getByRole("combobox", { name: "Número" });
-    await expect(measure).toBeFocused();
-    await measure.click();
+    await expect(page.getByRole("textbox", { name: "Fórmula" })).toBeFocused();
+    await page.keyboard.type("saldo");
     await page.getByRole("option", { name: "Saldo das contas R$" }).click();
     await expect(page.getByRole("textbox", { name: "Título" })).toHaveValue("Saldo das contas");
     await expect(page.getByRole("region", { name: "Prévia do card" }).getByText("R$ 182.340,55", { exact: true })).toBeVisible();
     await expectClean(page);
   });
 
-  test("puts a group in a stored formula", { tag: "@visual" }, async ({ page }) => {
+  test("writes a function over another card in a stored formula", { tag: "@visual" }, async ({ page }) => {
     await open(page, `/painel/${cardId(4)}`);
     await expect(page.getByRole("textbox", { name: "Título" })).toBeFocused();
-    await page.getByRole("button", { name: "Combinar com…" }).click();
-    await page.getByRole("menuitem", { name: "Grupo entre parênteses" }).click();
-    const inside = page.getByRole("listitem", { name: "Grupo 3, número 1" });
-    await expect(inside.getByRole("combobox", { name: "Número" })).toBeFocused();
+    const formula = page.getByRole("textbox", { name: "Fórmula" });
+    await expect(formula).toHaveText("=Saldo das contas+Estoque · Soja · safra atual, 1ª safra");
+    await formula.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("=maximo(relaç");
+    await page.getByRole("option", { name: /^Card: Relação/ }).click();
+    await page.keyboard.type(";0)");
+    await expect(formula.getByRole("img", { name: "Card: Relação" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Prévia do card" })).toContainText("=MÁXIMO([Card: Relação];0)");
+    await expectClean(page);
+
+    await page.keyboard.type("+");
+    await expect(page.getByText("Falta um número depois de +.")).toBeVisible();
+    await page.getByRole("button", { name: "Salvar card" }).click();
+    await expect(formula).toBeFocused();
+    await expectClean(page);
+  });
+
+  test("names who uses a card before removing it", { tag: "@visual" }, async ({ page }) => {
+    const half = aCard(9, { title: "Metade", formula: { op: "div", args: [{ card: cardId(1) }, { const: "2" }] } });
+    await open(page, "/painel", [CARDS[0], half]);
+    await page.getByRole("button", { name: "Ações do card Saldo das contas" }).click();
+    await page.getByRole("menuitem", { name: "Remover" }).click();
+    await expect(page.getByRole("alertdialog", { name: "Remover o card Saldo das contas?" })).toContainText(
+      "1 card usa este na fórmula e vai parar de mostrar o valor: Metade.",
+    );
     await expectClean(page);
   });
 });

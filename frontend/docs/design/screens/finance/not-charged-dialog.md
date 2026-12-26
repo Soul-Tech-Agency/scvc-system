@@ -227,7 +227,7 @@ Checked against the list items (`GET /titles`, the same `TitleData` as the get, 
 
 ## 6. Responsive
 
-- 360 px: dialog full width with 16 px margins, footer stacked with "Conferir"/"Confirmar" on top; the "Tudo" and "Hoje" links go under their fields at 44 px; the step-2 `dl` stacks (label over value) and the display figure stays one line (`R$ 1.405,00`, `text-2xl`; a value too large to show follows 7.12).
+- 360 px: dialog full width at the bottom, with rounded top corners, footer stacked with "Conferir"/"Confirmar" on top; the "Tudo" and "Hoje" links go under their fields at 44 px; the step-2 `dl` stacks (label over value) and the display figure stays one line (`R$ 1.405,00`, `text-2xl`; a value too large to show follows 7.12).
 - The section's lines are blocks; "Estornar" is full width.
 - The list's selo wraps under the status badge on a phone item.
 

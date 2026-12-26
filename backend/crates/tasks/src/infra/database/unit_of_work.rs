@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{RepositoryError, outbox};
+use shared_kernel::idempotency::{self, Attempt};
+use shared_kernel::{CallerKind, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, Stored, TaskToNumber, UnitOfWork,
 };
@@ -12,6 +14,7 @@ use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::entities::task_event::TaskEvent;
 use crate::enterprise::value_objects::person_ref::PersonRef;
 
 pub struct PgUnitOfWork {
@@ -266,6 +269,29 @@ async fn take_number(conn: &mut PgConnection, company_id: Uuid) -> Result<i64, R
     Ok(number)
 }
 
+/// An event from `done` to `done` is a conclusion older than the events: it is skipped when an
+/// event already tells a conclusion of the task, whose row this transaction has locked.
+async fn insert_event(conn: &mut PgConnection, event: &TaskEvent) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO tasks.task_events
+           (id, company_id, task_id, from_status, to_status, changed_by, changed_at)
+         SELECT $1, $2, $3, $4, $5, $6, $7
+         WHERE $4::text IS DISTINCT FROM $5::text OR NOT EXISTS (
+           SELECT 1 FROM tasks.task_events
+           WHERE company_id = $2 AND task_id = $3 AND to_status = 'done')",
+    )
+    .bind(event.id)
+    .bind(event.company_id)
+    .bind(event.task_id)
+    .bind(event.from.map(|status| status.as_str()))
+    .bind(event.to.as_str())
+    .bind(event.changed_by)
+    .bind(event.changed_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 async fn insert_task(
     conn: &mut PgConnection,
     new: TaskToNumber,
@@ -301,6 +327,11 @@ async fn insert_task(
     .execute(&mut *conn)
     .await?;
     write_responsibles(conn, &task).await?;
+    let created_by = match action.actor {
+        CallerKind::User(user_id) => Some(user_id),
+        _ => None,
+    };
+    insert_event(conn, &TaskEvent::created(&task, created_by)).await?;
     Ok(action)
 }
 
@@ -334,8 +365,18 @@ async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), Reposit
 
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
+    async fn saved_by(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<Option<idempotency::Stored>, RepositoryError> {
+        write_idempotency::find(&self.pool, attempt).await
+    }
+
     async fn commit(&self, changes: Changes) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if let Some((attempt, id)) = &changes.attempt {
+            idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *id).await?;
+        }
         for change in &changes.areas {
             write_area(&mut tx, change).await?;
         }
@@ -351,6 +392,9 @@ impl UnitOfWork for PgUnitOfWork {
         }
         for task in &changes.tasks {
             update_task(&mut tx, task).await?;
+        }
+        for event in &changes.task_events {
+            insert_event(&mut tx, event).await?;
         }
         for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;

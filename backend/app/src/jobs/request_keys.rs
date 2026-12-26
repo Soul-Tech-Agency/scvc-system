@@ -9,6 +9,8 @@ pub fn job() -> Job {
                 farming::sweep_write_idempotency(&pool).await,
                 party::sweep_write_idempotency(&pool).await,
                 staff::sweep_write_idempotency(&pool).await,
+                procurement::sweep_write_idempotency(&pool).await,
+                tasks::sweep_write_idempotency(&pool).await,
             ]
             .into_iter()
             .sum::<Result<u64, _>>()?;
@@ -24,12 +26,14 @@ mod tests {
     use super::*;
     use crate::jobs::{Outcome, run_once};
 
-    const TABLES: [&str; 5] = [
+    const TABLES: [&str; 7] = [
         "inventory.write_idempotency",
         "weighing.write_idempotency",
         "farming.write_idempotency",
         "party.write_idempotency",
         "staff.write_idempotency",
+        "procurement.write_idempotency",
+        "tasks.write_idempotency",
     ];
 
     async fn old_and_recent_keys(pool: &PgPool) {
@@ -38,6 +42,8 @@ mod tests {
         farming::migrate(pool).await.unwrap();
         party::migrate(pool).await.unwrap();
         staff::migrate(pool).await.unwrap();
+        procurement::migrate(pool).await.unwrap();
+        tasks::migrate(pool).await.unwrap();
         for table in TABLES {
             for age in ["7 days 1 hour", "6 days 23 hours"] {
                 sqlx::query(AssertSqlSafe(format!(
@@ -74,7 +80,7 @@ mod tests {
 
         let outcome = run_once(&pool, &job()).await;
 
-        assert_eq!(outcome, Outcome::Ran(5));
+        assert_eq!(outcome, Outcome::Ran(7));
         assert_only_recent_keys(&pool, &TABLES).await;
     }
 

@@ -261,7 +261,7 @@ function ApplicationsList() {
       : [];
 
   const createLink = canCreate ? (
-    <Button asChild className="max-sm:h-11 max-sm:w-full">
+    <Button asChild className="max-sm:w-full">
       <Link href={FARMING_PATHS.newApplication}>{APPLICATIONS_TEXTS.create}</Link>
     </Button>
   ) : null;
@@ -367,6 +367,7 @@ function ApplicationsList() {
               allOptionLabel={APPLICATIONS_TEXTS.allHarvests}
               allLabel={APPLICATIONS_TEXTS.allHarvests}
               value={draft.safra === ALL_HARVESTS ? null : (draft.safra ?? defaultHarvest.id)}
+              active={draft.safra !== null && draft.safra !== ALL_HARVESTS}
               onChange={(next) =>
                 change({ safra: next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next })
               }

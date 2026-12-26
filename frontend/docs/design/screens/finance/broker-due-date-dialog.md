@@ -18,13 +18,13 @@ The dialog is offered only while no payment was made on the brokerage's conta. A
 +--------------------------------------------------------------+
 | Data de pagamento ao corretor                           [x]  |
 | Contrato de venda 004/2026 · Empresa B · Soja 2025/26        |
-| Corretor: Vinicius · R$ 0,10 por saca                        |
+| Corretor: Valdemar · R$ 0,10 por saca                        |
 |                                                              |
 | Data de pagamento                                            |
 | [ 30/06/2026 ] [cal]                                         |
 |                                                              |
 | (i) As comissões ganhas somam R$ 95,75. Elas viram uma       |
-|     conta a pagar a Vinicius, com vencimento em 30/06/2026.  |
+|     conta a pagar a Valdemar, com vencimento em 30/06/2026.  |
 |                                                              |
 |                       [ Cancelar ] [ Salvar data ]           |
 +--------------------------------------------------------------+
@@ -45,7 +45,7 @@ The `Alert` (info, `role="status"`, updated politely) says what the date does, f
 
 A member without `commission:read` is also offered the dialog when the brokerage has a date, because `title_has_settlements` is `null` for them: the screen cannot tell whether a payment was made. If it was, the API refuses with `title_has_settlements` (the first row of the states table), and the dialog leads to the contract's form.
 
-Phone (360 px): full width with 16 px margins, stacked footer with the confirm on top (6.4), fields at 44 px.
+Phone (360 px): full width at the bottom, with rounded top corners, stacked footer with the confirm on top (6.4), fields at 44 px.
 
 ## Components
 

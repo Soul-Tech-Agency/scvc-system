@@ -327,6 +327,14 @@ fn api_routes(
         UploadPurpose::PayrollRunDocument,
         Arc::new(payroll::run_document_precheck(pool.clone())),
     );
+    prechecks.insert(
+        UploadPurpose::TasksTaskFile,
+        Arc::new(tasks::task_file_precheck(
+            pool.clone(),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+        )),
+    );
 
     let routes = Router::new()
         .route("/permissions", get(permissions))
@@ -479,6 +487,7 @@ fn api_routes(
                 gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(StaffEmployeeDirectory::new(pool.clone())),
+                staged.clone(),
             ),
             tasks::COMPANY_KINDS,
         ))
@@ -10274,6 +10283,66 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(read_in_its_company, 1);
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_reads_a_task_s_history_without_the_name_of_a_file(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        let send = |path: &'static str, body: Value| {
+            api.call("POST", path, Some(&session), Some(&company), Some(body))
+        };
+        let (status, _, area) = send("/areas", json!({ "name": "Barracão" })).await;
+        assert_eq!(status, StatusCode::CREATED, "{area}");
+        let (_, _, me) = api.call("GET", "/me", Some(&session), None, None).await;
+        let (status, _, task) = send(
+            "/tasks",
+            json!({
+                "title": "Trocar a correia",
+                "area_id": area["data"]["id"],
+                "responsible_ids": [me["data"]["id"]]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        let task = task["data"]["id"].as_str().unwrap();
+        sqlx::query(
+            "INSERT INTO tasks.task_files
+               (id, company_id, task_id, kind, content_type, size_bytes, sha256, original_name,
+                uploaded_by, uploaded_at)
+             SELECT gen_random_uuid(), company_id, id, 'pdf', 'application/pdf', 10,
+                    repeat('a', 64), 'orcamento.pdf', gen_random_uuid(), now()
+             FROM tasks.tasks WHERE id = $1",
+        )
+        .bind(task.parse::<Uuid>().unwrap())
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let path = format!("/tasks/{task}/timeline");
+
+        let (seen, _, by_person) = api
+            .call("GET", &path, Some(&session), Some(&company), None)
+            .await;
+        let (read, by_assistant) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(
+            (seen, read),
+            (StatusCode::OK, StatusCode::OK),
+            "{by_assistant}"
+        );
+        assert_eq!(
+            by_person["data"][0]["file"],
+            json!({ "kind": "pdf", "name": "orcamento.pdf" })
+        );
+        assert_eq!(
+            by_assistant["data"][0]["file"],
+            json!({ "kind": "pdf", "name": null })
+        );
+        assert!(!by_assistant.to_string().contains("orcamento"));
     }
 
     #[sqlx::test]

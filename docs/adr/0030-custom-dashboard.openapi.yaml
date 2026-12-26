@@ -59,7 +59,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: invalid, message: "A conta tem números demais.", field: cards/3/formula } }
+              example: { error: { code: invalid, message: "A fórmula tem números demais. O máximo é 12.", field: cards/3/formula } }
     delete:
       operationId: dashboard_reset
       tags: [dashboard]
@@ -554,7 +554,7 @@ components:
       description: Never null. hidden is a product without product:read or a harvest without harvest:read.
       oneOf:
         - { type: object, additionalProperties: false, required: [text], properties: { text: { type: string } } }
-        - { type: object, additionalProperties: false, required: [code], properties: { code: { type: string, enum: [personnel, no_harvest, no_partner, hidden] } } }
+        - { type: object, additionalProperties: false, required: [code], properties: { code: { type: string, enum: [personnel, no_harvest, no_partner, removed_partner, hidden] } } }
     ChartChosen:
       type: object
       required: [product, harvest]

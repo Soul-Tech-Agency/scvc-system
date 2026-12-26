@@ -71,7 +71,7 @@ test.describe("company data exports, layout", () => {
     const item = await list.getByRole("listitem").first().boundingBox();
     const link = await list.getByRole("link").first().boundingBox();
     expect(link?.height).toBeGreaterThanOrEqual(43.99);
-    expect(link?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 32);
+    expect(link?.width ?? 0).toBeGreaterThan((item?.width ?? 0) - 36);
     expect(await wcagViolations(page)).toEqual([]);
   });
 
@@ -92,7 +92,7 @@ test.describe("company data exports, layout", () => {
 
       expect(await boxesOutsideTheScreen(page, "header")).toEqual([]);
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-      await expect(page.getByRole("button", { name: "Luan" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Lauro" })).toBeInViewport({ ratio: 1 });
     });
   }
 

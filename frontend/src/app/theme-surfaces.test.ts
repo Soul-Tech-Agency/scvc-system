@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -108,5 +108,59 @@ describe("the amber marker and the chart amber, changed with the sidebar", () =>
   it("keeps the brand grain for the brand mark, apart from the darker marker of the light sidebar", () => {
     expect(token(lightTokens, "grain")[0]).toBeGreaterThan(token(lightTokens, "sidebar-primary")[0]);
     expect(token(lightTokens, "chart-2")[0]).toBeLessThan(token(lightTokens, "grain")[0]);
+  });
+});
+
+describe.each(MODES)("the look of an app in %s mode", (_mode, tokens) => {
+  it.each([
+    ["primary", "accent"],
+    ["secondary-foreground", "secondary"],
+    ["foreground", "secondary"],
+    ["muted-foreground", "card"],
+    ["foreground", "card"],
+  ])("%s on %s reaches 4.5:1", (text, surface) => {
+    expect(contrastRatio(token(tokens, text), token(tokens, surface))).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it("the outline of an active filter reaches 3:1 on its own fill and on the page", () => {
+    expect(contrastRatio(token(tokens, "primary"), token(tokens, "accent"))).toBeGreaterThanOrEqual(NON_TEXT);
+    expect(contrastRatio(token(tokens, "primary"), token(tokens, "background"))).toBeGreaterThanOrEqual(NON_TEXT);
+  });
+});
+
+describe("the shape of the surfaces", () => {
+  it("keeps an edge where shadows are not drawn: high contrast and paper", () => {
+    const surface = blockAfter(css, "@utility surface {");
+    expect(surface).toContain("border: 1px solid transparent");
+    expect(blockAfter(surface, "@media print {")).toContain("border-color: var(--border)");
+  });
+
+  it("shows the focus in high contrast, where the ring is not drawn", () => {
+    const forced = blockAfter(css, "@media (forced-colors: active) {");
+    expect(blockAfter(forced, ":focus-visible {")).toContain("outline: 2px solid Highlight");
+  });
+
+  it("draws the dark card with a line, not with a shadow that cannot be seen", () => {
+    expect(css).toMatch(/--elevation-card: 0 0 0 1px color-mix\(in oklch, var\(--border\)/);
+  });
+});
+
+const NARROWED_DIALOG = /<DialogContent\b(?:(?!\s<\/?[A-Za-z])[\s\S])*?max-sm:(max-)?w-\[/;
+
+describe("dialogs on the phone", () => {
+  it("reads the whole opening tag, past the arrows of its handlers", () => {
+    const tag = (className: string) =>
+      `<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="${className}">\n  <DialogHeader>`;
+    expect(tag("max-sm:w-[20rem]")).toMatch(NARROWED_DIALOG);
+    expect(tag("sm:max-w-md")).not.toMatch(NARROWED_DIALOG);
+    expect(`${tag("sm:max-w-md")}<p className="max-sm:w-[20rem]" />`).not.toMatch(NARROWED_DIALOG);
+  });
+
+  it("lets every dialog reach both edges: no screen narrows its own", () => {
+    const source = join(import.meta.dirname, "..");
+    const narrowed = readdirSync(source, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".tsx") && !path.endsWith(".test.tsx"))
+      .filter((path) => NARROWED_DIALOG.test(readFileSync(join(source, path), "utf8")));
+    expect(narrowed).toEqual([]);
   });
 });

@@ -233,7 +233,7 @@ function SituationNotice({
                 {refusal.code ? ` Código: ${refusal.code}` : null}
               </p>
             ) : null}
-            <Button type="button" variant="outline" className="text-foreground max-sm:h-11 max-sm:w-full" onClick={onRevert}>
+            <Button type="button" variant="outline" className="text-foreground max-sm:w-full" onClick={onRevert}>
               Desfazer lançamento
             </Button>
           </AlertDescription>
@@ -531,7 +531,7 @@ function DiscountRows({
       </FieldLegend>
       <ul className="flex flex-col gap-4">
         {discounts.fields.map((item, index) => (
-          <li key={item.id} className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 md:grid md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] md:items-start md:border-0 md:p-0">
+          <li key={item.id} className="flex min-w-0 flex-col gap-3 max-md:surface max-md:p-3 md:grid md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto] md:items-start">
             {canRead ? (
               <FormField
                 control={form.control}
@@ -617,7 +617,7 @@ function DiscountRows({
               type="button"
               variant="ghost"
               aria-label={`Remover desconto ${index + 1}`}
-              className="self-start max-md:h-11 max-md:w-full md:mt-6 md:size-9 md:px-0"
+              className="self-start max-md:w-full md:mt-6 md:size-11 md:px-0"
               onClick={() => {
                 focusAfter.current = index - 1;
                 discounts.remove(index);
@@ -759,12 +759,13 @@ function CorrectionActions({
   return (
     <div
       data-slot="form-actions"
-      className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end"
+      data-bottom-actions
+      className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end"
     >
       <Button
         type="button"
         variant="outline"
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
         onClick={() => (isDirty ? setConfirming(true) : onCancel())}
       >
         {CANCEL_LABEL}
@@ -783,7 +784,7 @@ function CorrectionActions({
       ) : null}
       <PendingButton
         type="submit"
-        className="max-md:h-11 max-md:flex-1"
+        className="max-md:flex-1"
         pending={isSubmitting && !relaunching}
         pendingLabel="Salvando…"
         disabled={isSubmitting}
@@ -971,7 +972,7 @@ function CorrectionForm({
         <Button
           type="button"
           variant="outline"
-          className="h-11 w-full md:hidden"
+          className="w-full md:hidden"
           onClick={submitWithRelaunch}
         >
           Salvar e relançar

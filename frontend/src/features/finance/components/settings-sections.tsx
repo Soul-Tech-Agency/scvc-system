@@ -52,7 +52,7 @@ export const SETTINGS_SECTION_TEXTS = {
   confirmLabel: "Mudar sócios",
   termsTitle: "Prazos de pagamento",
   termsSentence:
-    "Servem só para calcular a folga na capacidade de recebimento. Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
+    "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   buyer: "Prazo do comprador",
   buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
   producer: "Prazo do produtor",
@@ -62,7 +62,7 @@ export const SETTINGS_SECTION_TEXTS = {
     "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
-    "O painel só calcula a folga quando os dois prazos estão informados. Os prazos não mudam o vencimento das contas.",
+    "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
   businessDays: "dias úteis",
   notInformed: "Não informado",
   saved: "Alterações salvas.",
@@ -282,7 +282,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
       ) : null}
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
         {list.length > 0 ? (
-          <ul className="flex flex-col divide-y rounded-lg border">
+          <ul className="flex flex-col divide-y surface">
             {list.map((item, index) => (
               <li key={item.partner_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span className={item.partner_name === null ? "text-muted-foreground" : undefined}>{nameOf(item)}</span>
@@ -341,7 +341,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
             pending={update.isPending}
             pendingLabel="Salvando…"
             disabled={!dirty}
-            className="max-md:h-11 max-md:w-full"
+            className="max-md:w-full"
           >
             Salvar{" "}<span className="sr-only">sócios</span>
           </PendingButton>
@@ -511,7 +511,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
         />
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_SECTION_TEXTS.termsNote}</p>
         <div className="flex md:justify-end">
-          <SubmitButton pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
+          <SubmitButton pendingLabel="Salvando…" className="max-md:w-full">
             Salvar{" "}<span className="sr-only">prazos</span>
           </SubmitButton>
         </div>

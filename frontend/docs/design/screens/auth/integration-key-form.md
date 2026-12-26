@@ -119,7 +119,7 @@ The result dialog does not close with Esc or a click outside; it closes only thr
 
 ## Responsive
 
-360 px: single column; the matrix as stacked blocks; `FormActions` sticky at the bottom. The result dialog is full width with 16 px margins; the key wraps in a `break-all` block with a minimum height of 56 px, and "Copiar chave" and "Concluir" are full width, `h-11`.
+360 px: single column; the matrix as stacked blocks; `FormActions` sticky at the bottom. The result dialog is full width at the bottom, with rounded top corners; the key wraps in a `break-all` block with a minimum height of 56 px, and "Copiar chave" and "Concluir" are full width, `h-11`.
 
 ## Accessibility
 

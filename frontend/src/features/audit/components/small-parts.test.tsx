@@ -19,7 +19,7 @@ describe("audit small parts", () => {
 
   it("marks the viewer's own actions, and only for a person", () => {
     const { rerender } = render(
-      <ActorName actor={{ actor_kind: "user", actor_id: "me", actor_name: "Luan" }} meId="me" />,
+      <ActorName actor={{ actor_kind: "user", actor_id: "me", actor_name: "Lauro" }} meId="me" />,
     );
     expect(screen.getByText("Você")).toBeInTheDocument();
     rerender(<ActorName actor={{ actor_kind: "integration", actor_id: "me", actor_name: "Chave" }} meId="me" />);

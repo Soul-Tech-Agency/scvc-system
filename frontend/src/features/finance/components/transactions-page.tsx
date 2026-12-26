@@ -1,7 +1,6 @@
 "use client";
 
 import { BookText } from "lucide-react";
-import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -26,7 +25,7 @@ import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
-import { useAccount, useAccounts } from "../api/accounts";
+import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
 import { useTransactions, type Transaction } from "../api/transactions";
 import { withCard } from "../lib/card-texts";
@@ -492,7 +491,7 @@ function TransactionsList() {
           <>
             <FilterField kind="period">
               <div ref={periodRef}>
-                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+                <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_PERIOD} allowAll onChange={(next) => change({ period: next })} />
               </div>
             </FilterField>
             <FilterField kind="select">
@@ -545,12 +544,10 @@ function TransactionsList() {
         title={TRANSACTIONS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : transactionCountText(total)} />}
         description={filters.conta ? <AccountLine accountId={filters.conta} /> : undefined}
-        actions={
-          canCreate && (accountCount ?? 0) >= 2 ? (
-            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
-              <Link href={`${FINANCE_PATHS.newTransaction}?tipo=transferencia`}>Transferir</Link>
-            </Button>
-          ) : null
+        links={
+          canCreate && (payableFrom(accounts.data).count ?? 0) >= 2
+            ? [{ label: "Transferir", href: `${FINANCE_PATHS.newTransaction}?tipo=transferencia` }]
+            : []
         }
         primaryAction={canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
       />

@@ -10,6 +10,7 @@ import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { expectTrailWithoutLink } from "@/test/register-retries";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { financeAccountKeys, transactionKeys } from "../api/keys";
@@ -177,6 +178,31 @@ describe("TransactionFormPage: sending again", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
     expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Ver lançamentos/ })).not.toBeInTheDocument();
+  });
+
+  it("takes who can't read the list to the start page after a success", async () => {
+    serveTransactions();
+    const success = vi.spyOn(notify, "success");
+    renderPage(<TransactionFormPage />, {
+      searchParams: URL_PARAMS,
+      membership: restrictedTo("transaction:create", "account:read", "category:read"),
+    });
+    await fill();
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith("Saída registrada.");
+  });
+
+  it("takes who can't read the list to the start page from Cancelar", async () => {
+    serveTransactions();
+    renderPage(<TransactionFormPage />, {
+      searchParams: URL_PARAMS,
+      membership: restrictedTo("transaction:create", "account:read", "category:read"),
+    });
+    await press("Cancelar");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expectTrailWithoutLink("Lançamentos");
   });
 
   it("keeps 'adicionar outro' and says in the cleared form that it was already saved", async () => {

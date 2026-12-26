@@ -97,7 +97,7 @@ Step 1, e-mail (desktop; the celular is the same with its own texts):
 | e-mail. O e-mail só muda depois que você digitar |
 | o código.                                        |
 |                                                  |
-| E-mail atual    luan@fazenda.com.br              |
+| E-mail atual    lauro@fazenda.com.br             |
 |                                                  |
 | Novo e-mail                                      |
 | [____________________________________]           |
@@ -224,7 +224,7 @@ The screen never says the code was "enviado" as a fact. A code can be missing wi
 
 ## Responsive
 
-360 px: the dialog is full width with 16 px margins, fields `h-11`, the six joined slots 44 px each (264 px in all, no gaps, as in `confirm.md`); the footer stacks with the confirm button on top and "Cancelar" under it (6.4). The "Já tenho um código" and "Corrigir…" links are 44 px high. With the on-screen keyboard open the dialog scrolls inside itself; the focused field is never hidden.
+360 px: the dialog is full width at the bottom, with rounded top corners, fields `h-11`, the six joined slots 44 px each (264 px in all, no gaps, as in `confirm.md`); the footer stacks with the confirm button on top and "Cancelar" under it (6.4). The "Já tenho um código" and "Corrigir…" links are 44 px high. With the on-screen keyboard open the dialog scrolls inside itself; the focused field is never hidden.
 
 ## Accessibility
 

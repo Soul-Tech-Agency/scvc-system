@@ -25,14 +25,12 @@ import { invoicePath } from "../lib/paths";
 import { AccessKeyLine } from "./access-key-line";
 import { AttachDocumentDialog, type AttachTarget } from "./attach-document-dialog";
 import { DocumentViewer, VIEWER_TEXTS, displayName, downloadDocument as downloadVersion, modeOf, openPdfInNewTab, useDocumentDownload } from "./document-viewer";
-import { UnlinkDocumentDialog, type UnlinkTarget } from "./unlink-dialog";
+import { UnlinkDocumentDialog, unlinkPlace, type UnlinkTarget } from "./unlink-dialog";
 
 export type DocumentContext = {
-  titleId: string;
-  titleKind: "payable" | "receivable";
   attachTarget: AttachTarget;
   unlinkTarget: UnlinkTarget;
-  ownLink: DocumentLink | null;
+  ownLink: Pick<DocumentLink, "id"> | null;
   canChange: boolean;
   isOwner: boolean;
   reversed: boolean;
@@ -197,6 +195,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const viewButton = useRef<HTMLButtonElement>(null);
   const unlinked = useRef(false);
   const reversed = context.reversed;
+  const ofBill = context.unlinkTarget.kind === "card_bill_payment";
   const divergence = document.warnings.divergence;
   const duplicate = document.warnings.duplicates.length > 0;
   const summary = summaryOf(document.type, document.fields);
@@ -232,7 +231,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
           { kind: "select", label: "Substituir arquivo", onSelect: () => setEditing("replace") },
           {
             kind: "select",
-            label: context.unlinkTarget.kind === "title" ? "Desvincular desta conta" : `Desvincular da baixa de ${context.unlinkTarget.dateLabel}`,
+            label: `Desvincular ${unlinkPlace(context.unlinkTarget)}`,
             onSelect: () => setUnlinking(true),
           },
         ] as RowAction[])
@@ -242,7 +241,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const dateOfCapture = document.captured_at ? formatCalendarDate(document.captured_at.slice(0, 10)) : null;
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3">
+    <li className="flex flex-col gap-2 surface p-3">
       <div className="flex items-start justify-between gap-2 max-sm:flex-wrap">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium wrap-anywhere" title={displayName(document)}>
@@ -298,15 +297,15 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
             <Badge variant="warning"><TriangleAlert aria-hidden="true" />{DOCUMENT_TEXTS.divergence}</Badge>
             <span>
               {divergence.settlements.length <= 1
-                ? `O comprovante diz ${formatMoney(divergence.amount)}; a baixa pagou ${formatMoney(divergence.linked_net_total)}.`
+                ? `O comprovante diz ${formatMoney(divergence.amount)}; ${ofBill ? "o pagamento foi de" : "a baixa pagou"} ${formatMoney(divergence.linked_net_total)}.`
                 : `O comprovante diz ${formatMoney(divergence.amount)}; as baixas ligadas a ele somam ${formatMoney(divergence.linked_net_total)}.`}
             </span>
           </p>
         ) : null}
         {reversed ? (
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge variant="secondary"><Undo2 aria-hidden="true" />{DOCUMENT_TEXTS.reversed}</Badge>
-            <span>{DOCUMENT_TEXTS.reversedExplained}</span>
+            <Badge variant="secondary"><Undo2 aria-hidden="true" />{ofBill ? DOCUMENT_TEXTS.reversedPayment : DOCUMENT_TEXTS.reversed}</Badge>
+            <span>{ofBill ? DOCUMENT_TEXTS.reversedPaymentExplained : DOCUMENT_TEXTS.reversedExplained}</span>
           </p>
         ) : null}
         {unverified ? (

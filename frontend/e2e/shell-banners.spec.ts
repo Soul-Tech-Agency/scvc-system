@@ -17,7 +17,7 @@ const PURGE = {
   status: "scheduled" as const,
   purge_at: "2099-01-10T12:00:00Z",
   requested_by: "u1",
-  requested_by_name: "Luan Dias",
+  requested_by_name: "Lauro Tavares",
 };
 
 const ownerWithPurge = aCompany({ id: "b1", purge: PURGE });

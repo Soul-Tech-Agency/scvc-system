@@ -99,7 +99,7 @@ function CostsTable({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   if (!isDesktop) {
     return (
-      <ul aria-label={`Insumos usados na safra ${harvestName}`} className="divide-y rounded-lg border">
+      <ul aria-label={`Insumos usados na safra ${harvestName}`} className="divide-y surface">
         {items.map((item) => (
           <li key={item.product_id} className="flex min-h-14 flex-col gap-1 p-3">
             <ProductCell item={item} harvestId={harvestId} />
@@ -117,7 +117,7 @@ function CostsTable({
     );
   }
   return (
-    <div className="rounded-lg border">
+    <div className="surface">
       <Table>
         <caption className="sr-only">{`Insumos usados na safra ${harvestName}`}</caption>
         <TableHeader>
@@ -195,7 +195,7 @@ function HarvestCosts({ id }: { id: string }) {
     content = <ErrorAlert message={errorMessage(failed.error)} onRetry={() => void failed.refetch()} />;
   } else if (costs.data.items.length === 0) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Receipt}
           title="Nenhum insumo usado nesta safra"

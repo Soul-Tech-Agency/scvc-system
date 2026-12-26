@@ -339,12 +339,14 @@ mod tests {
         "party_company_update_assistant",
         "procurement_settings_update",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 16] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 18] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
         "auth_session_remove",
         "auth_session_remove_all",
+        "finance_card_bill_pay",
+        "finance_card_bill_payment_remove",
         "finance_employee_payment_cancel",
         "finance_employee_payment_register",
         "finance_shareholder_bill_mark_register",
@@ -633,6 +635,7 @@ mod tests {
                 "procurement_purchase_request_undo_choice",
                 "procurement_quote_remove",
                 "tasks_attachment_remove",
+                "tasks_task_step_remove",
             ])
         );
     }
@@ -815,6 +818,11 @@ mod tests {
                     "tasks_attachment_remove",
                     "tasks_observation_register",
                     "tasks_task_change_status",
+                    "tasks_task_comment_register",
+                    "tasks_task_comment_update",
+                    "tasks_task_step_register",
+                    "tasks_task_step_remove",
+                    "tasks_task_step_update",
                 ]
                 .map(str::to_string)
             )

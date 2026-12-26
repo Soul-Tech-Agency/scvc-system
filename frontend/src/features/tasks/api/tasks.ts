@@ -1,6 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, dataOf } from "@/lib/api/client";
+import { api, companyHeaders, dataOf } from "@/lib/api/client";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { taskKeys, tasksKeys, type MyTaskListParams, type TaskListParams, type TaskSummaryParams } from "./keys";
@@ -35,8 +36,19 @@ export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task>
   return toTask(dataOf(await api.GET("/tasks/{id}", { params: { path: { id } }, signal })).data);
 }
 
-export async function registerTask(body: RegisterTaskBody): Promise<Task> {
-  return toTask(dataOf(await writeApi.POST("/tasks", { body })).data);
+export const REGISTER_TASK_PATH = "/tasks";
+
+export async function registerTask(
+  body: RegisterTaskBody,
+  key: string,
+  companyId?: string,
+): Promise<{ task: Task; alreadySaved: boolean }> {
+  const result = await writeApi.POST(REGISTER_TASK_PATH, {
+    body,
+    params: { header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { task: toTask(dataOf(result).data), alreadySaved: result.response.status === 200 };
 }
 
 export async function updateTask(id: string, body: UpdateTaskBody): Promise<Task> {
@@ -91,11 +103,16 @@ export function useTask(id: string) {
 
 export function useRegisterTask() {
   const queryClient = useQueryClient();
+  const { companyId, send } = useRegisterKey(REGISTER_TASK_PATH);
   return useMutation({
-    mutationFn: registerTask,
-    onSuccess: (task) => {
+    mutationFn: ({ answerLost, ...body }: RegisterTaskBody & { answerLost?: boolean }) =>
+      send(async (key) => refuseUnexpectedRepeat(await registerTask(body, key, companyId), answerLost)),
+    onSuccess: ({ task }) => {
       queryClient.setQueryData(taskKeys.detail(task.id), task);
       return queryClient.invalidateQueries({ queryKey: tasksKeys.all });
+    },
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: tasksKeys.all });
     },
   });
 }

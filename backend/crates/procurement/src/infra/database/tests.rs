@@ -379,6 +379,7 @@ async fn finance_finds_the_companys_requests_by_id(pool: PgPool) {
     assert_eq!(found[0].number, format!("012/{}", year()));
     assert_eq!(found[0].status, "waiting");
     assert_eq!(found[0].item, "Cimento");
+    assert_eq!(found[0].version, mine.version());
 }
 
 fn file(entries: &[ExportEntry], path: &str) -> String {
@@ -903,6 +904,7 @@ async fn requests_registered_at_the_same_time_get_consecutive_numbers(pool: PgPo
                 requested_by: Some("Zé".to_string()),
                 notes: None,
                 quote: None,
+                retry: None,
             },
         )
     };
@@ -1708,7 +1710,10 @@ async fn the_export_ends_each_request_with_its_task(pool: PgPool) {
 
     let requests = file(&entries, "compras_internas/pedidos_de_compra.csv");
     let lines: Vec<&str> = requests.lines().collect();
-    assert!(lines[0].ends_with(";Marcada em;Id da tarefa"), "{requests}");
+    assert!(
+        lines[0].ends_with(";Escolhida em;Id da tarefa"),
+        "{requests}"
+    );
     assert!(lines[1].ends_with(&format!(";{task_id}")), "{requests}");
     let task_column = lines[0].split(';').position(|name| name == "Id da tarefa");
     let without_task: Vec<&str> = lines[2].split(';').collect();

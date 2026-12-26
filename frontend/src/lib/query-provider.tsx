@@ -32,7 +32,12 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(
-    () => subscribeSessionLeft(() => void queryClient.resetQueries()),
+    () =>
+      subscribeSessionLeft(() => {
+        const writes = queryClient.getMutationCache();
+        for (const write of writes.getAll()) writes.remove(write);
+        void queryClient.resetQueries();
+      }),
     [queryClient],
   );
 

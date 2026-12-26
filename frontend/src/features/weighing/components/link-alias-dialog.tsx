@@ -398,7 +398,6 @@ export function LinkAliasDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               Cancelar
             </Button>
@@ -407,7 +406,6 @@ export function LinkAliasDialog({
               pending={pending}
               pendingLabel={linked ? "Trocando…" : "Vinculando…"}
               disabled={!canPick}
-              className="max-sm:h-11"
             >
               {linked ? "Trocar vínculo" : "Vincular"}
             </PendingButton>

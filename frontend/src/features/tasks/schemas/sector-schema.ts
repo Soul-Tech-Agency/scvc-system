@@ -13,7 +13,7 @@ export const AREA_NAME_REQUIRED = "Informe o nome da área.";
 export const MAX_CARETAKERS = 3;
 export const MAX_FREQUENCY = 365;
 
-function requiredText(message: string) {
+export function requiredText(message: string) {
   return z.string().transform((raw, context) => {
     const value = raw.trim();
     if (value === "") {

@@ -64,6 +64,7 @@ const contract: RegisterCase = {
   submit: "Cadastrar contrato",
   done: "Contrato 005/2026 cadastrado.",
   link: { name: "Ver contratos (abre em outra aba)", href: "/comercial/contratos" },
+  trail: "Contratos",
   withoutList: ["contract:create", ...PICKERS],
   detail: `/comercial/contratos/${CONTRACT_ID}`,
   cached: contractKeys.detail(CONTRACT_ID),
@@ -86,6 +87,7 @@ const partnerContract: RegisterCase = {
   submit: "Cadastrar contrato de sócio",
   done: "Contrato de sócio 004/2026 cadastrado.",
   link: { name: "Ver contratos de sócios (abre em outra aba)", href: "/comercial/contratos-de-socios" },
+  trail: "Contratos de sócios",
   withoutList: ["partner_contract:create", ...PICKERS],
   detail: `/comercial/contratos-de-socios/${partnerContracts.PARTNER_CONTRACT_ID}`,
   cached: partnerContractKeys.detail(partnerContracts.PARTNER_CONTRACT_ID),
@@ -132,6 +134,7 @@ const serviceContract: RegisterCase = {
   submit: "Cadastrar contrato de serviço",
   done: "Contrato de serviço 005/2026 cadastrado.",
   link: { name: "Ver contratos de serviço (abre em outra aba)", href: "/comercial/contratos/servico" },
+  trail: "Contratos de serviço",
   withoutList: ["service_contract:create", ...PICKERS],
   detail: `/comercial/contratos/servico/${services.CONTRACT_ID}`,
   cached: serviceContractKeys.detail(services.CONTRACT_ID),
@@ -188,7 +191,7 @@ const savedPrice = {
   partner_id: PARTNER_ID,
   product_id: MILHO_ID,
   price_per_sack: 6000,
-  set_by_name: "Luan",
+  set_by_name: "Lauro",
   set_at: "2026-12-11T15:00:00Z",
 };
 
