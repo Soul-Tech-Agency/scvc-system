@@ -76,7 +76,7 @@ Never offer the company's own "Lançar reembolso" or "Estornar" (`DELETE /card-e
 
 One `Dialog`, the same for both sides (extend the card's refund dialog with a route and no category).
 
-**Where it starts.** B: the row of the card baixa in the paid conta's "Baixas" table gains "Registrar reembolso" (`outline` `sm`; with "Estornar" the two go into the row's `DropdownMenu` "Ações da baixa de {data}"). A: the purchase line on the bill.
+**Where it starts.** B: the row of the card baixa in the paid conta's "Baixas" table gains "Registrar reembolso" (`outline` `sm`; with "Estornar" the two go into the row's `DropdownMenu` "Ações da baixa de {data}", on the phone beside the date, at the top right of the card). A: the purchase line on the bill.
 
 ```
 Registrar reembolso

@@ -631,10 +631,10 @@ function SettlementsSection({
       refetch: () => results.forEach((result) => void result.refetch()),
     }),
   });
-  const actionButtons = (settlement: Settlement, wide: boolean) => {
+  const actionsMenu = (settlement: Settlement) => {
     const intercompany = intercompanySettlementOf(settlement);
     const payment = payments.rows.find((row) => row.id === intercompany?.payment_id);
-    if (!canRefund || !payment?.credit_card || payment.other_company_purged) return reverseButton(settlement, wide);
+    if (!canRefund || !payment?.credit_card || payment.other_company_purged) return null;
     return (
       <RowActions
         label={settlementActionName("Ações da baixa", settlement, title.settlements)}
@@ -736,7 +736,7 @@ function SettlementsSection({
                   <TableCell className="px-2 text-right">
                     <span className="flex justify-end gap-2">
                       {editButton(settlement, false)}
-                      {actionButtons(settlement, false)}
+                      {actionsMenu(settlement) ?? reverseButton(settlement, false)}
                     </span>
                   </TableCell>
                 </TableRow>
@@ -765,10 +765,13 @@ function SettlementsSection({
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
           {title.settlements.map((settlement) => (
             <li key={settlement.id} className="flex flex-col gap-2 surface p-3">
-              <h3 className="font-medium">
-                <DateTime value={settlement.settled_on} format="date" />
-                {` · Parcela ${settlement.installment_number}`}
-              </h3>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className={cn("font-medium", actionsMenu(settlement) && "pt-2.5")}>
+                  <DateTime value={settlement.settled_on} format="date" />
+                  {` · Parcela ${settlement.installment_number}`}
+                </h3>
+                {actionsMenu(settlement)}
+              </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="text-right">
@@ -805,10 +808,10 @@ function SettlementsSection({
                   </>
                 ) : null}
               </dl>
-              {(canEdit && canEditSettlement(settlement)) || canReverse || canRefund ? (
+              {(canEdit && canEditSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
                 <div className="flex gap-2">
                   {editButton(settlement, true)}
-                  {actionButtons(settlement, true)}
+                  {actionsMenu(settlement) ? null : reverseButton(settlement, true)}
                 </div>
               ) : null}
             </li>

@@ -8,6 +8,7 @@ import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -267,6 +268,13 @@ describe("recording a refund in the company that paid", () => {
     await press(dialog, REGISTER);
     await waitFor(() => expect(info).toHaveBeenCalledWith("Isso já foi estornado."));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("puts the menu beside the date of the baixa on a phone", async () => {
+    setViewportWidth(360);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const menu = await screen.findByRole("button", { name: /^Ações da baixa de 20\/10\/2026/ });
+    expect(menu.parentElement).toContainElement(screen.getByRole("heading", { name: "20/10/2026 · Parcela 1" }));
   });
 
   it("explains when everything was refunded", async () => {
