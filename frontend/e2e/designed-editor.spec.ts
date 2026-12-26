@@ -192,7 +192,10 @@ test.describe("The designed editor", () => {
       .locator("main section")
       .first()
       .evaluate((section) => {
-        const tops = [...(section.querySelector(".sticky")?.querySelectorAll("button") ?? [])].map((button) => button.getBoundingClientRect().top).sort((a, b) => a - b);
+        const tops = [...(section.querySelector(".sticky")?.querySelectorAll("button") ?? [])]
+          .filter((button) => button.checkVisibility())
+          .map((button) => button.getBoundingClientRect().top)
+          .sort((a, b) => a - b);
         return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 20).length;
       });
     expect(rows).toBe(3);
