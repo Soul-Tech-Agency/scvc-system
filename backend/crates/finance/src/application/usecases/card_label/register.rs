@@ -4,8 +4,8 @@ use shared_kernel::{Actor, UseCaseError};
 
 use super::{PERSONAL_FIELDS, label_json, name_in_use};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::card::CREDIT_CARDS_OFFERED;
-use crate::application::usecases::{Repositories, attempt_of, record_removed, rule};
+use crate::application::usecases::card::{CREDIT_CARDS_OFFERED, credit_not_offered};
+use crate::application::usecases::{Repositories, attempt_of, record_removed};
 use crate::enterprise::entities::person_card_label::PersonCardLabel;
 
 pub struct RegisterCardLabelRequest {
@@ -45,10 +45,7 @@ impl RegisterCardLabelUseCase {
     ) -> Result<RegisterCardLabelResponse, UseCaseError> {
         actor.require("account:create")?;
         if !self.offered {
-            return Err(rule(
-                "credit_cards_not_offered",
-                "O cartão de crédito ainda não está disponível no sistema.",
-            ));
+            return Err(credit_not_offered());
         }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
         let outcome = once(
