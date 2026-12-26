@@ -276,16 +276,19 @@ async fn a_payroll_title_does_not_exist_for_who_has_no_payroll() {
         state
             .categories
             .retain(|category| category.id() != title.category_id());
-        state.categories.push(Category::restore(CategoryRecord {
-            id: title.category_id(),
-            company_id: kit.company_id,
-            name: "Folha".to_string(),
-            kind: CategoryKind::Expense,
-            system_key: None,
-            is_payroll: true,
-            created_at: title.created_at(),
-            deleted_at: None,
-        }));
+        state.categories.push(
+            Category::restore(CategoryRecord {
+                id: title.category_id(),
+                company_id: kit.company_id,
+                name: "Folha".to_string(),
+                kind: CategoryKind::Expense,
+                system_key: None,
+                is_payroll: true,
+                created_at: title.created_at(),
+                deleted_at: None,
+            })
+            .unwrap(),
+        );
     });
     let label_id = label(&kit, kit.company_id);
     let restricted = kit.member(&PERMISSIONS);

@@ -300,8 +300,8 @@ finance_title_documents                    read       -        Listar documentos
 finance_title_list                         read       -        Listar títulos
 finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
 finance_title_not_charged_register         closed     -        -
-finance_title_paid_by_other_register       closed     -        -
-finance_title_paid_by_other_undo           closed     soft     -
+finance_title_paid_by_other_register       closed     -        Registrar conta paga por outra pessoa
+finance_title_paid_by_other_undo           closed     soft     Desfazer conta paga por outra pessoa
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título

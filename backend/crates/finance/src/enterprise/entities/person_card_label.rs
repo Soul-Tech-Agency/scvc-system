@@ -107,13 +107,10 @@ mod tests {
     #[test]
     fn a_full_card_number_is_refused_when_written_and_when_renamed() {
         let refused = |result: Result<(), DomainError>| {
-            assert_eq!(
+            assert!(matches!(
                 result,
-                Err(DomainError::Invalid {
-                    field: "name",
-                    message: CARD_NAME_REFUSED.to_string(),
-                })
-            );
+                Err(DomainError::Invalid { field: "name", message }) if message == CARD_NAME_REFUSED
+            ));
         };
         refused(PersonCardLabel::new(Uuid::now_v7(), "Cartão 4111 1111 1111 1111").map(|_| ()));
 

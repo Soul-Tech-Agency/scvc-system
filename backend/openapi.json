@@ -6947,6 +6947,467 @@
         ]
       }
     },
+    "/card-labels": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_label_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's labels of other people's cards not removed, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLabelListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Names a card that isn't the company's (ADR 0053), only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
+        "operationId": "finance_card_label_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per label, sent again with every retry of the same request. For 7 days, the same key and body answer the label the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCardLabelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the label the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLabelBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLabelBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another label of the company has this name (`card_label_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty or too long name, or one with a card number (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body, or the label changed since and the caller lacks `account:read` (`idempotency_key_reused`); the label was removed since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/card-labels/{id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_label_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The label's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (soft); what was paid with it keeps its name"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such label in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The label changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Renames a label, also a removed one: its name still shows in what it paid.",
+        "operationId": "finance_card_label_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The label's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCardLabelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The label",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLabelBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `account:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such label in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The label changed since `version`, or at the same time (`conflict`); another label of the company has this name (`card_label_name_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty or too long name, or one with a card number (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/cards": {
       "get": {
         "tags": [
@@ -21501,7 +21962,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles",
+            "description": "Every category not removed, by kind, then name: `due`, the installments of its titles due in the period; `done`, what was settled in the period on its titles (amount + interest − discount) plus its manual transactions in the period, never a \"Não cobrar\"; `not_charged`, the live \"Não cobrado\" and \"Perdoado pelo credor\" settled in the period on its titles; `paid_by_other`, the part of `done` paid with someone else's card and not paid back",
             "content": {
               "application/json": {
                 "schema": {
@@ -21793,7 +22254,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there",
+            "description": "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, what went on someone else's card and is not paid back included and also in `paid_by_other`, never a \"Perdoado pelo credor\", plus manual outgoing lançamentos), and `forgiven` (\"Perdoado pelo credor\": the live `creditor_forgave` by `settled_on`, per visible category, `personnel` with the same gate, `outside` never in its `total`, with the same comparisons; `null` when every figure the caller may see is zero), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there",
             "content": {
               "application/json": {
                 "schema": {
@@ -68646,6 +69107,276 @@
         ]
       }
     },
+    "/titles/{id}/paid-by-other": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "All that is open on one installment of a payable was paid by someone else (ADR 0053). With `reimburse: false`, the company will not pay it back: the installment is settled on `paid_on`, no account moves, and the expense counts once. With `reimburse: true`, nothing is settled: the installment is now owed to the partner, keeps the title's own partner for the supplier reports, and counts as paid when the company pays it.",
+        "operationId": "finance_title_paid_by_other_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The title's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per record, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPaidByOtherBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: what the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidByOtherBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidByOtherBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key`, `reimburse` missing, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, or an integration key with `reimburse: false` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The title, the label or the partner doesn't exist in the company, or was removed; or a payroll title and the caller has no `payroll:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title changed since `version`, or at the same time (`conflict`); the month of `paid_on` is closed (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/titles/{id}/paid-by-other/{number}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Undoes what `POST /titles/{id}/paid-by-other` saved on the installment: it is open again, owed to the title's own partner.",
+        "operationId": "finance_title_paid_by_other_undo",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The title's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The installment's number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Undone; what was saved stays in the history"
+          },
+          "400": {
+            "description": "Malformed path (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:delete`, or an integration key and an installment that will not be paid back (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or nothing to undo on the installment; or a payroll title and the caller has no `payroll:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title changed at the same time (`conflict`); the month of the payment is closed (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The company already paid something back (`reimbursement_has_payment`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/titles/{id}/purge": {
       "post": {
         "tags": [
@@ -75000,6 +75731,63 @@
           }
         }
       },
+      "CardLabelBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardLabelData"
+          }
+        }
+      },
+      "CardLabelData": {
+        "type": "object",
+        "description": "The name of a card that isn't the company's, only for what the company will not pay back",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão da Pessoa Exemplo"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CardLabelListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardLabelData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "CardListBody": {
         "type": "object",
         "required": [
@@ -75381,7 +76169,8 @@
           "system_key",
           "due",
           "done",
-          "not_charged"
+          "not_charged",
+          "paid_by_other"
         ],
         "properties": {
           "category_id": {
@@ -75409,6 +76198,12 @@
             "type": "integer",
             "format": "int64",
             "description": "\"Não cobrado\": the live \"Não cobrar\" (receivables) and \"Perdoado pelo credor\" (payables)\nsettled in the period on its titles; never inside `done` (#140)",
+            "example": 0
+          },
+          "paid_by_other": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The part of `done` paid with someone else's card that the company will not pay back\n(ADR 0053)",
             "example": 0
           },
           "system_key": {
@@ -83784,13 +84579,14 @@
       },
       "ExpenseAmountsData": {
         "type": "object",
-        "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets.",
+        "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the\npart paid with someone else's card that the company will not pay back (ADR 0053).",
         "required": [
           "paid",
           "due",
           "previous_paid",
           "year_before_paid",
-          "offset_paid"
+          "offset_paid",
+          "paid_by_other"
         ],
         "properties": {
           "due": {
@@ -83806,6 +84602,10 @@
             "type": "integer",
             "format": "int64",
             "example": 18540000
+          },
+          "paid_by_other": {
+            "type": "integer",
+            "format": "int64"
           },
           "previous_paid": {
             "type": "integer",
@@ -83827,7 +84627,8 @@
           "due",
           "previous_paid",
           "year_before_paid",
-          "offset_paid"
+          "offset_paid",
+          "paid_by_other"
         ],
         "properties": {
           "category_id": {
@@ -83846,6 +84647,10 @@
             "format": "int64"
           },
           "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid_by_other": {
             "type": "integer",
             "format": "int64"
           },
@@ -86762,6 +87567,17 @@
           "overdue": {
             "type": "boolean"
           },
+          "reimbursement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentReimbursementData",
+                "description": "Who paid it and will be paid back: `open` is owed to them (ADR 0053)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "settled": {
             "type": "integer",
             "format": "int64",
@@ -86775,6 +87591,32 @@
           "status": {
             "type": "string",
             "example": "open"
+          }
+        }
+      },
+      "InstallmentReimbursementData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name",
+          "paid_on"
+        ],
+        "properties": {
+          "paid_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the person paid"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pessoa Exemplo"
           }
         }
       },
@@ -91003,6 +91845,75 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "PaidByOtherBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PaidByOtherData"
+          }
+        }
+      },
+      "PaidByOtherData": {
+        "type": "object",
+        "required": [
+          "id",
+          "title_id",
+          "installment_number",
+          "paid_on",
+          "reimburse",
+          "label_id",
+          "partner_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What was settled, all that was open; `null` when the company will pay it back",
+            "example": 9000
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The settlement's `offset_id`, or the reimbursement's id"
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "label_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reimburse": {
+            "type": "boolean"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -97438,6 +98349,20 @@
         },
         "additionalProperties": false
       },
+      "RegisterCardLabelBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Never a card number",
+            "example": "Cartão da Pessoa Exemplo"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterCardRefundBody": {
         "type": "object",
         "required": [
@@ -98603,6 +99528,56 @@
             ],
             "format": "uuid",
             "description": "`meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterPaidByOtherBody": {
+        "type": "object",
+        "required": [
+          "installment_number",
+          "paid_on",
+          "reimburse"
+        ],
+        "properties": {
+          "installment_number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "label_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Whose card it was; required when `reimburse` is `false`, refused otherwise"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the other person paid"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner to pay back; required when `reimburse` is `true`, refused otherwise"
+          },
+          "reimburse": {
+            "type": "boolean",
+            "description": "Whether the company will pay that person back. No default: `false` settles the installment\nnow, `true` keeps it open, owed to the person"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The title's version as read",
+            "example": 0
           }
         },
         "additionalProperties": false
@@ -104497,6 +105472,23 @@
           }
         }
       },
+      "SettlementCardLabelData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cartão da Pessoa Exemplo"
+          }
+        }
+      },
       "SettlementData": {
         "type": "object",
         "required": [
@@ -104553,6 +105545,17 @@
               {
                 "$ref": "#/components/schemas/PaymentCardData",
                 "description": "The card it was paid with (ADR 0053 D3), also when the card was removed; `null` without one"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card_label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettlementCardLabelData",
+                "description": "Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was\nremoved. \"Pago com cartão de outra pessoa: {rótulo}\""
               },
               {
                 "type": "null"
@@ -104633,7 +105636,7 @@
               "string",
               "null"
             ],
-            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`), `null` otherwise",
+            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`, `paid_by_other`), `null` otherwise",
             "example": "not_charged"
           },
           "settled_on": {
@@ -110785,6 +111788,28 @@
             ],
             "format": "int64",
             "description": "The card's version as read",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateCardLabelBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Cartão de terceiro"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The label's version as read",
             "example": 0
           }
         },
