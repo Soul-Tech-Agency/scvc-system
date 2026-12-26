@@ -316,14 +316,9 @@ jobs:
         env:
           UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
           ALSO_HERE: ${{ vars.SCALE_RELEASE_ALSO_HERE }}
-          HAS_TOKEN: ${{ secrets.SCALE_INSTALLERS_TOKEN != '' }}
         run: |
           plan="$(python .github/scripts/scale_release.py plan --base-url "$UPDATE_BASE_URL" --this-repository "$GITHUB_REPOSITORY" --also-here "$ALSO_HERE" | tr -d '\r')"
           echo "$plan" | tee -a "$GITHUB_OUTPUT"
-          if [[ "$plan" == *elsewhere=true* && "$HAS_TOKEN" != true ]]; then
-            echo "::error::SCALE_UPDATE_BASE_URL names another repository, and the secret SCALE_INSTALLERS_TOKEN is not set in the scale-release environment."
-            exit 1
-          fi
 
       - name: Install Rust
         run: |
