@@ -21873,6 +21873,11 @@ export interface operations {
     finance_account_list: {
         parameters: {
             query?: {
+                /**
+                 * @description Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company
+                 * @example card
+                 */
+                kind?: string;
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -21923,7 +21928,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page (`invalid`, with `field`) */
+            /** @description Invalid page or kind (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

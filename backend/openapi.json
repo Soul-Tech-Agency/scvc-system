@@ -50,6 +50,16 @@
             "$ref": "#/components/parameters/XCompanyId"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "description": "Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "card"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -115,7 +125,7 @@
             }
           },
           "422": {
-            "description": "Invalid page (`invalid`, with `field`)",
+            "description": "Invalid page or kind (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {

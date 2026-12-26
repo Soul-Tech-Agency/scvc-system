@@ -591,6 +591,29 @@ async fn the_reader_runs_read_only_and_on_one_snapshot(pool: PgPool) {
     assert_eq!(block["last_closed_month"], "2026-01");
 }
 
+#[sqlx::test(migrations = false)]
+async fn the_accounts_are_listed_by_kind(pool: PgPool) {
+    let old = Old::new(&pool).await;
+    let all = old.api.ok(Method::GET, "/accounts", None).await;
+    assert_eq!(all["meta"]["total"], 2);
+    for (kind, account) in [("card", &old.card), ("bank", &old.bank)] {
+        let uri = format!("/accounts?kind={kind}&per_page=1");
+        let found = old.api.ok(Method::GET, &uri, None).await;
+        assert_eq!(found["data"].as_array().unwrap().len(), 1);
+        assert_eq!(found["data"][0]["id"], account["id"]);
+        assert_eq!(found["meta"]["total"], 1);
+        assert_eq!(found["meta"]["totals"], all["meta"]["totals"]);
+    }
+    let none = old.api.ok(Method::GET, "/accounts?kind=cash", None).await;
+    assert_eq!(none["data"], json!([]));
+    assert_eq!(
+        old.api
+            .error(Method::GET, "/accounts?kind=other", None)
+            .await,
+        refused("invalid")
+    );
+}
+
 /// Every row of the module and of the outbox, by table.
 async fn rows(pool: &PgPool) -> Vec<(String, i64)> {
     let tables: Vec<String> = sqlx::query_scalar(
