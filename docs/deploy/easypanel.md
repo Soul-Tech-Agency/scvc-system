@@ -264,6 +264,7 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 | 400 s | O Deploy falhou depois de 5 min 30 s. Fechada a sessão, a `api` voltou sozinha, mas `mcp` e `web` ficaram desligados até o mesmo Deploy ser feito de novo. |
 
 - **Antes do Deploy:** feche toda sessão aberta no banco.
+- **Hora do Deploy:** escolha uma hora calma. Não publique entre 23:30 e 00:30, nem entre 06:30 e 07:30 (Brasília).
 - **Se o site não voltar:** feche a sessão e faça o **mesmo Deploy** de novo. Não volte a versão: parte das migrações pode já ter sido aplicada. Cada migração entra inteira ou não entra, com uma exceção: os índices criados sem transação (`CREATE INDEX CONCURRENTLY`). Se a criação for interrompida no meio, sobra um índice inválido, e a tentativa seguinte o pula porque o nome já existe. Duas migrações não conferem isso sozinhas: finance `20261216130100` e weighing `20261031120000`. As do inventory conferem: a `api` não inicia e o log diz o que fazer.
 - **Depois de um Deploy interrompido, confira os índices.** A consulta só lê, e pode ser feita com o usuário `leitura` (veja "Console do banco"):
 
@@ -275,6 +276,19 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
   Nenhuma linha: está tudo certo. Se aparecer um índice, nenhum dado se perdeu: o banco só não o usa nas buscas, que podem ficar mais lentas. Repita a consulta alguns minutos depois, porque um índice ainda em criação também aparece. Se continuar na lista, mande o nome ao Maestro. O conserto refaz o índice sem parar o sistema, como administrador (`scvc`) e fora de um Deploy: `REINDEX INDEX CONCURRENTLY <indice>;`. Depois, a consulta tem de voltar vazia.
 - **Uma `api` com defeito continua sendo avisada:** a que sai logo ao iniciar fez o Deploy falhar em cerca de 20 s; a que trava sem responder, em 4 min 20 s.
 - **Quem está usando o sistema:** o site, a `api` e o `mcp` ficam fora do ar juntos, desde que os contêineres antigos param, no começo do Deploy, até a `api` nova ficar saudável. Nesse tempo as páginas não abrem e nada é gravado; a espera pela trava soma a esse tempo.
+
+**Depois do Deploy: espere 3 minutos**
+
+- De 1 a 2 minutos depois de subir pode haver uns 5 segundos de demora ou um erro; depois passa sozinho. Espere 3 minutos antes de testar as telas ou decidir voltar. Vale também depois de uma volta.
+- Não reinicie a `api` só por isso: cada subida repete o mesmo minuto.
+- Passados os 3 minutos, procure no log da `api` a linha `job finished` com cada nome da tabela. `job stopped` não prova nada: aparece também quando a tarefa falhou. Se aparecer `job failed` ou `job could not get a connection`, avise o Maestro.
+
+| Tarefa | Quem a cobre se falhar | O que fazer |
+|---|---|---|
+| `salary_launch_startup` | `salary_launch`, todo dia às 00:05; lança todos os meses que faltam | Nada à mão. |
+| `employee_terminations_startup` | `employee_terminations`, todo dia às 00:05; pega todo desligamento vencido e não publicado | Só se o sistema estava fora às 00:05: confira à mão o acesso de quem foi desligado naquele dia. |
+| `scale_auto_reversal_summaries_startup` | `scale_auto_reversal_summaries`, todo dia às 07:00, só para o dia anterior | Nada, se o sistema estava no ar às 07:00; se não, o resumo daquele dia não sai. |
+| `fiscal_note_snapshots` | Nenhuma diária; roda na próxima subida | Nada à mão, só anote. |
 
 **Onde ler o log:** nos logs do serviço Compose no EasyPanel, no contêiner `backup-gate`; ou, no servidor, `docker ps -a --format '{{.Names}}' | grep backup-gate` e `docker logs <nome>`. (Ainda não foi visto no EasyPanel: veja a lista no fim desta seção.)
 
