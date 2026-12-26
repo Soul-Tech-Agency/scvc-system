@@ -371,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn the_held_bodies_of_payroll_and_of_the_tasks_files_count_and_other_routes_do_not() {
+    fn the_held_bodies_of_payroll_the_tasks_files_and_the_images_count_and_other_routes_do_not() {
         let uploads = UploadLimit::new();
         let media = UploadLimit::media();
         let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
@@ -381,6 +381,7 @@ mod tests {
             "/payroll/imports".to_string(),
             format!("/payroll/runs/{id}/documents"),
             format!("/tasks/{id}/files"),
+            "/printable-forms/images".to_string(),
         ] {
             assert!((uploads.applies)(&Method::POST, &path), "{path}");
             assert!(!(media.applies)(&Method::POST, &path), "{path}");

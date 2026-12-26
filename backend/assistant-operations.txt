@@ -484,6 +484,7 @@ payroll_run_record                         closed     -        Lançar folha
 payroll_run_reverse                        closed     soft     Estornar folha
 payroll_run_versions                       closed     -        Listar versões da folha
 printable_forms_document_catalog           closed     -        -
+printable_forms_image_upload               closed     -        -
 printable_forms_issued_form_get            closed     -        -
 printable_forms_issued_form_issue          closed     -        -
 printable_forms_issued_form_list           closed     -        -

@@ -110,7 +110,7 @@ fn preview_of(photo: &[u8]) -> Result<Vec<u8>, DomainError> {
     Ok(jpeg)
 }
 
-async fn decode_with<T: Send + 'static>(
+pub(crate) async fn decode_with<T: Send + 'static>(
     permits: &'static Semaphore,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, UseCaseError> {

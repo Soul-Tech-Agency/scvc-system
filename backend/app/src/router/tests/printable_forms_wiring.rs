@@ -681,7 +681,7 @@ fn every_printable_forms_route_is_in_the_openapi_spec_and_closed_to_the_assistan
             );
         }
     }
-    assert_eq!(count, 23);
+    assert_eq!(count, 24);
 }
 
 #[sqlx::test]
@@ -708,4 +708,53 @@ async fn the_designed_format_is_off_in_production_and_on_in_development(pool: Pg
     let response = development.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(body_of(response).await["data"]["designed_format"], true);
+}
+
+#[sqlx::test]
+async fn an_image_is_sent_through_the_app_twenty_times_an_hour_and_kept_once(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let photo = include_bytes!("../../../../crates/shared_kernel/src/progressive.jpg");
+    let part = |name: &str, content: &[u8]| {
+        let header = format!("--limit\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n");
+        [header.as_bytes(), content, b"\r\n"].concat()
+    };
+    let form = [
+        part("name", b"Fachada"),
+        part("purpose", b"image"),
+        part("file", photo),
+        b"--limit--\r\n".to_vec(),
+    ]
+    .concat();
+
+    let mut statuses = Vec::new();
+    for _ in 0..21 {
+        let request = Request::post("/printable-forms/images")
+            .header("origin", "https://app.example.com")
+            .header("content-type", "multipart/form-data; boundary=limit")
+            .header("cookie", format!("session={}", desk.token))
+            .header("x-company-id", &desk.company)
+            .body(Body::from(form.clone()))
+            .unwrap();
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        statuses.push(response.status());
+    }
+
+    assert_eq!(statuses[0], StatusCode::CREATED);
+    assert!(
+        statuses[1..20]
+            .iter()
+            .all(|status| *status == StatusCode::OK),
+        "{statuses:?}"
+    );
+    assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
+    let kept: Vec<Uuid> = sqlx::query_scalar("SELECT file_id FROM printable_forms.logos")
+        .fetch_all(&api.pool)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 1);
+    let key = format!("printable_forms/{}/{}", desk.company, kept[0]);
+    for key in [key.clone(), format!("{key}.preview")] {
+        assert!(api.file_storage.get(&key).await.unwrap().is_some(), "{key}");
+    }
 }

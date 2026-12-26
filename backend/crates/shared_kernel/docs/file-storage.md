@@ -124,6 +124,16 @@ The frontend reduces every photo before sending it: at most 2,048 px on the long
 - The SHA-256 and the size are computed while storing.
 - The upload routes' time limit, body limit, and uploads at once are `app`'s (see `app/docs/middleware.md`).
 
+### Images to print
+
+An image or a logo printed in a document goes through `print_image(file, purpose)` (feature `photo`, ADR 0035 A3.5), which decodes it and writes it again. It answers a `PrintImage`, which nothing else can make: the original is never kept.
+
+- **In:** PNG or JPEG, told by its first bytes, each opened by its own decoder; at most 5 MB (1 MB for `ImagePurpose::Logo`) and 4096 × 4096 px, read from the header before decoding.
+- **Out:** a print file, at most 1,600 px on the long side (600 px for a logo) and 1 MB, and a preview, at most 400 px and 200 KB, both of the same type: PNG when some pixel is transparent, else JPEG; 8 bits, gray, RGB or RGBA. Each is reduced to 3/4 up to 4 times to fit, then refused. The orientation is applied. Everything else is dropped: EXIF, XMP, IPTC, comments, text blocks, the color profile, and bytes after the image's end.
+- **Gate:** one at a time in the process, apart from the photos', held until the work really ends. After 10 s, the wait included, the answer is 503 `busy`.
+- **Memory:** under 250 MB for the largest images, held by a test that runs each one in a process of its own.
+- **`image` is pinned exactly** in the workspace: it writes the files that documents print, and the engine uses it too. A new version runs the check of `crates/printable_forms/docs/check.md`.
+
 ### Viewing
 
 Only through the API, behind the session, for whoever can read the record the file belongs to: never public, never a pre-signed link. Another company's file answers 404. A stored file never changes, so it goes with `Cache-Control: private, max-age=86400`. A PDF goes with `Content-Type: application/pdf` and `Content-Disposition: attachment` (photos and videos stay `inline`), so the browser never renders it inside the API's origin; `X-Content-Type-Options: nosniff` is already global. Videos are kept as sent: one the browser can't play (an iPhone's HEVC on a computer) is offered for download.

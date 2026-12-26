@@ -4,6 +4,9 @@ mod check_tests;
 pub mod export;
 #[cfg(test)]
 mod export_tests;
+pub mod image_repository;
+#[cfg(test)]
+mod image_repository_tests;
 #[cfg(test)]
 mod issue_contention_tests;
 pub mod issued_form_repository;

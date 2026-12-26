@@ -386,6 +386,35 @@ paths:
         "422": { $ref: '#/components/responses/InvalidOrArchived' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
+  /printable-forms/images:
+    post:
+      operationId: printable_forms_image_upload
+      description: >-
+        M (A3.5, V-5a). An image or a logo for the templates' library: one PNG or JPEG up to 5 MB (1 MB for a logo), at most 4096 x 4096 px,
+        decoded and written again (1600 px, 600 px for a logo), without its hidden data; the original is not kept. The same image again (print
+        file, name and purpose) answers the one already there. Upload limiter (503 busy) and 20 per hour per user (429). Refused to
+        assistants and integration keys (403).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, purpose, file]
+              properties:
+                name: { type: string, maxLength: 60 }
+                purpose: { enum: [logo, image] }
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: The image already there, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateImageBody' } } } }
+        "201": { description: Stored, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateImageBody' } } } }
+        "422":
+          description: "`invalid` on name, purpose or file (type, size, pixels, unreadable, still above 1 MB, or the limit of 200)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: invalid, message: "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa.", field: file } }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
   /printable-forms/logos:
     get:
       operationId: printable_forms_logo_list
@@ -413,32 +442,6 @@ paths:
                         height_px: { type: integer }
                         uploaded_at: { type: string, format: date-time }
                   meta: { $ref: '#/components/schemas/PageMeta' }
-    post:
-      operationId: printable_forms_logo_upload
-      description: >-
-        M. A template's own logo (overrides the company's, Q-PO-9). One PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is;
-        stored with its metadata stripped (no re-encoding); immutable. 422 at the per-company cap (TemplateLimits.template_logos).
-        Upload limiter (503 busy) and 20 per hour per user (429).
-      requestBody:
-        required: true
-        content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
-      responses:
-        "201":
-          description: Stored
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
-        "422":
-          description: "`invalid`: the file rules (AC-46) or the per-company cap (AC-39)"
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: invalid, message: "A companhia já enviou o máximo de 50 logotipos de modelos. Use um dos logotipos já enviados.", field: file } }
-        "429": { $ref: '#/components/responses/TooManyRequests' }
   /printable-forms/logos/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -688,6 +691,22 @@ components:
           schema: { $ref: '#/components/schemas/ErrorBody' }
           example: { error: { code: payload_too_large, message: "O pedido é grande demais." } }
   schemas:
+    TemplateImageBody:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, name, purpose, media_type, width_px, height_px, size_bytes, uploaded_at]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            purpose: { enum: [logo, image] }
+            media_type: { enum: [image/png, image/jpeg] }
+            width_px: { type: integer }
+            height_px: { type: integer }
+            size_bytes: { type: integer }
+            uploaded_at: { type: string, format: date-time }
     ErrorBody:
       type: object
       required: [error]

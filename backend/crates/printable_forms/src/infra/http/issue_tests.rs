@@ -223,6 +223,7 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
             members: Arc::new(
                 crate::application::ports::fakes::member_names::FakeMemberNames::default(),
             ),
+            file_storage: Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         },
         typesetter.clone(),
         designed_format,

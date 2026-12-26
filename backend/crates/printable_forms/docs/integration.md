@@ -10,6 +10,7 @@
 | `ContractPrintSource::find` | `ContractPrint`, removed included, with `brokerage.broker_id` and the broker's name | `finance::find_contract_for_print`, `inventory`, `party` |
 | `ContractPicker::search` | `ContractPick` pages, newest first | `finance::search_contracts_for_print`, `party::search_partner_ids` |
 | `MemberNames::names` | the members' names by user id, for the export and the issuer name of the issued list, the issued document and the issue's answer (`PrintableFormsPorts::members`) | `party`'s member names |
+| `FileStorage` (the kernel's, `PrintableFormsPorts::file_storage`) | put and delete of the images' files | the platform's storage |
 | `PdfStore` | put (answers SHA-256 and size), get, delete by prefix | the kernel's `FileStorage` |
 
 The module's own adapters: `TypesetFontCoverage` (`typeset::first_uncovered`) and `DocumentRenderer` (`DocumentPages`, `DocumentIssuer`) over the single process `Typesetter`.

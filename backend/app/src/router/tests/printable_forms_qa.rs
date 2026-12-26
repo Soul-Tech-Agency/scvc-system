@@ -555,7 +555,7 @@ fn writable_body(method: &str, path: &str) -> Value {
 async fn the_assistant_is_refused_on_every_printable_forms_route_in_every_scope(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let operations = spec_operations();
-    assert_eq!(operations.len(), 23);
+    assert_eq!(operations.len(), 24);
 
     let mut mismatches = Vec::new();
     for (method, path) in &operations {
