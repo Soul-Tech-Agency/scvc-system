@@ -337,7 +337,7 @@ As documented (flat names): `id`, `number` (`012/2026`), `requested_on`, `item`,
 
 ## Responsive
 
-360 px as described under Layout. The dialogs are full width with 16 px margins and stacked footers (6.4). The row buttons and the menu items are at least 44 px high. The table of the quotes is not drawn below 768 px: the blocks replace it, so nothing scrolls sideways.
+360 px as described under Layout. The dialogs are full width at the bottom, with rounded top corners and stacked footers (6.4). The row buttons and the menu items are at least 44 px high. The table of the quotes is not drawn below 768 px: the blocks replace it, so nothing scrolls sideways.
 
 ## Accessibility
 

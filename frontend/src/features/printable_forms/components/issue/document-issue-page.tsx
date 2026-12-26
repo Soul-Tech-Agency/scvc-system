@@ -477,7 +477,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   );
 
   const actions = noRecords ? null : (
-    <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:flex-row lg:items-center lg:justify-between">
+    <div data-bottom-actions className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:flex-row lg:items-center lg:justify-between">
       <Button asChild variant="outline" className="max-lg:hidden">
         <Link href={TEMPLATES_PATH}>{CANCEL_LABEL}</Link>
       </Button>

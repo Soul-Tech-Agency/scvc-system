@@ -101,7 +101,7 @@ function PositionsTable({ rows }: { rows: ShareholderPositionSummary[] }) {
 
 function PositionsRows({ rows }: { rows: ShareholderPositionSummary[] }) {
   return (
-    <ul className="flex flex-col divide-y rounded-md border">
+    <ul className="flex flex-col divide-y surface">
       {rows.map((row) => (
         <li key={row.partner_id} className="relative flex min-h-14 items-start gap-3 p-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">

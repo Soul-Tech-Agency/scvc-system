@@ -548,11 +548,11 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           </>
         )}
         <p className="text-sm text-muted-foreground">{IMPORT_TEXTS.nothingChanges}</p>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between max-sm:sticky max-sm:bottom-0 max-sm:bg-background max-sm:py-2">
+        <div data-bottom-actions className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between max-md:sticky max-md:bottom-0 max-md:bg-background max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <Button
             type="button"
             variant="ghost"
-            className="text-destructive max-md:h-11"
+            className="text-destructive"
             disabled={busy}
             onClick={() => setDiscardOpen(true)}
           >
@@ -562,7 +562,6 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
             <Button
               type="button"
               variant="ghost"
-              className="max-md:h-11"
               onClick={() => (snapshot.running || anyDecision ? setLeaveOpen(true) : router.push(LIST_PATH))}
             >
               Sair
@@ -573,7 +572,6 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
               pendingLabel="Importando…"
               disabled={disabledImport}
               onClick={handlePress}
-              className="max-md:h-11"
             >
               {importButtonLabel(count)}
             </PendingButton>

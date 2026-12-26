@@ -54,7 +54,7 @@ export function PrintContractButton({
   });
 
   if (!allowed) return null;
-  if (templates.isPending) return <Skeleton aria-hidden="true" className="h-9 w-40 max-sm:h-11" />;
+  if (templates.isPending) return <Skeleton aria-hidden="true" className="h-12 w-40 md:h-10" />;
   const list: DocumentTemplateSummary[] = templates.data ?? [];
   if (list.length === 0 && !open) return null;
 
@@ -72,7 +72,7 @@ export function PrintContractButton({
 
   return (
     <>
-      <Button type="button" variant="outline" className="max-sm:h-11" aria-describedby={describedBy} onClick={choose}>
+      <Button type="button" variant="outline" aria-describedby={describedBy} onClick={choose}>
         <Printer aria-hidden="true" data-icon="inline-start" />
         {PRINT_CONTRACT_TEXTS.button}
       </Button>
@@ -106,7 +106,7 @@ export function PrintContractButton({
             </div>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpen(false)}>
               {list.length === 0 ? PRINT_CONTRACT_TEXTS.close : CANCEL_LABEL}
             </Button>
           </DialogFooter>

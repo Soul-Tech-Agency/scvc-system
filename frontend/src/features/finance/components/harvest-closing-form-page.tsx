@@ -192,7 +192,7 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
         const all = included.length === total;
         return (
           <div className="flex flex-col gap-2">
-            <div className="rounded-lg border">
+            <div className="surface">
               <Table className={STACKED}>
                 <caption className="sr-only">{`Cargas recusadas por falta de saldo, de ${name}`}</caption>
                 <TableHeader>
@@ -516,12 +516,12 @@ function ConfirmClosing({
             <AlertDescription className="flex flex-col items-start gap-3">
               <p>{refusal.message}</p>
               {refusal.kind === "closed" && canReadReports && closingId ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                <Button asChild variant="outline" className="text-foreground">
                   <Link href={harvestClosingPath(closingId)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
                 </Button>
               ) : null}
               {refusal.kind === "conflict" && canReadHarvests ? (
-                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                <Button asChild variant="outline" className="text-foreground">
                   <Link href={harvestPath(preview.harvest_id)}>{HARVEST_CLOSING_FORM_TEXTS.viewHarvest}</Link>
                 </Button>
               ) : null}
@@ -529,7 +529,7 @@ function ConfirmClosing({
           </Alert>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending} className="max-sm:h-11">
+          <AlertDialogCancel disabled={pending}>
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </AlertDialogCancel>
           <PendingButton
@@ -537,7 +537,6 @@ function ConfirmClosing({
             pending={pending}
             pendingLabel={HARVEST_CLOSING_FORM_TEXTS.pending}
             disabled={blocked}
-            className="max-sm:h-11"
             onClick={() => void confirm()}
           >
             {HARVEST_CLOSING_FORM_TEXTS.submit}
@@ -683,7 +682,7 @@ function ClosingForm({
         noValidate
         onSubmit={(event) => void form.handleSubmit(openConfirmation)(event)}
         onFocus={showAboveBar}
-        className="flex flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+        className="flex flex-col gap-8 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
       >
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
@@ -721,16 +720,16 @@ function ClosingForm({
           </div>
         ))}
         <FormTotal preview={preview} control={form.control} />
-        <div className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
+        <div data-bottom-actions className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
           <Button
             type="button"
             variant="outline"
-            className="max-md:h-11 max-md:flex-1"
+            className="max-md:flex-1"
             onClick={() => (canReadHarvests ? router.push(harvestPath(preview.harvest_id)) : router.back())}
           >
             {HARVEST_CLOSING_FORM_TEXTS.cancel}
           </Button>
-          <Button type="submit" className="max-md:h-11 max-md:flex-1">
+          <Button type="submit" className="max-md:flex-1">
             {HARVEST_CLOSING_FORM_TEXTS.submit}
           </Button>
         </div>
@@ -780,7 +779,7 @@ function AlreadyClosed({ message, harvestId }: { message: string; harvestId: str
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
         {canReadReports && latest?.status === "closed" ? (
-          <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+          <Button asChild variant="outline" className="text-foreground">
             <Link href={harvestClosingPath(latest.id)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
           </Button>
         ) : null}
@@ -824,7 +823,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     );
   } else if (isNotFound(preview.error)) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Sprout}
           title={HARVEST_CLOSING_FORM_TEXTS.notFoundTitle}
@@ -841,7 +840,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
     content = <AlreadyClosed message={preview.error.message} harvestId={harvestId} />;
   } else if (data?.products.length === 0) {
     content = (
-      <div className="rounded-lg border">
+      <div className="surface">
         <EmptyState
           icon={Sprout}
           title={HARVEST_CLOSING_FORM_TEXTS.emptyTitle}

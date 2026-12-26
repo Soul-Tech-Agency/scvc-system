@@ -111,7 +111,7 @@ function Reveal({ reveal, onDone }: { reveal: PublishReveal; onDone: () => void 
         <Button
           type="button"
           aria-disabled={!saved || undefined}
-          className="max-sm:h-11 max-sm:w-full aria-disabled:opacity-50"
+          className="max-sm:w-full aria-disabled:opacity-50"
           onClick={() => {
             if (saved) onDone();
           }}

@@ -534,7 +534,7 @@ test.describe("list: phone-sized screens", () => {
     await expect(page.getByText("Página 1 de 7")).toBeVisible();
     await expect(page.getByRole("button", { name: "Anterior" })).toBeDisabled();
     for (const name of ["Anterior", "Próxima"]) {
-      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBeCloseTo(44, 2);
+      expect((await page.getByRole("button", { name }).boundingBox())?.height).toBeCloseTo(48, 2);
     }
     await page.getByRole("button", { name: "Próxima" }).click();
     await expect(page.getByText("Página 2 de 7")).toBeVisible();
@@ -664,6 +664,7 @@ test.describe("list: desktop layout", () => {
     const header = page.getByRole("columnheader", { name: "Nome" });
     await expect(header).toHaveCSS("position", "sticky");
     await expect(header).toHaveCSS("top", "56px");
+    await expect(header).toHaveCSS("box-shadow", /inset/);
   });
 });
 
@@ -674,6 +675,39 @@ test.describe("list: focus", () => {
     await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
 
     expect(await focusIndicatorProblems(page, 50)).toEqual([]);
+  });
+});
+
+test.describe("list: focus on a chosen filter", () => {
+  test("adds the focus ring to the outline of a chosen filter", { tag: "@visual" }, async ({ page }) => {
+    test.skip(isPhone(page), "the phone keeps the filters in the sheet");
+    await open(page, "?tipo=customer");
+    await loaded(page);
+    const select = page.getByRole("combobox", { name: "Tipo" });
+    await expect(select).toHaveAttribute("data-active", "true");
+    await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
+
+    expect(await focusIndicatorProblems(page, 4)).toEqual([]);
+    const paddings = await page
+      .getByRole("group", { name: "Filtros da lista" })
+      .getByRole("combobox")
+      .evaluateAll((filters) => filters.map((filter) => getComputedStyle(filter).paddingRight));
+    expect(new Set(paddings).size).toBe(1);
+  });
+});
+
+test.describe("list: focus in high contrast", () => {
+  test("draws an outline on every stop, because the ring is a shadow", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active" });
+    await open(page);
+    await loaded(page);
+    await page.getByRole("textbox", { name: "Buscar parceiros" }).focus();
+
+    for (let stop = 0; stop < 12; stop += 1) {
+      await page.keyboard.press("Tab");
+      await expect(page.locator(":focus-visible")).toHaveCSS("outline-style", "solid");
+      await expect(page.locator(":focus-visible")).toHaveCSS("outline-width", "2px");
+    }
   });
 });
 
@@ -736,23 +770,17 @@ test.describe("list: Brasília time on a computer set to another zone", () => {
 });
 
 test.describe("list: hover in dark mode", () => {
-  test("shows the hover of a filter on its border and keeps the field's tint", { tag: "@visual" }, async ({ page }) => {
+  test("shows the hover of a filter on its fill", { tag: "@visual" }, async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) < 768, "a phone has no hover");
     await page.emulateMedia({ colorScheme: "dark" });
     await open(page);
     await loaded(page);
     const select = page.getByRole("combobox", { name: "Tipo" });
-    const look = () =>
-      select.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return { border: style.borderTopColor, background: style.backgroundColor };
-      });
+    const fill = () => select.evaluate((element) => getComputedStyle(element).backgroundColor);
 
     await page.mouse.move(0, 0);
-    const before = await look();
+    const before = await fill();
     await select.hover();
-    await expect.poll(async () => (await look()).border).not.toBe(before.border);
-
-    expect((await look()).background).toBe(before.background);
+    await expect.poll(fill).not.toBe(before);
   });
 });

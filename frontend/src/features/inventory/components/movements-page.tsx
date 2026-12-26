@@ -261,7 +261,7 @@ function MovementsList() {
             <>
               <FilterField kind="period">
                 <PeriodFilter
-                  value={draft.period}
+                  value={draft.period} active={draft.period.preset !== (fromRecord ? "todos" : DEFAULT_PERIOD)}
                   allowAll={fromRecord}
                   onChange={(next) => change({ period: next })}
                 />

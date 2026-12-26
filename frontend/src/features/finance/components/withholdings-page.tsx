@@ -208,7 +208,7 @@ function TotalsBlock({ totals, isDesktop }: { totals: readonly WithheldTotal[]; 
         {WITHHOLDINGS_TEXTS.totals}
       </h2>
       {isDesktop ? (
-        <div className="max-w-2xl rounded-lg border">
+        <div className="max-w-2xl surface">
           <Table>
             <caption className="sr-only">{WITHHOLDINGS_TEXTS.totalsCaption}</caption>
             <TableHeader>
@@ -257,7 +257,7 @@ function TotalsBlock({ totals, isDesktop }: { totals: readonly WithheldTotal[]; 
           </Table>
         </div>
       ) : (
-        <ul aria-label={WITHHOLDINGS_TEXTS.totalsCaption} className="divide-y rounded-lg border">
+        <ul aria-label={WITHHOLDINGS_TEXTS.totalsCaption} className="divide-y surface">
           {[...totals, ...(totals.length > 1 ? [{ tax_id: "total", name: WITHHOLDINGS_TEXTS.total, ...sum }] : [])].map(
             (total) => (
               <li key={total.tax_id} className="flex flex-col gap-1 p-3">
@@ -394,7 +394,7 @@ function WithholdingsList() {
       renderFilters={(draft, change) => (
         <>
           <FilterField kind="period">
-            <PeriodFilter value={draft.period} onChange={(next) => change({ period: next })} />
+            <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_PERIOD} onChange={(next) => change({ period: next })} />
           </FilterField>
           <FilterField kind="select">
             <PeriodByFilter value={draft.por} onChange={(next) => change({ por: next })} />

@@ -38,7 +38,7 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 +--------------------------------------------------------------+
 ```
 
-Phone: full width with 16 px margins, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
+Phone: full width at the bottom, with rounded top corners, every field full width at 44 px, the footer stacked with the confirm on top ("Salvar cotação", then "Salvar e adicionar outra" as `secondary`, then "Voltar"). The suggestions of "Loja" open as a list under the field, not as a sheet, so the on-screen keyboard stays up while the person types.
 
 Correct: the same dialog with the title "Corrigir cotação", the fields filled, and only "Voltar" and "Salvar". There is no "Salvar e adicionar outra".
 

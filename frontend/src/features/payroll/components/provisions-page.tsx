@@ -314,7 +314,7 @@ function ProvisionBlocks({
   return (
     <ul aria-label={PROVISIONS_TEXTS.caption(month)} className="flex flex-col gap-3">
       {rows.map((row) => (
-        <li key={row.employee_id} className="relative flex flex-col gap-2 rounded-lg border p-4">
+        <li key={row.employee_id} className="relative flex flex-col gap-2 surface p-4">
           <span className="flex flex-wrap items-center justify-between gap-2 font-medium">
             <Name row={row} competence={competence} />
             {isNegative(row) ? <NegativeBadge /> : null}

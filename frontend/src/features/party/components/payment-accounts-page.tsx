@@ -232,7 +232,7 @@ function PaymentAccountsContent({ partnerId }: { partnerId: string }) {
         ref={list}
         tabIndex={-1}
         aria-label={title}
-        className="flex flex-col divide-y rounded-lg border outline-none"
+        className="flex flex-col divide-y surface outline-none"
       >
         {rows.map((account) => {
           const summary = accountSummaryText(account, rows);

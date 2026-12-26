@@ -329,10 +329,10 @@ function BuyForm({
       </div>
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>
           {BACK_LABEL}
         </Button>
-        <SubmitButton ref={submitRef} pendingLabel={isBuy(face) ? "Marcando…" : "Escolhendo…"} className="max-sm:h-11">
+        <SubmitButton ref={submitRef} pendingLabel={isBuy(face) ? "Marcando…" : "Escolhendo…"}>
           {isBuy(face) ? "Marcar compra" : request.task ? SEND_LABEL : "Escolher loja"}
         </SubmitButton>
       </DialogFooter>

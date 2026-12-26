@@ -77,7 +77,7 @@ export function DuplicatasSection({
           <Money value={duplicatas.total} />
         </p>
         {mayCreate ? (
-          <Button type="button" variant="outline" className="self-start max-sm:h-11 max-sm:w-full" onClick={() => onOpenChange(true)}>
+          <Button type="button" variant="outline" className="self-start max-sm:w-full" onClick={() => onOpenChange(true)}>
             {`${createLabel(kind)} a partir das duplicatas`}
           </Button>
         ) : null}

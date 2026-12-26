@@ -10,7 +10,7 @@ import {
 } from "@/components/shared/data-table";
 import { DateInput } from "@/components/shared/date-input";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterBar, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { EmptyValue } from "@/components/shared/formatted-values";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -71,6 +71,7 @@ function DateFilter({
   const [text, setText] = useState(value ?? "");
   const [synced, setSynced] = useState(value);
   const [invalid, setInvalid] = useState(false);
+  useFilterOnPaper("Vigente em", value ? formatCalendarDate(value) : null);
 
   if (value !== synced) {
     setSynced(value);

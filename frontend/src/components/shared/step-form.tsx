@@ -995,7 +995,7 @@ function StepFormSteps<
       >
           <fieldset
             disabled={isSubmitting}
-            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+            className="flex min-w-0 flex-col gap-6 [&_*]:scroll-mt-header max-md:[&_*]:scroll-mb-24"
           >
             {notice ? (
               <Alert variant="info" role="status">

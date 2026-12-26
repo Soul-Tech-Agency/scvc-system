@@ -236,13 +236,13 @@ export function CompanyAssistantSection({ company, isOwner }: { company: Company
             <Button
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={() => setDisabling(true)}
             >
               Desativar o assistente
             </Button>
           ) : (
-            <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setEnabling(true)}>
+            <Button type="button" className="max-sm:w-full" onClick={() => setEnabling(true)}>
               Ativar o assistente
             </Button>
           )}

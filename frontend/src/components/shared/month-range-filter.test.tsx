@@ -18,6 +18,15 @@ function Controlled({ allowAll = false }: { allowAll?: boolean }) {
 }
 
 describe("MonthRangeFilter (6.2)", () => {
+  it("marks a chosen period, and not the screen's default when told so", () => {
+    const value: MonthPeriodValue = { preset: "3m", from: null, to: null };
+    const { rerender } = render(<MonthRangeFilter value={value} onChange={() => undefined} />);
+    expect(screen.getByRole("button", { name: /^Meses/ })).toHaveAttribute("data-active", "true");
+
+    rerender(<MonthRangeFilter value={value} active={false} onChange={() => undefined} />);
+    expect(screen.getByRole("button", { name: /^Meses/ })).toHaveAttribute("data-active", "false");
+  });
+
   it("names the period with the hidden word Meses and offers the presets", async () => {
     render(<Controlled />);
 

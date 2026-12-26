@@ -269,15 +269,14 @@ export function ImportReviewStep({
         )}
         <div className="flex flex-col gap-2">
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" className="max-sm:h-11" onClick={onBack}>
+            <Button type="button" variant="outline" onClick={onBack}>
               {IMPORT_REVIEW_TEXTS.back}
             </Button>
-            <Button type="button" variant="outline" className="max-sm:h-11" onClick={onReplace}>
+            <Button type="button" variant="outline" onClick={onReplace}>
               {IMPORT_REVIEW_TEXTS.replace}
             </Button>
             <SubmitButton
               pendingLabel={IMPORT_REVIEW_TEXTS.importing}
-              className="max-sm:h-11"
               disabled={blocked}
               aria-describedby={blocked ? "import-blocked" : undefined}
             >

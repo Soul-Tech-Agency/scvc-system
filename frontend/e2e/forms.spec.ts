@@ -582,7 +582,7 @@ test.describe("form: phone-sized screens", () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test("keeps the Save and Cancel bar at the bottom, side by side, 44 px high", async ({ page }) => {
+  test("keeps the Save and Cancel bar at the bottom, side by side, 48 px high", async ({ page }) => {
     await open(page);
 
     const bar = page.locator("[data-slot='form-actions']");
@@ -590,8 +590,8 @@ test.describe("form: phone-sized screens", () => {
     expect(box?.y ?? 0).toBeGreaterThan(700);
     const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
     const save = await page.getByRole("button", { name: "Salvar" }).boundingBox();
-    expect(cancel?.height).toBeCloseTo(44, 2);
-    expect(save?.height).toBeCloseTo(44, 2);
+    expect(cancel?.height).toBeCloseTo(48, 2);
+    expect(save?.height).toBeCloseTo(48, 2);
     expect(Math.abs((cancel?.y ?? 0) - (save?.y ?? 1))).toBeLessThanOrEqual(1);
     expect(Math.abs((cancel?.width ?? 0) - (save?.width ?? 1))).toBeLessThanOrEqual(1);
   });

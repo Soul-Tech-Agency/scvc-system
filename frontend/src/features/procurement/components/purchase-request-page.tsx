@@ -598,7 +598,7 @@ function RequestView({
         actions={
           <>
             {can.edit && !canceled ? (
-              <Button asChild variant="outline" className="max-md:h-11">
+              <Button asChild variant="outline">
                 <Link href={editRequestHref(request.id)}>Editar</Link>
               </Button>
             ) : null}

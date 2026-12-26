@@ -80,10 +80,10 @@ function LinkForm({
       />
       <p className="text-sm text-muted-foreground">{SHARED_ACCOUNTS_TEXTS.dialogHelp}</p>
       <DialogFooter>
-        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={SHARED_ACCOUNTS_TEXTS.submitPending} className="max-sm:h-11">
+        <SubmitButton pendingLabel={SHARED_ACCOUNTS_TEXTS.submitPending}>
           {SHARED_ACCOUNTS_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>
@@ -105,7 +105,7 @@ function LinkBody({ onCancel, onLinked }: { onCancel: () => void; onLinked: (lin
           <AlertDescription>{SHARED_ACCOUNTS_TEXTS.noOtherCompany}</AlertDescription>
         </Alert>
         <DialogFooter>
-          <Button type="button" variant="outline" className="max-sm:h-11" onClick={onCancel}>
+          <Button type="button" variant="outline" onClick={onCancel}>
             {CLOSE_LABEL}
           </Button>
         </DialogFooter>

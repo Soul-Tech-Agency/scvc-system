@@ -73,7 +73,7 @@ export function ImportDropZone({
         asChild
         variant="outline"
         className={cn(
-          "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 max-md:h-11",
+          "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
           disabled && "pointer-events-none opacity-50",
           coarse && "w-full",
         )}

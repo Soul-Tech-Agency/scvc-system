@@ -45,7 +45,7 @@ The `Alert` (info, `role="status"`, updated politely) says what the date does, f
 
 A member without `commission:read` is also offered the dialog when the brokerage has a date, because `title_has_settlements` is `null` for them: the screen cannot tell whether a payment was made. If it was, the API refuses with `title_has_settlements` (the first row of the states table), and the dialog leads to the contract's form.
 
-Phone (360 px): full width with 16 px margins, stacked footer with the confirm on top (6.4), fields at 44 px.
+Phone (360 px): full width at the bottom, with rounded top corners, stacked footer with the confirm on top (6.4), fields at 44 px.
 
 ## Components
 

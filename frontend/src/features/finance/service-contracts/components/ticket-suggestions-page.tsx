@@ -417,7 +417,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
         />
       ) : (
         <div aria-busy={loadingFirst || suggestions.isFetchingNextPage} className="flex flex-col gap-3">
-          <div className="rounded-lg border max-md:hidden">
+          <div className="surface max-md:hidden">
             <Table>
               <caption className="sr-only">{`Tickets sugeridos para o contrato de serviço ${contract.number}`}</caption>
               <TableHeader>
@@ -462,7 +462,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
               </TableBody>
             </Table>
           </div>
-          <ul className="divide-y rounded-lg border md:hidden">
+          <ul className="divide-y surface md:hidden">
             {loadingFirst
               ? Array.from({ length: 5 }, (_, index) => (
                   <li key={index} className="p-3">
@@ -495,7 +495,7 @@ function SuggestionsView({ contract }: { contract: ServiceContract }) {
                   pending={suggestions.isFetchingNextPage}
                   pendingLabel={SUGGESTION_TEXTS.loading}
                   onClick={() => void loadMore()}
-                  className="max-md:h-11 max-md:w-full"
+                  className="max-md:w-full"
                 >
                   {SUGGESTION_TEXTS.loadMore}
                 </PendingButton>

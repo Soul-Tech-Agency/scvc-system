@@ -200,7 +200,7 @@ function HarvestFigures({ costs, planting }: { costs: PlantingCosts; planting: P
         <div className="flex flex-col items-start gap-3">
           <p className="text-sm">{PLANTING_PAGE_TEXTS.harvestEmpty}</p>
           {canCreate ? (
-            <Button asChild variant="outline" className="max-md:h-11">
+            <Button asChild variant="outline">
               <Link href={newHarvestRecordPath(planting.id)}>{PLANTING_PAGE_TEXTS.registerHarvest}</Link>
             </Button>
           ) : null}
@@ -256,7 +256,7 @@ function HarvestRecordsSection({ planting }: { planting: Planting }) {
     body = <p className="text-sm">{PLANTING_PAGE_TEXTS.harvestEmpty}</p>;
   } else if (isDesktop) {
     body = (
-      <div className="rounded-lg border">
+      <div className="surface overflow-clip">
         <Table>
           <caption className="sr-only">Colheitas deste talhão</caption>
           <TableHeader>
@@ -302,7 +302,7 @@ function HarvestRecordsSection({ planting }: { planting: Planting }) {
     body = (
       <ul aria-label={PLANTING_PAGE_TEXTS.harvestRecords} className="flex flex-col gap-3">
         {rows.map((record) => (
-          <li key={record.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+          <li key={record.id} className="flex flex-col gap-1 surface p-3 text-sm">
             <TextLink href={harvestRecordPath(record.id)} className="min-h-11">
               {[formatCalendarDate(record.harvested_on), record.ticket_code ? `ticket ${record.ticket_code}` : null]
                 .filter(Boolean)
@@ -361,7 +361,7 @@ function ApplicationsSection({ costs, planting }: { costs: PlantingCosts; planti
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm">{PLANTING_PAGE_TEXTS.applicationsEmpty}</p>
         {canCreate ? (
-          <Button asChild variant="outline" className="max-md:h-11">
+          <Button asChild variant="outline">
             <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
           </Button>
         ) : null}
@@ -369,7 +369,7 @@ function ApplicationsSection({ costs, planting }: { costs: PlantingCosts; planti
     );
   } else if (isDesktop) {
     body = (
-      <div className="rounded-lg border">
+      <div className="surface overflow-clip">
         <Table>
           <caption className="sr-only">Aplicações lançadas neste talhão</caption>
           <TableHeader>
@@ -433,7 +433,7 @@ function ApplicationsSection({ costs, planting }: { costs: PlantingCosts; planti
     body = (
       <ul aria-label={PLANTING_PAGE_TEXTS.applications} className="flex flex-col gap-3">
         {applications.map((application) => (
-          <li key={application.id} className="flex flex-col gap-2 rounded-lg border p-3">
+          <li key={application.id} className="flex flex-col gap-2 surface p-3">
             <h3 className="font-medium">
               <TextLink href={applicationPath(application.id)} className="min-h-11">
                 {whenText(application)}
@@ -500,7 +500,7 @@ function ExpensesSection({ costs }: { costs: PlantingCosts }) {
     body = <p className="text-sm">{PLANTING_PAGE_TEXTS.expensesEmpty}</p>;
   } else if (isDesktop) {
     body = (
-      <div className="rounded-lg border">
+      <div className="surface overflow-clip">
         <Table>
           <caption className="sr-only">Despesas ligadas a este talhão</caption>
           <TableHeader>
@@ -552,7 +552,7 @@ function ExpensesSection({ costs }: { costs: PlantingCosts }) {
     body = (
       <ul aria-label={PLANTING_PAGE_TEXTS.expenses} className="flex flex-col gap-3">
         {expenses.map((expense) => (
-          <li key={`${expense.kind}-${expense.id}`} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+          <li key={`${expense.kind}-${expense.id}`} className="flex flex-col gap-1 surface p-3 text-sm">
             <ExpenseDescription expense={expense} />
             <span>
               <DateTime value={expense.date} format="date" />
@@ -664,12 +664,12 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
           canCreate || canCreateHarvest ? (
             <div className="flex gap-2 max-sm:flex-col">
               {canCreate ? (
-                <Button asChild className="max-sm:h-11 max-sm:w-full">
+                <Button asChild className="max-sm:w-full">
                   <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
                 </Button>
               ) : null}
               {canCreateHarvest ? (
-                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                <Button asChild variant="outline" className="max-sm:w-full">
                   <Link href={newHarvestRecordPath(planting.id)}>{PLANTING_PAGE_TEXTS.registerHarvest}</Link>
                 </Button>
               ) : null}

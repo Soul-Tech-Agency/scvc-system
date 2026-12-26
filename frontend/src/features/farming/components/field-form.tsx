@@ -209,7 +209,7 @@ function FieldDataForm({ field, onSaved }: { field: Field | null; onSaved: () =>
   };
 
   const anotherButton = field ? null : (
-    <Button type="button" variant={isDesktop ? "secondary" : "outline"} className="max-md:h-11 max-md:w-full" onClick={submitAnother}>
+    <Button type="button" variant={isDesktop ? "secondary" : "outline"} className="max-md:w-full" onClick={submitAnother}>
       {FIELD_FORM_TEXTS.another}
     </Button>
   );
@@ -343,7 +343,7 @@ function PlantingsSection({ field, readOnly }: { field: Field; readOnly: boolean
     );
   } else if (isDesktop) {
     body = (
-      <div className="rounded-lg border">
+      <div className="surface overflow-clip">
         <Table>
           <caption className="sr-only">{`Plantios do talhão ${field.name}`}</caption>
           <TableHeader>
@@ -384,7 +384,7 @@ function PlantingsSection({ field, readOnly }: { field: Field; readOnly: boolean
     body = (
       <ul aria-label={FIELD_FORM_TEXTS.plantings} className="flex flex-col gap-3">
         {list.map((planting) => (
-          <li key={planting.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+          <li key={planting.id} className="flex flex-col gap-1 surface p-3 text-sm">
             <div className="flex items-start justify-between gap-3">
               <span className="min-h-11 pt-2.5">{harvestName(planting)}</span>
               {menu(planting)}
@@ -414,7 +414,7 @@ function PlantingsSection({ field, readOnly }: { field: Field; readOnly: boolean
           <p className="text-sm text-muted-foreground">{FIELD_FORM_TEXTS.plantingsHelp}</p>
         </div>
         {canCreate && list.length > 0 ? (
-          <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={add}>
+          <Button type="button" variant="outline" className="max-md:w-full" onClick={add}>
             <Plus aria-hidden="true" data-icon="inline-start" />
             {FIELD_FORM_TEXTS.addPlanting}
           </Button>
@@ -472,7 +472,7 @@ function FieldEdit({ id }: { id: string }) {
             <Button
               type="button"
               variant="outline"
-              className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setRemoving(true)}
             >
               {FIELD_FORM_TEXTS.remove}

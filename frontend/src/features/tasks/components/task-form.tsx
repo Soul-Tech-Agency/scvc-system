@@ -252,7 +252,7 @@ function NotesField({ form }: { form: TaskForm }) {
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 max-md:h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {`${TASK_FORM_TEXTS.notes} (opcional)`}
         </Button>

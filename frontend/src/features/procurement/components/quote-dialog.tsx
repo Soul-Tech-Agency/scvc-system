@@ -520,7 +520,7 @@ function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onCl
         }}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>
           {BACK_LABEL}
         </Button>
         {quote || !request ? null : (
@@ -530,7 +530,6 @@ function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onCl
             onClick={() => {
               again.current = true;
             }}
-            className="max-sm:h-11"
           >
             Salvar e adicionar outra
           </SubmitButton>
@@ -540,7 +539,6 @@ function QuoteForm({ request, quote, changes, marked, task, onDone, onKept, onCl
           onClick={() => {
             again.current = false;
           }}
-          className="max-sm:h-11"
         >
           {quote ? "Salvar" : "Salvar cotação"}
         </SubmitButton>

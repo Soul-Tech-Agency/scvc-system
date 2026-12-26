@@ -113,7 +113,7 @@ export function AreaFirstUse() {
   };
 
   return (
-    <section aria-labelledby={`${otherId}-title`} className="flex flex-col gap-6 rounded-lg border p-6">
+    <section aria-labelledby={`${otherId}-title`} className="flex flex-col gap-6 surface p-6">
       <div className="flex items-start gap-3">
         <MapPinned aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <div className="flex flex-col gap-1">
@@ -169,7 +169,7 @@ export function AreaFirstUse() {
               }
             }}
           />
-          <Button type="button" variant="outline" disabled={pending} onClick={add} className="max-md:h-11">
+          <Button type="button" variant="outline" disabled={pending} onClick={add}>
             Adicionar
           </Button>
         </div>
@@ -194,7 +194,7 @@ export function AreaFirstUse() {
           pending={pending}
           pendingLabel={progress ? `Criando… ${progress.done + 1} de ${progress.total}` : "Criando…"}
           disabled={chosen.length === 0}
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => void create()}
         >
           {createAreasLabel(chosen.length)}

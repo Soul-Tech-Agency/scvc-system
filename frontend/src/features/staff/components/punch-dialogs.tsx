@@ -257,7 +257,7 @@ function PunchForm({
         <InfoLine>{action.kind === "add" ? ADD_PAIRS_LINE : PAIRS_LINE}</InfoLine>
       </fieldset>
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={pending} className="max-sm:h-11" onClick={onClose}>
+        <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
           {action.kind === "disregard" ? "Voltar" : "Cancelar"}
         </Button>
         <PendingButton
@@ -266,7 +266,6 @@ function PunchForm({
           pending={pending}
           pendingLabel={pendingLabel}
           disabled={blocked}
-          className="max-sm:h-11"
         >
           {button}
         </PendingButton>

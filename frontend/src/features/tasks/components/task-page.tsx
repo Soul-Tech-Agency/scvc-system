@@ -274,6 +274,7 @@ function TaskView({
         <div
           role="group"
           aria-label={TASK_PAGE_TEXTS.actionsGroup}
+          data-bottom-actions
           className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden"
         >
           {canWork ? (

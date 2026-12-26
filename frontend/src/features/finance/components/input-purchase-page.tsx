@@ -132,7 +132,7 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
         {INPUT_PURCHASE_TEXTS.items}
       </h2>
       {isDesktop ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table>
             <caption className="sr-only">{INPUT_PURCHASE_TEXTS.itemsCaption}</caption>
             <TableHeader>
@@ -185,7 +185,7 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
       ) : (
         <ul aria-label={INPUT_PURCHASE_TEXTS.itemsCaption} className="flex flex-col gap-3">
           {purchase.items.map((item, index) => (
-            <li key={`${item.product_id}-${index}`} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={`${item.product_id}-${index}`} className="flex flex-col gap-2 surface p-3">
               <h3 className="font-medium wrap-anywhere">
                 <ProductName item={item} />
               </h3>
@@ -420,7 +420,7 @@ function InputPurchaseView({
                 <Button
                   type="button"
                   variant="outline"
-                  className="border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+                  className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
                   onClick={() => setReversing(true)}
                 >
                   {INPUT_PURCHASE_TEXTS.reverse}

@@ -587,7 +587,7 @@ function FromSettlement({ transaction, back }: { transaction: VersionedTransacti
           ) : null}
         </AlertDescription>
       </Alert>
-      <Button type="button" variant="outline" className="max-md:h-11 max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
+      <Button type="button" variant="outline" className="max-md:w-full" onClick={() => router.push(back ?? LIST_PATH)}>
         {TRANSACTION_EDIT_TEXTS.back}
       </Button>
     </div>

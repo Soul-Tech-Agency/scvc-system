@@ -18,7 +18,7 @@ export function AttentionButton({ className, ...props }: ComponentProps<typeof B
       variant="outline"
       size="sm"
       {...props}
-      className={cn("text-foreground max-md:h-11 max-md:w-full", className)}
+      className={cn("text-foreground max-md:h-12 max-md:w-full", className)}
     />
   );
 }

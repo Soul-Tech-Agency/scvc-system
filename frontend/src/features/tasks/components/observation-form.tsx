@@ -322,7 +322,7 @@ function ObservationFields({
       {dateAsCollapsible ? (
         <Collapsible open={open} onOpenChange={setOpened}>
           <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" className="group -ml-2 self-start max-sm:min-h-11">
+            <Button type="button" variant="ghost" className="group -ml-2 self-start">
               <ChevronRight aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-90" />
               Foi em outro dia?
             </Button>
