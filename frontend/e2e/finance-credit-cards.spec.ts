@@ -485,7 +485,7 @@ test("pays a bill under someone else's card, and undoes it", async ({ page }) =>
   await expect(page.getByText(`Pago com cartão de outra pessoa: ${label.name}`).filter({ visible: true })).toBeVisible();
   await expectSound(page);
 
-  await page.getByRole("button", { name: "Desfazer o pagamento de 10/01/2026" }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Desfazer pagamento de 10/01/2026" }).filter({ visible: true }).click();
   const confirm = page.getByRole("alertdialog", { name: `Desfazer pagamento feito por ${label.name}?` });
   await expectSound(page);
   await confirm.getByRole("button", { name: "Desfazer pagamento" }).click();

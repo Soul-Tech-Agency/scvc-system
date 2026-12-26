@@ -34,7 +34,7 @@ On a payment to an employee or a tax guide, "Sim, reembolsar" is disabled with "
 
 ## In the conta
 
-- **Marked to be paid back:** under the parcela's situation, "A reembolsar: {pessoa}", "Pago à {loja} em {dd/mm/aaaa}" ("Pago em {dd/mm/aaaa}" without a payee) and the button "Desfazer reembolso a pagar". "Como pagar" is hidden when every open parcela is marked, because it shows the store's account. "Dar baixa" shows "A reembolsar: {pessoa}" under the parcela. The list of contas adds "· A reembolsar: {pessoa}" to the second line. "Dívida perdoada pelo credor" isn't offered. Removing the conta, and reversing or giving another amount to what was paid before the mark, show the API's message (`title_marked_for_reimbursement`, `installment_marked_for_reimbursement`).
+- **Marked to be paid back:** under the parcela's situation, "A reembolsar: {pessoa}", "Pago à {loja} em {dd/mm/aaaa}" ("Pago em {dd/mm/aaaa}" without a payee) and the button "Desfazer reembolso a pagar". "A conta" shows the row "A reembolsar" with the person, after "Pagar a". "Como pagar" is hidden when every open parcela is marked, because it shows the store's account. "Dar baixa" shows "A reembolsar: {pessoa}" under the parcela. The list of contas adds "· A reembolsar: {pessoa}" to the second line. "Dívida perdoada pelo credor" isn't offered. Removing the conta, and reversing or giving another amount to what was paid before the mark, show the API's message (`title_marked_for_reimbursement`, `installment_marked_for_reimbursement`).
 - **Paid under a label:** a baixa with "Pago com cartão de outra pessoa: {rótulo}" in the place of the account, "—" as the money that left an account, no "Editar", no "Comprovante", and "Desfazer pagamento" in the place of "Estornar".
 
 ## Undoing

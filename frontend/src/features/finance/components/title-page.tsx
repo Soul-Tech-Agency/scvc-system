@@ -30,7 +30,7 @@ import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { installmentsForOther, pendingReimbursementOf } from "../lib/paid-by-other";
+import { installmentsForOther, peopleToReimburse, pendingReimbursementOf } from "../lib/paid-by-other";
 import {
   PAID_BY_OTHER_TEXTS,
   paidToStoreText,
@@ -813,6 +813,7 @@ function TitleView({
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
+  const reimbursed = peopleToReimburse(title);
   const focusInstallments = (event: Event) => {
     if (!settled.current) return;
     settled.current = false;
@@ -895,6 +896,12 @@ function TitleView({
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
           <LabeledValue label={texts.partnerLabel} value={<PartnerValue title={title} />} />
+          {reimbursed.length > 0 ? (
+            <LabeledValue
+              label={PAID_BY_OTHER_TEXTS.toReimburseLabel}
+              value={reimbursed.map((person) => person ?? REMOVED_PARTNER_LABEL).join(", ")}
+            />
+          ) : null}
           <LabeledValue
             label="Categoria"
             value={

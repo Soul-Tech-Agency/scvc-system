@@ -22,6 +22,7 @@ export const PAID_BY_OTHER_TEXTS = {
   labelNameHelp: "Use só um apelido, como Cartão do João. Nunca digite o número.",
   chooseSaved: "Escolher um cartão já cadastrado",
   who: "Quem pagou",
+  toReimburseLabel: "A reembolsar",
   submit: "Salvar",
   pending: "Salvando…",
   paid: "Conta paga com cartão de outra pessoa.",
@@ -49,7 +50,7 @@ export function paidWithLabelText(label: string): string {
 }
 
 export function toReimburseText(person: string | null): string {
-  return `A reembolsar: ${person ?? REMOVED_PARTNER_LABEL}`;
+  return `${PAID_BY_OTHER_TEXTS.toReimburseLabel}: ${person ?? REMOVED_PARTNER_LABEL}`;
 }
 
 export function paidToStoreText(store: string | null, paidOn: string): string {
@@ -65,7 +66,7 @@ export function undoPaymentEffect(amount: number, number: number): string {
 }
 
 export function undoPaymentName(paidOn: string): string {
-  return `Desfazer o pagamento de ${formatCalendarDate(paidOn)}`;
+  return `Desfazer pagamento de ${formatCalendarDate(paidOn)}`;
 }
 
 export function undoReimbursementName(number: number): string {
