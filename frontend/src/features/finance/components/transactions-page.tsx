@@ -20,6 +20,7 @@ import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -55,7 +56,13 @@ import {
   receivableSettlementHref,
   transactionDescription,
 } from "../shared-accounts/intercompany";
-import { REVERSE_TEXTS, accountReverseDescription, accountReverseTitle, paidTo } from "../shared-accounts/texts";
+import {
+  REVERSE_TEXTS,
+  accountCardReverseDescription,
+  accountReverseDescription,
+  accountReverseTitle,
+  paidTo,
+} from "../shared-accounts/texts";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -330,6 +337,10 @@ function TransactionsList() {
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [reversing, setReversing] = useState<Transaction | null>(null);
+  const reversingIn = useCompanyWhileOpen(reversing !== null) ?? undefined;
+  const reversingCompany = reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "";
+  const creditCards = useCards({ enabled: canReadAccounts && CREDIT_CARDS_OFFERED }).data?.data ?? [];
+  const reversingCard = creditCards.find((card) => card.credit?.account_id === reversing?.account_id);
   const [reversed, setReversed] = useState(false);
 
   if (isForbidden(transactions.error)) return <ForbiddenState />;
@@ -622,12 +633,14 @@ function TransactionsList() {
       <ReverseIntercompanyDialog
         side="account"
         paymentId={reversing ? (intercompanyTransactionOf(reversing)?.payment_id ?? null) : null}
-        company={reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : ""}
-        title={accountReverseTitle(reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "")}
-        description={accountReverseDescription(
-          formatMoney(reversing?.amount ?? 0),
-          reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "",
-        )}
+        company={reversingCompany}
+        title={accountReverseTitle(reversingCompany)}
+        companyId={reversingIn}
+        description={
+          reversingCard
+            ? accountCardReverseDescription(reversingCard.name, reversingCompany)
+            : accountReverseDescription(formatMoney(reversing?.amount ?? 0), reversingCompany)
+        }
         open={reversing !== null}
         onOpenChange={(open) => {
           if (!open) setReversing(null);

@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,13 @@ import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, titlePath } from "../lib/paths";
 import { CardBillPaymentReceipts } from "../documents/components/card-bill-payment-receipts";
+import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
+import {
+  receivableSettlementHref,
+  transactionDescription,
+  type IntercompanyTransactionLabel,
+} from "../shared-accounts/intercompany";
+import { REVERSE_TEXTS, accountCardReverseDescription, accountReverseTitle } from "../shared-accounts/texts";
 import { AddCardEntry } from "./add-card-entry";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
@@ -154,6 +161,12 @@ function About({
   );
 }
 
+function withPayer(line: CardBillLine): CardBillLine {
+  return line.kind === "purchase"
+    ? { ...line, description: transactionDescription(line.description, line.intercompany ?? null) }
+    : line;
+}
+
 function LineDescription({ line }: { line: CardBillLine }) {
   const moved = line.reversed ? null : shiftText(line.shift);
   return (
@@ -167,6 +180,11 @@ function LineDescription({ line }: { line: CardBillLine }) {
         <span className="text-sm text-muted-foreground tabular-nums">
           {installmentText(line.installment, line.installments)}
         </span>
+      ) : null}
+      {line.intercompany && line.kind === "purchase" && !line.reversed ? (
+        <TextLink href={receivableSettlementHref(line.intercompany.payment_id)} className="text-sm">
+          {REVERSE_TEXTS.seeReceivable}
+        </TextLink>
       ) : null}
       {moved ? <span className="text-sm text-muted-foreground">{moved}</span> : null}
       {line.reversed ? <StatusBadge variant="secondary" icon={Undo2} label={CARD_BILL_TEXTS.reversedLine} /> : null}
@@ -362,7 +380,9 @@ function Payments({
 }
 
 function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: string | undefined }) {
-  const { bill, lines, payments, carries } = detail;
+  const { bill, payments, carries } = detail;
+  const lines = detail.lines?.map(withPayer) ?? null;
+  const isOwner = useIsOwner();
   const canPay = useCan("settlement:create");
   const canUndo = useCan("settlement:delete");
   const canReadReceipts = useCan("settlement:read");
@@ -384,6 +404,8 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const [reversing, setReversing] = useState<EntryToReverse | null>(null);
   const [reverseOpen, setReverseOpen] = useState(false);
   const [carryOpen, setCarryOpen] = useState(false);
+  const [paymentToReverse, setPaymentToReverse] = useState<IntercompanyTransactionLabel | null>(null);
+  const [reversePaymentOpen, setReversePaymentOpen] = useState(false);
   const aboutHeading = useRef<HTMLHeadingElement>(null);
   const linesHeading = useRef<HTMLHeadingElement>(null);
   const [paying, setPaying] = useState(false);
@@ -413,9 +435,10 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
     const bought = line.kind === "purchase" || line.kind === "charge";
     const hiddenPayroll = line.payroll && !canSeePayroll;
     const movable = canMove && (bought || line.kind === "credit");
-    const reversible = line.kind === "carry" ? canMove : canReverseMoney && line.settlement_id === null && (bought || line.kind === "credit");
+    const { intercompany } = line;
+    const reversible = line.kind === "carry" ? canMove : canReverseMoney && !intercompany && line.settlement_id === null && (bought || line.kind === "credit");
     return [
-      ...(canRefund && bought && !hiddenPayroll
+      ...(canRefund && bought && !hiddenPayroll && !intercompany
         ? [
             {
               kind: "select" as const,
@@ -439,6 +462,18 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
               kind: "destructive" as const,
               label: CARD_ENTRY_TEXTS.reverse,
               onSelect: () => reverse({ entryId: line.entry_id, kind: line.kind, title: line.description }),
+            },
+          ]
+        : []),
+      ...(intercompany && line.kind === "purchase" && isOwner && CREDIT_CARDS_OFFERED
+        ? [
+            {
+              kind: "destructive" as const,
+              label: REVERSE_TEXTS.reverseItem,
+              onSelect: () => {
+                setPaymentToReverse(intercompany);
+                setReversePaymentOpen(true);
+              },
             },
           ]
         : []),
@@ -560,6 +595,19 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         open={reverseOpen}
         onOpenChange={setReverseOpen}
         onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <ReverseIntercompanyDialog
+        side="account"
+        paymentId={paymentToReverse?.payment_id ?? null}
+        companyId={companyId}
+        company={paymentToReverse?.company_name ?? ""}
+        title={accountReverseTitle(paymentToReverse?.company_name ?? "")}
+        description={accountCardReverseDescription(bill.card_name, paymentToReverse?.company_name ?? "")}
+        open={reversePaymentOpen}
+        onOpenChange={setReversePaymentOpen}
+        onReversed={markChanged}
+        onRefresh={markChanged}
         onCloseAutoFocus={focusLines}
       />
       <CarryCardBillDialog

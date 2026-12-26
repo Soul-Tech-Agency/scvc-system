@@ -85,11 +85,17 @@ export function offeredAccountName(account: string, company: string): string {
 
 export const INTERCOMPANY_TEXTS = {
   noticeTitle: "Conta de outra companhia",
+  cardNoticeTitle: "Cartão de outra companhia",
+  cardPurchase: "Compra no",
   notAvailable: "Esta conta não está disponível para esta companhia.",
 } as const;
 
 export function intercompanyNotice(account: string, company: string, net: string): string {
   return `O valor sai da conta ${account} da ${company}, não desta companhia. Com a baixa, esta companhia fica devendo ${net} à ${company}: uma conta a pagar é criada aqui e uma conta a receber lá.`;
+}
+
+export function intercompanyCardNotice(card: string, company: string, net: string): string {
+  return `A compra entra no cartão ${card} da ${company}. Esta companhia fica devendo ${net} à ${company}, com vencimento na data da baixa.`;
 }
 
 export function intercompanyDescriptionLine(company: string, description: string): string {
@@ -126,6 +132,14 @@ export function expenseReverseTitle(date: string): string {
 
 export function expenseReverseDescription(account: string, company: string, installment: number): string {
   return `A baixa é desfeita e o lançamento sai da conta ${account} da ${company}. O acerto entre as companhias (a conta a pagar aqui e a conta a receber lá) é removido. A parcela ${installment} volta a ficar em aberto. As duas companhias registram o estorno.`;
+}
+
+export function expenseCardReverseDescription(card: string, company: string, installment: number): string {
+  return `A compra sai do cartão ${card} da ${company} e a baixa é desfeita. O acerto entre as companhias é removido. A parcela ${installment} volta a ficar em aberto.`;
+}
+
+export function accountCardReverseDescription(card: string, company: string): string {
+  return `A compra sai das faturas de ${card} e continua nelas como estornada, fora do total. A conta a receber é removida. Na ${company}, a baixa é desfeita e a conta volta a ficar em aberto.`;
 }
 
 export function accountReverseTitle(company: string): string {

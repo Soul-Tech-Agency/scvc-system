@@ -34,17 +34,25 @@ export function offeredAccountsQueryOptions(companyId?: string) {
   });
 }
 
-export function intercompanyPaymentQueryOptions(id: string) {
+const INTERCOMPANY_PAYMENTS_KEY = [FINANCE_SCOPE, "intercompany-payments"] as const;
+
+export function intercompanyPaymentQueryOptions(id: string, companyId?: string) {
   return queryOptions({
-    queryKey: [FINANCE_SCOPE, "intercompany-payments", id] as const,
+    queryKey: inCompany([...INTERCOMPANY_PAYMENTS_KEY, id] as const, companyId),
     queryFn: async ({ signal }) => {
-      return dataOf(await api.GET("/intercompany-payments/{id}", { params: { path: { id } }, signal })).data;
+      return dataOf(
+        await api.GET("/intercompany-payments/{id}", {
+          params: { path: { id } },
+          signal,
+          headers: companyHeaders(companyId),
+        }),
+      ).data;
     },
   });
 }
 
-export function useIntercompanyPayment(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? ""), enabled: enabled && id !== null, retry: false });
+export function useIntercompanyPayment(id: string | null, { enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
+  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? "", companyId), enabled: enabled && id !== null, retry: false });
 }
 
 export function useOfferedAccounts({ enabled = true, companyId }: { enabled?: boolean; companyId?: string } = {}) {
@@ -140,6 +148,10 @@ export function useRemoveIntercompanyPayment(companyId?: string) {
       await api.DELETE("/intercompany-payments/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshAfterSettlement(queryClient),
+    onSettled: () =>
+      Promise.all([
+        refreshAfterSettlement(queryClient),
+        queryClient.invalidateQueries({ queryKey: INTERCOMPANY_PAYMENTS_KEY }),
+      ]),
   });
 }

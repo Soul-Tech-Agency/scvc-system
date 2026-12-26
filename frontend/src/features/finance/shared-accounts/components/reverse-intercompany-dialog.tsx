@@ -55,12 +55,21 @@ export function ReverseIntercompanyDialog({
       description={description}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
-      codes={["forbidden", "intercompany_title_has_settlements", "installment_marked_for_reimbursement", PERIOD_CLOSED, ...(expense ? ["account_not_offered"] : [])]}
+      codes={[
+        "forbidden",
+        "conflict",
+        "intercompany_title_has_settlements",
+        "installment_marked_for_reimbursement",
+        PERIOD_CLOSED,
+        ...(expense
+          ? ["account_not_offered", "card_unavailable_in_other_company"]
+          : ["card_bill_has_payment", "card_removed"]),
+      ]}
       codeHints={{
         intercompany_title_has_settlements: settlementLink,
         account_not_offered: otherOwnerHint(company),
       }}
-      blockingCodes={{ intercompany_payment_side_purged: null }}
+      blockingCodes={{ intercompany_payment_side_purged: null, card_purchase_has_refund: null }}
       onConfirm={async () => {
         if (!paymentId) return;
         try {

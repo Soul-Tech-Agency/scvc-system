@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, CircleAlert } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -32,6 +32,7 @@ import {
   REGISTER_KEY_ERRORS,
   isEarlierRecordError,
   isFirstAnswerLost,
+  isLostAnswer,
   useRegisterKeys,
 } from "@/lib/api/register-key";
 import { isReleased } from "@/lib/api/upload-release";
@@ -92,20 +93,24 @@ import {
 } from "../documents/components/receipt-part";
 import {
   OFFERED_KEY,
+  useIntercompanyPayment,
   useOfferedAccounts,
   useRegisterIntercompanyPayment,
+  type OfferedAccount,
 } from "../shared-accounts/api/shared-accounts";
 import {
   INTERCOMPANY_TEXTS,
+  intercompanyCardNotice,
   intercompanyDescriptionLine,
   intercompanyDone,
   intercompanyNotice,
   intercompanyNet,
+  offeredAccountName,
 } from "../shared-accounts/texts";
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
-import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
+import { expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
@@ -156,6 +161,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     card_before_start: "date",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
+    card_unavailable_in_other_company: "alert",
     [PERIOD_CLOSED]: "alert",
     ...REGISTER_KEY_ERRORS,
   },
@@ -197,14 +203,16 @@ export function NetLine({
   label,
   accountName,
   net,
+  suffix = "",
   invalid = false,
 }: {
   label: string;
   accountName: string | null;
   net: number;
+  suffix?: string;
   invalid?: boolean;
 }) {
-  const text = `${label}${accountName ? ` ${accountName}` : ""}: ${formatMoney(net)}`;
+  const text = `${label}${accountName ? ` ${accountName}` : ""}: ${formatMoney(net)}${suffix}`;
   const polite = usePoliteText(text);
   const wrong = net <= 0 || invalid;
   return (
@@ -268,16 +276,29 @@ function SettlementForm({
     const byNumber = new Map(title.installments.map((installment) => [installment.number, installment.open]));
     return (number: number) => byNumber.get(number) ?? null;
   }, [title.installments]);
+  const canUseShared = useCan("shared_account:use");
+  const mayUseOffered = allowOffered && canReadAccounts && canUseShared;
+  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered, companyId: upload.companyId });
+  const offers = offeredRows.data;
+  const [sentOffer, setSentOffer] = useState<OfferedAccount | null>(null);
+  const offerOf = useCallback(
+    (choice: string | null | undefined) =>
+      mayUseOffered && choice
+        ? ((offers ?? []).find((each) => each.account_id === choice && (CREDIT_CARDS_OFFERED || !each.credit_card)) ??
+          (sentOffer?.account_id === choice ? sentOffer : undefined))
+        : undefined,
+    [mayUseOffered, offers, sentOffer],
+  );
+  const isCreditChoice = useCallback(
+    (choice: string) =>
+      kind === "payable" &&
+      (offerOf(choice)?.credit_card === true ||
+        (everyCard?.find((card) => card.id === choice) ?? (sentCard?.id === choice ? sentCard : null))?.credit != null),
+    [kind, offerOf, everyCard, sentCard],
+  );
   const schema = useMemo(
-    () => settlementFormSchema({
-        owedOf,
-        direction: texts.direction,
-        withCards,
-        isCreditCard: (choice) =>
-          kind === "payable" &&
-          (everyCard?.find((card) => card.id === choice) ?? (sentCard?.id === choice ? sentCard : null))?.credit != null,
-      }),
-    [owedOf, texts.direction, withCards, everyCard, sentCard, kind],
+    () => settlementFormSchema({ owedOf, direction: texts.direction, withCards, isCreditCard: isCreditChoice }),
+    [owedOf, texts.direction, withCards, isCreditChoice],
   );
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
@@ -308,13 +329,9 @@ function SettlementForm({
   const interest = typeof values.interest === "number" ? values.interest : 0;
   const discount = typeof values.discount === "number" ? values.discount : 0;
   const net = settlementNet(amount ?? 0, interest, discount);
-  const canUseShared = useCan("shared_account:use");
-  const mayUseOffered = allowOffered && canReadAccounts && canUseShared;
-  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered, companyId: upload.companyId });
-  const offeredChoice =
-    mayUseOffered && values.account
-      ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
-      : undefined;
+  const offeredChoice = offerOf(values.account);
+  const offeredCard = offeredChoice?.credit_card ? offeredChoice : null;
+  const offeredNoticeId = useId();
   const cardChoice =
     cardRows.find((card) => card.id === values.account) ?? (sentCard?.id === values.account ? sentCard : null);
   const credit = cardChoice?.credit ?? null;
@@ -381,7 +398,7 @@ function SettlementForm({
     throw error;
   };
 
-  const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
+  const submitIntercompany = async (valid: SettlementFormValues, offer: OfferedAccount) => {
     let alreadySaved: boolean;
     try {
       ({ alreadySaved } = await registerIntercompany.mutateAsync({
@@ -394,11 +411,15 @@ function SettlementForm({
         interest: valid.interest,
         discount: valid.discount,
         settled_on: valid.date,
+        ...(valid.cardInstallments === undefined ? {} : { installments: valid.cardInstallments }),
         version: title.version,
       }));
+      setSentOffer(null);
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
       if (isApiError(error)) {
+        if (isLostAnswer(error)) setSentOffer(offer);
+        if (error.code === "account_not_offered" || isNotFound(error)) setSentOffer(null);
         keepOrRead(error);
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
@@ -419,7 +440,7 @@ function SettlementForm({
       }
       throw error;
     }
-    outcome.saved(alreadySaved, intercompanyDone(company));
+    outcome.saved(alreadySaved, intercompanyDone(offer.company_name));
     if (!outcome.hasLeft()) onDone();
   };
 
@@ -434,7 +455,7 @@ function SettlementForm({
       });
     }
     if (offeredChoice) {
-      await submitIntercompany(valid, offeredChoice.company_name);
+      await submitIntercompany(valid, offeredChoice);
       return;
     }
     const withReceipt = showReceipt && receipt.file !== null;
@@ -537,7 +558,13 @@ function SettlementForm({
             onRegisterAsNew={() => {
               keyOf(title.id, upload.companyId).renew();
               sentPayment.forget();
-              if (cardChoice && !cardRows.some((card) => card.id === cardChoice.id)) form.setValue("account", null);
+              setSentOffer(null);
+              if (
+                (cardChoice && !cardRows.some((card) => card.id === cardChoice.id)) ||
+                (offeredChoice && !offers?.some((each) => each.account_id === offeredChoice.account_id))
+              ) {
+                form.setValue("account", null);
+              }
               answerLost.current = false;
             }}
           />
@@ -579,22 +606,36 @@ function SettlementForm({
             render={({ field, controlProps }) => (
               <AccountSelect
                 {...controlProps}
+                aria-describedby={
+                  offeredCard
+                    ? [controlProps["aria-describedby"], offeredNoticeId].filter(Boolean).join(" ")
+                    : controlProps["aria-describedby"]
+                }
                 ref={field.ref}
                 offered={allowOffered}
                 cards
                 creditCards={CREDIT_CARDS_OFFERED}
-                savedCard={cardChoice}
+                savedCard={
+                  cardChoice ??
+                  (offeredChoice
+                    ? {
+                        id: offeredChoice.account_id,
+                        name: offeredAccountName(offeredChoice.account_name, offeredChoice.company_name),
+                      }
+                    : null)
+                }
                 companyId={upload.companyId}
                 value={field.value}
                 onChange={(next) => {
                   accountTouched.current = true;
+                  if (next === null || !isCreditChoice(next)) form.setValue("cardInstallments", "1");
                   field.onChange(next);
                 }}
                 onBlur={field.onBlur}
               />
             )}
           />
-          {credit && kind === "payable" ? (
+          {(credit && kind === "payable") || offeredCard ? (
             <FormField
               control={form.control}
               name="cardInstallments"
@@ -613,11 +654,15 @@ function SettlementForm({
           ) : null}
           {offeredChoice ? (
             <div className="flex flex-col gap-2">
-              <Alert variant="info" role="note">
+              <Alert id={offeredNoticeId} variant="info" role="note">
                 <Building2 aria-hidden="true" />
-                <AlertTitle>{INTERCOMPANY_TEXTS.noticeTitle}</AlertTitle>
+                <AlertTitle>{offeredCard ? INTERCOMPANY_TEXTS.cardNoticeTitle : INTERCOMPANY_TEXTS.noticeTitle}</AlertTitle>
                 <AlertDescription>
-                  {intercompanyNotice(offeredChoice.account_name, offeredChoice.company_name, formatMoney(net))}
+                  {(offeredCard ? intercompanyCardNotice : intercompanyNotice)(
+                    offeredChoice.account_name,
+                    offeredChoice.company_name,
+                    formatMoney(net),
+                  )}
                 </AlertDescription>
               </Alert>
               <p className="text-sm text-muted-foreground wrap-anywhere">
@@ -727,9 +772,18 @@ function SettlementForm({
             />
           ) : null}
           <NetLine
-            label={credit ? (kind === "payable" ? CARD_TEXTS.purchase : CARD_TEXTS.received) : texts.net}
+            label={
+              offeredCard
+                ? INTERCOMPANY_TEXTS.cardPurchase
+                : credit
+                  ? kind === "payable"
+                    ? CARD_TEXTS.purchase
+                    : CARD_TEXTS.received
+                  : texts.net
+            }
             accountName={credit ? (cardChoice?.name ?? null) : offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (cardChoice?.bank_account_name ?? account?.name ?? null)}
             net={net}
+            suffix={offeredCard && cardInstallments !== null && cardInstallments > 1 ? `, em ${cardInstallments} parcelas` : ""}
           />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel} disabled={sending}>
@@ -899,6 +953,8 @@ export function ReverseSettlementDialog({
   const remove = useRemoveSettlement(companyId);
   const offset = settlement?.offset != null;
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
+  const canReadPayment = useCan("settlement:read") && CREDIT_CARDS_OFFERED;
+  const payment = useIntercompanyPayment(intercompany?.payment_id ?? null, { enabled: open && canReadPayment, companyId });
   if (settlement && intercompany) {
     return (
       <ReverseIntercompanyDialog
@@ -907,7 +963,7 @@ export function ReverseSettlementDialog({
         companyId={companyId}
         company={intercompany.company_name}
         title={expenseReverseTitle(formatCalendarDate(settlement.settled_on))}
-        description={expenseReverseDescription(
+        description={(payment.data?.credit_card ? expenseCardReverseDescription : expenseReverseDescription)(
           intercompany.account_name,
           intercompany.company_name,
           settlement.installment_number,
