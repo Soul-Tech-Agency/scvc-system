@@ -34,7 +34,6 @@ export const CARD_BILL_TEXTS = {
   receipts: "Comprovantes",
   interest: "Juros e multa",
   reversedPayment: "Estornado",
-  payrollLine: "Pagamento de pessoal",
   payment: "Pagamento de fatura",
   refund: "Reembolso no cartão",
   changedInBill: "É de uma fatura de cartão. Estorne pela fatura.",

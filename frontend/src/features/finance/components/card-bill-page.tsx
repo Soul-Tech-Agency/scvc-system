@@ -411,7 +411,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const actionsOf = (line: CardBillLine): RowAction[] => {
     if (line.reversed || cardRemoved) return [];
     const bought = line.kind === "purchase" || line.kind === "charge";
-    const hiddenPayroll = !canSeePayroll && line.description === CARD_BILL_TEXTS.payrollLine;
+    const hiddenPayroll = line.payroll && !canSeePayroll;
     const movable = canMove && (bought || line.kind === "credit");
     const reversible = line.kind === "carry" ? canMove : canReverseMoney && (line.kind === "charge" || line.kind === "credit");
     return [

@@ -358,7 +358,7 @@ describe("a payroll line", () => {
     ["without payroll:read has no refund", permissions, moves],
     ["with payroll:read has it", [...permissions, "payroll:read"], ["Lançar reembolso", ...moves]],
   ])("%s", async (_name, granted, items) => {
-    lines = [aCardBillLine({ description: "Pagamento de pessoal" })];
+    lines = [aCardBillLine({ description: "Pagamento de pessoal", payroll: true })];
     renderPage(<CardBillPage id={CARD_BILL_ID} />, { membership: restrictedTo(...granted) });
     expect(await menuOf("Pagamento de pessoal")).toEqual(items);
   });
