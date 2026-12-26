@@ -470,7 +470,7 @@ async fn a_reopened_close_moves_the_start_back(pool: PgPool) {
     sqlx::query(
         "UPDATE finance.account_period_closes
          SET reopened_by = gen_random_uuid(), reopened_at = now(),
-             reopen_reason = 'Engano', reopen_cause = 'account'
+             reopen_reason = 'Fechado por engano', reopen_cause = 'account'
          WHERE month = '2026-02-01'",
     )
     .execute(&pool)
