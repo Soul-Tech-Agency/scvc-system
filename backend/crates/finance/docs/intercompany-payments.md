@@ -53,6 +53,8 @@ No refusal carries A's balance, kind, ids or other entries.
 
 One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
 
+While A's account is removed, neither side reverses the payment: 422 `invalid` on `account_id`, checked last. A reads "A conta {nome} foi removida. Para desfazer este lançamento, restaure a conta antes."; B reads "A conta usada neste pagamento, da companhia {A}, foi removida. Para desfazer, a {A} precisa restaurar a conta antes.", without the account's name. Restoring the account allows it again. A removed credit card keeps its own refusal (below).
+
 ## With a credit card of the other company (ADR 0053 D10)
 
 The offered account may be a credit card's. The commit above also writes a `purchase` entry on A's transaction, in `installments` bills (one when absent; only on a credit card, 422 `invalid` otherwise); the two inter-company titles keep one installment. The reversal also reverses the entry. `GET /offered-accounts` says only `credit_card`, so B can choose the installments: B never reads the bills, their dates or the limit. A's bill line carries `intercompany { payment_id, company_name }`.
