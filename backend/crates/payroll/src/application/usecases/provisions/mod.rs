@@ -154,11 +154,11 @@ impl ProvisionsUseCase {
             .list(company_id, Some(request.employee_id))
             .await?;
         let openings = openings_from(&all, &ledger, request.employee_id, to);
-        let rows = statement_with_history(
-            &ledger.provision_months(request.employee_id, first_month(&ledger, to), to),
-            &histories,
-            &openings,
-        );
+        let months = ledger
+            .provision_months(first_month(&ledger, to), to)
+            .remove(&request.employee_id)
+            .unwrap_or_default();
+        let rows = statement_with_history(&months, &histories, &openings);
         Ok(GetProvisionStatementResponse {
             data: rows
                 .into_iter()
@@ -197,11 +197,11 @@ impl ProvisionsUseCase {
             .into_iter()
             .map(|employee| (employee.id, employee))
             .collect();
-        let first = first_month(&ledger, competence);
+        let mut months = ledger.provision_months(first_month(&ledger, competence), competence);
         let mut data = Vec::with_capacity(employees.len());
         for employee_id in employees {
             let rows = statement(
-                &ledger.provision_months(employee_id, first, competence),
+                &months.remove(&employee_id).unwrap_or_default(),
                 &openings_from(&all, &ledger, employee_id, competence),
             );
             let Some(last) = rows.last() else {
