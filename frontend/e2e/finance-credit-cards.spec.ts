@@ -22,7 +22,7 @@ import {
 import { aPartner, pageOf } from "@/test/factories";
 import { documentsOf } from "@/test/finance-documents/factories";
 
-import { wcagViolations } from "./support/axe";
+import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
@@ -437,6 +437,15 @@ test("adds a charge, refunds a purchase, moves it and takes the rest to the next
 
   await menu("Lançar reembolso");
   const refund = page.getByRole("dialog", { name: "Lançar reembolso" });
+  const refunded = refund.getByRole("textbox", { name: "Valor do reembolso" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(refunded).toBeFocused();
+  await waitForAnimations(page);
+  await expect(refund.getByText("Informe o valor.")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(refund).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ações de Energia" }).filter({ visible: true })).toBeFocused();
+  await menu("Lançar reembolso");
   await refund.getByRole("textbox", { name: "Valor do reembolso" }).fill("100,00");
   await refund.getByRole("textbox", { name: "Data do reembolso" }).fill("28/10/2026");
   await expectSound(page);
