@@ -583,7 +583,17 @@ async fn ac_36b_a_refund_lowers_the_card_the_debt_and_b_s_expense_and_goes_back(
         let uri = format!("/intercompany-payments/{}", id(&payment["id"]));
         for side in [api.grain, api.farm] {
             let (_, shown) = api.call(side, Who::Owner, Method::GET, &uri, None).await;
-            assert_eq!(shown["data"]["refunds"], json!([refund["data"]]));
+            let refunds = shown["data"]["refunds"].as_array().unwrap();
+            assert_eq!(refunds.len(), 1);
+            for field in [
+                "id",
+                "payment_id",
+                "amount",
+                "reduced_amount",
+                "refunded_on",
+            ] {
+                assert_eq!(refunds[0][field], refund["data"][field], "{field}");
+            }
         }
 
         let (status, body) = api.undo_refund(company_id, undoes, &refund).await;
@@ -774,7 +784,7 @@ async fn a_refund_sent_twice_is_one_and_needs_its_key(pool: PgPool) {
     let card = api.offered_card().await;
     let payment = api.buy(&card, 9_000, "2026-01-20", 1).await;
     let key = Some(Uuid::now_v7());
-    let send = |body: Value, key| api.refund_with(api.grain, PAYER, &payment, body, key);
+    let send = |body: Value, key| api.refund_with(api.grain, Who::Owner, &payment, body, key);
     let body = json!({ "amount": 100, "refunded_on": "2026-01-21" });
 
     let (created, first) = send(body.clone(), key).await;

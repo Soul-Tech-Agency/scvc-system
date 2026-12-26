@@ -339,6 +339,8 @@ mod tests {
                 "Pagamento a funcionário",
                 "Acerto entre companhias (a receber)",
                 "Acerto entre companhias (a pagar)",
+                "Reembolso entre companhias (a receber)",
+                "Reembolso entre companhias (a pagar)",
                 "Medição de contrato de serviço",
                 "Cobrança de isenção excedida",
             ]
