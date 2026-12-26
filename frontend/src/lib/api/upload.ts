@@ -27,6 +27,7 @@ const RESERVED_HEADERS: ReadonlySet<string> = new Set(["accept", COMPANY_HEADER.
 export type UploadProgress = { loaded: number; total: number };
 
 export type UploadOptions = {
+  method?: "POST" | "PUT";
   onProgress?: (progress: UploadProgress) => void;
   signal?: AbortSignal;
   companyId?: string;
@@ -90,13 +91,13 @@ export function uploadWithProgress<T = unknown>(path: string, file: Blob, option
   );
 }
 
-type MultipartOptions = Pick<UploadOptions, "onProgress" | "onStored" | "signal" | "companyId" | "parts" | "headers">;
+type MultipartOptions = Pick<UploadOptions, "method" | "onProgress" | "onStored" | "signal" | "companyId" | "parts" | "headers">;
 
 function postMultipart<T>(
   path: string,
   appendFile: (body: FormData) => void,
   size: number,
-  { onProgress, onStored, signal, companyId, parts = [], headers = {} }: MultipartOptions,
+  { method = "POST", onProgress, onStored, signal, companyId, parts = [], headers = {} }: MultipartOptions,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
@@ -118,7 +119,7 @@ function postMultipart<T>(
     const finish = () => signal?.removeEventListener("abort", abort);
     const signedOut = () => timesLeft !== timesSessionWasLeft();
 
-    request.open("POST", apiUrl(path));
+    request.open(method, apiUrl(path));
     request.withCredentials = true;
     request.setRequestHeader("Accept", "application/json");
     const company = companyId ?? getActiveCompanyId();

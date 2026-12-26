@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::PartyState;
 use super::common::MemberRole;
+use super::company_logo::CompanyLogoData;
 use crate::application::usecases::company::cancel_purge::{
     CancelCompanyPurgeRequest, CancelRemovedCompanyPurgeRequest,
 };
@@ -24,6 +25,7 @@ use crate::application::usecases::company::request_purge::{
 use crate::application::usecases::company::update::UpdateCompanyRequest;
 use crate::application::usecases::company::update_assistant::UpdateCompanyAssistantRequest;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo::CompanyLogo;
 use crate::enterprise::entities::company_purge_request::CompanyPurgeRequest;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus as PurgeStatus;
 
@@ -168,6 +170,10 @@ pub struct CompanyData {
     membership: Option<MembershipData>,
     #[schema(required = true)]
     purge: Option<CompanyPurgeData>,
+    /// The company's logo, `null` when it has none. Only `GET /company` and `GET /companies` send it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<CompanyLogoData>)]
+    logo: Option<Option<CompanyLogoData>>,
 }
 
 impl CompanyData {
@@ -195,6 +201,14 @@ impl CompanyData {
             deleted_at: company.deleted_at(),
             membership,
             purge: company.purge_request().and_then(CompanyPurgeData::new),
+            logo: None,
+        }
+    }
+
+    fn with_logo(self, logo: Option<&CompanyLogo>) -> Self {
+        Self {
+            logo: Some(logo.map(CompanyLogoData::from)),
+            ..self
         }
     }
 }
@@ -291,7 +305,13 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|company| CompanyData::new(company, caller.user_id()))
+            .map(|company| {
+                let logo = response
+                    .logos
+                    .iter()
+                    .find(|logo| logo.company_id == company.id());
+                CompanyData::new(company, caller.user_id()).with_logo(logo)
+            })
             .collect(),
         meta: response.meta,
     }))
@@ -320,7 +340,9 @@ pub async fn get(
         .get_company
         .handle(&actor, GetCompanyRequest)
         .await?;
-    Ok(body(&response.data, actor.caller()))
+    let data = CompanyData::new(&response.data, actor.caller().user_id())
+        .with_logo(response.logo.as_ref());
+    Ok(Json(CompanyBody { data }))
 }
 
 #[utoipa::path(

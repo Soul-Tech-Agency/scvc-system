@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use shared_kernel::events::{ActionPerformed, CompanyPurged, EventEnvelope, InboxEntry};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{PERSONAL_FIELDS, company_json};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo;
 
 pub struct PurgeCompanyRequest {
     pub inbox: InboxEntry,
@@ -18,11 +20,18 @@ pub struct PurgeCompanyResponse {
 
 pub struct PurgeCompanyUseCase {
     company_repository: Arc<dyn CompanyRepository>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl PurgeCompanyUseCase {
-    pub fn new(company_repository: Arc<dyn CompanyRepository>) -> Self {
-        Self { company_repository }
+    pub fn new(
+        company_repository: Arc<dyn CompanyRepository>,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
+        Self {
+            company_repository,
+            file_storage,
+        }
     }
 
     pub async fn handle(
@@ -41,6 +50,10 @@ impl PurgeCompanyUseCase {
             self.company_repository.record_inbox(&request.inbox).await?;
             return Ok(PurgeCompanyResponse { data: None });
         };
+
+        self.file_storage
+            .delete_prefix(&company_logo::folder(company.id()))
+            .await?;
 
         let action = ActionPerformed::new(actor, "party.company.purge", "company", company.id())
             .before(company_json(&company))
@@ -70,7 +83,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
-    use crate::application::usecases::fixtures::{company_owned_by, decode, owner_of};
+    use crate::application::usecases::fixtures::{
+        company_logo, company_owned_by, decode, no_files, owner_of,
+    };
 
     fn exporting(owner_id: Uuid) -> Company {
         let mut company = company_owned_by(owner_id);
@@ -105,7 +120,7 @@ mod tests {
         let (actor, request) = ready(&company);
         let inbox = request.inbox;
 
-        let purged = PurgeCompanyUseCase::new(repository.clone())
+        let purged = PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap()
@@ -129,7 +144,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
         let (actor, request) = ready(&company);
 
-        PurgeCompanyUseCase::new(repository.clone())
+        PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap();
@@ -154,7 +169,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::with(vec![removed.clone()]));
         let (actor, request) = ready(&removed);
 
-        let response = PurgeCompanyUseCase::new(repository.clone())
+        let response = PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap();
@@ -169,7 +184,7 @@ mod tests {
     async fn the_same_event_twice_purges_once() {
         let company = exporting(Uuid::now_v7());
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let usecase = PurgeCompanyUseCase::new(repository.clone());
+        let usecase = PurgeCompanyUseCase::new(repository.clone(), no_files());
         let (actor, request) = ready(&company);
         let again = PurgeCompanyRequest {
             inbox: request.inbox,
@@ -197,7 +212,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::with(vec![scheduled.clone()]));
         let (actor, request) = ready(&scheduled);
 
-        let response = PurgeCompanyUseCase::new(repository.clone())
+        let response = PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap();
@@ -213,7 +228,7 @@ mod tests {
     async fn another_event_after_the_purge_records_only_its_inbox_entry() {
         let company = exporting(Uuid::now_v7());
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
-        let usecase = PurgeCompanyUseCase::new(repository.clone());
+        let usecase = PurgeCompanyUseCase::new(repository.clone(), no_files());
         let (actor, first) = ready(&company);
         let (_, second) = ready(&company);
 
@@ -251,7 +266,7 @@ mod tests {
         ]));
         let (actor, request) = ready(&company);
 
-        PurgeCompanyUseCase::new(repository.clone())
+        PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap();
@@ -268,7 +283,7 @@ mod tests {
         repository.make_stale(company.id());
         let (actor, request) = ready(&company);
 
-        let result = PurgeCompanyUseCase::new(repository.clone())
+        let result = PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await;
 
@@ -290,7 +305,7 @@ mod tests {
         let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
         let (actor, request) = ready(&company);
 
-        PurgeCompanyUseCase::new(repository.clone())
+        PurgeCompanyUseCase::new(repository.clone(), no_files())
             .handle(&actor, request)
             .await
             .unwrap();
@@ -317,11 +332,39 @@ mod tests {
         let (_, request) = ready(&company);
 
         assert!(matches!(
-            PurgeCompanyUseCase::new(repository.clone())
+            PurgeCompanyUseCase::new(repository.clone(), no_files())
                 .handle(&owner_of(&company, owner_id), request)
                 .await,
             Err(UseCaseError::Forbidden("system"))
         ));
         assert!(repository.stored(company.id()).is_some());
+    }
+
+    #[tokio::test]
+    async fn the_files_of_the_company_go_before_its_rows_and_only_its_own() {
+        let company = exporting(Uuid::now_v7());
+        let repository = Arc::new(FakeCompanyRepository::with(vec![company.clone()]));
+        let storage = no_files();
+        let other = company_logo(Uuid::now_v7(), 1);
+        for logo in [&company_logo(company.id(), 1), &other] {
+            for key in logo.keys() {
+                storage.insert(&key, b"logo");
+            }
+        }
+        let usecase = PurgeCompanyUseCase::new(repository.clone(), storage.clone());
+        let (actor, request) = ready(&company);
+        let again = PurgeCompanyRequest {
+            inbox: request.inbox,
+        };
+        storage.fail_deletes(true);
+
+        assert!(usecase.handle(&actor, request).await.is_err());
+        assert!(repository.stored(company.id()).is_some());
+        assert!(repository.inbox().is_empty());
+
+        storage.fail_deletes(false);
+        usecase.handle(&actor, again).await.unwrap();
+        assert!(repository.stored(company.id()).is_none());
+        assert_eq!(storage.keys(), other.keys());
     }
 }

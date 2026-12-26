@@ -34,7 +34,11 @@ impl Http {
         let env = env(pool.clone()).await;
         Self {
             pool: pool.clone(),
-            router: router(pool.clone(), CATALOG.into()),
+            router: router(
+                pool.clone(),
+                CATALOG.into(),
+                crate::application::usecases::fixtures::no_files(),
+            ),
             company_id: env.company,
             other_company_id: env.company2,
         }

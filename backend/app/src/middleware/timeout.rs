@@ -82,13 +82,14 @@ pub fn is_part_upload(method: &Method, path: &str) -> bool {
 }
 
 pub fn is_file_upload(method: &Method, path: &str) -> bool {
-    method == Method::POST
-        && (path == "/invoices"
-            || path == "/fiscal-profile/certificate"
-            || path == "/printable-forms/images"
-            || is_payroll_upload(path)
-            || is_statement_upload(path)
-            || is_task_file(path))
+    (method == Method::PUT && path == "/company/logo")
+        || (method == Method::POST
+            && (path == "/invoices"
+                || path == "/fiscal-profile/certificate"
+                || path == "/printable-forms/images"
+                || is_payroll_upload(path)
+                || is_statement_upload(path)
+                || is_task_file(path)))
 }
 
 /// A task's file is read whole from the staging area (ADR 0054 D5, up to 20 MB).
@@ -386,6 +387,7 @@ mod tests {
             (Method::POST, "/payroll/runs/{id}/documents".to_string()),
             (Method::POST, format!("/tasks/{id}/files")),
             (Method::POST, "/printable-forms/images".to_string()),
+            (Method::PUT, "/company/logo".to_string()),
             (Method::POST, format!("/accounts/{id}/statements/2026-11")),
             (
                 Method::POST,
@@ -421,6 +423,8 @@ mod tests {
         }
         for (method, path) in [
             (Method::GET, "/invoices".to_string()),
+            (Method::GET, "/company/logo".to_string()),
+            (Method::DELETE, "/company/logo".to_string()),
             (Method::GET, format!("/invoices/{id}")),
             (Method::PATCH, format!("/invoices/{id}")),
             (Method::POST, "/invoices//cancel".to_string()),

@@ -1,4 +1,5 @@
 pub mod company_link_repository;
+pub mod company_logo_repository;
 pub mod company_repository;
 pub mod contact_change_repository;
 pub mod export;

@@ -615,7 +615,7 @@ paths:
       operationId: party_company_logo_set
       description: >-
         party (D14). Owner or company:update (Q-A3 (a), decided; company:update now covers the name and the logo). Sets or replaces the company's
-        default logo: one PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is, stored with its metadata stripped. Reaches every page
+        default logo: one PNG or JPEG up to 1 MB, at most 4096 x 4096 px, decoded and written again (at most 600 px, no metadata). Reaches every page
         rendered afterwards from a version whose header logo is { source: company }; never an issued form. Assistants and integration keys 403.
         Upload limiter (503 busy) and 20 per hour per user (429).
       requestBody:

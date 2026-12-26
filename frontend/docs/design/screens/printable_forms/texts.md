@@ -83,9 +83,11 @@ Every text the user reads is pt-BR, short, in the business's words (`voice-tone.
 
 | Where | Text |
 |---|---|
-| Section | "Logotipo da companhia"; "Nenhum logotipo"; "Sai no cabeçalho das fichas que usam o logotipo da companhia."; "As fichas já emitidas não mudam."; "As fichas que usam o logotipo da companhia saem sem logotipo."; "PNG ou JPEG, até 1 MB e 4096 × 4096 pixels."; "Os dados escondidos da imagem (como local e data da foto) são removidos ao salvar."; "Novo logotipo (ainda não salvo)"; "Não foi possível mostrar o logotipo." |
-| Buttons and toasts | "Enviar logotipo", "Trocar logotipo", "Salvar logotipo", "Salvando…", "Remover logotipo", "Removendo…", "Cancelar"; toasts "Logotipo salvo.", "Logotipo removido." |
+| Section | "Logotipo da companhia"; "Nenhum logotipo"; "Sai no cabeçalho das fichas que usam o logotipo da companhia."; "As fichas já emitidas não mudam."; "As fichas que usam o logotipo da companhia saem sem logotipo."; "PNG ou JPG, até 1 MB e 4096 × 4096 pixels."; "Os dados escondidos da imagem (como local e data da foto) são removidos ao salvar."; "Novo logotipo (ainda não salvo)"; "Não foi possível mostrar o logotipo." |
+| Buttons and toasts | "Enviar logotipo", "Trocar logotipo", "Salvar logotipo", "Enviando… {n}%", "Salvando…", "Remover logotipo", "Removendo…", "Cancelar"; toasts "Logotipo salvo.", "Logotipo removido." |
 | Remove dialog | "Remover o logotipo da companhia?"; "As fichas que usam o logotipo da companhia passam a sair sem logotipo. As fichas já emitidas não mudam." |
+| Until the designed documents are turned on | "O logotipo ainda não sai nos documentos. Ele fica guardado e passa a sair quando os novos modelos de documentos forem ligados."; in the remove dialog "A imagem é apagada. Para voltar a ter um logotipo, envie a imagem de novo." |
+| Lost answer | "A resposta do envio se perdeu, mas há um logotipo novo salvo. Confira se é a imagem que você enviou." |
 
 ## v6, slice 1: documents with variables (2026-12-21)
 
