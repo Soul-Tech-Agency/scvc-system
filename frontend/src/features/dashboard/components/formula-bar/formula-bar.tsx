@@ -224,7 +224,7 @@ export function FormulaBar({
       >
         <div
           data-invalid={message ? true : undefined}
-          className="min-h-11 w-full min-w-0 rounded-md border border-input px-2.5 py-2 text-base shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background data-invalid:border-destructive md:min-h-10 md:text-sm dark:bg-input/30"
+          className="min-h-11 w-full min-w-0 rounded-md border border-input px-2.5 py-2 text-base shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background data-invalid:border-destructive md:min-h-10 md:pointer-fine:text-sm dark:bg-input/30"
         >
           <FormulaField
             ref={field}

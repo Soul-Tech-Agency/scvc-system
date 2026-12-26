@@ -14,7 +14,7 @@ IBM Plex Sans for everything; IBM Plex Mono only for secrets that are copied (th
 | Table cell, button, menu, label, helper | `text-sm` | 14/20 | 400 (labels and buttons 500) |
 | Caption, badge, count | `text-xs` | 12/16 | 500 |
 
-- Inputs are `text-base` below 768 px (anything smaller makes iOS zoom the page on focus) and `text-sm` from 768 px (shadcn's default).
+- Inputs are `text-base` below 768 px and on every touch screen (`pointer: coarse`), at any width: anything smaller makes iOS zoom the page on focus. With a mouse they are `text-sm` from 768 px (`md:pointer-fine:text-sm`).
 - Headings have `tracking-tight`. Body text is never below 14 px; 12 px is only for badges and captions that repeat information shown elsewhere.
 - Numbers in tables, totals, money, quantities, dates, documents, and codes use `tabular-nums`. Table number columns are `text-right`.
 - `--font-heading` (token in `@theme inline`, 2.1) is the same family as the body (`var(--font-plex-sans)`), so there is one typeface. shadcn's generated components use the `font-heading` class and keep working; a different heading face would be a change to this token only.
