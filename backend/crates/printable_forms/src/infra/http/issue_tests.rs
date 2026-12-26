@@ -2073,3 +2073,85 @@ async fn a_replaced_or_removed_company_logo_changes_only_the_next_documents(pool
         "O logotipo da companhia não foi encontrado. Envie-o de novo nas configurações da companhia."
     );
 }
+
+fn ten_pages_with_the_company_logo() -> Value {
+    let paragraph =
+        |content: Value| json!({ "type": "paragraph", "align": "left", "content": [content] });
+    let line = paragraph(json!({ "type": "text", "text": "a" }));
+    let mut body = vec![line.clone(); 20];
+    body.push(paragraph(
+        json!({ "type": "free_field", "id": "f_longotxt" }),
+    ));
+    for _ in 0..9 {
+        body.push(json!({ "type": "page_break" }));
+        body.push(line.clone());
+    }
+    let mut definition = designed_contract();
+    definition["data_source"] = json!("none");
+    definition["partner_role"] = Value::Null;
+    definition["header"]["logo"] = json!({ "source": "company" });
+    definition["free_fields"] = json!([{
+        "id": "f_longotxt", "label": "Texto", "type": "long_text",
+        "max_chars": 1000, "required": false
+    }]);
+    definition["body"] = json!(body);
+    definition["signatures"] = Value::Null;
+    definition
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_taller_company_logo_that_passes_ten_pages_refuses_the_issue_and_takes_no_number(
+    pool: PgPool,
+) {
+    let world = world(pool).await;
+    let template = world
+        .template("No limite", ten_pages_with_the_company_logo())
+        .await;
+    let lines = |count: usize| json!({ "f_longotxt": vec!["a"; count].join("\n") });
+    let preview = async |count: usize| {
+        let reply = world
+            .call(
+                As::IssuerBare,
+                Method::POST,
+                &format!("/printable-forms/templates/{template}/issue-preview"),
+                Some(json!({ "template_version": 1, "free_values": lines(count) })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.data()
+    };
+    let mut full = 1;
+    while preview(full + 1).await["too_long"] == false {
+        full += 1;
+    }
+    let issue = |count: usize| world.issue(As::IssuerBare, template, None, lines(count));
+
+    let first = issue(full).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json());
+    assert_eq!(first.data()["page_count"], 10);
+
+    let square = company_logo(&printed(60, 60, ImagePurpose::Logo).await);
+    world.library.logos.set(uuid(C0), square);
+    assert_eq!(preview(full).await["too_long"], true);
+    let refused = issue(full).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.code(), "document_too_long");
+    assert_eq!(
+        refused.message(),
+        "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo."
+    );
+    assert_eq!(refused.json()["error"]["page_count"], 11);
+    assert_eq!(world.counter(template).await, Some(1));
+    assert_eq!(world.rows().await, 1);
+    assert_eq!(world.pdfs.inner.keys().len(), 1);
+
+    let shortened = issue(1).await;
+    assert_eq!(
+        shortened.status,
+        StatusCode::CREATED,
+        "{:?}",
+        shortened.json()
+    );
+    assert_eq!(shortened.data()["number"], 2);
+    assert_eq!(shortened.data()["page_count"], 10);
+}
