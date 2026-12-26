@@ -38,9 +38,9 @@ export function IntercompanyOrigin({
   return (
     <span className="flex flex-col gap-1">
       <span>{titleOriginLabel(title.origin)}</span>
-      {data && refund ? (
+      {refund ? (
         <span className="text-sm text-muted-foreground wrap-anywhere">
-          {refundOriginLine(formatCalendarDate(refund.refunded_on), data.description)}
+          {refundOriginLine(formatCalendarDate(refund.refunded_on))}
         </span>
       ) : data && !isRefundOrigin(title.origin) ? (
         <span className="text-sm text-muted-foreground wrap-anywhere">

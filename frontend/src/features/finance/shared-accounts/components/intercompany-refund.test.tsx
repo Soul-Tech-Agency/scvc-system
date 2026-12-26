@@ -391,7 +391,8 @@ describe("the contas a refund touches", () => {
       }),
     );
     renderPage(<TitlePage id={TITLE_ID} kind={kind} />);
-    expect(await screen.findByText("Reembolso de 10/11/2026 do pagamento de «Peças do secador»")).toBeInTheDocument();
+    expect(await screen.findByText("Reembolso de 10/11/2026")).toBeInTheDocument();
+    expect(screen.queryByText(/Peças do secador/)).not.toBeInTheDocument();
     expect(screen.getByText("Reembolso entre companhias")).toBeInTheDocument();
     expect(new Set(asked)).toEqual(new Set([PAYMENT_ID]));
   });
