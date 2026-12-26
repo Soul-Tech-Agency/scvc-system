@@ -80,9 +80,10 @@ function RunEntry() {
   const draft = useDraftDefaults(correctingId ? null : competenceDate(initialMonth), "monthly");
   const [reloaded, setReloaded] = useState<number | null>(null);
 
-  const forbidden = [rubrics.error, run.error, draft.error].some((error) => isApiError(error) && error.status === 403);
+  const failed = [rubrics, run, draft].find((query) => query.isLoadingError)?.error;
+  const forbidden = [rubrics, run, draft].some(({ isLoadingError, error }) => isLoadingError && isApiError(error) && error.status === 403);
   if (forbidden) return <ForbiddenState />;
-  if (correctingId && isApiError(run.error) && run.error.status === 404) return <NotFoundState listName={RUN_ENTRY_TEXTS.back} listHref={PAYROLL_PATH} />;
+  if (correctingId && run.isLoadingError && isApiError(run.error) && run.error.status === 404) return <NotFoundState listName={RUN_ENTRY_TEXTS.back} listHref={PAYROLL_PATH} />;
 
   const detail = run.data?.data ?? null;
   const title = correctingId && detail ? RUN_FORM_TEXTS.correctTitle(formatCompetence(detail.competence)) : RUN_FORM_TEXTS.newTitle;
@@ -98,7 +99,6 @@ function RunEntry() {
     </>
   );
 
-  const failed = rubrics.error ?? run.error ?? draft.error;
   if (failed) {
     return (
       <div className="flex flex-col">

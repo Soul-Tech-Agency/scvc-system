@@ -1481,8 +1481,8 @@ function ContractEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(contract.error)) return <ForbiddenState />;
-  if (isNotFound(contract.error)) return <NotFoundState listName="contratos" listHref={COMMERCIAL_PATHS.contracts} />;
+  if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
+  if (contract.isLoadingError && isNotFound(contract.error)) return <NotFoundState listName="contratos" listHref={COMMERCIAL_PATHS.contracts} />;
   if (isFarm && contract.data && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
   if (!contract.data) {
     return (

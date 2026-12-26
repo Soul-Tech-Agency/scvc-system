@@ -794,7 +794,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
   const [closedWithoutAccess, setClosedWithoutAccess] = useState(false);
   const data = preview.data;
 
-  if (isForbidden(preview.error)) return <ForbiddenState />;
+  if (preview.isLoadingError && isForbidden(preview.error)) return <ForbiddenState />;
 
   const name = data?.harvest_name ?? null;
   const title = name ? `${HARVEST_CLOSING_FORM_TEXTS.title} ${name}` : HARVEST_CLOSING_FORM_TEXTS.title;
@@ -821,7 +821,7 @@ function ClosingFormLoader({ harvestId }: { harvestId: string }) {
         <AlertDescription>{HARVEST_CLOSING_FORM_TEXTS.successNoAccess}</AlertDescription>
       </Alert>
     );
-  } else if (isNotFound(preview.error)) {
+  } else if (preview.isLoadingError && isNotFound(preview.error)) {
     content = (
       <div className="surface">
         <EmptyState

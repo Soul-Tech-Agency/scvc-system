@@ -678,8 +678,8 @@ function TitleEdit({ id, kind }: { id: string; kind: TitleKind }) {
       </div>
     );
   }
-  if (isForbidden(title.error)) return <ForbiddenState />;
-  if (isNotFound(title.error)) return <NotFoundState listName={texts.listLower} listHref={listPath} />;
+  if (title.isLoadingError && isForbidden(title.error)) return <ForbiddenState />;
+  if (title.isLoadingError && isNotFound(title.error)) return <NotFoundState listName={texts.listLower} listHref={listPath} />;
   if (!title.data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

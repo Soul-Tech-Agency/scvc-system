@@ -305,8 +305,8 @@ function ScaleEditContent({ id, scale }: { id: string; scale: ReturnType<typeof 
       </div>
     );
   }
-  if (isForbidden(scale.error)) return <ForbiddenState />;
-  if (isNotFound(scale.error)) return <NotFoundState listName="balanças" listHref={SCALES_PATH} />;
+  if (scale.isLoadingError && isForbidden(scale.error)) return <ForbiddenState />;
+  if (scale.isLoadingError && isNotFound(scale.error)) return <NotFoundState listName="balanças" listHref={SCALES_PATH} />;
   if (!scale.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

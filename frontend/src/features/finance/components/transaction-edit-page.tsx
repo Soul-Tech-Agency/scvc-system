@@ -616,8 +616,8 @@ function TransactionEditLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(transaction.error)) return <ForbiddenState />;
-  if (isNotFound(transaction.error)) {
+  if (transaction.isLoadingError && isForbidden(transaction.error)) return <ForbiddenState />;
+  if (transaction.isLoadingError && isNotFound(transaction.error)) {
     return (
       <div className="mx-auto w-full max-w-2xl">
         <EmptyState

@@ -916,8 +916,8 @@ function StatementFormView({ contract }: { contract: ServiceContract }) {
 
 function Loader({ contractId }: { contractId: string }) {
   const contract = useServiceContract(contractId);
-  if (isForbidden(contract.error)) return <ForbiddenState />;
-  if (isNotFound(contract.error)) return <NotFoundState listName="contratos de serviço" listHref={SERVICE_CONTRACTS_PATH} />;
+  if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
+  if (contract.isLoadingError && isNotFound(contract.error)) return <NotFoundState listName="contratos de serviço" listHref={SERVICE_CONTRACTS_PATH} />;
   if (contract.isPending) {
     return (
       <div className="mx-auto w-full max-w-6xl">

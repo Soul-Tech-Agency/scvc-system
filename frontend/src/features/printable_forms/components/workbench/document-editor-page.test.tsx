@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { failTheReread } from "@/test/reread";
 
 import type { DocumentDefinition } from "../../api/types";
 import { TEMPLATE_ID, aDefinition, aPublishedTemplate, aTemplate } from "../../test/factories";
@@ -35,9 +36,9 @@ beforeEach(() => {
 async function openEditor(template = aTemplate()) {
   serveTemplate(template);
   const preview = serveBuilderPreview();
-  renderForms(<DocumentEditorPage id={TEMPLATE_ID} />, { membership: MANAGER });
+  const { queryClient } = renderForms(<DocumentEditorPage id={TEMPLATE_ID} />, { membership: MANAGER });
   const editor = await screen.findByRole("textbox", { name: "Texto do documento" });
-  return { editor, preview };
+  return { editor, preview, queryClient };
 }
 
 describe("DocumentEditorPage", () => {
@@ -277,4 +278,18 @@ describe("DocumentEditorPage", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
   });
+
+  it.each(["/printable-forms/templates/:id", "/printable-forms/limits", "/printable-forms/document-catalog"])(
+    "keeps what was written when reading %s again fails",
+    async (path) => {
+      const user = userEvent.setup();
+      const { editor, queryClient } = await openEditor();
+      await user.click(screen.getByRole("button", { name: "Inserir variável" }));
+      await user.click(await screen.findByRole("option", { name: /Hoje por extenso/ }));
+      expect(screen.getByText(/4 de 300 variáveis/)).toBeInTheDocument();
+      await failTheReread(queryClient, path);
+      expect(editor).toBeInTheDocument();
+      expect(screen.getByText(/4 de 300 variáveis/)).toBeInTheDocument();
+    },
+  );
 });

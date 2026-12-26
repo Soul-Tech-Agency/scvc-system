@@ -218,7 +218,7 @@ function ChargeProfileContent() {
   const [dialog, setDialog] = useState<{ open: boolean; editing: ChargeProfile | null }>({ open: false, editing: null });
   const [confirming, setConfirming] = useState<ChargeProfile | null>(null);
 
-  if (isApiError(profiles.error) && profiles.error.status === 403) return <ForbiddenState />;
+  if (profiles.isLoadingError && isApiError(profiles.error) && profiles.error.status === 403) return <ForbiddenState />;
 
   const live = (profiles.data ?? [])
     .filter((profile) => !profile.superseded)
@@ -254,7 +254,7 @@ function ChargeProfileContent() {
     );
   }
 
-  if (profiles.isError) {
+  if (profiles.isLoadingError) {
     return (
       <div className="flex flex-col">
         {header}

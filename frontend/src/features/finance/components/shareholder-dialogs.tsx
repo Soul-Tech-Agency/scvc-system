@@ -447,7 +447,7 @@ function MarkBillBody({
       </div>
     );
   }
-  if (partners.isError) {
+  if (partners.isLoadingError) {
     return <ErrorAlert message={errorMessage(partners.error)} onRetry={() => void partners.refetch()} />;
   }
   return (

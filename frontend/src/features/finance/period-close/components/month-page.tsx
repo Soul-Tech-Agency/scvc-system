@@ -419,8 +419,8 @@ function MonthView({ month }: { month: string }) {
     focusPageHeading();
   };
 
-  if (isForbidden(detailQuery.error)) return <ForbiddenState />;
-  if (isNotFound(detailQuery.error) || isInvalidMonth(detailQuery.error)) {
+  if (detailQuery.isLoadingError && isForbidden(detailQuery.error)) return <ForbiddenState />;
+  if (detailQuery.isLoadingError && (isNotFound(detailQuery.error) || isInvalidMonth(detailQuery.error))) {
     return <NotFoundState listName={MONTH_TEXTS.backToList} listHref={PERIOD_CLOSE_PATH} />;
   }
 
@@ -437,7 +437,7 @@ function MonthView({ month }: { month: string }) {
     );
   }
 
-  if (detailQuery.isError) {
+  if (detailQuery.isLoadingError) {
     return (
       <div className="flex flex-col gap-4">
         <PageHeader title={monthTitle(month)} breadcrumb={breadcrumb} />

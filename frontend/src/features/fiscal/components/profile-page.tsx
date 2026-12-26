@@ -187,7 +187,7 @@ function ProfileContent() {
   const productionInput = useRef<HTMLInputElement>(null);
   const ids = { issuer: useId(), certificate: useId(), environment: useId(), reason: useId() };
 
-  if (isForbidden(profileQuery.error)) return <ForbiddenState />;
+  if (profileQuery.isLoadingError && isForbidden(profileQuery.error)) return <ForbiddenState />;
 
   const header = <PageHeader title={PROFILE_TEXTS.title} description={PROFILE_TEXTS.description} />;
 
@@ -200,8 +200,8 @@ function ProfileContent() {
     );
   }
 
-  const missing = isNotFound(profileQuery.error);
-  if (profileQuery.isError && !missing) {
+  const missing = profileQuery.isLoadingError && isNotFound(profileQuery.error);
+  if (profileQuery.isLoadingError && !missing) {
     return (
       <div className="mx-auto w-full max-w-3xl">
         {header}

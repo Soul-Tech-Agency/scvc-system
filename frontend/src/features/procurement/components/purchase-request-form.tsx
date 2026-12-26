@@ -547,8 +547,8 @@ function EditRequestForm({ request, onRefresh }: { request: PurchaseRequest; onR
 function EditPage({ id }: { id: string }) {
   const canUpdate = useCan("purchase_request:update");
   const request = usePurchaseRequest(id);
-  if (isApiError(request.error) && request.error.status === 403) return <ForbiddenState />;
-  if (isApiError(request.error) && request.error.status === 404) {
+  if (request.isLoadingError && isApiError(request.error) && request.error.status === 403) return <ForbiddenState />;
+  if (request.isLoadingError && isApiError(request.error) && request.error.status === 404) {
     return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
   }
   const data = request.data;

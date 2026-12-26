@@ -363,8 +363,8 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(purchase.error)) return <ForbiddenState />;
-  if (isNotFound(purchase.error)) return <NotFoundState listName={texts.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
+  if (purchase.isLoadingError && isForbidden(purchase.error)) return <ForbiddenState />;
+  if (purchase.isLoadingError && isNotFound(purchase.error)) return <NotFoundState listName={texts.listLower} listHref={COMMERCIAL_PATHS.purchases} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

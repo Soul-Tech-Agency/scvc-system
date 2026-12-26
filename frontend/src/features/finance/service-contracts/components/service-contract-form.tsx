@@ -1040,8 +1040,8 @@ function ServiceContractEdit({ id }: { id: string }) {
   const links = useTicketLinks(id, { page: 1, per_page: 1 });
   const canUpdate = useCan("service_contract:update");
 
-  if (isForbidden(contract.error)) return <ForbiddenState />;
-  if (isNotFound(contract.error)) {
+  if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
+  if (contract.isLoadingError && isNotFound(contract.error)) {
     return <NotFoundState listName={SERVICE_FORM_TEXTS.backToList} listHref={SERVICE_CONTRACTS_PATH} />;
   }
   if (contract.isPending || (contract.data && links.isPending)) {

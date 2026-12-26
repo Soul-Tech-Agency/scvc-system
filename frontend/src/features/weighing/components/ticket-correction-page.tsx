@@ -1253,8 +1253,8 @@ function CorrectionDetail({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(ticket.error)) return <ForbiddenState />;
-  if (isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
+  if (ticket.isLoadingError && isForbidden(ticket.error)) return <ForbiddenState />;
+  if (ticket.isLoadingError && isNotFound(ticket.error)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

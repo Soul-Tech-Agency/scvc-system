@@ -9,6 +9,7 @@ import { aCompany, aPartner, aPartnerDetail, aPartnerListItem, errorBody, pageOf
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderWithProviders } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { CompanyLinksSection } from "./company-links-section";
 import { foundByDocumentText } from "./link-farm-dialog";
@@ -156,5 +157,17 @@ describe("LinkFarmDialog", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Desfazer vínculo" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno."));
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("keeps the chosen farm when reading the companies again fails", async () => {
+    serve({ companies: [merchant, farmA, farmB] });
+    const { queryClient } = renderWithProviders(<Section />);
+    await screen.findByText("Nenhuma fazenda vinculada.");
+    await userEvent.click(screen.getByRole("button", { name: "Vincular fazenda" }));
+    const farm = await screen.findByRole("combobox", { name: "Fazenda" });
+    await userEvent.click(farm);
+    await userEvent.click(await screen.findByRole("option", { name: /Sítio Santa Rita/ }));
+    await failTheReread(queryClient, "/companies");
+    expect(screen.getByRole("combobox", { name: "Fazenda" })).toHaveTextContent("Sítio Santa Rita");
   });
 });

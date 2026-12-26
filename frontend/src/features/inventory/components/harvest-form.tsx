@@ -435,8 +435,8 @@ function HarvestEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(harvest.error)) return <ForbiddenState />;
-  if (isNotFound(harvest.error)) return <NotFoundState listName="safras" listHref={LIST_PATH} />;
+  if (harvest.isLoadingError && isForbidden(harvest.error)) return <ForbiddenState />;
+  if (harvest.isLoadingError && isNotFound(harvest.error)) return <NotFoundState listName="safras" listHref={LIST_PATH} />;
   if (!harvest.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

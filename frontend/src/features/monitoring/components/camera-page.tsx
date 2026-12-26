@@ -104,7 +104,7 @@ function CameraContent({ id, tab, connectors }: { id: string; tab: CameraTab; co
   const refresh = () => void camera.refetch();
   const reload = async () => (await camera.refetch()).data;
 
-  if (isApiError(camera.error) && camera.error.status === 403) return <ForbiddenState />;
+  if (camera.isLoadingError && isApiError(camera.error) && camera.error.status === 403) return <ForbiddenState />;
   if (is404(camera.error)) return camera.data ? <RemovedWhileOpen /> : <FirstReadNotFound />;
   if (!camera.data && camera.isPending) return <LoadingCamera />;
   if (!camera.data) {

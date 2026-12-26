@@ -660,8 +660,8 @@ function TaskEdit({ id }: { id: string }) {
       }
     />
   );
-  if (isApiError(task.error) && task.error.status === 403) return <ForbiddenState />;
-  if (isApiError(task.error) && task.error.status === 404) return <NotFoundState listName="as tarefas" listHref={TASKS_PATH} />;
+  if (task.isLoadingError && isApiError(task.error) && task.error.status === 403) return <ForbiddenState />;
+  if (task.isLoadingError && isApiError(task.error) && task.error.status === 404) return <NotFoundState listName="as tarefas" listHref={TASKS_PATH} />;
   return (
     <div className="mx-auto w-full max-w-2xl">
       {task.data ? <DocumentTitle title={`Editar ${task.data.title}`} /> : null}

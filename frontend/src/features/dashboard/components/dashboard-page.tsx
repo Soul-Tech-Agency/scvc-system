@@ -20,7 +20,7 @@ function CompanyDashboard({ notices }: { notices?: ReactNode }) {
   const layout = useDashboard();
   const [forbidden, setForbidden] = useState(false);
 
-  if (forbidden || isForbidden(layout.error)) return <ForbiddenState />;
+  if (forbidden || (layout.isLoadingError && isForbidden(layout.error))) return <ForbiddenState />;
   return (
     <div className="flex flex-col">
       <PageHeader title={PANEL.page} />

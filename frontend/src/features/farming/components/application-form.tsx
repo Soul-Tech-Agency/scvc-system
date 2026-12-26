@@ -1236,7 +1236,7 @@ function ApplicationFormLoader() {
     body = <ApplicationFormBody key="loading" preset={null} presetLoading />;
   } else if (
     plantio !== null &&
-    preset.isError &&
+    preset.isLoadingError &&
     !(isApiError(preset.error) && preset.error.status === 404)
   ) {
     body = (

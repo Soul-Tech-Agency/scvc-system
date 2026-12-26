@@ -527,8 +527,8 @@ function WithholdingTaxEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(tax.error)) return <ForbiddenState />;
-  if (isNotFound(tax.error)) return <NotFoundState listName="impostos" listHref={LIST_PATH} />;
+  if (tax.isLoadingError && isForbidden(tax.error)) return <ForbiddenState />;
+  if (tax.isLoadingError && isNotFound(tax.error)) return <NotFoundState listName="impostos" listHref={LIST_PATH} />;
   if (!tax.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

@@ -59,7 +59,8 @@ function Editor({ id }: { id: string }) {
   const company = useActiveCompany()?.company;
   const [reloads, setReloads] = useState(0);
 
-  const error = template.error ?? limits.error ?? catalog.error;
+  const error =
+    (template.data ? null : template.error) ?? (limits.data ? null : limits.error) ?? (catalog.data ? null : catalog.error);
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
   if (isApiError(error) && error.status === 403) return <ForbiddenState />;
   if (error) {

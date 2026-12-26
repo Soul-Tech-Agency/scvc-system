@@ -266,7 +266,7 @@ export function DuplicatasDialog({
         <Skeleton className="h-32" />
       </div>
     );
-  } else if (draftQuery.isError || !draft) {
+  } else if (!draft) {
     body = (
       <ErrorNotice message={errorMessage(draftQuery.error)}>
         <Button type="button" variant="outline" onClick={reloadDraft}>

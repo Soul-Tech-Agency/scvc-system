@@ -426,7 +426,7 @@ export function MemberAddPage() {
 function MemberEditor({ id }: { id: string }) {
   const membership = useActiveCompany()?.membership;
   const query = useMember(id);
-  const status = isApiError(query.error) ? query.error.status : null;
+  const status = query.isLoadingError && isApiError(query.error) ? query.error.status : null;
 
   if (status === 403) return <ForbiddenState />;
   if (status === 404) return <NotFoundState listName="membros" listHref={MEMBERS_PATH} />;

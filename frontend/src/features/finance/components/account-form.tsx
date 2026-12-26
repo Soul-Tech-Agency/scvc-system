@@ -599,8 +599,8 @@ function AccountEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(account.error)) return <ForbiddenState />;
-  if (isNotFound(account.error)) {
+  if (account.isLoadingError && isForbidden(account.error)) return <ForbiddenState />;
+  if (account.isLoadingError && isNotFound(account.error)) {
     return <NotFoundState listName="contas e caixa" listHref={LIST_PATH} />;
   }
   if (!account.data) {

@@ -466,8 +466,8 @@ function ProductEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(product.error)) return <ForbiddenState />;
-  if (isNotFound(product.error)) return <NotFoundState listName="produtos" listHref={LIST_PATH} />;
+  if (product.isLoadingError && isForbidden(product.error)) return <ForbiddenState />;
+  if (product.isLoadingError && isNotFound(product.error)) return <NotFoundState listName="produtos" listHref={LIST_PATH} />;
   if (!product.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">

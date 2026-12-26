@@ -280,8 +280,8 @@ function ProducerWithholdingsContent({ partnerId, nav }: { partnerId: string; na
     [registry.data],
   );
 
-  if (isForbidden(partner.error) || isForbidden(settings.error)) return <ForbiddenState />;
-  if (isNotFound(partner.error) || isNotFound(settings.error)) {
+  if ([partner, settings].some((query) => query.isLoadingError && isForbidden(query.error))) return <ForbiddenState />;
+  if ([partner, settings].some((query) => query.isLoadingError && isNotFound(query.error))) {
     return <NotFoundState listName="parceiros" listHref={PARTNERS_PATH} />;
   }
 

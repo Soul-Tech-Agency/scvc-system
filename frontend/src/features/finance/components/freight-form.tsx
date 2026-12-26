@@ -836,8 +836,8 @@ function FreightEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(freight.error)) return <ForbiddenState />;
-  if (isNotFound(freight.error)) {
+  if (freight.isLoadingError && isForbidden(freight.error)) return <ForbiddenState />;
+  if (freight.isLoadingError && isNotFound(freight.error)) {
     return <NotFoundState listName={FREIGHT_FORM_TEXTS.listLower} listHref={OPERATION_PATHS.freights} />;
   }
   if (!freight.data) {

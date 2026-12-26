@@ -715,10 +715,10 @@ export function PartnerContractEditPage({ id }: { id: string }) {
   const contract = usePartnerContract(id);
   if (isFarm) return <NotAvailableState />;
   if (!canRead) return <ForbiddenState />;
-  if (isApiError(contract.error) && contract.error.status === 404) {
+  if (contract.isLoadingError && isApiError(contract.error) && contract.error.status === 404) {
     return <NotFoundState listName="contratos de sócios" listHref={PARTNER_CONTRACTS_PATH} />;
   }
-  if (isApiError(contract.error) && contract.error.status === 403) return <ForbiddenState />;
+  if (contract.isLoadingError && isApiError(contract.error) && contract.error.status === 403) return <ForbiddenState />;
   const data = contract.data;
   const title = data ? fullName(data) : "Editar contrato de sócio";
   return (
@@ -733,7 +733,7 @@ export function PartnerContractEditPage({ id }: { id: string }) {
           />
         }
       />
-      {contract.error ? (
+      {contract.isLoadingError ? (
         <ErrorAlert message={contract.error.message} onRetry={() => void contract.refetch()} />
       ) : !data ? (
         <FormSkeleton />

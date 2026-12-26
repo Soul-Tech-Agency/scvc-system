@@ -9,6 +9,7 @@ import { aChargeProfile } from "@/test/payroll/factories";
 import { anError, serveChargeProfiles } from "@/test/payroll/handlers";
 import { renderPayrollPage } from "@/test/payroll/render";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { ChargeProfilePage } from "./charge-profile-page";
 
@@ -306,5 +307,17 @@ describe("ChargeProfilePage", () => {
     const cards = await screen.findByRole("list", { name: "Vigências do perfil de encargos" });
     expect(within(cards).getByText("01/2026 em diante")).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("keeps the dialog and its typed rate when reading the page again fails", async () => {
+    serveChargeProfiles([seed]);
+    const { queryClient } = renderPayrollPage(<ChargeProfilePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Nova vigência" }));
+    const rate = within(await screen.findByRole("dialog", { name: "Nova vigência" })).getByRole("textbox", { name: "FGTS" });
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "8,5");
+    await failTheReread(queryClient, "/payroll/charge-profiles");
+    expect(rate).toBeInTheDocument();
+    expect(rate).toHaveDisplayValue(/8,5/);
   });
 });

@@ -440,7 +440,7 @@ function KeyEditor({ id }: { id: string }) {
   const canUpdate = useCan("integration_key:update");
   const canDelete = useCan("integration_key:delete");
   const [confirming, setConfirming] = useState(false);
-  const status = isApiError(query.error) ? query.error.status : null;
+  const status = query.isLoadingError && isApiError(query.error) ? query.error.status : null;
 
   if (status === 403) return <ForbiddenState />;
   if (status === 404) return <NotFoundState listName={KEYS_LIST_NAME} listHref={INTEGRATION_KEYS_PATH} />;

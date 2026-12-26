@@ -684,8 +684,8 @@ function InvoiceEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
+  if (query.isLoadingError && isForbidden(query.error)) return <ForbiddenState />;
+  if (query.isLoadingError && isNotFound(query.error)) return <NotFoundState listName="notas" listHref={LIST_PATH} />;
   if (!invoice) {
     return (
       <div className="mx-auto w-full max-w-2xl">

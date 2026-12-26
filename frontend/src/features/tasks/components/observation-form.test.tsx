@@ -15,6 +15,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { JOAO_ID, LUIZ_ID, ME_ID, aResponsible, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
 import { errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
@@ -411,5 +412,16 @@ describe("EditObservationPage", () => {
     server.use(http.get("/observations/{id}", ({ response }) => response(200).json({ data: anObservation() })));
     renderPage(<EditObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
     expect(await screen.findByRole("heading", { name: /permissão/i })).toBeInTheDocument();
+  });
+
+  it.each([500, 403, 404])("keeps the typed text when reading the observation again answers %i", async (status) => {
+    server.use(http.get("/observations/{id}", ({ response }) => response(200).json({ data: anObservation() })));
+    const { queryClient } = renderPage(<EditObservationPage id={OBSERVATION_ID} />);
+    const text = await screen.findByLabelText("O que você viu ou fez");
+    await userEvent.clear(text);
+    await userEvent.type(text, "Goteira consertada");
+    await failTheReread(queryClient, "/observations/:id", status);
+    expect(text).toBeInTheDocument();
+    expect(text).toHaveValue("Goteira consertada");
   });
 });

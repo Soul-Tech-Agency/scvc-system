@@ -407,7 +407,7 @@ function SectorEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isApiError(sector.error) && sector.error.status === 404) {
+  if (sector.isLoadingError && isApiError(sector.error) && sector.error.status === 404) {
     return <NotFoundState listName="Áreas e setores" listHref={AREAS_PATH} />;
   }
   if (!sector.data) {

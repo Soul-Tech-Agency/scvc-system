@@ -587,8 +587,8 @@ function TaxRuleEdit({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(rule.error)) return <ForbiddenState />;
-  if (isNotFound(rule.error)) return <NotFoundState listName={TAX_RULE_FORM_TEXTS.backToList} listHref={LIST_PATH} />;
+  if (rule.isLoadingError && isForbidden(rule.error)) return <ForbiddenState />;
+  if (rule.isLoadingError && isNotFound(rule.error)) return <NotFoundState listName={TAX_RULE_FORM_TEXTS.backToList} listHref={LIST_PATH} />;
   if (!rule.data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

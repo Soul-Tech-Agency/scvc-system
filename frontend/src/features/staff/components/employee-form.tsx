@@ -873,8 +873,8 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
 
 function EmployeeEdit({ id }: { id: string }) {
   const employee = useEmployee(id);
-  if (isForbidden(employee.error)) return <ForbiddenState />;
-  if (isNotFound(employee.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
+  if (employee.isLoadingError && isForbidden(employee.error)) return <ForbiddenState />;
+  if (employee.isLoadingError && isNotFound(employee.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
   const title = employee.data ? `Editar ${nameOf(employee.data)}` : "Editar funcionário";
   return (
     <div className="mx-auto w-full max-w-2xl">

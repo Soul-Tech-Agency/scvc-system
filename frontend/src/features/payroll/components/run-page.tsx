@@ -181,8 +181,8 @@ function RunDetail({ id }: { id: string }) {
   const memberName = useMemberNameMap();
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
 
-  if (isApiError(run.error) && run.error.status === 403) return <ForbiddenState />;
-  if (isApiError(run.error) && run.error.status === 404) {
+  if (run.isLoadingError && isApiError(run.error) && run.error.status === 403) return <ForbiddenState />;
+  if (run.isLoadingError && isApiError(run.error) && run.error.status === 404) {
     return <NotFoundState listName={RUN_TEXTS.listName} listHref={PAYROLL_PATH} />;
   }
 
@@ -192,7 +192,7 @@ function RunDetail({ id }: { id: string }) {
     </Link>
   );
 
-  if (run.isError) {
+  if (run.isLoadingError) {
     return (
       <div className="flex flex-col">
         {back}

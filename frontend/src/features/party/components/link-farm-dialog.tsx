@@ -282,7 +282,7 @@ function LinkFarmBody({
       </div>
     );
   }
-  if (companies.isError) {
+  if (companies.isLoadingError) {
     return <ErrorAlert message={errorMessage(companies.error)} onRetry={() => void companies.refetch()} />;
   }
 

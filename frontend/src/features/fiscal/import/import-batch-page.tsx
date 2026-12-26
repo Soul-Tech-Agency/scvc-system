@@ -372,7 +372,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
       </>
     );
   }
-  if (batchQuery.isError || !batch) {
+  if (!batch) {
     const error = batchQuery.error;
     if (isForbidden(error)) return <ForbiddenState />;
     if (isNotFound(error)) return <NotFoundBatch />;
