@@ -54,7 +54,6 @@ export const PARTNER_INCOMPLETE_TEXTS = {
   duplicateContinue: "Continuar",
 } as const;
 
-export const INCOMPLETE_FILTER_PARAM = "incompletos";
 export const INCOMPLETE_FILTER_VALUE = "sim";
 
 const MISSING_LABELS = { document: "CPF/CNPJ", phone: "telefone" } as const;

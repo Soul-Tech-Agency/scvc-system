@@ -8,7 +8,6 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 |---|---|---|
 | Menu entry | Dashboard | approve |
 | `h1` | Dashboard | approve |
-| Section | Avisos | spec (rename of "Precisa de atenção") |
 | Section | Cards | approve |
 | Loading · loading again | Carregando o dashboard… · Recarregando… | user, 2026-12-24 |
 | Count | 5 de 24 cards | approve |
@@ -19,7 +18,7 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Menu items | Voltar ao dashboard pronto | approve |
 | At the limit | O dashboard tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
 | Empty dashboard | Seu dashboard está vazio. · Adicione cards e arrume do seu jeito. · Usar cards prontos | approved (user, 2026-12-26) |
-| Buttons there | Voltar ao dashboard pronto · Adicionar card | approve |
+| Buttons there | Adicionar card · Usar cards prontos | approved (user, 2026-12-26) |
 | No data to read: title | Você ainda não pode ver dados no dashboard. | approve |
 | No data to read: text | Peça a um dono da companhia para liberar o acesso. | system (6.7) |
 | Layout failed | Não foi possível carregar o seu dashboard. | approve |
@@ -121,7 +120,6 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approve |
 | Invalid fields (status) | Corrija os campos marcados. | system |
 | Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approve |
-| Remove dialog, last card | O card sai do seu dashboard. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | user, 2026-12-24 |
 | Not found | Card não encontrado · Ele pode ter sido removido. Volte ao dashboard e tente de novo. · Voltar ao dashboard | system pattern (6.7) |
 | Editor conflict | O dashboard mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
 | Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do dashboard. | approve |
@@ -184,4 +182,4 @@ The others are in `charts.md`.
 
 ## Texts the user gave (do not change)
 
-"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).
+"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).

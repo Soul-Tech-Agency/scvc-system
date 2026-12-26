@@ -72,7 +72,8 @@ export function useOverflow(enabled: boolean) {
     const measure = () => setOverflows(isCut(section));
     const observer = new ResizeObserver(measure);
     const changes = new MutationObserver(measure);
-    changes.observe(section, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
+    const body = section.querySelector("[data-card-body]");
+    if (body) changes.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
     section
       .querySelectorAll("[data-card-body], [data-card-item], [data-card-action], [data-card-clamp]")
       .forEach((element) => observer.observe(element));

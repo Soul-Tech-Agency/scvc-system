@@ -20,6 +20,7 @@ const BOTTOM_EDGE = 48;
 const NEW_CARD_GRAB = { x: 24, y: 24 };
 
 export type DragMode = "move" | "right" | "bottom" | "corner";
+type View = GridMeasures & { left: number; top: number };
 type Moving = { id: string; mode: DragMode; card?: LayoutCard };
 type Drag = Moving & {
   pointerId: number;
@@ -32,15 +33,16 @@ type Drag = Moving & {
   grab: Position;
   started: boolean;
   sent: string;
+  view: View;
   cell?: Partial<Place>;
 };
 
-function measure(grid: HTMLElement): GridMeasures | null {
+function measure(grid: HTMLElement): View | null {
   const { gridAutoRows, rowGap } = getComputedStyle(grid);
   const rowHeight = Number.parseFloat(gridAutoRows);
-  return rowHeight > 0
-    ? { width: grid.getBoundingClientRect().width, rowHeight, gap: Number.parseFloat(rowGap) || 0 }
-    : null;
+  if (!(rowHeight > 0)) return null;
+  const { left, top, width } = grid.getBoundingClientRect();
+  return { left, top, width, rowHeight, gap: Number.parseFloat(rowGap) || 0 };
 }
 
 function sectionOf(grid: HTMLElement, id: string | undefined): HTMLElement | undefined {
@@ -57,34 +59,32 @@ function isStarting({ list, point, origin }: Drag): boolean {
   return point.x < left || point.x > right || point.y < top || point.y > bottom;
 }
 
-function isOver({ grid, point }: Drag): boolean {
-  const { left, right, top } = grid.getBoundingClientRect();
-  return point.x >= left && point.x <= right && point.y >= top;
+function isOver({ point, view }: Drag): boolean {
+  const { left, top, width } = view;
+  return point.x >= left && point.x <= left + width && point.y >= top;
 }
 
-function spotOf({ grid, point, grab }: Drag): Position {
-  const { left, top } = grid.getBoundingClientRect();
-  return { x: point.x - left - grab.x, y: point.y - top - grab.y };
+function spotOf({ point, grab, view }: Drag): Position {
+  return { x: point.x - view.left - grab.x, y: point.y - view.top - grab.y };
 }
 
-function placeAt(drag: Drag, measures: GridMeasures): Partial<Place> | null {
-  const { mode, start } = drag;
+function placeAt(drag: Drag): Partial<Place> | null {
+  const { mode, start, view } = drag;
   if (drag.card && !isOver(drag)) return null;
   const spot = spotOf(drag);
   if (mode === "move") {
-    const { x, y } = cellAt(spot, measures, drag.cell);
+    const { x, y } = cellAt(spot, view, drag.cell);
     return { x: Math.min(x, COLUMNS - start.w), y };
   }
-  const { w, h } = sizeAt(spot, start, measures, drag.cell);
+  const { w, h } = sizeAt(spot, start, view, drag.cell);
   return { ...(mode === "bottom" ? {} : { w }), ...(mode === "right" ? {} : { h }) };
 }
 
 function follow(drag: Drag, places: readonly PlacedCard[]): void {
-  const measures = measure(drag.grid);
   const place = places.find(({ id }) => id === drag.id);
-  if (!measures || !place) return;
+  if (!place) return;
   const { x, y } = spotOf(drag);
-  const { width, rowHeight, gap } = measures;
+  const { width, rowHeight, gap } = drag.view;
   const [column, row] = [(width + gap) / COLUMNS, rowHeight + gap];
   const [left, top] = [place.x * column, place.y * row];
   if (drag.mode === "move") {
@@ -160,9 +160,10 @@ export function useDrag({
   };
 
   const update = (drag: Drag) => {
-    const measures = measure(drag.grid);
-    if (!measures) return;
-    const to = placeAt(drag, measures);
+    const view = measure(drag.grid);
+    if (!view) return;
+    drag.view = view;
+    const to = placeAt(drag);
     drag.cell = to ?? undefined;
     const sent = JSON.stringify(to);
     if (sent !== drag.sent) {
@@ -185,10 +186,8 @@ export function useDrag({
       if (!drag) return;
       const { point, origin } = drag;
       const up = point.y < origin.y ? scrollStep(TOP_EDGE - point.y) : 0;
-      const down =
-        point.y > origin.y && drag.grid.getBoundingClientRect().bottom > window.innerHeight
-          ? scrollStep(point.y - (window.innerHeight - BOTTOM_EDGE))
-          : 0;
+      const depth = point.y > origin.y ? point.y - (window.innerHeight - BOTTOM_EDGE) : 0;
+      const down = depth > 0 && drag.grid.getBoundingClientRect().bottom > window.innerHeight ? scrollStep(depth) : 0;
       if (up || down) window.scrollBy({ top: down - up, behavior: "instant" });
       frame = requestAnimationFrame(scroll);
     };
@@ -198,6 +197,9 @@ export function useDrag({
       event.stopPropagation();
       if (actions.current.release()) latest.current.onPutBack();
     };
+    const leave = () => {
+      if (document.hidden && actions.current.release()) latest.current.onPutBack();
+    };
     const followPage = () => {
       const drag = current.current;
       if (!drag) return;
@@ -206,11 +208,13 @@ export function useDrag({
     };
     frame = requestAnimationFrame(scroll);
     window.addEventListener("keydown", putBack, true);
+    document.addEventListener("visibilitychange", leave);
     window.addEventListener("scroll", followPage);
     window.addEventListener("resize", followPage);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", putBack, true);
+      document.removeEventListener("visibilitychange", leave);
       window.removeEventListener("scroll", followPage);
       window.removeEventListener("resize", followPage);
     };
@@ -231,12 +235,13 @@ export function useDrag({
     const point = { x, y };
     const itemId = target.closest<HTMLElement>("[data-gallery-item]")?.dataset.galleryItem;
     if (itemId !== undefined) {
-      const fresh = measure(grid) && newCard(itemId);
+      const view = measure(grid);
+      const fresh = view && newCard(itemId);
       if (!fresh) return;
       const { card, size } = fresh;
       const start = { x: 0, y: 0, ...size };
       const list = target.closest("aside");
-      const drag = { id: card.id, card, mode, pointerId, area, list, grid, start, origin: point, point };
+      const drag = { id: card.id, card, mode, pointerId, area, list, grid, start, origin: point, point, view };
       current.current = { ...drag, grab: NEW_CARD_GRAB, started: false, sent: "" };
       return;
     }
@@ -244,10 +249,11 @@ export function useDrag({
     const id = target.closest<HTMLElement>("[data-card-id]")?.dataset.cardId;
     const section = sectionOf(grid, id);
     const start = places.find((place) => place.id === id);
-    if (!id || !section || !start || !measure(grid)) return;
+    const view = measure(grid);
+    if (!id || !section || !start || !view) return;
     const { left, top, right, bottom } = section.getBoundingClientRect();
     const grab = mode === "move" ? { x: x - left, y: y - top } : { x: x - right, y: y - bottom };
-    current.current = { id, mode, pointerId, area, list: null, grid, start, origin: point, point, grab, started: false, sent: "", cell: start };
+    current.current = { id, mode, pointerId, area, list: null, grid, start, origin: point, point, grab, started: false, sent: "", cell: start, view };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {

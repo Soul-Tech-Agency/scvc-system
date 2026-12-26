@@ -1,5 +1,7 @@
 # Card "Contratos: compra e venda" (Resumo)
 
+**Replaced on 2026-12-26 by the user:** the home shows only the cards of the dashboard, so this card is not drawn; the same figures are in the list of contracts. The rest of this file is the record of the card as it was. See `screens/dashboard/home.md`.
+
 **Route:** `/` ("Resumo", the page defined in `contract-signed-copies.md`, "The counter on the home") · **Layout:** App · **Users:** the owner or manager (what do I still have to deliver and receive?) · **Permission:** owner or `contract:read`; without it, no card and the page keeps its behavior (AC-11, AC-12) · **Company kinds:** grain merchant (situation of each product); farm (sale only) · **Backlog:** #70, slice 2 · **Panel of the list:** `contracts-totals.md` (same figures and words)
 
 Rules: `docs/product/features/contracts-totals.md` (AC-4, AC-11, AC-12, AC-14, AC-16). Patterns: `design-system.md` 6.6, 6.7, 6.9, 7.2, 8, 10; page and sibling card: `contract-signed-copies.md`.

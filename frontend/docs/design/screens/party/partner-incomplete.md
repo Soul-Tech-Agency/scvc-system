@@ -159,6 +159,8 @@ Tables: "—" with a hidden text ("Sem CPF/CNPJ" / "Sem telefone"); `dl` rows: "
 
 ## 6. Home card (AC-26, optional slice)
 
+**Replaced on 2026-12-26 by the user:** the home shows only the cards of the dashboard, so this card is not drawn; the partners are found by the filter "Só incompletos" of `/parceiros`. The rest of this section is the record of the card as it was. See `screens/dashboard/home.md`.
+
 Card **"Cadastros incompletos"** in the "Avisos" grid of "Resumo" (`/`), one column, right **after** "Contratos sem via assinada" and before the totals card (`ContractsTotalsCard`, full width). The page passes it to `ContractsNotices` through its `attention` slot (`app/(app)/summary-view.tsx`). The code base has no "Saldos negativos" card on the Resumo; if it is added later, the order is decided then.
 
 **Component (F1):** the same composition as the sibling "Contratos sem via assinada", so the cards in the grid share surface, radius, padding and shadow: shadcn `Card` > `CardHeader` > `CardTitle` (`role="heading"`, `aria-level={3}`, with an `id`) and `CardContent` (the sentence and the link). The `Card` keeps `aria-labelledby` pointing to the title's `id` as its region name. No hand-made bordered `section`.

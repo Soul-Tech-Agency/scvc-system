@@ -97,7 +97,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 
 ### "Editar" mode
 
-- **AC-72** Given Carla taps "Editar", then the grid lines, the handles, "Salvar" and "Cancelar" appear, the values already read stay on screen, and links and menus of the cards don't act. Outside the mode nothing can be moved by accident.
+- **AC-72** Given Carla taps "Editar", then the dots that mark the cells, the handles, "Salvar" and "Cancelar" appear, the values already read stay on screen, and links and menus of the cards don't act. Outside the mode nothing can be moved by accident.
 - **AC-73** **Nothing is saved until "Salvar".** Saving writes the whole dashboard once, with one change record (AC-19). "Cancelar" returns to what was stored; with changes, it asks "Descartar as alterações?" first, and so does leaving the page. Closing "Editar" with no change writes nothing.
 - **AC-74** **Buttons and keyboard.** Each element has "Mover" and "Tamanho". "Mover" gives four arrows, one cell each. "Tamanho" gives its sizes in words and one-cell steps. By keyboard: focus the element, Enter or Space takes it, the arrows move it, Shift with the arrows resizes, Enter drops it, Esc puts it back. Every step is announced ("Saldo das contas, coluna 5, linha 1, 4 por 2"). Focus stays on the element. No gesture is the only way (design system 6.21).
 - **AC-75** **The others make room.** Given an element is moved or enlarged over others, then those go down only as much as needed, with whatever they push, and the empty rows close. Moving it back before dropping returns everybody to their place. At the edges it stops: an element never leaves the 12 columns nor gets narrower than its minimum.

@@ -55,7 +55,7 @@ export function FigureNumber({ figure }: { figure: Figure }) {
       data-card-item=""
       data-card-needs={needs}
       style={{ fontSize: `clamp(${smallest}, ${fitting}, ${LARGEST_TEXT})` }}
-      className={cn("leading-9 font-semibold tabular-nums", !figure.isTooLarge && "whitespace-nowrap")}
+      className={cn("leading-9 font-semibold tabular-nums transition-none **:transition-none", !figure.isTooLarge && "whitespace-nowrap")}
     >
       <FigureText figure={figure} fit={fit} />
     </p>
@@ -77,7 +77,7 @@ export function FigureLine({ name, figure }: { name: ReactNode; figure: Figure }
       <span className="text-sm wrap-anywhere">{name}</span>
       <span
         style={fit === "short" ? { fontSize: `min(1em, ${fitting}px)` } : undefined}
-        className="ml-auto font-medium whitespace-nowrap tabular-nums"
+        className="ml-auto font-medium whitespace-nowrap tabular-nums transition-none **:transition-none"
       >
         <FigureText figure={figure} fit={fit} />
       </span>

@@ -134,7 +134,6 @@ test.describe("#80 the custom dashboard", () => {
     await page.setViewportSize({ width: 360, height: 400 });
     await open(page, "/painel", CHART_CARDS, owner, chartHandlers(asked));
     const last = page.getByRole("region", { name: "Fora da tela" });
-    await page.getByRole("region", { name: "Entradas e saídas por mês" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("region", { name: "Entradas e saídas por mês" }).getByText("dez/26").first()).toBeVisible();
     expect(asked).not.toContain(cardId(4));
     await last.scrollIntoViewIfNeeded();

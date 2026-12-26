@@ -6,11 +6,11 @@ Paths are under `frontend/src/features/dashboard/`.
 
 ## The user's four decisions
 
-Decided on 2026-12-25: option (a) in all four. "Avisos" stays fixed, the phone edits everything but the size, empty rows close, and formulas come before charts.
+Decided on 2026-12-25: option (a) in all four. "Avisos" stays fixed (replaced on 2026-12-26 by the user: the page has only the cards), the phone edits everything but the size, empty rows close, and formulas come before charts.
 
 | | Question | Changes |
 |---|---|---|
-| D-1 | "Avisos" fixed on top, or cards | nothing here if fixed. As cards, it is a new slice with a server part, not in this plan |
+| D-1 | "Avisos" fixed on top, or cards | replaced on 2026-12-26 by the user: the page has no "Avisos" |
 | D-2 | the phone edits, or only shows | G6 |
 | D-3 | empty rows close, or stay | done: `cardsInPlace` and each gesture call `closeEmptyRows` |
 | D-4 | formulas or charts first | only the order of G7 against G8 and G9 |

@@ -5,14 +5,25 @@ function canMove(element: Element): boolean {
   return typeof element.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function glide(element: Element, x: string, y: string): void {
-  if (canMove(element)) element.animate([{ transform: `translate(${x}, ${y})` }, { transform: STILL }], { ...TIMING, composite: "add" });
+export type Move = readonly [element: Element, x: number, y: number];
+const gliding = new WeakMap<Element, Animation>();
+
+export function glide(moves: readonly Move[]): void {
+  if (moves.length === 0 || !canMove(moves[0][0])) return;
+  const starts = moves.map(([element, x, y]) => {
+    const { m41, m42 } = new DOMMatrix(getComputedStyle(element).transform);
+    return `translate(${m41 + x}px, ${m42 + y}px)`;
+  });
+  moves.forEach(([element], index) => {
+    gliding.get(element)?.cancel();
+    gliding.set(element, element.animate([{ transform: starts[index] }, { transform: STILL }], TIMING));
+  });
 }
 
 export function settle(element: HTMLElement): void {
-  const [x, y = "0px"] = element.style.translate.split(" ");
-  if (!x || !canMove(element)) return;
-  glide(element, x, y);
+  const [x, y = 0] = element.style.translate.split(" ").map(Number.parseFloat);
+  if (Number.isNaN(x) || !canMove(element)) return;
+  glide([[element, x, y]]);
   element.animate([{ zIndex: 10 }, { zIndex: 10 }], TIMING);
 }
 

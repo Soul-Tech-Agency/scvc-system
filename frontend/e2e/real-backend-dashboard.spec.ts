@@ -162,6 +162,7 @@ async function open(page: Page, path: string): Promise<void> {
 
 async function addCharts(page: Page, names: readonly string[]): Promise<void> {
   await open(page, "/painel");
+  await page.getByRole("button", { name: "Usar cards prontos" }).click();
   await page.getByRole("button", { name: "Editar", exact: true }).click();
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
   for (const name of names) await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
@@ -311,12 +312,15 @@ test.describe("#80 the custom dashboard against the real API", () => {
     await expect(formula).toHaveAttribute("aria-invalid", "true");
   });
 
-  test("fills the dashboard once when two tabs open it at the same time", async ({ page, context }) => {
+  test("fills the dashboard once when two tabs ask for the ready-made cards at the same time", async ({ page, context }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
     const other = await context.newPage();
     await enter(other, session.companyId);
     await Promise.all([open(page, "/painel"), open(other, "/painel")]);
+    const ask = (tab: Page) => tab.getByRole("button", { name: "Usar cards prontos" });
+    for (const tab of [page, other]) await expect(ask(tab)).toBeVisible();
+    await Promise.all([ask(page).click(), ask(other).click()]);
     for (const tab of [page, other]) {
       await expect(tab.getByRole("button", { name: "Ações do card Saldo das contas" })).toHaveCount(1);
     }

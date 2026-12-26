@@ -45,10 +45,10 @@ describe("the places on the panel", () => {
     const fake = fakeDashboard([aCard(1, { title: "Um" }), aCard(2, { title: "Dois", width: 2 }), aCard(3, { title: "Três" })]);
     open();
     await within(await findCard("Um")).findByText("R$ 182.340,55");
-    expect((await findCard("Dois")).style.getPropertyValue("--col")).toBe("5 / span 8");
-    expect((await findCard("Dois")).style.getPropertyValue("--row")).toBe("1 / span 2");
-    expect((await findCard("Três")).style.getPropertyValue("--col")).toBe("1 / span 4");
-    expect((await findCard("Três")).style.getPropertyValue("--row")).toBe("3 / span 2");
+    expect((await findCard("Dois")).style.gridColumn).toBe("5 / span 8");
+    expect((await findCard("Dois")).style.gridRow).toBe("1 / span 2");
+    expect((await findCard("Três")).style.gridColumn).toBe("1 / span 4");
+    expect((await findCard("Três")).style.gridRow).toBe("3 / span 2");
     expect(fake.callsTo("save")).toHaveLength(0);
     expect(fake.callsTo("suggest")).toHaveLength(0);
   });
@@ -211,7 +211,7 @@ describe("what doesn't fit", () => {
 
   it("shortens a number that would be too small to read, and keeps it whole for screen readers", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(90);
-    render(<DashboardCard card={aCard(1, { title: "Caixa" })} value={aValue()} place={{ x: 0, y: 0, w: 3, h: 2 }} />);
+    render(<DashboardCard card={aCard(1, { title: "Caixa" })} value={aValue()} place={{ w: 3, h: 2 }} />);
     measure();
     measure();
     expect(screen.getByText("R$ 182,3 mil")).toHaveAttribute("aria-hidden", "true");

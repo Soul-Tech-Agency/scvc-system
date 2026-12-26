@@ -98,7 +98,7 @@ describe("the gallery of Editar", () => {
 
     await choose(user, "Milho");
     expect(screen.queryByText(missing)).not.toBeInTheDocument();
-    expect(card("Estoque · Milho").style.getPropertyValue("--row")).toBe("1 / span 3");
+    expect(card("Estoque · Milho").style.gridRow).toBe("1 / span 3");
     await waitFor(() => expect(fake.callsTo("preview")).toHaveLength(1));
     expect(await seriousAxeViolations()).toEqual([]);
     await user.click(button("Salvar"));
@@ -130,10 +130,12 @@ describe("the gallery of Editar", () => {
     await user.click(button("Remover"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Estoque" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Buscar número ou gráfico" })).toHaveFocus());
   });
 
   it("gives the focus back to the button that asked to remove, with the panel of the same card open", async () => {
-    const { user } = await openGallery();
+    const usesIt = aCard(2, { title: "Dobro", formula: { op: "mul", args: [{ card: cardId(1) }, { const: "2" }] } });
+    const { user } = await openGallery([aCard(1, { title: "Saldo" }), usesIt]);
     await user.click(button("Ações do card Saldo"));
     await user.click(await screen.findByRole("button", { name: "Detalhes do número" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveFocus());
