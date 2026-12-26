@@ -24,8 +24,8 @@ const MAX_MEDIA_UPLOADS_PER_COMPANY: usize = 6;
 const MAX_PARTS: usize = 32;
 const MAX_PARTS_PER_CALLER: usize = 4;
 const MAX_PARTS_PER_COMPANY: usize = 8;
-const WAIT_UNIT: Duration = Duration::from_secs(5);
-const WAIT_UNITS: usize = 60;
+const WAIT_UNIT: Duration = Duration::from_secs(1);
+const WAIT_UNITS: usize = 300;
 const WAIT_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 type Held = Arc<Mutex<HashMap<Uuid, usize>>>;
@@ -525,7 +525,7 @@ mod tests {
         async fn a_whole_body_that_came_late_is_charged() {
             let router = uploads(UploadLimit::new());
             let caller = person();
-            for _ in 0..12 {
+            for _ in 0..11 {
                 let response = send(&router, caller, "/invoices", arrives_after(LATE)).await;
                 assert_eq!(response.status(), StatusCode::CREATED);
             }
@@ -551,7 +551,7 @@ mod tests {
         async fn a_client_that_leaves_while_the_server_waits_is_charged() {
             let router = uploads(UploadLimit::new());
             let caller = person();
-            for _ in 0..12 {
+            for _ in 0..11 {
                 let left = send(&router, caller, "/invoices", stops());
                 assert!(tokio::time::timeout(LATE, left).await.is_err());
             }
@@ -565,7 +565,7 @@ mod tests {
             let upload_limit = UploadLimit::with_slots(1);
             let router = uploads(upload_limit.clone());
             let caller = person();
-            for _ in 0..11 {
+            for _ in 0..10 {
                 send(&router, caller, "/invoices", arrives_after(LATE)).await;
             }
 
@@ -601,7 +601,7 @@ mod tests {
         async fn a_second_upload_is_not_refused_while_one_runs() {
             let router = uploads(UploadLimit::new());
             let caller = person();
-            for _ in 0..11 {
+            for _ in 0..10 {
                 send(&router, caller, "/invoices", arrives_after(LATE)).await;
             }
 
