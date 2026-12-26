@@ -139,7 +139,6 @@ export async function typeCode(page: Page, code: string): Promise<void> {
   await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(code);
 }
 
-// A label without a name saves nothing: the server refuses it for the name, or first for not offering credit cards.
 export async function skipUntilCreditCardsOffered(request: APIRequestContext, companyId: string): Promise<void> {
   const response = await request.post(`${API_URL}/card-labels`, {
     headers: { Origin: process.env.E2E_ORIGIN ?? "http://localhost:3100", "X-Company-Id": companyId },
