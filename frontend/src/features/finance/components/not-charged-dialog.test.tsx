@@ -401,6 +401,7 @@ describe("Não cobrar: retries", () => {
     register.answers = false;
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(LOST);
+    expect(within(dialog).getByRole("button", { name: "Confirmar" })).toHaveFocus();
     register.answers = true;
   }
 
@@ -451,6 +452,7 @@ describe("Não cobrar: retries", () => {
     await toReview(dialog);
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(REUSED);
+    expect(within(dialog).getByRole("button", { name: "Voltar" })).toHaveFocus();
     expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeDisabled();
     expect(register.saved.size).toBe(1);
 

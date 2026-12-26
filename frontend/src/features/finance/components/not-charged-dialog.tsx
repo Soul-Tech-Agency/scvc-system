@@ -112,7 +112,6 @@ function ProblemAlert({
         ) : null}
         {problem.action === "another" ? (
           <Button
-            ref={actionRef}
             type="button"
             variant="outline"
             size="sm"
@@ -318,6 +317,7 @@ function NotChargedFlow({
   const outcome = useRegisterOutcome();
   const unanswered = useRef<RegisterNotChargedBody | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const problemAction = useRef<HTMLButtonElement>(null);
   const form = useForm<NotChargedFormInput, unknown, NotChargedFormValues>({
     resolver: zodResolver(notChargedSchema({ openAmount, today })),
@@ -336,7 +336,9 @@ function NotChargedFlow({
   }, [step, shown, problem]);
 
   useEffect(() => {
-    if (problem?.action && problem.action !== "close") problemAction.current?.focus();
+    if (problem?.action === "refresh" || problem?.action === "recheck") problemAction.current?.focus();
+    else if (problem?.action === "another") backButton.current?.focus();
+    else if (problem?.action === null) confirmButton.current?.focus();
   }, [problem]);
 
   const toField = (field: keyof NotChargedFormInput, message: string) => {
@@ -553,6 +555,7 @@ function NotChargedFlow({
               {NOT_CHARGED_TEXTS.back}
             </Button>
             <PendingButton
+              ref={confirmButton}
               type="button"
               variant="destructive"
               pending={register.isPending}
