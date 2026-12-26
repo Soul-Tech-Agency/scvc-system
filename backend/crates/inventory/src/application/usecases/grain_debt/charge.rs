@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, PageMeta, PageRequest, StockShortfall, UseCaseError};
 use uuid::Uuid;
@@ -48,10 +49,13 @@ pub struct ChargeGrainDebtRequest {
     pub expected_open_quantity: i64,
     pub due_on: Option<NaiveDate>,
     pub confirmed: bool,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct ChargeGrainDebtResponse {
     pub data: GrainDebtHistoryResponse,
+    /// The charge an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct ChargeGrainDebtUseCase {
@@ -115,7 +119,39 @@ impl ChargeGrainDebtUseCase {
             return Err(UseCaseError::Forbidden("owner"));
         }
         actor.require_owner()?;
+        let attempt = request
+            .retry
+            .clone()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.grain_debt_repository.find_attempt(attempt),
+            self.save(actor, user_id, request, attempt.as_ref()),
+        )
+        .await?;
+        match outcome {
+            Outcome::Saved(action) => self.respond(actor, action, false).await,
+            Outcome::Replayed(id) => {
+                let action = self
+                    .grain_debt_repository
+                    .find_action(actor.company_id(), id)
+                    .await?
+                    .filter(|action| action.reversal().is_none())
+                    .ok_or_else(record_removed)?;
+                self.respond(actor, action, true).await
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        user_id: Uuid,
+        request: ChargeGrainDebtRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<GrainDebtAction, UseCaseError> {
         let now = Utc::now();
         check_charge(
             request.quantity,
@@ -242,55 +278,66 @@ impl ChargeGrainDebtUseCase {
 
         match self
             .grain_debt_repository
-            .charge(&action, &movement, request.expected_open_quantity, &records)
+            .charge(
+                &action,
+                &movement,
+                request.expected_open_quantity,
+                attempt,
+                &records,
+            )
             .await?
         {
-            ChargeOutcome::Charged(_) => {}
-            ChargeOutcome::DebtNotFound => return Err(UseCaseError::NotFound(GRAIN_DEBT)),
-            ChargeOutcome::DebtChanged => {
-                return Err(UseCaseError::Conflict {
-                    code: "grain_debt_changed",
-                    message: "Esta dívida mudou desde que você abriu. Atualize e tente de novo."
-                        .to_string(),
-                });
-            }
-            ChargeOutcome::DebtExceeded { open_quantity } => {
-                return Err(UseCaseError::FieldRule {
-                    code: "grain_debt_exceeded",
-                    field: "quantity",
-                    message: format!(
-                        "A quantidade passa da dívida em aberto: {} sc.",
-                        sacks_text(open_quantity)
-                    ),
-                });
-            }
-            ChargeOutcome::Residue => return Err(residue_refusal()),
-            ChargeOutcome::InsufficientStock(shortfall) => {
-                return Err(own_stock_short(
-                    actor,
-                    &product,
-                    harvest.as_ref(),
-                    request.quantity,
-                    shortfall,
-                ));
-            }
-            ChargeOutcome::Overflow(line) => return Err(balance_overflow(line)),
-            ChargeOutcome::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
+            ChargeOutcome::Charged(_) => Ok(action),
+            ChargeOutcome::DebtNotFound => Err(UseCaseError::NotFound(GRAIN_DEBT)),
+            ChargeOutcome::DebtChanged => Err(UseCaseError::Conflict {
+                code: "grain_debt_changed",
+                message: "Esta dívida mudou desde que você abriu. Atualize e tente de novo."
+                    .to_string(),
+            }),
+            ChargeOutcome::DebtExceeded { open_quantity } => Err(UseCaseError::FieldRule {
+                code: "grain_debt_exceeded",
+                field: "quantity",
+                message: format!(
+                    "A quantidade passa da dívida em aberto: {} sc.",
+                    sacks_text(open_quantity)
+                ),
+            }),
+            ChargeOutcome::Residue => Err(residue_refusal()),
+            ChargeOutcome::InsufficientStock(shortfall) => Err(own_stock_short(
+                actor,
+                &product,
+                harvest.as_ref(),
+                request.quantity,
+                shortfall,
+            )),
+            ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
+            ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
         }
+    }
 
+    async fn respond(
+        &self,
+        actor: &Actor,
+        action: GrainDebtAction,
+        replayed: bool,
+    ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
+        let company_id = actor.company_id();
         let labels = load_labels(
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             Some(self.partner_directory.as_ref()),
             company_id,
             LabelIds {
-                products: vec![product.id()],
-                harvests: request.harvest_id.into_iter().collect(),
-                partners: vec![request.owner_id],
+                products: vec![action.product_id()],
+                harvests: action.harvest_id().into_iter().collect(),
+                partners: vec![action.owner_id()],
             },
         )
         .await?;
-        let users = self.user_directory.names(company_id, &[user_id]).await?;
+        let users = self
+            .user_directory
+            .names(company_id, &[action.created_by()])
+            .await?;
         let page = PageRequest::new(None, None)?;
         Ok(ChargeGrainDebtResponse {
             data: GrainDebtHistoryResponse {
@@ -303,6 +350,7 @@ impl ChargeGrainDebtUseCase {
                 shows_people: true,
                 meta: PageMeta::new(&page, 1),
             },
+            replayed,
         })
     }
 
@@ -518,6 +566,7 @@ mod tests {
             expected_open_quantity: 300 * SACK,
             due_on: None,
             confirmed: true,
+            retry: None,
         }
     }
 

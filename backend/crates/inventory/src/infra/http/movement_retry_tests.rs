@@ -34,13 +34,13 @@ const WRITTEN: [&str; 4] = [
     "SELECT count(*) FROM outbox.events",
 ];
 
-struct Http {
-    pool: PgPool,
-    router: Router,
-    company_id: Uuid,
+pub(super) struct Http {
+    pub(super) pool: PgPool,
+    pub(super) router: Router,
+    pub(super) company_id: Uuid,
 }
 
-fn router_of(
+pub(super) fn router_of(
     pool: &PgPool,
     partners: FakePartnerDirectory,
     memberships: FakeMembershipDirectory,
@@ -63,7 +63,7 @@ fn router_of(
 }
 
 impl Http {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         Self {
             pool: pool.clone(),
@@ -140,7 +140,7 @@ fn permissions(granted: &[&str]) -> BTreeSet<String> {
 }
 
 impl Http {
-    async fn send(
+    pub(super) async fn send(
         &self,
         actor: &Actor,
         method: Method,
@@ -199,17 +199,17 @@ impl Http {
         answer["error"]["code"].as_str().unwrap().to_string()
     }
 
-    async fn count(&self, sql: &'static str) -> i64 {
+    pub(super) async fn count(&self, sql: &'static str) -> i64 {
         sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
     }
 
-    async fn keys(&self) -> i64 {
+    pub(super) async fn keys(&self) -> i64 {
         self.count("SELECT count(*) FROM inventory.write_idempotency")
             .await
     }
 
     /// Everything a register writes, but its key.
-    async fn written(&self) -> Vec<i64> {
+    pub(super) async fn written(&self) -> Vec<i64> {
         let mut written = Vec::new();
         for sql in WRITTEN {
             written.push(self.count(sql).await);
@@ -218,7 +218,7 @@ impl Http {
     }
 
     /// Lets every lookup through and makes every claim wait until the transaction ends.
-    async fn hold_claims(&self) -> Transaction<'static, Postgres> {
+    pub(super) async fn hold_claims(&self) -> Transaction<'static, Postgres> {
         let mut held = self.pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE inventory.write_idempotency IN SHARE MODE")
             .execute(&mut *held)
@@ -227,7 +227,7 @@ impl Http {
         held
     }
 
-    async fn until_two_wait(&self) {
+    pub(super) async fn until_two_wait(&self) {
         let waiting = async {
             while self
                 .count(
