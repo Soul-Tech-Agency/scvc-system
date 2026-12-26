@@ -78,9 +78,9 @@ function AskClaudeBody({ templateName, saving }: { templateName: string; saving:
       <p id={`${id}-save-first`} role="status" className="empty:hidden">
         {saving === "failed" ? CLAUDE_TEXTS.saveFirst : null}
       </p>
-      <div className="flex justify-end [&_[title]]:w-auto [&_[title]]:px-3 [&_[title]>span:first-of-type]:not-sr-only">
+      <div className="flex justify-end">
         {saving === "saved" && company ? (
-          <OpenClaudeButton company={company} isOwner={isOwner} />
+          <OpenClaudeButton company={company} isOwner={isOwner} keepLabel />
         ) : (
           <Button type="button" variant="ghost" className="max-md:h-11" disabled aria-describedby={`${id}-save-first`}>
             {OPEN_CLAUDE_TEXTS.label}

@@ -57,6 +57,14 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
+function GoToSystem({ variant }: { variant?: "ghost" }) {
+  return (
+    <Button asChild variant={variant} className={variant ? "self-end max-md:h-11" : undefined}>
+      <Link href={HOME_PATH}>{SEND_IMAGE_TEXTS.toSystem}</Link>
+    </Button>
+  );
+}
+
 function Blocked({ icon, title, description }: { icon: LucideIcon; title: string; description?: string }) {
   return (
     <Frame>
@@ -65,11 +73,7 @@ function Blocked({ icon, title, description }: { icon: LucideIcon; title: string
         title={title}
         description={description}
         headingLevel={1}
-        action={
-          <Button asChild>
-            <Link href={HOME_PATH}>{SEND_IMAGE_TEXTS.toSystem}</Link>
-          </Button>
-        }
+        action={<GoToSystem />}
       />
     </Frame>
   );
@@ -113,6 +117,7 @@ function SendImage({ companyId, companyName, templateName }: { companyId: string
 
   return (
     <Frame>
+      <GoToSystem variant="ghost" />
       <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none sm:text-2xl">
         {SEND_IMAGE_TEXTS.title}
       </h1>

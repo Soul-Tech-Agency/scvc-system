@@ -24,7 +24,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const upload = vi.mocked(uploadWithProgress);
 const LINKED = "0193a000-0000-7000-8000-0000000000d2";
 const FILE = new File(["x"], "Fachada nova.jpg", { type: "image/jpeg" });
-const linked = (membership = member(["printable_form_template:manage"])) => aCompany({ id: LINKED, name: "Cerealista Rio Verde", membership });
+const linked = (membership = member(["printable_form_template:manage"])) => aCompany({ id: LINKED, name: "Cerealista Rio Verde", membership: { ...membership, member_id: "m1" } });
 
 function open({ company = linked(), template = aPublishedTemplate(), id = TEMPLATE_ID, search = `empresa=${LINKED}` }: { company?: Company; template?: Template | Response; id?: string; search?: string } = {}) {
   const asked: (string | null)[] = [];

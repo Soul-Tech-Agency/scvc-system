@@ -23,6 +23,12 @@ export const ASSISTANT_CONSENT_PATH = "/conectar-assistente";
 export const ASSISTANT_ATTACH_PATH = "/anexar";
 export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, ASSISTANT_CONSENT_PATH, ASSISTANT_ATTACH_PATH] as const;
 
+const TEMPLATE_IMAGE_PATH = /^\/formularios\/modelos\/[^/]+\/imagens\/enviar$/;
+
+export function isTemplateImagePath(pathname: string): boolean {
+  return TEMPLATE_IMAGE_PATH.test(pathname);
+}
+
 export function removedCompanyPurgePath(companyId: string): string {
   return `${REMOVED_COMPANIES_PATH}/${companyId}/apagar`;
 }

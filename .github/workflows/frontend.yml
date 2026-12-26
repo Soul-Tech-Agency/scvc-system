@@ -22,7 +22,7 @@ jobs:
           failed=0
           pnpm run lint || failed=1
           pnpm run typecheck || failed=1
-          pnpm exec vitest run src/features/printable_forms --maxWorkers=3 || failed=1
+          pnpm exec vitest run src/features/printable_forms src/components/shared/account-shell src/components/shared/open-claude-button src/features/finance/attach --maxWorkers=3 || failed=1
           exit $failed
   browser:
     runs-on: ubuntu-24.04
@@ -40,7 +40,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: |
           pnpm build || exit 1
-          pnpm exec playwright test templates-claude designed-editor --grep-invert real-backend --config playwright.qa.config.ts --reporter list
+          pnpm exec playwright test templates-claude designed-editor assistant-attach --grep-invert real-backend --config playwright.qa.config.ts --reporter list
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
         with:
