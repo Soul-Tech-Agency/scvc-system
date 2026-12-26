@@ -12,6 +12,7 @@ mod operations;
 mod privacy;
 mod shutdown;
 mod stock;
+mod templates;
 mod tools;
 mod writes;
 

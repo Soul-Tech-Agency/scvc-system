@@ -351,7 +351,7 @@ pub struct DraftEditPreviewBody {
 #[serde(deny_unknown_fields)]
 pub struct EditDraftBody {
     pub draft: DraftIdentityData,
-    /// The changes of `edit-preview`, in the same form
+    /// 1 to 30 changes, all or none, each with its `op`: `insert_block` (`position`, `block`; before the position, or at the end), `replace_block` (`position`, `block`), `remove_block` (`position`), `set_data_source` (`data_source`, `partner_role`), `set_style` (`style`), `set_header` (`header` or `null`), `set_footer` (`footer` or `null`), `set_signatures` (`signatures` or `null`), `set_free_field` (`field`; replaces the one with its `id` or adds it), `remove_free_field` (`id`) and `convert_to_designed` (alone or first). Each part has the shape it has in the definition. A position is always the one in the draft as it was read.
     #[schema(value_type = Vec<Object>, min_items = 1, max_items = 30, example = json!([{ "op": "remove_block", "position": 3 }]))]
     pub changes: Vec<DraftChange>,
 }

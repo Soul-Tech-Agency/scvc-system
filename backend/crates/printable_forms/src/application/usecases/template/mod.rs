@@ -167,6 +167,17 @@ pub fn name_in_use(holder: Option<Uuid>) -> UseCaseError {
     detailed.into()
 }
 
+/// An assistant isn't answered the id of the template that holds the name.
+pub fn without_the_holder(actor: &Actor, error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Detailed(mut detailed) if by_assistant(actor) => {
+            detailed.conflicting_template_id = None;
+            UseCaseError::Detailed(detailed)
+        }
+        error => error,
+    }
+}
+
 pub fn draft_changed() -> UseCaseError {
     UseCaseError::Conflict {
         code: "conflict",

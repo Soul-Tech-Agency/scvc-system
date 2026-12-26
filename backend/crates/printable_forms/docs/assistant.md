@@ -1,6 +1,6 @@
 # The assistant and the edit of a draft (ADR 0035 A3.9, AC-91 to AC-96)
 
-An assistant only drafts: a person reviews and publishes on the screen. Every operation of the module is still `closed` in `backend/assistant-operations.txt`; the classes open in V-10a.
+An assistant only drafts: a person reviews and publishes on the screen. The classes are in `backend/assistant-operations.txt`: a "Somente consultar" connection reaches nothing of the module, and a test in `app` holds the exact table.
 
 ## The two guards
 
@@ -15,8 +15,9 @@ An assistant only drafts: a person reviews and publishes on the screen. Every op
 | create | the draft is an empty `format: 2`; the answer is the receipt |
 | draft start | documents only; the answer is the receipt |
 | draft edit, its preview, image link | the same for a person |
+| template texts | only for an assistant: 404 for anyone else |
 
-The receipt (`DraftReceiptBody`) holds the template's id and the draft's `number` and `row_version`, never its text. A template that isn't a document answers 404. While `designed_format` is false, create, draft edit and its preview answer an assistant 403. A test compares this table with every operation of the module's OpenAPI.
+A name in use is refused without `conflicting_template_id`. The receipt (`DraftReceiptBody`) holds the template's id and the draft's `number` and `row_version`, never its text. A template that isn't a document answers 404. While `designed_format` is false, create, draft edit and its preview answer an assistant 403. A test compares this table with every operation of the module's OpenAPI.
 
 ## The changes: `PATCH /printable-forms/templates/{id}/draft`
 
@@ -37,3 +38,11 @@ The receipt (`DraftReceiptBody`) holds the template's id and the draft's `number
 ## The link to send an image
 
 `GET .../{id}/image-link` answers `{APP_URL}/formularios/modelos/{id}/imagens/enviar?empresa={company_id}`, or `null` when the server has no `APP_URL`. It holds ids only and gives no access by itself; it is never logged. An archived template answers 422 `template_archived`.
+
+## The texts, for the assistant's server
+
+`GET /printable-forms/assistant/template-texts?ids=` (`assistant_router`, mounted only when the assistant is on) answers, for 1 to 100 document templates, every text of the draft and of the newest published version, once each: the name, the body, the cells, the header, the footer, the free fields' names, the signatures and the names of the images. `DocumentDefinition::joined_texts` joins the runs of a paragraph, an item, a cell or a label; a chip or a line break counts as a space.
+
+- A template of another company, one that isn't a document, or one that can't be read whole (a newer format, an image that is gone) isn't in the answer.
+- The texts of one answer go up to 900 KB; a template that doesn't fit comes with `texts: null`, and the server asks for it again.
+- It is `internal`: the MCP server checks the employees' names over it and never shows it. It counts in the assistant's limits, and no text of it goes to a log.

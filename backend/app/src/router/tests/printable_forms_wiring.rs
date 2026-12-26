@@ -754,7 +754,19 @@ fn every_printable_forms_route_is_in_the_openapi_spec_with_its_class_for_the_ass
             let id = operation["operationId"].as_str().unwrap();
             count += 1;
             let class = match id {
-                "printable_forms_assistant_template_texts" => Class::Internal,
+                "printable_forms_assistant_template_texts"
+                | "printable_forms_template_image_link" => Class::Internal,
+                "printable_forms_document_catalog"
+                | "printable_forms_image_list"
+                | "printable_forms_limits"
+                | "printable_forms_template_draft_edit_preview"
+                | "printable_forms_template_get"
+                | "printable_forms_template_list"
+                | "printable_forms_template_version_get" => Class::FullRead,
+                "printable_forms_template_create" | "printable_forms_template_draft_start" => {
+                    Class::Write
+                }
+                "printable_forms_template_draft_edit" => Class::WriteS,
                 _ => Class::Closed,
             };
             assert_eq!(

@@ -69,6 +69,50 @@ fn digits(text: &str) -> String {
     text.chars().filter(char::is_ascii_digit).collect()
 }
 
+/// Without the accents and the invisible characters written apart from their letters.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{ad}' | '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'
+            )
+        })
+        .collect()
+}
+
+/// The digits of a text, apart only where something other than punctuation separates them.
+fn joined_digits(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| if c.is_ascii_digit() { c } else { ' ' })
+        .collect()
+}
+
+/// The text of a paragraph's runs, joined; `None` when `items` isn't one.
+fn joined_runs(items: &[Value]) -> Option<String> {
+    items
+        .iter()
+        .map(|item| match item["type"].as_str()? {
+            "text" => item["text"].as_str(),
+            "variable" | "free_field" | "line_break" => Some(" "),
+            _ => None,
+        })
+        .collect()
+}
+
+fn any_text(value: &Value, found: &mut impl FnMut(&str) -> bool) -> bool {
+    match value {
+        Value::String(text) => found(text),
+        Value::Object(fields) => fields.values().any(|field| any_text(field, found)),
+        Value::Array(items) => {
+            joined_runs(items).is_some_and(|text| found(&text))
+                || items.iter().any(|item| any_text(item, found))
+        }
+        _ => false,
+    }
+}
+
 fn canonical(id: &str) -> String {
     Uuid::parse_str(id).map_or_else(|_| id.to_owned(), |id| id.to_string())
 }
@@ -203,6 +247,29 @@ impl Employees {
             }
             _ => false,
         }
+    }
+
+    /// Whether any text of `value` holds an employee's name as whole words, or an employee's
+    /// document with any punctuation. The runs of one paragraph, cell or label are read together.
+    pub fn written_in(&self, value: &Value) -> bool {
+        let names: Vec<Vec<String>> = self
+            .names
+            .iter()
+            .map(|name| words(&plain(name)))
+            .filter(|name| !name.is_empty())
+            .collect();
+        any_text(value, &mut |text| {
+            let text = plain(text);
+            let said = words(&text);
+            let digits = joined_digits(&text);
+            names
+                .iter()
+                .any(|name| said.windows(name.len()).any(|window| window == name))
+                || self
+                    .documents
+                    .iter()
+                    .any(|document| document.len() >= 11 && digits.contains(document))
+        }) || self.referenced_in(value)
     }
 
     fn is_one(&self, value: &Value) -> bool {
@@ -638,6 +705,36 @@ mod tests {
     fn employee_responsible() -> Value {
         json!({ "kind": "employee", "id": partner_id(), "user_id": null,
                 "name": "Luiz Funcionário", "member": true, "access": false, "status": "active" })
+    }
+
+    #[test]
+    fn a_name_or_a_document_is_found_in_any_text_with_its_runs_joined() {
+        let mut employees = Employees::default();
+        employees.add(&[
+            json!({ "id": "0190a8a8-7b1c-7c3e-8f00-000000000004", "name": "Ana  Prado", "document": "11144477735" }),
+            json!({ "id": "0190a8a8-7b1c-7c3e-8f00-000000000005", "name": "Ana", "document": null }),
+        ]);
+        let run = |text: &str| json!({ "type": "text", "text": text });
+        for found in [
+            json!("Fale com ANA."),
+            json!({ "content": [run("Fale com A"), { "type": "text", "text": "na", "marks": ["bold"] }] }),
+            json!({ "label": [run("Ána"), { "type": "line_break" }, run("Prado")] }),
+            json!("A\u{ad}na"),
+            json!("A\u{301}na"),
+            json!("CPF 111.444.777-35"),
+            json!("nº 7, 111 444 777/35"),
+            json!([[{ "content": [run("111.444."), run("777-35")] }]]),
+        ] {
+            assert!(employees.written_in(&found), "{found}");
+        }
+        for free in [
+            json!("Santana, Joana e Anápolis"),
+            json!("111.444.777-3"),
+            json!({ "body": [{ "content": [run("A")] }, { "content": [run("na")] }] }),
+            json!(["type", 1, null]),
+        ] {
+            assert!(!employees.written_in(&free), "{free}");
+        }
     }
 
     #[test]

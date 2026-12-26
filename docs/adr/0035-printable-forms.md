@@ -912,14 +912,19 @@ Rejected: editing over the server's SVG pages (every letter would need a render)
 
 | Operation | Class | Note |
 |---|---|---|
-| `limits`, `document_catalog`, `template_list` | read | `issued_count` is `null` for an assistant |
-| `template_get`, `template_version_get` | full_read | they show drafts and typed text, so a "Somente consultar" connection doesn't get them |
+| `limits`, `document_catalog`, `template_list` | full_read | `issued_count` is `null` for an assistant; the MCP server's list has no total |
+| `template_get`, `template_version_get` | full_read | they show drafts and typed text |
 | `image_list` | full_read | id, name, purpose, date, size in pixels; never the picture |
 | `template_create` | write | kind `document` only; an empty `format: 2` draft |
 | `template_draft_start` | write | |
 | `template_draft_edit` (new) | write_s | the only way it changes content |
+| `template_draft_edit_preview` (new) | full_read | never offered by a tool |
+| `template_image_link` (new) | internal | answers ids only |
+| `assistant_template_texts` (new, V-10a) | internal | every text of up to 100 templates, by id, for the MCP server's check of employees' names |
 
-Everything else stays `closed`: publish, issue, both previews, the contract picker, archive, reactivate, rename, copy, delete, discard, whole-draft save, image upload, thumbnail and deletion, `convert-definition`, and every issued-document read. Below, `template_draft_edit_preview` is `full_read`, so the API itself refuses it to a "Somente consultar" connection (a test), and the MCP server's general tools never offer it; `template_image_link` is `internal`, because it answers ids only.
+A "Somente consultar" connection sees nothing of this module: its permissions never include `printable_form_template:manage`. The texts' answer never leaves the MCP server; the API mounts the route only when the assistant is on, answers 404 to anyone else, counts it in the assistant's limits, and marks as unread a template that doesn't fit in the 900 KB of one answer. A template that is missing there, unread, or can't be read whole stays hidden, and nothing says so.
+
+Everything else stays `closed`: publish, issue, both previews, the contract picker, archive, reactivate, rename, copy, delete, discard, whole-draft save, image upload, thumbnail and deletion, `convert-definition`, and every issued-document read.
 
 - **`PATCH /printable-forms/templates/{id}/draft`** takes the draft's identity and up to 30 changes, all or nothing: `insert_block`, `replace_block`, `remove_block`, `set_data_source` (with `partner_role`), `set_style`, `set_header`, `set_footer`, `set_signatures`, `set_free_field`, `remove_free_field`, `convert_to_designed` (A3.2; alone or first). A design change on a `format: 1` draft without it is refused. The result goes through the same validation as a save. The body limit is 512 KB, as the save's. It never publishes and has no option to.
   Rejected: opening the whole-draft save. The model would have to send back the whole contract for each change, and a clause lost on the way is easy to miss.

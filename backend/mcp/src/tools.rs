@@ -20,6 +20,7 @@ use crate::limits::{Directory, Limiter, Rejected};
 use crate::operations::Class;
 use crate::privacy::{self, Employees};
 use crate::shutdown::Work;
+use crate::templates;
 use crate::writes::{self, WRITE_TOOLS};
 
 const ME_TRIES: usize = 3;
@@ -472,7 +473,18 @@ impl Assistant {
         if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));
         }
-        let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
+        let mut body = if templates::is_template_operation(operation_id) {
+            self.read_template(
+                identity,
+                &employees,
+                operation,
+                args("path")?,
+                args("query")?,
+            )
+            .await?
+        } else {
+            self.state.api.get(identity, &path, &query).await?.json()?
+        };
         self.refuse_payroll_title(
             identity,
             &employees,

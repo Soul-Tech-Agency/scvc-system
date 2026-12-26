@@ -17,7 +17,8 @@ use crate::tools::Assistant;
 pub const TOOL: &str = "attachment_upload_link";
 pub const TITLE: &str = "Criar link para anexar documento";
 pub const DESCRIPTION: &str = "Makes a link to the attach page for 1 to 50 targets of one kind in the active company: \
-accounts (payable or receivable), settlements, or one purchase or sale contract (its signed copy). It stores nothing. \
+accounts (payable or receivable), settlements, one purchase or sale contract (its signed copy), or one document \
+template (an image that is not in its library yet). It stores nothing. \
 Files never pass through the chat: never ask the member to send the file in the conversation and never try to send a \
 file's content. Before making the link, name the target exactly; when the request matches more than one target, list \
 the candidates and ask (never pick one). After the member says they are done, read the target's documents and say \
@@ -44,6 +45,7 @@ pub enum Kind {
     Title,
     Settlement,
     Contract,
+    TemplateImage,
 }
 
 impl Kind {
@@ -52,6 +54,7 @@ impl Kind {
             "title" => Some(Self::Title),
             "settlement" => Some(Self::Settlement),
             "contract" => Some(Self::Contract),
+            "template_image" => Some(Self::TemplateImage),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl Kind {
             Self::Title => "title",
             Self::Settlement => "settlement",
             Self::Contract => "contract",
+            Self::TemplateImage => "template_image",
         }
     }
 
@@ -72,6 +76,8 @@ impl Kind {
             (Self::Settlement, _) => "baixas",
             (Self::Contract, 1) => "contrato",
             (Self::Contract, _) => "contratos",
+            (Self::TemplateImage, 1) => "modelo",
+            (Self::TemplateImage, _) => "modelos",
         }
     }
 
@@ -83,7 +89,7 @@ impl Kind {
                 "nota_fiscal" | "boleto" | "cupom" | "contrato" | "pedido" | "outro"
             ),
             Self::Settlement => matches!(doc_type, "comprovante" | "recibo" | "outro"),
-            Self::Contract => false,
+            Self::Contract | Self::TemplateImage => false,
         }
     }
 }
@@ -134,7 +140,7 @@ pub fn parse_request(arguments: &Map<String, Value>) -> Result<LinkRequest, Tool
         .and_then(Value::as_str)
         .and_then(Kind::parse)
     else {
-        return fail("target deve ser title, settlement ou contract.");
+        return fail("target deve ser title, settlement, contract ou template_image.");
     };
     let Some(given) = arguments.get("ids").and_then(Value::as_array) else {
         return fail("Informe ids: de 1 a 50 identificadores.");
@@ -158,11 +164,17 @@ pub fn parse_request(arguments: &Map<String, Value>) -> Result<LinkRequest, Tool
     if kind == Kind::Contract && ids.len() != 1 {
         return fail("Um link de contrato leva um só contrato.");
     }
+    if kind == Kind::TemplateImage && ids.len() != 1 {
+        return fail("Um link de imagem leva um só modelo.");
+    }
     let suggested = match arguments.get("suggested_type") {
         None | Some(Value::Null) => None,
         Some(value) => {
             if kind == Kind::Contract {
                 return fail("Um contrato não leva suggested_type.");
+            }
+            if kind == Kind::TemplateImage {
+                return fail("Uma imagem de modelo não leva suggested_type.");
             }
             let Some(known) = value
                 .as_str()
@@ -186,19 +198,19 @@ pub fn input_schema() -> Value {
         "required": ["target", "ids"],
         "properties": {
             "target": {
-                "enum": ["title", "settlement", "contract"],
-                "description": "title = conta (a pagar ou a receber), settlement = baixa, contract = contrato de compra ou venda (a cópia assinada).",
+                "enum": ["title", "settlement", "contract", "template_image"],
+                "description": "title = conta (a pagar ou a receber), settlement = baixa, contract = contrato de compra ou venda (a cópia assinada), template_image = modelo de documento (uma imagem para usar nele).",
             },
             "ids": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": MAX_IDS,
                 "items": { "type": "string", "format": "uuid" },
-                "description": "De 1 a 50 alvos do mesmo tipo; exatamente 1 para contract.",
+                "description": "De 1 a 50 alvos do mesmo tipo; exatamente 1 para contract e template_image.",
             },
             "suggested_type": {
                 "enum": DOC_TYPES.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
-                "description": "Tipo de documento sugerido, quando o pedido deixa claro; nunca para contract.",
+                "description": "Tipo de documento sugerido, quando o pedido deixa claro; nunca para contract nem template_image.",
             },
         },
     })
@@ -243,6 +255,7 @@ fn target_text(kind: Kind, label: &Value) -> String {
             clean(&label["number"]),
             partner(label)
         ),
+        Kind::TemplateImage => "Modelo de documento".to_owned(),
     }
 }
 
@@ -333,7 +346,7 @@ async fn targets(
 }
 
 /// The page link from the API: `https` only, with no whitespace or control characters.
-fn accepted_url(url: &str) -> bool {
+pub(crate) fn accepted_url(url: &str) -> bool {
     url.starts_with("https://")
         && url.len() > "https://".len()
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
@@ -379,6 +392,16 @@ impl Assistant {
         company: &str,
         request: &LinkRequest,
     ) -> Result<Value, ToolFailure> {
+        if let (Kind::TemplateImage, [id]) = (request.kind, request.ids.as_slice()) {
+            let url = self.template_image_link(identity, *id).await?;
+            return Ok(json!({
+                "url": url,
+                "target": request.kind.api(),
+                "targets": [{ "id": id, "text": target_text(request.kind, &Value::Null) }],
+                "suggested_type": null,
+                "message": format!("{}\n{url}\nEmpresa: {company}", crate::templates::OPEN_IMAGE),
+            }));
+        }
         let employees = self.employees(identity).await?;
         let mut body = targets(
             self,

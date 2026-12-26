@@ -512,6 +512,16 @@ async fn a_member_with_manage_builds_and_publishes_but_cannot_issue_or_read_issu
 
 const TEXTS: &str = "/printable-forms/assistant/template-texts";
 
+fn concrete(path: &str) -> String {
+    let id = Uuid::now_v7().to_string();
+    let concrete = path.replace("{number}", "1").replace("{id}", &id);
+    if path == TEXTS {
+        format!("{concrete}?ids={id}")
+    } else {
+        concrete
+    }
+}
+
 fn spec_operations() -> Vec<(String, String)> {
     let spec = serde_json::to_value(openapi::spec()).unwrap();
     let mut operations = Vec::new();
@@ -520,13 +530,7 @@ fn spec_operations() -> Vec<(String, String)> {
             continue;
         }
         for method in item.as_object().unwrap().keys() {
-            let mut concrete = path
-                .replace("{number}", "1")
-                .replace("{id}", &Uuid::now_v7().to_string());
-            if path == TEXTS {
-                concrete = format!("{TEXTS}?ids={}", Uuid::now_v7());
-            }
-            operations.push((method.to_uppercase(), concrete));
+            operations.push((method.to_uppercase(), concrete(path)));
         }
     }
     operations
@@ -564,20 +568,33 @@ fn writable_body(method: &str, path: &str) -> Value {
 }
 
 #[sqlx::test]
-async fn the_full_assistant_reaches_only_the_texts_of_the_printable_forms(pool: PgPool) {
+async fn the_full_assistant_reaches_only_what_a_draft_needs(pool: PgPool) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+    let spec = serde_json::to_value(openapi::spec()).unwrap();
+    let lines = crate::assistant_operations::parse(crate::assistant_operations::FILE).unwrap();
 
-    let mut reached = Vec::new();
-    for (method, path) in spec_operations() {
-        if assistant_status(&api, &access, &method, &path).await != StatusCode::FORBIDDEN {
-            reached.push(path);
+    let mut refused = Vec::new();
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        if !path.starts_with("/printable-forms/") {
+            continue;
+        }
+        for (method, operation) in item.as_object().unwrap() {
+            let id = operation["operationId"].as_str().unwrap();
+            let status =
+                assistant_status(&api, &access, &method.to_uppercase(), &concrete(path)).await;
+            let closed = lines[id].class == crate::assistant_operations::Class::Closed;
+            if status == StatusCode::FORBIDDEN {
+                refused.push(id.to_string());
+            } else {
+                assert!(!closed, "{id}: {status}");
+            }
         }
     }
 
-    assert_eq!(reached.len(), 1, "{reached:?}");
-    assert!(reached[0].starts_with(TEXTS), "{reached:?}");
+    assert_eq!(refused.len(), 20, "{refused:?}");
+    let while_the_design_is_off = "printable_forms_template_draft_edit_preview".to_string();
+    assert!(refused.contains(&while_the_design_is_off), "{refused:?}");
     assert_eq!(count(&api.pool, "printable_forms.templates").await, 0);
-    assert_eq!(count(&api.pool, "auth.assistant_confirmations").await, 0);
 }
 
 async fn assistant_status(api: &Running, access: &str, method: &str, path: &str) -> StatusCode {

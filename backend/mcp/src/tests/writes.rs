@@ -25,7 +25,7 @@ const PARTLY_SAVED: &str = "O lote mudou depois da prévia e parte dele já foi 
 #[derive(Default)]
 pub(super) struct Ledger {
     pub(super) previews: Vec<Value>,
-    answers: HashMap<usize, (StatusCode, Value)>,
+    pub(super) answers: HashMap<usize, (StatusCode, Value)>,
     pub(super) runs: usize,
     refused: usize,
     pub(super) task_reads: usize,

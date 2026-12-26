@@ -19,10 +19,13 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
 
 /// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
 /// model, and refused as unknown when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
-    "finance_service_statement_register",
-    &["contract_version", "total"],
-)];
+pub const FILLED_FIELDS: [(&str, &[&str]); 2] = [
+    (
+        "finance_service_statement_register",
+        &["contract_version", "total"],
+    ),
+    (crate::templates::DRAFT_EDIT, &["draft"]),
+];
 
 fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {

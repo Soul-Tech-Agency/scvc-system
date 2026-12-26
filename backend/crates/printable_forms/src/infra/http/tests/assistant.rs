@@ -311,7 +311,7 @@ async fn the_texts_of_a_template_hold_everything_it_says(pool: PgPool) {
         "body": [
             { "type": "paragraph", "align": "left",
               "content": [text("Entregue a Mari"), bold("ana"), text(" Prado")] },
-            { "type": "list", "style": "bullet", "align": "left",
+            { "type": "list", "style": "bulleted", "align": "left",
               "items": [{ "content": [text("Item "), bold("um")] }] },
             { "type": "image", "image_id": photo, "width_mm": 40, "align": "center" },
         ],

@@ -6,6 +6,7 @@ use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
 use crate::import_confirm::clean;
 use crate::privacy::{self, Employees};
+use crate::templates;
 use crate::tools::Assistant;
 
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
@@ -51,7 +52,7 @@ const PROFILE_EMPTY: &str = "vazio";
 const PROFILE_HOMOLOGATION: &str = "homologação";
 const PROFILE_PRODUCTION: &str = "produção";
 
-pub const ENRICHED: [&str; 18] = [
+pub const ENRICHED: [&str; 19] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_UPDATE,
     TRANSACTION_UPDATE,
@@ -70,15 +71,17 @@ pub const ENRICHED: [&str; 18] = [
     INVOICE_RETRY,
     INVOICE_CANCEL,
     crate::attach::DOCUMENT_LINK,
+    templates::DRAFT_EDIT,
 ];
 
 /// A `full_read` POST that is never a tool (read by an enricher, or by none).
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 5] = [
+pub const PREVIEW_ONLY: [&str; 6] = [
     "finance_service_statement_preview",
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
     "inventory_movement_batch_preview",
+    templates::DRAFT_EDIT_PREVIEW,
     "weighing_manual_ticket_duplicate_check",
 ];
 
@@ -314,7 +317,9 @@ fn holds_card_number(text: &str) -> bool {
 /// Whether the generic preview reads the record the write starts from. An
 /// issue creates a note, so the list of notes at its parent path is no record.
 pub fn reads_before(operation_id: &str) -> bool {
-    operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
+    operation_id != INVOICE_ISSUE
+        && operation_id != crate::attach::DOCUMENT_LINK
+        && !templates::is_template_write(operation_id)
 }
 
 /// Whether the generic line of a soft removal is shown: a canceled note stays
@@ -680,6 +685,7 @@ fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
 pub fn hidden_fields(operation_id: &str) -> &'static [&'static str] {
     match operation_id {
         SHORTFALL_CHARGE_APPROVE | SHORTFALL_CHARGE_DISMISS => &["reason"],
+        templates::DRAFT_EDIT => &["draft"],
         _ => &[],
     }
 }
@@ -1054,6 +1060,10 @@ impl Assistant {
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
+            templates::CREATE | templates::DRAFT_START | templates::DRAFT_EDIT => {
+                self.template_write(identity, employees, &operation.id, path_args, body)
+                    .await
+            }
             PURCHASE_REGISTER => Ok(self
                 .purchase_balance(identity, employees, body, batch)
                 .await),

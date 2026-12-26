@@ -10,6 +10,7 @@ use crate::corrections::{self, Batch};
 use crate::enrichers;
 use crate::operations::{Class, Delete};
 use crate::privacy::{self, Employees};
+use crate::templates;
 use crate::tools::Assistant;
 use crate::writes::{NO_EMPLOYEES, ONLY_MANUAL, is_employee_type, items_of};
 
@@ -205,8 +206,8 @@ struct Prepared<'a> {
     body: Value,
 }
 
-const SUMMARY_LINES: usize = 40;
-const SUMMARY_BYTES: usize = 8 * 1024;
+pub(crate) const SUMMARY_LINES: usize = 40;
+pub(crate) const SUMMARY_BYTES: usize = 8 * 1024;
 const SUMMARY_LINE_CHARS: usize = 1000;
 const SUMMARY_HEAD: usize = 4;
 const SUMMARY_TAIL: usize = 15;
@@ -327,6 +328,7 @@ impl Assistant {
                 Ok(operation)
             }
             _ if catalog.class_of(id) == Some(Class::Purge) => Err(HARD_DELETE),
+            _ if templates::belongs_on_the_screen(id) => Err(templates::NO_PUBLISHING),
             _ => Err(UNKNOWN),
         }
     }
@@ -370,6 +372,7 @@ impl Assistant {
             || partner.is_some_and(|partner| employees.mentioned_in(&partner))
             || employees.referenced_in(&body)
             || employees.payroll_write(&path, path_args, &body)
+            || (templates::is_template_write(id) && employees.written_in(&body))
         {
             return Err(privacy::UNAVAILABLE.to_owned());
         }

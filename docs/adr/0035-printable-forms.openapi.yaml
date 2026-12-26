@@ -304,6 +304,18 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: object, required: [url], properties: { url: { type: [string, "null"] } } } } } } } }
         "404": { $ref: '#/components/responses/NotFound' }
         "422": { $ref: '#/components/responses/Invalid' }
+  /printable-forms/assistant/template-texts:
+    get:
+      operationId: printable_forms_assistant_template_texts
+      description: >-
+        M, an assistant only (A3.9); 404 for anyone else and while the assistant is off. Every text of the document templates of `ids`
+        (1 to 100, separated by commas), in the draft and in the newest published version; `texts` is null when it didn't fit in the answer.
+        A template that can't be read whole is absent.
+      parameters: [{ name: ids, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [data], properties: { data: { type: array, items: { type: object, required: [id, texts], properties: { id: { type: string, format: uuid }, texts: { type: [array, "null"], items: { type: string } } } } } } } } } }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "422": { $ref: '#/components/responses/Invalid' }
   /printable-forms/templates/{id}/publish:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

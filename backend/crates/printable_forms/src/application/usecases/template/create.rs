@@ -5,7 +5,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use super::{
     TemplateDetails, WrittenDraft, by_assistant, ensure_name_free, load, on_name_conflict,
     require_manage_draft, saved, template_action, template_name, template_snapshot,
-    wait_for_the_design,
+    wait_for_the_design, without_the_holder,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::{Template, TemplateVersion};
@@ -56,7 +56,9 @@ impl CreateTemplateUseCase {
         }
         let name = template_name(&request.name)?;
         let repository = self.template_repository.as_ref();
-        ensure_name_free(repository, actor.company_id(), &name, None).await?;
+        ensure_name_free(repository, actor.company_id(), &name, None)
+            .await
+            .map_err(|error| without_the_holder(actor, error))?;
         let user = actor.caller().require_user()?;
         let now = shared_kernel::now();
         let template = Template::new(actor.company_id(), request.kind, name, None, user, now);
@@ -71,14 +73,10 @@ impl CreateTemplateUseCase {
         match repository.create(&template, &draft, &action).await {
             Ok(written) => saved(written)?,
             Err(error) => {
-                return Err(on_name_conflict(
-                    repository,
-                    error,
-                    actor.company_id(),
-                    template.name(),
-                    None,
-                )
-                .await);
+                let refused =
+                    on_name_conflict(repository, error, actor.company_id(), template.name(), None)
+                        .await;
+                return Err(without_the_holder(actor, refused));
             }
         }
         let state = load(repository, actor, template.id()).await?;
@@ -181,6 +179,15 @@ mod tests {
         };
         assert_eq!(detailed.code, "template_name_in_use");
         assert_eq!(detailed.conflicting_template_id, Some(holder));
+        let error = usecase(&repository)
+            .handle(&assistant(), request("CONTRATO"))
+            .await
+            .unwrap_err();
+        let UseCaseError::Detailed(detailed) = error else {
+            panic!("detailed");
+        };
+        assert_eq!(detailed.code, "template_name_in_use");
+        assert_eq!(detailed.conflicting_template_id, None);
     }
 
     #[tokio::test]

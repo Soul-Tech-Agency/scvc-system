@@ -645,6 +645,8 @@ impl Assistant {
             ));
         }
         let employees = self.employees(identity).await?;
+        self.check_template_writes(identity, &employees, items)
+            .await?;
         if let [item] = items.as_slice()
             && route(item) == ("POST".to_owned(), crate::stock::BATCH_PATH.to_owned())
         {
@@ -818,6 +820,17 @@ impl Assistant {
                     results.push(json!({
                         "index": index, "status": "failed", "code": code, "message": message,
                         "hint": enrichers::REVERSE_ON_SCREEN,
+                    }));
+                }
+                (_, Some("conflict"))
+                    if crate::templates::is_draft_edit(
+                        item["method"].as_str().unwrap_or_default(),
+                        path,
+                    ) =>
+                {
+                    results.push(json!({
+                        "index": index, "status": "failed", "code": "conflict",
+                        "message": crate::templates::DRAFT_CHANGED,
                     }));
                 }
                 (_, code) => {
