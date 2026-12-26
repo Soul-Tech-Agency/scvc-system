@@ -118,25 +118,19 @@ export function useIssueDocument(templateId: string) {
   const queryClient = useQueryClient();
   const { companyId, send } = useRegisterKey(ISSUE_DOCUMENT_PATH, templateId);
   return useMutation({
-    mutationFn: async ({ answerLost, ...issue }: IssueRequest) => {
-      let busy: ApiError | null = null;
-      try {
-        return await send(async (key) => {
-          const result = await formsApi
-            .POST(ISSUE_DOCUMENT_PATH, {
-              body: { ...issue, request_id: key, template_id: templateId, free_values: wire<WireObject>(issue.free_values) },
-              headers: companyHeaders(companyId),
-            })
-            .catch((error: unknown) => {
-              if (isApiError(error) && error.code === "render_busy") busy = error;
-              throw error;
-            });
-          return refuseUnexpectedRepeat({ form: issuedForm(body(result)), alreadySaved: result.response.status === 200 }, answerLost);
-        });
-      } catch (error) {
-        throw busy ?? error;
-      }
-    },
+    mutationFn: ({ answerLost, ...issue }: IssueRequest) =>
+      send(async (key) => {
+        const result = await formsApi
+          .POST(ISSUE_DOCUMENT_PATH, {
+            body: { ...issue, request_id: key, template_id: templateId, free_values: wire<WireObject>(issue.free_values) },
+            headers: companyHeaders(companyId),
+          })
+          .catch((error: unknown) => {
+            if (!isApiError(error) || error.code !== "render_busy") throw error;
+            throw new ApiError({ status: 422, code: error.code, message: error.message });
+          });
+        return refuseUnexpectedRepeat({ form: issuedForm(body(result)), alreadySaved: result.response.status === 200 }, answerLost);
+      }),
     onSuccess: ({ form }) => {
       queryClient.setQueryData(formsKeys.issuedForm(form.id), form);
       void queryClient.invalidateQueries({ queryKey: formsKeys.issuedLists() });

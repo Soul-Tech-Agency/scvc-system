@@ -231,10 +231,11 @@ describe("DocumentIssuePage", () => {
 
 describe("DocumentIssuePage, sending again", () => {
   const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
+  const BUSY = "O sistema está ocupado. Tente de novo em instantes.";
   const DOCUMENT = `/formularios/emitidos/${ISSUED_ID}`;
 
   function serveIssue() {
-    const world = { answers: true, sent: [] as IssueBody[], saved: new Map<string, string>() };
+    const world = { answers: true, busy: false, sent: [] as IssueBody[], saved: new Map<string, string>() };
     setLocation("/formularios/modelos/x/emitir", `contrato=${CONTRACT_ID}`);
     serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
     servePreview();
@@ -243,6 +244,7 @@ describe("DocumentIssuePage, sending again", () => {
         const sent = (await request.json()) as IssueBody;
         world.sent.push(sent);
         const text = JSON.stringify(sent);
+        if (world.busy) return HttpResponse.json(errorJson("render_busy", BUSY), { status: 503 });
         const earlier = world.saved.get(sent.request_id);
         if (earlier !== undefined && earlier !== text) return HttpResponse.json(errorJson("idempotency_key_reused", REUSED), { status: 422 });
         world.saved.set(sent.request_id, text);
@@ -286,6 +288,37 @@ describe("DocumentIssuePage, sending again", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${DOCUMENT}?contrato=${CONTRACT_ID}`));
     expect(info).toHaveBeenCalledWith(ALREADY_SAVED_MESSAGE);
     expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("says it was already saved when the answer was lost after a busy one", async () => {
+    const info = vi.spyOn(notify, "info");
+    const world = serveIssue();
+    open();
+    await fill();
+    world.busy = true;
+    await issue();
+    expect(await screen.findByText(BUSY)).toBeInTheDocument();
+    world.busy = false;
+    await lose(world);
+    await issue();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${DOCUMENT}?contrato=${CONTRACT_ID}`));
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED_MESSAGE);
+    expect(world.saved.size).toBe(1);
+  });
+
+  it("keeps the pending request_id when the next try is busy", async () => {
+    const world = serveIssue();
+    open();
+    await fill();
+    await lose(world);
+    world.busy = true;
+    await issue();
+    expect(await screen.findByText(BUSY)).toBeInTheDocument();
+    world.busy = false;
+    await issue();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`${DOCUMENT}?contrato=${CONTRACT_ID}`));
+    expect(new Set(world.sent.map((sent) => sent.request_id)).size).toBe(1);
     expect(world.saved.size).toBe(1);
   });
 
