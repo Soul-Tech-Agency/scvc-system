@@ -98,7 +98,7 @@ function useStepForm(text: string) {
   });
 }
 
-function AddStep({ onChange }: { onChange: Change }) {
+function AddStep({ onChange, onRegisterAsNew }: { onChange: Change; onRegisterAsNew: () => void }) {
   const form = useStepForm("");
   const added = useRef(false);
   const { isSubmitting } = form.formState;
@@ -121,7 +121,7 @@ function AddStep({ onChange }: { onChange: Change }) {
         added.current = true;
       }}
     >
-      <EarlierRecordActions onRegisterAsNew={() => undefined} />
+      <EarlierRecordActions onRegisterAsNew={onRegisterAsNew} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <FormField
@@ -215,7 +215,7 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const steps = useTaskSteps(taskId);
-  const change = useChangeSteps(taskId);
+  const { change, registerAsNew } = useChangeSteps(taskId);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const [renaming, setRenaming] = useState<TaskStep | null>(null);
   const [removing, setRemoving] = useState<TaskStep | null>(null);
@@ -304,7 +304,7 @@ export function TaskSteps({ taskId, canWork, canManage }: { taskId: string; canW
       )}
       {canWork && !steps.isPending ? (
         <div hidden={steps.isError}>
-          <AddStep onChange={run} />
+          <AddStep onChange={run} onRegisterAsNew={registerAsNew} />
         </div>
       ) : null}
       <Dialog open={renaming !== null} onOpenChange={(open) => (open ? undefined : setRenaming(null))}>

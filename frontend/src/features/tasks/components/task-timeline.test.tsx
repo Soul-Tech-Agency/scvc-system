@@ -8,6 +8,7 @@ import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { ALREADY_SAVED, formAlert } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
 import type { Task } from "../api/tasks";
@@ -247,8 +248,11 @@ describe("TaskTimeline", () => {
       http.post("/tasks/{id}/comments", async ({ request, response }) => {
         keys.push(request.headers.get("Idempotency-Key"));
         const { text = "" } = await request.json();
-        const written = aComment("c1", text, {}, true);
-        if (keys.length > 1) return response(200).json(wire({ data: theComment(written) }));
+        const written = aComment(`c${keys.length}`, text, {}, true);
+        if (keys.length > 1) {
+          const body = wire({ data: theComment(written) });
+          return keys.at(-1) === keys[0] ? response(200).json(body) : response(201).json(body);
+        }
         state.entries = [written, ...state.entries];
         return response.untyped(HttpResponse.error());
       }),
@@ -264,11 +268,22 @@ describe("TaskTimeline", () => {
     expect(field).toHaveValue("Entrega na terça");
     expect(notify.success).not.toHaveBeenCalled();
 
-    await userEvent.click(section.getByRole("button", { name: "Comentar" }));
+    for (const sent of [2, 3]) {
+      await userEvent.click(section.getByRole("button", { name: "Comentar" }));
+      await waitFor(() => expect(keys).toHaveLength(sent));
+      await waitFor(() => expect(formAlert()).toHaveFocus());
+      expect(formAlert()).toHaveTextContent(ALREADY_SAVED);
+    }
+    expect(field).toHaveValue("Entrega na terça");
+    expect(notify.success).not.toHaveBeenCalled();
+    expect(section.getAllByRole("listitem")).toHaveLength(2);
+
+    await userEvent.click(section.getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(field).toHaveValue(""));
+    expect(notify.success).toHaveBeenCalledTimes(1);
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(keys[1]).toBe(keys[0]);
-    expect(section.getAllByText("Entrega na terça")).toHaveLength(1);
+    expect(new Set(keys.slice(0, 3)).size).toBe(1);
+    expect(keys[3]).not.toBe(keys[0]);
   });
 
   it("sends another text with a new key after the first was saved with its answer lost", async () => {
@@ -294,9 +309,10 @@ describe("TaskTimeline", () => {
     await userEvent.type(field, " cedo");
     await userEvent.click(send);
     expect(await section.findByText(/O registro anterior já foi salvo/)).toBeInTheDocument();
-    await userEvent.click(send);
+    await userEvent.click(section.getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(field).toHaveValue(""));
     expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   it("lets the person write again, with a new key, after a key kept for days", async () => {
@@ -320,7 +336,7 @@ describe("TaskTimeline", () => {
     expect(await section.findByText(/Confira na lista antes de registrar outro/)).toBeInTheDocument();
     expect(field).toHaveValue("Terça");
     expect(keys).toHaveLength(1);
-    await userEvent.click(send);
+    await userEvent.click(section.getByRole("button", { name: "Registrar outro" }));
     await waitFor(() => expect(field).toHaveValue(""));
     clock.mockRestore();
     expect(keys[1]).not.toBe(keys[0]);

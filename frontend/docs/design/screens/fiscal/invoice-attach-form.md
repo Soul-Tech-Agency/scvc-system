@@ -168,7 +168,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | An issued note in the edit route | the page redirects to the note: only a received note is edited |
 | No permission | `ForbiddenState` |
 | Network failure on saving a change | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays, and the chosen files too |
-| Success | the toasts above |
+| Success | the toasts above; none when the company was changed while the note was being sent, since the form is then empty and of the other company |
 
 ## Responsive
 

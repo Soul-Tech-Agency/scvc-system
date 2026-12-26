@@ -1966,6 +1966,50 @@ async fn a_restore_sent_again_with_its_key_restores_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_restored_note_is_answered_again_to_who_cannot_read_the_notes_only_as_he_sent_it(
+    pool: PgPool,
+) {
+    let world = world(&pool).await;
+    let usecase = attach_usecase(&world);
+    let blind = member(world.company_id, &["invoice:create"]);
+    let (_, bytes) = received_xml(65);
+    let same = removed_import(&world, bytes.clone()).await;
+    let from_xml = AttachInvoiceRequest {
+        xml: Some(bytes),
+        retry: retry(),
+        ..AttachInvoiceRequest::default()
+    };
+    let (key, bytes) = received_xml(66);
+    let other = removed_import(&world, bytes).await;
+    let mut typed = pdf_with_key(&key);
+    typed.fields.issuer_name = Some("Outro emitente".to_string());
+    typed.retry = retry();
+    let again = |request: &AttachInvoiceRequest| AttachInvoiceRequest {
+        xml: request.xml.clone(),
+        pdf: request.pdf.clone(),
+        fields: request.fields.clone(),
+        retry: request.retry.clone(),
+        ..AttachInvoiceRequest::default()
+    };
+
+    let first = saved(usecase.attach(&blind, again(&from_xml)).await.unwrap());
+    let replayed = saved(usecase.attach(&blind, from_xml).await.unwrap());
+    let restored = saved(usecase.attach(&blind, again(&typed)).await.unwrap());
+    let refused = usecase.attach(&blind, typed).await;
+
+    assert!(first.restored && replayed.replayed && restored.restored);
+    assert_eq!((first.data.id(), replayed.data.id()), (same, same));
+    assert_eq!(restored.data.id(), other);
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "idempotency_key_reused",
+            ..
+        }))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_refused_restore_leaves_its_key_free(pool: PgPool) {
     let world = world(&pool).await;
     let (key, bytes) = received_xml(64);

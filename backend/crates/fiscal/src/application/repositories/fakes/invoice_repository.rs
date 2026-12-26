@@ -50,6 +50,7 @@ pub struct FakeInvoiceRepository {
     edit_rule_on_register: Mutex<Option<Uuid>>,
     register_attempts: Mutex<usize>,
     series_change: Mutex<Option<i32>>,
+    key_lookups: Mutex<Vec<Option<Stored>>>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -109,6 +110,11 @@ impl FakeInvoiceRepository {
 
     pub fn rule_edited_during_the_issue(&self, rule_id: Uuid) {
         *self.edit_rule_on_register.lock().unwrap() = Some(rule_id);
+    }
+
+    /// The next lookup of a key finds nothing, and the one after it finds `stored`.
+    pub fn save_key_meanwhile(&self, stored: Stored) {
+        *self.key_lookups.lock().unwrap() = vec![Some(stored), None];
     }
 
     pub fn register_attempts(&self) -> usize {
@@ -557,7 +563,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
     }
 
     async fn saved_by(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
-        Ok(None)
+        Ok(self.key_lookups.lock().unwrap().pop().flatten())
     }
 
     async fn register_received(

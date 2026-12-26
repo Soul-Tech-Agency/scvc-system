@@ -102,7 +102,8 @@ The task's comments, observations and changes of status together, newest first (
 | 403 | `ForbiddenState`: "Sem permissão para ver esta página" (the API answers 403 also for an id that does not exist, so the page never says which) |
 | Error loading | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | 409 `conflict` after a change | the dialog's `Alert` and "Atualizar" (`task-status-dialogs.md`) |
-| Lost answer, or an earlier step already saved, on "Adicionar" of Passos | `Alert` destructive above the field with the message, as in `task-form.md`; the list is read again, and what was typed stays; for an earlier one, the button "Registrar outro" adds it as a new step |
+| Lost answer on "Adicionar" of Passos or on "Comentar" | `Alert` destructive above the field with the message, as in `task-form.md`; the list is read again, and what was typed stays |
+| An earlier step or comment already saved (200, 422 `idempotency_key_reused`, `idempotency_record_removed`), also in the form that lost its answer | the same `Alert`, with "Este registro já tinha sido salvo. Nada foi duplicado." or the API's message, and the button "Registrar outro", which adds it as a new one. "Adicionar", "Comentar" or `Enter` with the same text says the same again; another text is a new one |
 | Offline | the shell's banner; the buttons fail with the toast of section 9 |
 
 ## Responsive

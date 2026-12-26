@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, typ
 import { useForm } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
+import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { LinkedText } from "@/components/shared/external-link";
 import { Form } from "@/components/shared/form";
@@ -56,12 +57,14 @@ function CommentForm({
   text,
   label,
   onSubmit,
+  onRegisterAsNew,
   children,
   fieldRef,
 }: {
   text: string;
   label: string;
   onSubmit: (text: string) => Promise<void>;
+  onRegisterAsNew?: () => void;
   children: ReactNode;
   fieldRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -80,6 +83,7 @@ function CommentForm({
         form.reset({ text });
       }}
     >
+      {onRegisterAsNew ? <EarlierRecordActions onRegisterAsNew={onRegisterAsNew} /> : null}
       <FormField
         control={form.control}
         name="text"
@@ -199,7 +203,7 @@ export function TaskTimeline({
   const headingId = useId();
   const list = useRef<HTMLOListElement>(null);
   const timeline = useTaskTimeline(taskId);
-  const saving = useSaveComment(taskId);
+  const { saving, registerAsNew } = useSaveComment(taskId);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const [editing, setEditing] = useState<TimelineEntry | null>(null);
   const [conflicted, setConflicted] = useState(false);
@@ -247,6 +251,7 @@ export function TaskTimeline({
             await save({ text });
             notify.success(TIMELINE_TEXTS.added);
           }}
+          onRegisterAsNew={registerAsNew}
         >
           <SubmitButton variant="outline" pendingLabel="Enviando…" className="self-start">
             {TIMELINE_TEXTS.comment}

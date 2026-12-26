@@ -275,10 +275,12 @@ async fn the_same_key_on_another_title_is_refused(pool: PgPool) {
         world.title["id"].as_str().unwrap()
     );
     let other = world.previewed(1_000, world.version()).await;
-    let (status, refused) = world.post(&world.owner, Some(key), &other).await;
+    for sent in [&body, &other] {
+        let (status, refused) = world.post(&world.owner, Some(key), sent).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "idempotency_key_reused");
+    }
 
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(refused["error"]["code"], "idempotency_key_reused");
     assert_eq!(world.offsets().await, 1);
     assert_eq!(world.settled().await, 1_000);
 }

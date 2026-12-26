@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { ALREADY_SAVED, formAlert } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
 import { ANA, JOAO, ME_ID, TASK_ID, aStep, aTask } from "../test/factories";
@@ -242,13 +243,37 @@ describe("the steps of a task (AC-25, AC-26)", () => {
     await waitFor(() => expect(names()).toEqual(["Medir", "Cotar"]));
     expect(field).toHaveValue("Cotar");
 
-    state.refuse = () => HttpResponse.json({ data: state.steps }, { status: 200 });
-    await userEvent.click(screen.getByRole("button", { name: "Adicionar" }));
-    await waitFor(() => expect(field).toHaveValue(""));
+    for (const sent of [2, 3]) {
+      state.refuse = () => HttpResponse.json({ data: state.steps }, { status: 200 });
+      await userEvent.type(field, "{Enter}");
+      await waitFor(() => expect(state.sent).toHaveLength(sent));
+      await waitFor(() => expect(formAlert()).toHaveFocus());
+      expect(formAlert()).toHaveTextContent(ALREADY_SAVED);
+    }
+    expect(field).toHaveValue("Cotar");
     expect(names()).toEqual(["Medir", "Cotar"]);
-    expect(state.sent).toHaveLength(2);
     expect(state.sent[0].key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(state.sent[1].key).toBe(state.sent[0].key);
+    expect(new Set(state.sent.map(({ key }) => key)).size).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar outro" }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(names()).toEqual(["Medir", "Cotar", "Cotar"]);
+    expect(state.sent[3].key).not.toBe(state.sent[0].key);
+  });
+
+  it("adds another text with a new key after the earlier step was already saved", async () => {
+    const state = await open([aStep("Medir")]);
+    const field = screen.getByRole("textbox", { name: "Novo passo" });
+    state.refuse = () => HttpResponse.json({ data: state.steps }, { status: 200 });
+    await userEvent.type(field, "Cotar{Enter}");
+    await waitFor(() => expect(formAlert()).toHaveFocus());
+    expect(formAlert()).toHaveTextContent(ALREADY_SAVED);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "Limpar{Enter}");
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(names()).toEqual(["Medir", "Limpar"]);
+    expect(state.sent[1].key).not.toBe(state.sent[0].key);
   });
 
   it("adds another step with a new key when the earlier one was already saved", async () => {

@@ -153,6 +153,16 @@ pub struct AttachInvoiceUseCase {
     file_storage: Arc<dyn FileStorage>,
 }
 
+fn is_key_reused(error: &UseCaseError) -> bool {
+    matches!(
+        error,
+        UseCaseError::Domain(DomainError::Rule {
+            code: "idempotency_key_reused",
+            ..
+        })
+    )
+}
+
 fn mismatch(field: &'static str, label: &str) -> DomainError {
     DomainError::Invalid {
         field,
@@ -428,7 +438,10 @@ impl AttachInvoiceUseCase {
                     replayed: true,
                 })))
             }
-            Err(error) => refusal.map(AttachOutcome::Refused).ok_or(error),
+            Err(error) => match refusal {
+                Some(refused) if !is_key_reused(&error) => Ok(AttachOutcome::Refused(refused)),
+                _ => Err(error),
+            },
         }
     }
 
@@ -564,6 +577,8 @@ impl AttachInvoiceUseCase {
 
 #[cfg(test)]
 mod tests {
+
+    use shared_kernel::idempotency::Stored;
 
     use super::*;
     use crate::application::gateways::fakes::note_reader::FakeNoteReader;
@@ -821,6 +836,40 @@ mod tests {
                 other => panic!("expected invalid {field}, got {:?}", other.err()),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_whose_key_another_request_took_meanwhile_answers_the_reused_key() {
+        let setup = setup();
+        let integration = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            setup.company_id,
+            ["invoice:create".to_string()].into(),
+        );
+        let unverified = || AttachInvoiceRequest {
+            xml: Some(nfe_xml(access_key(6).as_str()).into_bytes()),
+            retry: Some(RequestKey {
+                key: Uuid::now_v7(),
+                request_hash: "a".repeat(64),
+            }),
+            ..AttachInvoiceRequest::default()
+        };
+
+        let refused = setup.usecase.attach(&integration, unverified()).await;
+        setup.invoices.save_key_meanwhile(Stored {
+            request_hash: "b".repeat(64),
+            record_id: Uuid::now_v7(),
+        });
+        let reused = setup.usecase.attach(&integration, unverified()).await;
+
+        assert!(matches!(
+            refused,
+            Ok(AttachOutcome::Refused(
+                AttachRefusal::SignatureNotVerified { .. }
+            ))
+        ));
+        assert!(reused.is_err_and(|error| is_key_reused(&error)));
     }
 
     #[tokio::test]

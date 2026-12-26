@@ -1235,6 +1235,28 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_access_key_already_attached_leaves_the_key_free(pool: PgPool) {
+        let api = api(&pool).await;
+        let access_key = access_key(78);
+        let mut parts = typed_note(b"%PDF-1.4 nota", b"123");
+        parts[1] = ("kind", b"nfe");
+        parts.push(("access_key", access_key.as_str().as_bytes()));
+        let (first, second) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
+
+        let (created, note) = api.attach(None, &first, &parts).await;
+        let (again, conflict) = api.attach(None, &second, &parts).await;
+
+        assert_eq!(created, StatusCode::CREATED, "{note}");
+        assert_eq!(again, StatusCode::CONFLICT, "{conflict}");
+        assert_eq!(notes_and_keys(&pool).await, (1, 1));
+        parts[2] = ("number", b"124");
+        parts.pop();
+        parts[1] = ("kind", b"other");
+        let (saved, _) = api.attach(None, &second, &parts).await;
+        assert_eq!(saved, StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_note_changed_since_is_answered_only_to_who_reads_the_notes(pool: PgPool) {
         let api = api(&pool).await;
         let key = Uuid::now_v7().to_string();

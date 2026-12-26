@@ -381,10 +381,8 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         answerLost: answerLost.current,
       });
       answerLost.current = false;
-      outcome.saved(alreadySaved, ATTACH_TEXTS.attached);
-      const activeCompanyId = getActiveCompanyId();
-      const changedCompany = Boolean(activeCompanyId) && activeCompanyId !== companyId;
-      router.push(changedCompany ? LIST_PATH : (returnPath ?? invoiceHref(invoice)));
+      if (!outcome.hasLeft() || getActiveCompanyId() === companyId) outcome.saved(alreadySaved, ATTACH_TEXTS.attached);
+      router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.code === "conflict" && values.typed === null) {
