@@ -138,4 +138,4 @@ One image per company (ADR 0035 D14 and A3.7), which the document models will pr
 
 **Audit:** `party.company.update_logo` and `party.company.remove_logo` (entity `company`), with `{ sha256, media_type, width_px, height_px }` before and after; never the file nor its name.
 
-**Release:** the migration `20261225230000_create_company_logos` only creates the table, and goes to production alone, in a release before the one that turns on the designed documents (`format: 2`, R-3 in the ADR). Once companies have logos, going back to a version without this code makes the purge of a company with a logo fail and be tried again until the newer version is back; nothing is lost.
+**Release:** the migration `20261225230000_create_company_logos` only creates the table, and goes to production alone, in a release before the one that turns on the designed documents (`format: 2`, R-3 in the ADR). From then on the release only goes forward: a version without this migration doesn't start on a database that has it, whether or not a company has a logo. The down is for development only: it drops the rows and leaves the files in the storage.
