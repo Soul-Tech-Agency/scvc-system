@@ -315,6 +315,11 @@ export function RecordFiles({
         index={viewing}
         onIndexChange={setViewing}
         onClose={() => setViewing(null)}
+        onCloseAutoFocus={(event) => {
+          if (rows.length > 0) return;
+          event.preventDefault();
+          heading.current?.focus();
+        }}
       />
       <ConfirmDialog
         open={leaving !== null}
