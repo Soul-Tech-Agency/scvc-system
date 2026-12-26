@@ -16,6 +16,7 @@ import { resetNavigation } from "@/test/navigation";
 
 import { CardBillPage } from "../../components/card-bill-page";
 import { ReverseSettlementDialog, SettlementDialog } from "../../components/settlement-dialog";
+import { TitlePage } from "../../components/title-page";
 import { TransactionsPage } from "../../components/transactions-page";
 import {
   CARD_BILL_ID,
@@ -312,8 +313,29 @@ describe("undoing the payment in the company that paid", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByText(/^A compra sai do cartão/)).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toContainElement(document.activeElement as HTMLElement);
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
     await waitFor(() => expect(calls).toHaveLength(1));
+  });
+
+  it("closes, tells and reads the conta again when the payment no longer exists", async () => {
+    let titles = 0;
+    serveTitle(() => {
+      titles += 1;
+      return aTitle({ status: "settled", has_settlements: true, settlements: [SETTLEMENT] });
+    });
+    server.use(
+      http.get("/intercompany-payments/{id}", ({ response }) =>
+        response.untyped(failure(404, "not_found", "Registro não encontrado.")),
+      ),
+    );
+    const info = vi.spyOn(notify, "info");
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Estornar a baixa/ }))[0]);
+    await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(titles).toBeGreaterThan(1));
+    expect(info).toHaveBeenCalledTimes(1);
   });
 
   it("only closes when the purchase has a refund, and shows the card's refusal", async () => {

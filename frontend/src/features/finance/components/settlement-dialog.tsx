@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -52,6 +52,7 @@ import { useCards } from "../api/cards";
 import { cardKeys, financeAccountKeys, titleKeys } from "../api/keys";
 import {
   REGISTER_SETTLEMENT_PATH,
+  refreshAfterSettlement,
   useRegisterSettlement,
   useRemoveSettlement,
   type Settlement,
@@ -957,6 +958,17 @@ export function ReverseSettlementDialog({
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
   const canReadPayment = useCan("settlement:read") && CREDIT_CARDS_OFFERED;
   const payment = useIntercompanyPayment(intercompany?.payment_id ?? null, { enabled: open && canReadPayment, companyId });
+  const queryClient = useQueryClient();
+  const gone = open && canReadPayment && !payment.isFetching && isNotFound(payment.error);
+  const leave = useEffectEvent(() => {
+    notify.info(REVERSE_TEXTS.expenseGone);
+    onOpenChange(false);
+    onRefresh();
+    void refreshAfterSettlement(queryClient);
+  });
+  useEffect(() => {
+    if (gone) leave();
+  }, [gone]);
   if (settlement && intercompany) {
     const unread = canReadPayment && !payment.data;
     const failed = unread && payment.isError && !payment.isFetching;
