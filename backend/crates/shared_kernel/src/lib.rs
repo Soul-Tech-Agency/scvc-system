@@ -17,6 +17,8 @@ mod pagination;
 pub mod photo;
 #[cfg(feature = "postgres")]
 mod postgres;
+#[cfg(feature = "photo")]
+pub mod print_image;
 pub mod retention;
 #[cfg(feature = "storage")]
 pub mod storage;

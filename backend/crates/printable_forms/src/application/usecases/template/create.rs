@@ -3,8 +3,8 @@ use std::sync::Arc;
 use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 
 use super::{
-    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, template_action,
-    template_name, template_snapshot,
+    TemplateDetails, ensure_name_free, load, on_name_conflict, require_manage, saved,
+    template_action, template_name, template_snapshot,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::enterprise::entities::template::{Template, TemplateVersion};
@@ -58,15 +58,18 @@ impl CreateTemplateUseCase {
         let draft = TemplateVersion::draft(1, DocumentDefinition::empty(), user, now);
         let action =
             template_action(actor, "create", &template).after(template_snapshot(&template));
-        if let Err(error) = repository.create(&template, &draft, &action).await {
-            return Err(on_name_conflict(
-                repository,
-                error,
-                actor.company_id(),
-                template.name(),
-                None,
-            )
-            .await);
+        match repository.create(&template, &draft, &action).await {
+            Ok(written) => saved(written)?,
+            Err(error) => {
+                return Err(on_name_conflict(
+                    repository,
+                    error,
+                    actor.company_id(),
+                    template.name(),
+                    None,
+                )
+                .await);
+            }
         }
         let state = load(repository, actor, template.id()).await?;
         Ok(CreateTemplateResponse {

@@ -386,67 +386,76 @@ paths:
         "422": { $ref: '#/components/responses/InvalidOrArchived' }
         "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
-  /printable-forms/logos:
+  /printable-forms/images:
     get:
-      operationId: printable_forms_logo_list
-      description: M. The active company's template logos, newest first, for the picker of "Logotipo próprio do modelo" (AC-39, U-c (a)).
+      operationId: printable_forms_image_list
+      description: M (A3.5, V-5b). The company's images and logos, newest first.
       parameters:
-        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: purpose, in: query, schema: { enum: [logo, image] } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: per_page, in: query, schema: { type: integer } }
       responses:
         "200":
-          description: OK
+          description: A page
           content:
             application/json:
               schema:
                 type: object
                 required: [data, meta]
                 properties:
-                  data:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, media_type, width_px, height_px, uploaded_at]
-                      properties:
-                        id: { type: string, format: uuid }
-                        media_type: { enum: [image/png, image/jpeg] }
-                        width_px: { type: integer }
-                        height_px: { type: integer }
-                        uploaded_at: { type: string, format: date-time }
-                  meta: { $ref: '#/components/schemas/PageMeta' }
+                  data: { type: array, items: { $ref: '#/components/schemas/TemplateImageData' } }
+                  meta: { type: object }
     post:
-      operationId: printable_forms_logo_upload
+      operationId: printable_forms_image_upload
       description: >-
-        M. A template's own logo (overrides the company's, Q-PO-9). One PNG or JPEG up to 1 MB, at most 4096 x 4096 px, sent as is;
-        stored with its metadata stripped (no re-encoding); immutable. 422 at the per-company cap (TemplateLimits.template_logos).
-        Upload limiter (503 busy) and 20 per hour per user (429).
+        M (A3.5, V-5a). An image or a logo for the templates' library: one PNG or JPEG up to 5 MB (1 MB for a logo), at most 4096 x 4096 px,
+        decoded and written again (1600 px, 600 px for a logo), without its hidden data; the original is not kept. The same image again (print
+        file, name and purpose) answers the one already there. Upload limiter (503 busy) and 20 per hour per user (429). Refused to
+        assistants and integration keys (403).
       requestBody:
         required: true
-        content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } } }
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, purpose, file]
+              properties:
+                name: { type: string, maxLength: 60 }
+                purpose: { enum: [logo, image] }
+                file: { type: string, format: binary }
       responses:
-        "201":
-          description: Stored
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data: { type: object, required: [id, width_px, height_px], properties: { id: { type: string, format: uuid }, width_px: { type: integer }, height_px: { type: integer } } }
+        "200": { description: The image already there, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateImageBody' } } } }
+        "201": { description: Stored, content: { application/json: { schema: { $ref: '#/components/schemas/TemplateImageBody' } } } }
         "422":
-          description: "`invalid`: the file rules (AC-46) or the per-company cap (AC-39)"
+          description: "`invalid` on name, purpose or file (type, size, pixels, unreadable, still above 1 MB, or the limit of 200)"
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
-              example: { error: { code: invalid, message: "A companhia já enviou o máximo de 50 logotipos de modelos. Use um dos logotipos já enviados.", field: file } }
+              example: { error: { code: invalid, message: "A companhia já tem o máximo de 200 imagens de modelos. Use uma das já enviadas ou exclua uma que nenhum modelo usa.", field: file } }
         "429": { $ref: '#/components/responses/TooManyRequests' }
-  /printable-forms/logos/{id}:
-    parameters: [{ $ref: '#/components/parameters/Id' }]
-    get:
-      operationId: printable_forms_logo_get
-      description: M. The image, inline, for the builder's thumbnail.
+  /printable-forms/images/{id}:
+    delete:
+      operationId: printable_forms_image_delete
+      description: M (A3.5, V-5b). Deletes for good an image or logo that no version of any template of the company uses; its files follow.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
-        "200": { description: Image, content: { image/png: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } } }
-        "404": { $ref: '#/components/responses/NotFound' }
+        "204": { description: Deleted }
+        "404": { description: Unknown, already deleted or of another company }
+        "409":
+          description: In use
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: image_in_use, message: "Esta imagem está em um modelo e não pode ser excluída." } }
+        "503": { description: "`render_busy`: another change of the company's images is under way" }
+  /printable-forms/images/{id}/thumbnail:
+    get:
+      operationId: printable_forms_image_thumbnail
+      description: M (A3.5, V-5b). The preview file, PNG or JPEG, at most 400 px; no-store and nosniff.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The preview, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { description: Unknown or of another company }
   /printable-forms/issued:
     post:
       operationId: printable_forms_issued_form_issue
@@ -688,6 +697,23 @@ components:
           schema: { $ref: '#/components/schemas/ErrorBody' }
           example: { error: { code: payload_too_large, message: "O pedido é grande demais." } }
   schemas:
+    TemplateImageBody:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/TemplateImageData' }
+    TemplateImageData:
+      type: object
+      required: [id, name, purpose, media_type, width_px, height_px, size_bytes, uploaded_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        purpose: { enum: [logo, image] }
+        media_type: { enum: [image/png, image/jpeg] }
+        width_px: { type: integer }
+        height_px: { type: integer }
+        size_bytes: { type: integer }
+        uploaded_at: { type: string, format: date-time }
     ErrorBody:
       type: object
       required: [error]

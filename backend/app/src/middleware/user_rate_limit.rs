@@ -25,6 +25,8 @@ const PREVIEW_LIMIT: usize = 120;
 const PREVIEW_WINDOW: Duration = Duration::from_secs(10 * 60);
 const UPLOAD_OPEN_LIMIT: usize = 120;
 const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
+const IMAGE_LIMIT: usize = 20;
+const IMAGE_WINDOW: Duration = Duration::from_secs(60 * 60);
 const QUOTING_LIMIT: usize = 120;
 const QUOTING_WINDOW: Duration = Duration::from_secs(10 * 60);
 const OBSERVATION_LIMIT: usize = 120;
@@ -166,6 +168,14 @@ impl UserRateLimit {
                 },
                 RouteLimit {
                     method: Method::POST,
+                    path: Path::Exact("/printable-forms/images"),
+                    limiter: RateLimiter::shared(IMAGE_LIMIT, IMAGE_WINDOW),
+                    retry_after: IMAGE_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: true,
+                },
+                RouteLimit {
+                    method: Method::POST,
                     path: Path::Exact("/purchase-requests"),
                     limiter: quoting.clone(),
                     retry_after: QUOTING_WINDOW.as_secs(),
@@ -284,6 +294,7 @@ mod tests {
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
+            .route("/printable-forms/images", post(|| async { "ok" }))
             .route(
                 "/printable-forms/templates/document-preview",
                 post(|| async { "ok" }),
@@ -472,6 +483,27 @@ mod tests {
 
         assert!(statuses[..5].iter().all(|status| *status == StatusCode::OK));
         assert_eq!(statuses[5], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_user_sends_twenty_images_an_hour_and_then_gets_429() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+
+        let statuses = statuses(&router, Method::POST, "/printable-forms/images", user, 20).await;
+        let refused = router
+            .clone()
+            .oneshot(call(Method::POST, "/printable-forms/images", user))
+            .await
+            .unwrap();
+
+        assert!(statuses.iter().all(|status| *status == StatusCode::OK));
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "3600");
+        assert_eq!(
+            statuses_of_one(&router, "/printable-forms/images").await,
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]

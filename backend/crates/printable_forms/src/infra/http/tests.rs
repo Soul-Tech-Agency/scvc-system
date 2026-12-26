@@ -8,6 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use chrono::DateTime;
 use serde_json::{Value, json};
+use shared_kernel::storage::InMemoryFileStorage;
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, UseCaseError};
@@ -23,9 +24,11 @@ use crate::application::usecases::template::TemplateDetails;
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateState, TemplateVersion,
 };
-use crate::enterprise::services::fixtures::{ac_71, ac_72};
+use crate::enterprise::services::fixtures::{ac_71, ac_72, designed};
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
+
+mod images;
 
 const MANAGE: &str = "printable_form_template:manage";
 const ISSUE: &str = "printable_form:issue";
@@ -58,6 +61,7 @@ struct Api {
     typesetter: Typesetter,
     company: Uuid,
     other_company: Uuid,
+    storage: Arc<InMemoryFileStorage>,
 }
 
 fn granted(values: &[&str]) -> BTreeSet<String> {
@@ -77,6 +81,7 @@ fn ports(kind: CompanyKind) -> super::PrintableFormsPorts {
         members: Arc::new(
             crate::application::ports::fakes::member_names::FakeMemberNames::default(),
         ),
+        file_storage: Arc::new(InMemoryFileStorage::default()),
     }
 }
 
@@ -89,10 +94,14 @@ async fn api(pool: PgPool) -> Api {
     let typesetter = Typesetter::new(2)
         .unwrap()
         .with_compile_cap(Duration::from_secs(60));
+    let storage = Arc::new(InMemoryFileStorage::default());
     Api {
         router: router(
             pool.clone(),
-            ports(CompanyKind::GrainMerchant),
+            super::PrintableFormsPorts {
+                file_storage: storage.clone(),
+                ..ports(CompanyKind::GrainMerchant)
+            },
             typesetter.clone(),
             true,
         ),
@@ -100,6 +109,7 @@ async fn api(pool: PgPool) -> Api {
         typesetter,
         company: Uuid::from_u128(0xC0),
         other_company: Uuid::from_u128(0xC1),
+        storage,
     }
 }
 
@@ -120,6 +130,18 @@ impl Reply {
 
 impl Api {
     async fn call(&self, who: As, method: Method, uri: &str, body: Option<Value>) -> Reply {
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        self.send(who, method, uri, "application/json", body).await
+    }
+
+    async fn send(
+        &self,
+        who: As,
+        method: Method,
+        uri: &str,
+        content_type: &str,
+        body: Body,
+    ) -> Reply {
         let user = Uuid::from_u128(0xA0);
         let (caller, actor) = match who {
             As::Owner => (
@@ -172,8 +194,8 @@ impl Api {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
-            .header("content-type", "application/json")
-            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .header("content-type", content_type)
+            .body(body)
             .unwrap();
         request.extensions_mut().insert(caller);
         request.extensions_mut().insert(actor);
@@ -1528,6 +1550,7 @@ async fn a_purchase_contract_on_a_farm_is_404_on_draft_save_publish_and_preview(
         typesetter: api.typesetter.clone(),
         company: api.company,
         other_company: api.other_company,
+        storage: api.storage.clone(),
     };
     let mut definition = document_definition_json(&ac_71(DataSource::PurchaseContract));
     definition["partner_role"] = json!("seller");

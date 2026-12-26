@@ -7,6 +7,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, contention, inbox, outbo
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::image_lock;
 use crate::application::repositories::issued_form_repository::{
     IssueSession, IssuedFilter, IssuedForm, IssuedFormRepository, LockedTemplate, PurgedCounts,
     REQUEST_REPEATED,
@@ -329,10 +330,11 @@ impl IssuedFormRepository for PgIssuedFormRepository {
         entry: &InboxEntry,
         action: &ActionPerformed,
     ) -> Result<Option<PurgedCounts>, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = image_lock::begin(&self.pool, 5_000).await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(None);
         }
+        image_lock::exclusive(&mut tx, company_id).await?;
         sqlx::query(
             "SELECT set_config('printable_forms.purging_company', $1 || ':' || txid_current()::text, true)",
         )

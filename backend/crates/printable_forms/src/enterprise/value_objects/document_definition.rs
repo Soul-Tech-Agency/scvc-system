@@ -1,3 +1,4 @@
+use shared_kernel::print_image::ImagePurpose;
 use uuid::Uuid;
 
 use super::document_design::{DocumentDesign, HeaderLogo, ImageBlock, TableBlock};
@@ -475,19 +476,25 @@ impl DocumentDefinition {
             })
     }
 
-    pub fn image_ids(&self) -> Vec<(String, Uuid)> {
+    /// Each image with the purpose it must have there.
+    pub fn image_ids(&self) -> Vec<(String, Uuid, ImagePurpose)> {
         let logo = self
             .design
             .iter()
             .filter_map(|design| design.header.as_ref())
             .filter_map(|header| match header.logo {
-                HeaderLogo::Template(id) => id.map(|id| ("header.logo.logo_id".to_string(), id)),
+                HeaderLogo::Template(id) => {
+                    id.map(|id| ("header.logo.logo_id".to_string(), id, ImagePurpose::Logo))
+                }
                 HeaderLogo::Company | HeaderLogo::None => None,
             });
-        logo.chain(
-            self.images()
-                .map(|(i, image)| (format!("body.{i}.image_id"), image.image_id)),
-        )
+        logo.chain(self.images().map(|(i, image)| {
+            (
+                format!("body.{i}.image_id"),
+                image.image_id,
+                ImagePurpose::Image,
+            )
+        }))
         .collect()
     }
 

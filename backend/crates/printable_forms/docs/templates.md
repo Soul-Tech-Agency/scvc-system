@@ -17,7 +17,7 @@
 
 - **The switch:** `app` gives `router` one value, `designed_format`: true with `APP_ENV=development`, false in production until the build V-11 (ADR 0035 A3.10). While it is false, the repository and the draft save read `format: 1` only, so nothing in `format: 2` is saved, published, previewed for issue or issued, and a stored template of a newer format answers 422 `template_newer_format` on open, copy and issue (a newer draft over a published version that can be read keeps the template open and issuable). `GET /printable-forms/limits` answers the value. The builder preview, which stores nothing, and `check-printable-templates` read both formats with either value.
 - A new template starts in `format: 1` with either value, until the screen offers the design.
-- No image can be sent yet, so a definition with an image or a template logo is refused with "Imagem não encontrada. Envie a imagem de novo.".
+- A draft takes the company's images and logos (`docs/images.md`). The builder's preview, the conversion and the publication take none before V-6: a definition with one is refused with "Imagem não encontrada. Envie a imagem de novo.".
 - A stored `format: 1` definition is written back as the same JSON.
 - It adds `style` (required), `header`, `footer` (absent = none) and the body blocks `image` and `table`. `footer.company` is kept in the printed order. Images and columns align left, center or right.
 - `check_any_level_one` runs level 1 on either format. It takes the ids of the company's images, and refuses any other image or logo. Limits are in `TemplateLimits::CURRENT.designed`; cells, header and footer count in the document's characters, and cells in its variables.
@@ -54,6 +54,7 @@
 | version | `GET .../{id}/versions/{n}` | M, I or R |
 | builder preview | `POST /printable-forms/templates/document-preview` | M |
 | conversion to the designed format | `POST /printable-forms/templates/convert-definition` (stores nothing) | M |
+| images: upload, list, thumbnail, delete | `POST`, `GET /printable-forms/images`, `GET .../{id}/thumbnail`, `DELETE .../{id}` (`docs/images.md`) | M |
 
 Rename, archive and reactivate write a single field on the row locked in their transaction; reactivate checks the name under that lock. Audit actions: `printable_forms.template.create`, `.rename`, `.archive`, `.reactivate`, `.copy`, `.delete`, `.publish`, `.draft.start`, `.draft.discard`; draft saves and previews are not audited.
 

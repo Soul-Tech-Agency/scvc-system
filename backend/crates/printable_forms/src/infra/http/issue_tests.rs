@@ -223,6 +223,7 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
             members: Arc::new(
                 crate::application::ports::fakes::member_names::FakeMemberNames::default(),
             ),
+            file_storage: Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         },
         typesetter.clone(),
         designed_format,
@@ -1650,10 +1651,14 @@ async fn the_purge_deletes_the_pdfs_then_the_rows_once_and_only_of_that_company(
     assert_eq!(world.rows().await, 2);
     assert_eq!(world.pdfs.inner.keys().len(), 2);
 
-    let subscriber = super::super::events::subscribers(pool.clone(), world.pdfs.clone())
-        .into_iter()
-        .next()
-        .unwrap();
+    let subscriber = super::super::events::subscribers(
+        pool.clone(),
+        world.pdfs.clone(),
+        Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+    )
+    .into_iter()
+    .next()
+    .unwrap();
     assert_eq!(subscriber.event_type(), "CompanyPurged");
     let event = purge_event();
 
@@ -1675,8 +1680,8 @@ async fn the_purge_deletes_the_pdfs_then_the_rows_once_and_only_of_that_company(
     let seen = world.pdfs.rows_seen_at_delete.lock().unwrap().clone();
     assert_eq!(
         seen,
-        [2, 2],
-        "the PDFs are deleted while the rows still exist"
+        [2, 2, 0],
+        "the PDFs are deleted while the rows still exist, and once more after them"
     );
     let templates: i64 =
         sqlx::query_scalar("SELECT count(*) FROM printable_forms.templates WHERE company_id = $1")

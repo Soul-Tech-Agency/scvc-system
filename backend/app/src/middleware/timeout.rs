@@ -85,6 +85,7 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
     method == Method::POST
         && (path == "/invoices"
             || path == "/fiscal-profile/certificate"
+            || path == "/printable-forms/images"
             || is_payroll_upload(path)
             || is_statement_upload(path)
             || is_task_file(path))
@@ -384,6 +385,7 @@ mod tests {
             (Method::POST, format!("/payroll/runs/{id}/documents")),
             (Method::POST, "/payroll/runs/{id}/documents".to_string()),
             (Method::POST, format!("/tasks/{id}/files")),
+            (Method::POST, "/printable-forms/images".to_string()),
             (Method::POST, format!("/accounts/{id}/statements/2026-11")),
             (
                 Method::POST,
@@ -454,6 +456,7 @@ mod tests {
             (Method::PATCH, format!("/invoice-imports/{id}/files/{id}")),
             (Method::GET, format!("/tasks/{id}/files")),
             (Method::DELETE, format!("/tasks/{id}/files/{id}")),
+            (Method::GET, "/printable-forms/images".to_string()),
             (Method::GET, format!("/payroll/runs/{id}/documents")),
             (Method::DELETE, format!("/payroll/runs/{id}/documents/{id}")),
             (Method::POST, format!("/payroll/runs/{id}/documents/{id}")),

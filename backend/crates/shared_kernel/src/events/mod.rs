@@ -26,6 +26,7 @@ mod finance;
 mod fiscal;
 mod inventory;
 mod party;
+mod printable_forms;
 mod procurement;
 mod staff;
 mod weighing;
@@ -56,6 +57,7 @@ pub use party::{
     MemberRemoved, PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered,
     UserRemoved,
 };
+pub use printable_forms::PrintImageDeleted;
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
     EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,

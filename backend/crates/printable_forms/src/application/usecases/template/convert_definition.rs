@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -49,7 +49,7 @@ impl ConvertDefinitionUseCase {
             &request.definition,
             company_kind,
             self.font_coverage.as_ref(),
-            &HashSet::new(),
+            &HashMap::new(),
         )?;
         Ok(ConvertDefinitionResponse { definition })
     }

@@ -321,6 +321,7 @@ fn subscribers(
     subscribers.extend(printable_forms::subscribers(
         pool.clone(),
         adapters::printable_forms_pdfs(gateways.file_storage.clone()),
+        gateways.file_storage.clone(),
     ));
     subscribers.extend(dashboard::subscribers(pool.clone()));
     subscribers

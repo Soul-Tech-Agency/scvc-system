@@ -1,11 +1,14 @@
 mod dto;
+mod images;
 mod issued;
 mod templates;
 
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::typeset::Typesetter;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -21,8 +24,13 @@ use crate::application::ports::pdf_store::PdfStore;
 use crate::application::ports::print_sources::{
     CompanyPrintSource, ContractPicker, ContractPrintSource, PartnerPrintSource,
 };
+use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::repositories::issued_form_repository::IssuedFormRepository;
 use crate::application::repositories::template_repository::TemplateRepository;
+use crate::application::usecases::image::delete::DeleteImageUseCase;
+use crate::application::usecases::image::list::ListImagesUseCase;
+use crate::application::usecases::image::thumbnail::GetImageThumbnailUseCase;
+use crate::application::usecases::image::upload::UploadImageUseCase;
 use crate::application::usecases::issue::IssueSources;
 use crate::application::usecases::issue::contracts::PickContractUseCase;
 use crate::application::usecases::issue::create::IssueDocumentUseCase;
@@ -48,6 +56,7 @@ use crate::application::usecases::template::save_draft::SaveTemplateDraftUseCase
 use crate::application::usecases::template::start_draft::StartTemplateDraftUseCase;
 use crate::application::usecases::template::version::GetTemplateVersionUseCase;
 use crate::infra::clock::SystemClock;
+use crate::infra::database::image_repository::PgImageRepository;
 use crate::infra::database::issued_form_repository::PgIssuedFormRepository;
 use crate::infra::database::template_repository::PgTemplateRepository;
 use crate::infra::fonts::TypesetFontCoverage;
@@ -77,6 +86,10 @@ struct UseCases {
     issued_list: ListIssuedFormsUseCase,
     issued_get: GetIssuedFormUseCase,
     issued_pdf: GetIssuedPdfUseCase,
+    upload_image: UploadImageUseCase,
+    list_images: ListImagesUseCase,
+    image_thumbnail: GetImageThumbnailUseCase,
+    delete_image: DeleteImageUseCase,
 }
 
 pub struct PrintableFormsPorts {
@@ -87,6 +100,7 @@ pub struct PrintableFormsPorts {
     pub contract_picker: Arc<dyn ContractPicker>,
     pub pdfs: Arc<dyn PdfStore>,
     pub members: Arc<dyn MemberNames>,
+    pub file_storage: Arc<dyn FileStorage>,
 }
 
 type PrintableFormsState = axum::extract::State<Arc<UseCases>>;
@@ -100,6 +114,7 @@ pub fn router(
     let company_directory = ports.company_directory;
     let templates: Arc<dyn TemplateRepository> =
         Arc::new(PgTemplateRepository::new(pool.clone(), designed_format));
+    let images: Arc<dyn ImageRepository> = Arc::new(PgImageRepository::new(pool.clone()));
     let issued: Arc<dyn IssuedFormRepository> = Arc::new(PgIssuedFormRepository::new(pool));
     let renderer = Arc::new(DocumentRenderer::new(typesetter));
     let issuer: Arc<dyn DocumentIssuer> = renderer.clone();
@@ -114,6 +129,15 @@ pub fn router(
         fonts: fonts.clone(),
     };
     let usecases = UseCases {
+        upload_image: UploadImageUseCase::new(
+            images.clone(),
+            ports.file_storage.clone(),
+            company_directory.clone(),
+            clock.clone(),
+        ),
+        list_images: ListImagesUseCase::new(images.clone()),
+        image_thumbnail: GetImageThumbnailUseCase::new(images.clone(), ports.file_storage),
+        delete_image: DeleteImageUseCase::new(images),
         limits: GetLimitsUseCase::new(designed_format),
         catalog: GetDocumentCatalogUseCase::new(),
         list: ListTemplatesUseCase::new(templates.clone()),
@@ -216,6 +240,20 @@ pub fn router(
             get(issued::contracts),
         )
         .route(
+            "/printable-forms/images",
+            post(images::upload)
+                .layer(DefaultBodyLimit::max(images::BODY_LIMIT))
+                .get(images::list),
+        )
+        .route(
+            "/printable-forms/images/{id}",
+            axum::routing::delete(images::delete),
+        )
+        .route(
+            "/printable-forms/images/{id}/thumbnail",
+            get(images::thumbnail),
+        )
+        .route(
             "/printable-forms/issued",
             post(issued::issue).get(issued::list),
         )
@@ -250,6 +288,10 @@ pub fn router(
         issued::list,
         issued::get,
         issued::pdf,
+        images::upload,
+        images::list,
+        images::thumbnail,
+        images::delete,
     ),
     components(schemas(
         dto::KindData,
@@ -299,6 +341,11 @@ pub fn router(
         issued::IssuedFormData,
         issued::IssuedFormBody,
         issued::IssuedFormListBody,
+        images::UploadImageForm,
+        images::ImagePurposeData,
+        images::TemplateImageData,
+        images::TemplateImageBody,
+        images::TemplateImageListBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "printable_forms", description = "Printable documents: templates with variables, drafts, publishing and the builder preview"))
