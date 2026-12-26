@@ -169,8 +169,19 @@ pub struct Typesetter {
 
 pub struct RenderPermit {
     company_id: Uuid,
+    _kept: Option<Box<dyn Send + Sync>>,
     _slot: OwnedSemaphorePermit,
     _company: CompanyPermit,
+}
+
+impl RenderPermit {
+    /// Keeps something until the compile really ends, even when nobody waits for it any more.
+    pub fn keeping(self, kept: impl Send + Sync + 'static) -> Self {
+        Self {
+            _kept: Some(Box::new(kept)),
+            ..self
+        }
+    }
 }
 
 struct CompanyPermit {
@@ -256,6 +267,7 @@ impl Typesetter {
                     permit: Some(company),
                     companies: Arc::clone(&self.companies),
                 },
+                _kept: None,
             }),
             _ => {
                 let mut companies = self
@@ -281,7 +293,14 @@ impl Typesetter {
             return Err(TypesetError::TooLarge);
         }
         let program = job.program.name();
-        self.run(permit, program, move || compile(&job)).await
+        self.run(permit, program, move || {
+            let rendered = compile(&job);
+            if !job.files.is_empty() {
+                comemo::evict(0);
+            }
+            rendered
+        })
+        .await
     }
 
     async fn run<T, F>(

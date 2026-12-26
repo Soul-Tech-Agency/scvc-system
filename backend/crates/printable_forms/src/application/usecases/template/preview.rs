@@ -10,7 +10,7 @@ use crate::application::definition::check::{
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
-use crate::application::usecases::image::draw::{DocumentImages, logo_warning};
+use crate::application::usecases::image::draw::{DocumentImages, LoadedImages, logo_warning};
 use crate::enterprise::services::document_validation::{narrow_columns, tight_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
@@ -73,7 +73,10 @@ impl PreviewDocumentUseCase {
             DefinitionRoute::BuilderPreview,
             self.font_coverage.as_ref(),
         )?;
-        let images = self
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
             .images
             .for_template(
                 actor.company_id(),
@@ -88,7 +91,7 @@ impl PreviewDocumentUseCase {
         let cut = bounded.cut_reason().is_some();
         let pages = self
             .document_pages
-            .preview(actor.company_id(), bounded.tree())
+            .preview(actor.company_id(), bounded.tree(), turn)
             .await
             .map_err(|failure| pages_error(actor.company_id(), failure))?;
         check_preview_size(bounded.tree(), &pages.pages)?;

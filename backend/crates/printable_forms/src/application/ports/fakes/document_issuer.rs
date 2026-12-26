@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, IssuedPages};
-use crate::application::ports::document_pages::PagesFailure;
+use crate::application::ports::document_pages::{ImagesTurn, PagesFailure};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 #[derive(Debug, Default)]
@@ -35,7 +35,11 @@ impl FakeDocumentIssuer {
 
 #[async_trait]
 impl DocumentIssuer for FakeDocumentIssuer {
-    async fn permit(&self, _company_id: Uuid) -> Result<IssuePermit, PagesFailure> {
+    async fn permit(
+        &self,
+        _company_id: Uuid,
+        _turn: ImagesTurn,
+    ) -> Result<IssuePermit, PagesFailure> {
         if *self.busy.lock().unwrap() {
             return Err(PagesFailure::Busy);
         }

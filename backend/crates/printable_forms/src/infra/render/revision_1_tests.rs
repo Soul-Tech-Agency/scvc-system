@@ -371,12 +371,18 @@ async fn run(job: Job) -> Rendered {
 async fn preview(tree: &RenderTree) -> PreviewPages {
     let pages: Box<dyn DocumentPages> = Box::new(DocumentRenderer::new(typesetter()));
     let tree = DocumentTree::First(tree.clone());
-    pages.preview(Uuid::now_v7(), &tree).await.unwrap()
+    pages
+        .preview(Uuid::now_v7(), &tree, Default::default())
+        .await
+        .unwrap()
 }
 
 async fn issue(tree: &RenderTree) -> (Vec<u8>, usize) {
     let issuer: Box<dyn DocumentIssuer> = Box::new(DocumentRenderer::new(typesetter()));
-    let permit = issuer.permit(Uuid::now_v7()).await.unwrap();
+    let permit = issuer
+        .permit(Uuid::now_v7(), Default::default())
+        .await
+        .unwrap();
     let number_text = format::document_number(Some(NUMBER));
     let tree = DocumentTree::First(tree.clone());
     match issuer

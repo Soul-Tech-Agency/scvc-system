@@ -408,9 +408,13 @@ async fn the_permit_is_released_after_an_abandoned_compile() {
     let pages: Vec<String> = (0..300).map(|page| format!("página {page}")).collect();
     let lines: Vec<&str> = pages.iter().map(String::as_str).collect();
 
+    let kept = Arc::new(());
+    let permit = permit.keeping(Arc::clone(&kept));
+
     let outcome = typesetter.render(permit, job(&lines)).await;
 
     assert_eq!(outcome, Err(TypesetError::Abandoned));
+    assert_eq!(Arc::strong_count(&kept), 2);
     assert!(
         typesetter
             .permit(Uuid::now_v7(), Duration::from_secs(120))
@@ -418,6 +422,7 @@ async fn the_permit_is_released_after_an_abandoned_compile() {
             .is_ok()
     );
     assert_eq!(typesetter.available_slots(), 1);
+    assert_eq!(Arc::strong_count(&kept), 1);
 }
 
 #[tokio::test]

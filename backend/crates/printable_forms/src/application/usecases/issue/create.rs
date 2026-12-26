@@ -19,6 +19,7 @@ use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::issued_form_repository::{
     IssuedForm, IssuedFormRepository, REQUEST_REPEATED,
 };
+use crate::application::usecases::image::draw::LoadedImages;
 use crate::application::usecases::template::{ISSUE, guard, pages_error, render_busy};
 use crate::enterprise::format::{brasilia_date, document_number};
 use crate::enterprise::services::document_snapshot::search_text;
@@ -151,7 +152,10 @@ impl IssueDocumentUseCase {
         .map_err(|_| document_too_long(None))?;
 
         let company_id = actor.company_id();
-        let images = self
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
             .sources
             .images
             .for_version(company_id, &prepared.version.definition, ImageFile::Print)
@@ -159,7 +163,7 @@ impl IssueDocumentUseCase {
         let logo_sha256 = images.company_logo_sha256.clone();
         let permit = self
             .issuer
-            .permit(company_id)
+            .permit(company_id, turn)
             .await
             .map_err(|failure| pages_error(company_id, failure))?;
         let mut session = self
@@ -194,6 +198,7 @@ impl IssueDocumentUseCase {
             .render(permit, &tree, &number_text, id, issued_at)
             .await
             .map_err(|failure| pages_error(company_id, failure))?;
+        drop(tree);
         let (pdf, page_count) = match rendered {
             IssuedPages::Pdf { pdf, page_count } => (pdf, page_count),
             IssuedPages::TooLong { page_count } => return Err(document_too_long(Some(page_count))),

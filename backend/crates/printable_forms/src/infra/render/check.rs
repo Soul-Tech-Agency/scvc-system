@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::document::{DocumentRenderer, IssueRender, RenderFailure, RenderWait, document_job};
 use super::pages::failure;
 use crate::application::ports::check_renderer::{CheckRenderer, CheckedPages};
-use crate::application::ports::document_pages::{DocumentPages, PagesFailure};
+use crate::application::ports::document_pages::{DocumentPages, ImagesTurn, PagesFailure};
 use crate::enterprise::format::document_number;
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
@@ -34,7 +34,9 @@ impl CheckRenderer for TypesetCheckRenderer {
         document_id: Uuid,
         issued_at: DateTime<Utc>,
     ) -> Result<CheckedPages, PagesFailure> {
-        let preview = DocumentPages::preview(&self.renderer, Uuid::nil(), tree).await?;
+        let preview =
+            DocumentPages::preview(&self.renderer, Uuid::nil(), tree, ImagesTurn::default())
+                .await?;
         let permit = self
             .renderer
             .permit(Uuid::nil(), RenderWait::Issue)

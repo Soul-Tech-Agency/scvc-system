@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::designed_tree_json::designed_tree_json;
 use super::tree_json::{meta_json, tree_json};
+use crate::application::ports::document_pages::{ISSUE_WAIT, ImagesTurn, PREVIEW_WAIT};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::RenderTree;
@@ -27,8 +28,6 @@ pub const DESIGNED_PROGRAM: Program = Program::new(
 )
 .with_fonts(FontSet::Documents)
 .drawing_files();
-pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
-pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,9 +215,20 @@ impl DocumentRenderer {
         company_id: Uuid,
         wait: RenderWait,
     ) -> Result<RenderPermit, RenderFailure> {
-        let permit = self.typesetter.permit(company_id, wait.duration()).await?;
+        self.permit_in_turn(company_id, wait, ImagesTurn::default())
+            .await
+    }
+
+    pub async fn permit_in_turn(
+        &self,
+        company_id: Uuid,
+        wait: RenderWait,
+        turn: ImagesTurn,
+    ) -> Result<RenderPermit, RenderFailure> {
+        let wait = wait.duration().saturating_sub(turn.waited);
+        let permit = self.typesetter.permit(company_id, wait).await?;
         super::attempts::record_render_slot();
-        Ok(permit)
+        Ok(permit.keeping(turn))
     }
 
     pub async fn preview(

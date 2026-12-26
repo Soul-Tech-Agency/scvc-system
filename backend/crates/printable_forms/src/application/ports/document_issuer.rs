@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::typeset::RenderPermit;
 use uuid::Uuid;
 
-use super::document_pages::PagesFailure;
+use super::document_pages::{ImagesTurn, PagesFailure};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 pub struct IssuePermit {
@@ -31,7 +31,8 @@ pub enum IssuedPages {
 
 #[async_trait]
 pub trait DocumentIssuer: Send + Sync {
-    async fn permit(&self, company_id: Uuid) -> Result<IssuePermit, PagesFailure>;
+    async fn permit(&self, company_id: Uuid, turn: ImagesTurn)
+    -> Result<IssuePermit, PagesFailure>;
 
     async fn render(
         &self,

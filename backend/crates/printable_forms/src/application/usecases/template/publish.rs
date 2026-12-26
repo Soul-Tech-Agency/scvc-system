@@ -15,7 +15,7 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
-use crate::application::usecases::image::draw::DocumentImages;
+use crate::application::usecases::image::draw::{DocumentImages, LoadedImages};
 use crate::application::usecases::template::save_draft::not_a_document;
 use crate::enterprise::services::document_validation::{TOO_MANY_PAGES_ON_PUBLISH, narrow_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
@@ -92,7 +92,10 @@ impl PublishTemplateUseCase {
             DefinitionRoute::Publish,
             self.font_coverage.as_ref(),
         )?;
-        let images = self
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
             .images
             .for_template(actor.company_id(), &definition, DefinitionRoute::Publish)
             .await?;
@@ -107,7 +110,7 @@ impl PublishTemplateUseCase {
             Ok(tree) => {
                 let pages = self
                     .document_pages
-                    .preview(actor.company_id(), &tree.with_images(images))
+                    .preview(actor.company_id(), &tree.with_images(images), turn)
                     .await
                     .map_err(|failure| pages_error(actor.company_id(), failure))?;
                 if pages.page_count > revision.limits().pages as usize {

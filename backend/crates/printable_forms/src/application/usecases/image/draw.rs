@@ -1,12 +1,13 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::TryStreamExt;
 use shared_kernel::print_image::{PrintFormat, StoredImage};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::{Detailed, DetailedStatus, PathMessage, UseCaseError};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::image_keys;
@@ -14,6 +15,7 @@ use crate::application::definition::check::{DefinitionRoute, invalid_definition}
 use crate::application::ports::company_logo_source::{
     CompanyLogo, CompanyLogoSource, FoundLogo, ImageFile,
 };
+use crate::application::ports::document_pages::{ISSUE_WAIT, ImagesTurn, PREVIEW_WAIT};
 use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::usecases::template::render_busy;
 use crate::enterprise::entities::template_image::TemplateImage;
@@ -25,6 +27,8 @@ use crate::enterprise::value_objects::document_design::HeaderLogo;
 use crate::enterprise::value_objects::page_images::{PageImage, PageImages, PageLogo};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many documents of the whole process may have their images in memory.
+const DOCUMENTS_AT_ONCE: usize = 4;
 const LOGO_PATH: &str = "header.logo";
 pub const TEMPLATE_IMAGE_LOST: &str =
     "Uma imagem deste modelo não foi encontrada. Avise quem edita os modelos da companhia.";
@@ -33,16 +37,67 @@ pub const COMPANY_LOGO_LOST: &str =
 pub const COMPANY_WITHOUT_LOGO: &str =
     "A companhia não tem logotipo. Cadastre-o nas configurações da companhia.";
 
+#[derive(Debug)]
+struct Turns {
+    all: Arc<Semaphore>,
+    companies: Mutex<HashMap<Uuid, Weak<Semaphore>>>,
+}
+
+impl Turns {
+    fn new() -> Self {
+        Self {
+            all: Arc::new(Semaphore::new(DOCUMENTS_AT_ONCE)),
+            companies: Mutex::default(),
+        }
+    }
+
+    /// One at a time per company, as its renders, so no company takes every turn.
+    fn of(&self, company_id: Uuid) -> Arc<Semaphore> {
+        let mut companies = self
+            .companies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        companies.retain(|_, turn| turn.strong_count() > 0);
+        if let Some(turn) = companies.get(&company_id).and_then(Weak::upgrade) {
+            return turn;
+        }
+        let turn = Arc::new(Semaphore::new(1));
+        companies.insert(company_id, Arc::downgrade(&turn));
+        turn
+    }
+
+    async fn take(&self, company_id: Uuid, wait: Duration) -> Option<ImagesTurn> {
+        let started = Instant::now();
+        let held = async {
+            let company = self.of(company_id).acquire_owned().await.ok()?;
+            let any = Arc::clone(&self.all).acquire_owned().await.ok()?;
+            Some([company, any])
+        };
+        let held = tokio::time::timeout(wait, held).await.ok()??;
+        Some(ImagesTurn {
+            held: Some(held),
+            waited: started.elapsed(),
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct LoadedImages {
+    pub pages: PageImages,
+    pub turn: ImagesTurn,
+}
+
 /// The images a document draws, looked up in the company at every render (ADR 0035 A3.13).
 #[derive(Clone)]
 pub struct DocumentImages {
     images: Arc<dyn ImageRepository>,
     company_logos: Arc<dyn CompanyLogoSource>,
     file_storage: Arc<dyn FileStorage>,
+    turns: Arc<Turns>,
 }
 
 enum Loaded {
-    Whole(PageImages),
+    Whole(LoadedImages),
     Lost(Vec<PathMessage>),
 }
 
@@ -56,6 +111,7 @@ impl DocumentImages {
             images,
             company_logos,
             file_storage,
+            turns: Arc::new(Turns::new()),
         }
     }
 
@@ -107,7 +163,7 @@ impl DocumentImages {
         company_id: Uuid,
         definition: &DocumentDefinition,
         route: DefinitionRoute<'_>,
-    ) -> Result<PageImages, UseCaseError> {
+    ) -> Result<LoadedImages, UseCaseError> {
         let found = self.check(company_id, definition, route).await?;
         match self
             .load(company_id, definition, &found, ImageFile::Preview)
@@ -124,7 +180,7 @@ impl DocumentImages {
         company_id: Uuid,
         definition: &DocumentDefinition,
         file: ImageFile,
-    ) -> Result<PageImages, UseCaseError> {
+    ) -> Result<LoadedImages, UseCaseError> {
         let found = self.find(company_id, definition).await?;
         match self.load(company_id, definition, &found, file).await? {
             Loaded::Whole(images) => Ok(images),
@@ -146,9 +202,30 @@ impl DocumentImages {
         found: &[TemplateImage],
         file: ImageFile,
     ) -> Result<Loaded, UseCaseError> {
+        if definition.image_ids().is_empty()
+            && definition.header_logo() != Some(HeaderLogo::Company)
+        {
+            let pages = PageImages {
+                logo: PageLogo::Empty,
+                ..PageImages::default()
+            };
+            return Ok(Loaded::Whole(LoadedImages {
+                pages,
+                turn: ImagesTurn::default(),
+            }));
+        }
+        let wait = match file {
+            ImageFile::Preview => PREVIEW_WAIT,
+            ImageFile::Print => ISSUE_WAIT,
+        };
+        let Some(turn) = self.turns.take(company_id, wait).await else {
+            tracing::warn!(%company_id, "too many documents with images are being prepared");
+            return Err(render_busy());
+        };
         let read = self.read(company_id, definition, found, file);
         match tokio::time::timeout(READ_TIMEOUT, read).await {
-            Ok(Ok(loaded)) => Ok(loaded),
+            Ok(Ok(Ok(pages))) => Ok(Loaded::Whole(LoadedImages { pages, turn })),
+            Ok(Ok(Err(lost))) => Ok(Loaded::Lost(lost)),
             Ok(Err(_)) | Err(_) => {
                 tracing::warn!(%company_id, "the images of a document could not be read");
                 Err(render_busy())
@@ -162,7 +239,7 @@ impl DocumentImages {
         definition: &DocumentDefinition,
         found: &[TemplateImage],
         file: ImageFile,
-    ) -> Result<Loaded, UseCaseError> {
+    ) -> Result<Result<PageImages, Vec<PathMessage>>, UseCaseError> {
         let mut images = PageImages::default();
         let mut lost = Vec::new();
         match definition.header_logo() {
@@ -205,9 +282,9 @@ impl DocumentImages {
             }
         }
         if lost.is_empty() {
-            Ok(Loaded::Whole(images))
+            Ok(Ok(images))
         } else {
-            Ok(Loaded::Lost(lost))
+            Ok(Err(lost))
         }
     }
 
@@ -267,13 +344,17 @@ pub fn logo_warning(definition: &DocumentDefinition, images: &PageImages) -> Opt
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
     use shared_kernel::print_image::ImagePurpose;
+    use shared_kernel::storage::{ByteStream, InMemoryFileStorage, StoredFile};
 
     use super::*;
     use crate::application::usecases::image::testing::{Library, company_logo, printed};
     use crate::application::usecases::template::testing::{company, other_company};
     use crate::enterprise::services::document_validation::IMAGES_TOO_HEAVY;
-    use crate::enterprise::services::fixtures::{designed, with_company_logo};
+    use crate::enterprise::services::fixtures::{ac_72, designed, with_company_logo};
 
     fn refusal<T>(result: Result<T, UseCaseError>) -> (String, Vec<String>) {
         match result.err() {
@@ -304,11 +385,13 @@ mod tests {
         let small = images
             .for_template(company(), &designed(), PREVIEW)
             .await
-            .unwrap();
+            .unwrap()
+            .pages;
         let print = images
             .for_version(company(), &designed(), ImageFile::Print)
             .await
-            .unwrap();
+            .unwrap()
+            .pages;
 
         for loaded in [&small, &print] {
             assert_eq!(loaded.files().len(), 2);
@@ -397,7 +480,7 @@ mod tests {
         let definition = with_company_logo();
         let load = || images.for_version(company(), &definition, ImageFile::Print);
 
-        let none = load().await.unwrap();
+        let none = load().await.unwrap().pages;
         assert_eq!(none.logo, PageLogo::Empty);
         let warning = logo_warning(&definition, &none).unwrap();
         assert_eq!(
@@ -410,12 +493,110 @@ mod tests {
             panic!("{logo:?}");
         };
         library.logos.set(company(), logo);
-        let found = load().await.unwrap();
+        let found = load().await.unwrap().pages;
         assert_eq!(found.company_logo_sha256, Some(expected.sha256));
         assert_eq!(logo_warning(&definition, &found), None);
         assert_eq!(found.files().len(), 1);
 
         library.logos.set(company(), FoundLogo::WithoutFile);
         assert_eq!(refusal(load().await).0, COMPANY_LOGO_LOST);
+    }
+
+    /// Counts the documents being read and holds each file for a moment.
+    struct Slow {
+        inner: Arc<InMemoryFileStorage>,
+        open: AtomicUsize,
+        most: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl FileStorage for Slow {
+        async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError> {
+            self.inner.put(key, body).await
+        }
+
+        async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError> {
+            let open = self.open.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(open, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            self.open.fetch_sub(1, Ordering::SeqCst);
+            self.inner.get(key).await
+        }
+
+        async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
+            self.inner.delete(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+            self.inner.delete_prefix(prefix).await
+        }
+    }
+
+    #[tokio::test]
+    async fn at_most_four_documents_and_one_per_company_have_their_images_open() {
+        let company = |index: usize, several: bool| {
+            Uuid::from_u128(if several { index as u128 + 1 } else { 1 })
+        };
+        for (several, most) in [(true, DOCUMENTS_AT_ONCE), (false, 1)] {
+            let library = Library::default();
+            for index in 0..if several { 12 } else { 1 } {
+                let id = company(index, several);
+                library.add(id, 11, ImagePurpose::Image).await;
+                library.add(id, 12, ImagePurpose::Logo).await;
+            }
+            let storage = Arc::new(Slow {
+                inner: library.storage.clone(),
+                open: AtomicUsize::new(0),
+                most: AtomicUsize::new(0),
+            });
+            let images = DocumentImages::new(
+                library.images.clone(),
+                library.logos.clone(),
+                storage.clone(),
+            );
+            let held = Arc::new(AtomicUsize::new(0));
+            let waiting = (0..12).map(|index| {
+                let (images, held) = (images.clone(), held.clone());
+                let id = company(index, several);
+                tokio::spawn(async move {
+                    let loaded = images
+                        .for_version(id, &designed(), ImageFile::Print)
+                        .await
+                        .unwrap();
+                    let now = held.fetch_add(1, Ordering::SeqCst) + 1;
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    held.fetch_sub(1, Ordering::SeqCst);
+                    drop(loaded);
+                    now
+                })
+            });
+            let waiting: Vec<_> = waiting.collect();
+            for issue in waiting {
+                assert!(issue.await.unwrap() <= most);
+            }
+            assert_eq!(storage.most.load(Ordering::SeqCst), most);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_preview_that_gets_no_turn_in_its_wait_is_busy_and_one_without_images_needs_none() {
+        let library = library(company()).await;
+        let images = library.document_images();
+        let print = ImageFile::Print;
+        let held = images.for_version(company(), &designed(), print).await;
+
+        let busy = images.for_template(company(), &designed(), PREVIEW).await;
+        let text = images.for_template(company(), &ac_72(), PREVIEW).await;
+
+        let Some(UseCaseError::Detailed(busy)) = busy.err() else {
+            panic!("previewed");
+        };
+        assert_eq!(busy.code, "render_busy");
+        assert!(text.unwrap().turn.held.is_none());
+        let waited = held.unwrap().turn;
+        assert!(waited.held.is_some());
+        drop(waited);
+        let next = images.for_template(company(), &designed(), PREVIEW).await;
+        assert!(next.is_ok());
     }
 }

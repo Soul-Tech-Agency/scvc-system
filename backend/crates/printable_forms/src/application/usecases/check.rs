@@ -279,7 +279,8 @@ impl CheckTemplatesUseCase {
                 .images
                 .for_version(company_id, definition, ImageFile::Print)
                 .await
-                .ok(),
+                .ok()
+                .map(|loaded| loaded.pages),
             None => only_text(definition).then(PageImages::default),
         }
     }

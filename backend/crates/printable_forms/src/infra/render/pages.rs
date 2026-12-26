@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::document::{DocumentRenderer, IssueRender, RenderFailure, RenderWait};
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, IssuedPages};
-use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
+use crate::application::ports::document_pages::{
+    DocumentPages, ImagesTurn, PagesFailure, PreviewPages,
+};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 
 pub(super) fn failure(failure: RenderFailure) -> PagesFailure {
@@ -20,9 +22,10 @@ impl DocumentPages for DocumentRenderer {
         &self,
         company_id: Uuid,
         tree: &DocumentTree,
+        turn: ImagesTurn,
     ) -> Result<PreviewPages, PagesFailure> {
         let permit = self
-            .permit(company_id, RenderWait::Preview)
+            .permit_in_turn(company_id, RenderWait::Preview, turn)
             .await
             .map_err(failure)?;
         let pages = DocumentRenderer::preview(self, permit, tree, "Nº ____")
@@ -40,8 +43,12 @@ impl DocumentPages for DocumentRenderer {
 
 #[async_trait]
 impl DocumentIssuer for DocumentRenderer {
-    async fn permit(&self, company_id: Uuid) -> Result<IssuePermit, PagesFailure> {
-        DocumentRenderer::permit(self, company_id, RenderWait::Issue)
+    async fn permit(
+        &self,
+        company_id: Uuid,
+        turn: ImagesTurn,
+    ) -> Result<IssuePermit, PagesFailure> {
+        self.permit_in_turn(company_id, RenderWait::Issue, turn)
             .await
             .map(IssuePermit::held)
             .map_err(failure)

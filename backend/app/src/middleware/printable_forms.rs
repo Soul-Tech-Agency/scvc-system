@@ -89,11 +89,13 @@ fn render_busy() -> Response {
 }
 
 async fn mark_no_render(request: Request, next: Next) -> Response {
+    let issue = request.method() == Method::POST && matched(&request) == Some(ISSUE_PATH);
     let (response, rendered) = ::printable_forms::track_renders(next.run(request)).await;
-    let refused = matches!(
-        response.status(),
-        StatusCode::NOT_FOUND | StatusCode::SERVICE_UNAVAILABLE
-    );
+    let refused = issue
+        || matches!(
+            response.status(),
+            StatusCode::NOT_FOUND | StatusCode::SERVICE_UNAVAILABLE
+        );
     if refused && !rendered {
         without_render(response)
     } else {

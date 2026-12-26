@@ -8,6 +8,7 @@ use super::IssueSources;
 use crate::application::ports::clock::Clock;
 use crate::application::ports::company_logo_source::ImageFile;
 use crate::application::ports::document_pages::DocumentPages;
+use crate::application::usecases::image::draw::LoadedImages;
 use crate::application::usecases::template::{ISSUE, check_preview_size, guard, pages_error};
 use crate::enterprise::format::brasilia_date;
 use crate::enterprise::services::document_snapshot::missing_labels;
@@ -79,7 +80,10 @@ impl PreviewIssueUseCase {
             None,
             self.sources.fonts.as_ref(),
         )?;
-        let images = self
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
             .sources
             .images
             .for_version(
@@ -97,7 +101,7 @@ impl PreviewIssueUseCase {
         let cut = bounded.cut_reason().is_some();
         let pages = self
             .pages
-            .preview(actor.company_id(), bounded.tree())
+            .preview(actor.company_id(), bounded.tree(), turn)
             .await
             .map_err(|failure| pages_error(actor.company_id(), failure))?;
         check_preview_size(bounded.tree(), &pages.pages)?;
