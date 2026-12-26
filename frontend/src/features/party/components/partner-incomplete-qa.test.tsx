@@ -11,7 +11,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { IncompletePartnersCard } from "./incomplete-partners-card";
 import { PartnerEditPage, PartnerNewPage } from "./partner-form";
 import { PartnersPage } from "./partners-page";
 
@@ -464,61 +463,5 @@ describe("partners list, QA additions", { timeout: 30_000 }, () => {
     renderList("?incompletos=sim");
     await screen.findByRole("link", { name: "Maria Sem Documento" });
     expect(screen.getAllByText("Só incompletos").length).toBeGreaterThan(0);
-  });
-});
-
-describe("IncompletePartnersCard, QA additions", { timeout: 30_000 }, () => {
-  it("shows nothing while loading, then the card; owner and partner:read see it", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.get("/partners", async ({ response }) => {
-        await gate;
-        return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 1 } });
-      }),
-    );
-    renderInCompany(<IncompletePartnersCard />, { membership: restrictedTo("partner:read") });
-    expect(screen.queryByRole("heading", { name: "Cadastros incompletos" })).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
-    release();
-    expect(await screen.findByText("1 parceiro com cadastro incompleto")).toBeVisible();
-  });
-
-  it("is a Card region named by its level-3 heading, with the link inside", async () => {
-    server.use(
-      http.get("/partners", ({ response }) =>
-        response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 2 } }),
-      ),
-    );
-    renderInCompany(<IncompletePartnersCard />);
-    const region = await screen.findByRole("region", { name: "Cadastros incompletos" });
-    expect(within(region).getByRole("heading", { level: 3, name: "Cadastros incompletos" })).toBeVisible();
-    expect(within(region).getByText("2 parceiros com cadastro incompleto")).toBeVisible();
-    expect(within(region).getByRole("link", { name: "Ver parceiros" })).toHaveAttribute(
-      "href",
-      "/parceiros?incompletos=sim",
-    );
-  });
-
-  it("formats a large count with the pt-BR separator", async () => {
-    server.use(
-      http.get("/partners", ({ response }) =>
-        response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 1234 } }),
-      ),
-    );
-    renderInCompany(<IncompletePartnersCard />);
-    expect(await screen.findByText("1.234 parceiros com cadastro incompleto")).toBeVisible();
-  });
-
-  it("without partner:read renders nothing and sends no request", async () => {
-    const queries = serveSearch([]);
-    const { container } = renderInCompany(<IncompletePartnersCard />, {
-      membership: restrictedTo("contract:read"),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(container).toBeEmptyDOMElement();
-    expect(queries).toHaveLength(0);
   });
 });

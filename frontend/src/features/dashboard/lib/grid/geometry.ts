@@ -20,6 +20,9 @@ const BOUNDS: Record<CardKind, Bounds> = {
   unknown: { min: { w: 1, h: 1 }, max: { w: COLUMNS, h: MAX_ROW } },
 };
 
+const HYSTERESIS = 0.15;
+const EDGE_SPEED = 24;
+
 const RELEASE_1_COLUMNS = 4;
 const RELEASE_1_ROWS = 2;
 
@@ -198,18 +201,26 @@ export function freePlace(cards: readonly Place[], size: Size): Place {
   return bottom <= MAX_ROW ? after : (firstFree(cards, after) ?? after);
 }
 
-export function cellAt(point: Position, { width, rowHeight, gap }: GridMeasures): Position {
+function steady(value: number, last: number | undefined): number {
+  return last !== undefined && Math.abs(value - last) < 0.5 + HYSTERESIS ? last : value;
+}
+
+export function cellAt(point: Position, { width, rowHeight, gap }: GridMeasures, last?: Partial<Position>): Position {
   return {
-    x: clamp((point.x * COLUMNS) / (width + gap), 0, COLUMNS - 1),
-    y: clamp(point.y / (rowHeight + gap), 0, MAX_ROW),
+    x: clamp(steady((point.x * COLUMNS) / (width + gap), last?.x), 0, COLUMNS - 1),
+    y: clamp(steady(point.y / (rowHeight + gap), last?.y), 0, MAX_ROW),
   };
 }
 
-export function sizeAt(point: Position, card: Position, { width, rowHeight, gap }: GridMeasures): Size {
+export function sizeAt(point: Position, card: Position, { width, rowHeight, gap }: GridMeasures, last?: Partial<Size>): Size {
   return {
-    w: clamp(((point.x + gap) * COLUMNS) / (width + gap) - card.x, 1, COLUMNS - card.x),
-    h: clamp((point.y + gap) / (rowHeight + gap) - card.y, 1, MAX_ROW),
+    w: clamp(steady(((point.x + gap) * COLUMNS) / (width + gap) - card.x, last?.w), 1, COLUMNS - card.x),
+    h: clamp(steady((point.y + gap) / (rowHeight + gap) - card.y, last?.h), 1, MAX_ROW),
   };
+}
+
+export function scrollStep(depth: number): number {
+  return depth > 0 ? Math.min(EDGE_SPEED, 1 + Math.ceil(depth / 4)) : 0;
 }
 
 export function phoneOrder<T extends Position & { phone?: unknown }>(cards: readonly T[]): T[] {

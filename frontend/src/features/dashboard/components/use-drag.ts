@@ -4,6 +4,7 @@ import type { LayoutCard } from "../api/types";
 import {
   cellAt,
   COLUMNS,
+  scrollStep,
   sizeAt,
   type GridMeasures,
   type Place,
@@ -11,11 +12,11 @@ import {
   type Position,
   type Size,
 } from "../lib/grid/geometry";
+import { fadeAway, settle } from "../lib/motion";
 
 const THRESHOLD = 4;
 const TOP_EDGE = 104;
 const BOTTOM_EDGE = 48;
-const SCROLL_STEP = 12;
 const NEW_CARD_GRAB = { x: 24, y: 24 };
 
 export type DragMode = "move" | "right" | "bottom" | "corner";
@@ -31,6 +32,7 @@ type Drag = Moving & {
   grab: Position;
   started: boolean;
   sent: string;
+  cell?: Partial<Place>;
 };
 
 function measure(grid: HTMLElement): GridMeasures | null {
@@ -43,6 +45,10 @@ function measure(grid: HTMLElement): GridMeasures | null {
 
 function sectionOf(grid: HTMLElement, id: string | undefined): HTMLElement | undefined {
   return [...grid.querySelectorAll<HTMLElement>("section[data-card-id]")].find(({ dataset }) => dataset.cardId === id);
+}
+
+function overlayOf(grid: HTMLElement, id: string): HTMLElement | null {
+  return grid.querySelector<HTMLElement>(`div[data-card-id="${id}"]`);
 }
 
 function isStarting({ list, point, origin }: Drag): boolean {
@@ -66,22 +72,53 @@ function placeAt(drag: Drag, measures: GridMeasures): Partial<Place> | null {
   if (drag.card && !isOver(drag)) return null;
   const spot = spotOf(drag);
   if (mode === "move") {
-    const { x, y } = cellAt(spot, measures);
+    const { x, y } = cellAt(spot, measures, drag.cell);
     return { x: Math.min(x, COLUMNS - start.w), y };
   }
-  const { w, h } = sizeAt(spot, start, measures);
+  const { w, h } = sizeAt(spot, start, measures, drag.cell);
   return { ...(mode === "bottom" ? {} : { w }), ...(mode === "right" ? {} : { h }) };
 }
 
 function follow(drag: Drag, places: readonly PlacedCard[]): void {
   const measures = measure(drag.grid);
   const place = places.find(({ id }) => id === drag.id);
-  const section = sectionOf(drag.grid, drag.id);
-  if (drag.mode !== "move" || !measures || !place || !section) return;
+  if (!measures || !place) return;
   const { x, y } = spotOf(drag);
   const { width, rowHeight, gap } = measures;
-  section.style.zIndex = "10";
-  section.style.translate = `${x - (place.x * (width + gap)) / COLUMNS}px ${y - place.y * (rowHeight + gap)}px`;
+  const [column, row] = [(width + gap) / COLUMNS, rowHeight + gap];
+  const [left, top] = [place.x * column, place.y * row];
+  if (drag.mode === "move") {
+    const section = sectionOf(drag.grid, drag.id);
+    if (!section) return;
+    section.dataset.dragged = "";
+    section.style.zIndex = "10";
+    section.style.translate = `${x - left}px ${y - top}px`;
+    return;
+  }
+  const box = overlayOf(drag.grid, drag.id);
+  if (!box) return;
+  box.dataset.dragged = "";
+  const tall = drag.mode === "right" ? place.h * row - gap : y - top;
+  const wide = drag.mode === "bottom" ? place.w * column - gap : x - left;
+  box.style.width = `${Math.min(width - left, Math.max(column - gap, wide))}px`;
+  box.style.height = `${Math.max(rowHeight, tall)}px`;
+}
+
+function letGo({ grid, id }: Drag): void {
+  const section = sectionOf(grid, id);
+  const box = overlayOf(grid, id);
+  const mark = grid.querySelector<HTMLElement>("[data-landing]");
+  if (mark) fadeAway(mark);
+  if (box?.dataset.dragged !== undefined) {
+    if (section) fadeAway(box, section);
+    delete box.dataset.dragged;
+    box.style.width = box.style.height = "";
+  }
+  if (!section) return;
+  settle(section);
+  delete section.dataset.dragged;
+  section.style.translate = "";
+  section.style.zIndex = "";
 }
 
 export function useDrag({
@@ -115,11 +152,7 @@ export function useDrag({
     const drag = current.current;
     current.current = null;
     if (!drag?.started) return false;
-    const section = sectionOf(drag.grid, drag.id);
-    if (section) {
-      section.style.translate = "";
-      section.style.zIndex = "";
-    }
+    letGo(drag);
     setMoving(null);
     justDragged.current = true;
     setTimeout(() => (justDragged.current = false));
@@ -130,6 +163,7 @@ export function useDrag({
     const measures = measure(drag.grid);
     if (!measures) return;
     const to = placeAt(drag, measures);
+    drag.cell = to ?? undefined;
     const sent = JSON.stringify(to);
     if (sent !== drag.sent) {
       drag.sent = sent;
@@ -150,12 +184,12 @@ export function useDrag({
       const drag = current.current;
       if (!drag) return;
       const { point, origin } = drag;
-      const isUp = point.y < TOP_EDGE && point.y < origin.y;
-      const isDown =
-        point.y > window.innerHeight - BOTTOM_EDGE &&
-        point.y > origin.y &&
-        drag.grid.getBoundingClientRect().bottom > window.innerHeight;
-      if (isUp || isDown) window.scrollBy({ top: isUp ? -SCROLL_STEP : SCROLL_STEP, behavior: "instant" });
+      const up = point.y < origin.y ? scrollStep(TOP_EDGE - point.y) : 0;
+      const down =
+        point.y > origin.y && drag.grid.getBoundingClientRect().bottom > window.innerHeight
+          ? scrollStep(point.y - (window.innerHeight - BOTTOM_EDGE))
+          : 0;
+      if (up || down) window.scrollBy({ top: down - up, behavior: "instant" });
       frame = requestAnimationFrame(scroll);
     };
     const putBack = (event: KeyboardEvent) => {
@@ -213,7 +247,7 @@ export function useDrag({
     if (!id || !section || !start || !measure(grid)) return;
     const { left, top, right, bottom } = section.getBoundingClientRect();
     const grab = mode === "move" ? { x: x - left, y: y - top } : { x: x - right, y: y - bottom };
-    current.current = { id, mode, pointerId, area, list: null, grid, start, origin: point, point, grab, started: false, sent: "" };
+    current.current = { id, mode, pointerId, area, list: null, grid, start, origin: point, point, grab, started: false, sent: "", cell: start };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {

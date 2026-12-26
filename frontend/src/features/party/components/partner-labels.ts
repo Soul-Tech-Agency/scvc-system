@@ -52,25 +52,13 @@ export const PARTNER_INCOMPLETE_TEXTS = {
   duplicateTitle: "Já existe um parceiro com este nome. Continuar?",
   duplicateBack: "Voltar",
   duplicateContinue: "Continuar",
-  cardTitle: "Cadastros incompletos",
-  cardLink: "Ver parceiros",
 } as const;
 
 export const INCOMPLETE_FILTER_PARAM = "incompletos";
 export const INCOMPLETE_FILTER_VALUE = "sim";
 
-export function incompleteCardText(total: number): string {
-  return total === 1
-    ? "1 parceiro com cadastro incompleto"
-    : `${formatCount(total)} parceiros com cadastro incompleto`;
-}
-
 const MISSING_LABELS = { document: "CPF/CNPJ", phone: "telefone" } as const;
 
 export function missingFieldsTitle(fields: readonly ("document" | "phone")[]): string {
   return `Faltam: ${fields.map((field) => MISSING_LABELS[field]).join(", ")}`;
-}
-
-export function incompletePartnersPath(): string {
-  return `${PARTNERS_PATH}?${INCOMPLETE_FILTER_PARAM}=${INCOMPLETE_FILTER_VALUE}`;
 }

@@ -7,7 +7,6 @@ import { server } from "@/test/msw/server";
 
 import { openTotals, aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
 import { renderPage } from "../test/helpers";
-import { ContractsTotalsCard } from "./contracts-totals-card";
 import { ContractsTotalsPanel } from "./contracts-totals-panel";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -203,80 +202,5 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
     expect(trigger).toHaveFocus();
-  });
-});
-
-describe("ContractsTotalsCard (QA boundaries)", () => {
-  it("shows only the first six products of the order the server sent and a link per row", async () => {
-    const products = Array.from({ length: 8 }, (_, index) =>
-      aTotalsProduct({ product_id: `00000000-0000-4000-8000-00000000010${index}`, product_name: `P${index}` }),
-    );
-    serveContractsTotals(() => ({
-      company_kind: "grain_merchant",
-      groups: [aTotalsGroup({ products })],
-    }));
-    renderPage(<ContractsTotalsCard />);
-
-    const list = await screen.findByRole("list");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(6);
-    expect(within(list).getAllByRole("link")).toHaveLength(6);
-    expect(screen.getByText("Mostrando as 6 safras e produtos mais recentes.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver todos os contratos" })).toHaveAttribute("href", "/comercial/contratos");
-  });
-
-  it("exactly six rows prints no cut note", async () => {
-    const products = Array.from({ length: 6 }, (_, index) =>
-      aTotalsProduct({ product_id: `00000000-0000-4000-8000-00000000010${index}`, product_name: `P${index}` }),
-    );
-    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products })] }));
-    renderPage(<ContractsTotalsCard />);
-
-    await screen.findByRole("list");
-    expect(screen.queryByText(/Mostrando as 6/)).not.toBeInTheDocument();
-  });
-
-  it("a product with open purchase only (sale zero) still appears; a safra left with no product disappears", async () => {
-    const purchaseOnly = aTotalsProduct({
-      product_name: "Milho",
-      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(10, 1_000_00)) },
-      situation: {
-        contracted: { direction: "purchase_over", difference: 10 * SACK },
-        to_move: { direction: "purchase_over", difference: 10 * SACK },
-      },
-    });
-    const closedOnly = aTotalsGroup({
-      harvest_id: "00000000-0000-4000-8000-0000000000b9",
-      harvest_name: "Trigo 2023",
-      products: [aTotalsProduct({ product_name: "Trigo", open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) } })],
-    });
-    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(purchaseOnly), closedOnly] }));
-    renderPage(<ContractsTotalsCard />);
-
-    expect(await screen.findByText("Milho · Soja 2025/26")).toBeInTheDocument();
-    expect(screen.queryByText(/Trigo/)).not.toBeInTheDocument();
-    expect(screen.getByText("10,00 sc sem venda")).toBeInTheDocument();
-  });
-
-  it("never prints R$ or 'parcial'", async () => {
-    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
-    renderPage(<ContractsTotalsCard />);
-
-    await screen.findByRole("list");
-    expect(screen.queryByText(/R\$|parcial/)).not.toBeInTheDocument();
-  });
-
-  it("retry brings the rows back", async () => {
-    let calls = 0;
-    server.use(
-      http.get("/finance/reports/contracts-totals", ({ response }) => {
-        calls += 1;
-        if (calls === 1) return response(500).json({ error: { code: "internal", message: "Falhou.", field: null } });
-        return response(200).json({ company_kind: "grain_merchant", groups: [aTotalsGroup()] });
-      }),
-    );
-    renderPage(<ContractsTotalsCard />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByRole("list")).toBeInTheDocument();
   });
 });

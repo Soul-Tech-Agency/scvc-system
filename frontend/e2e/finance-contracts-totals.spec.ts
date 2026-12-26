@@ -84,21 +84,6 @@ test.describe("Contracts totals", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("the home card shows the open situation and links to the filtered list", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/");
-    const card = page.getByRole("region", { name: "Contratos: compra e venda" });
-    await expect(card).toBeVisible();
-    await expect(card.getByText("faltam 500,00 sc").first()).toBeVisible();
-    await expect(card.getByRole("link", { name: "Ver contratos de Soja 2025/26" })).toHaveAttribute(
-      "href",
-      /\/comercial\/contratos\?safra=.*&produto=/,
-    );
-    expect(queries.at(-1)?.get("status")).toBe("open");
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    await waitForAnimations(page);
-    expect(await wcagViolations(page)).toEqual([]);
-  });
-
   test("at 768 px the two Situação badges and the R$ note do not overlap", async ({ page }) => {
     test.skip(isPhone(page), "table widths");
     await page.setViewportSize({ width: 768, height: 1024 });

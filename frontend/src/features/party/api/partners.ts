@@ -58,14 +58,6 @@ export function usePartner(id: string, enabled = true) {
   return useQuery({ ...partnerQueryOptions(id), enabled });
 }
 
-export function useIncompletePartnersCount(enabled = true) {
-  return useQuery({
-    ...partnerListQueryOptions({ incomplete: true, per_page: 1 }),
-    select: (page) => page.meta.total,
-    enabled,
-  });
-}
-
 export async function findSameNamePartners(
   queryClient: QueryClient,
   name: string,

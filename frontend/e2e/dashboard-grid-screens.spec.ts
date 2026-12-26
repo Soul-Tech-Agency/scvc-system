@@ -631,6 +631,41 @@ test.describe("dragging on the dashboard's grid (G4)", () => {
   });
 });
 
+test.describe("the motion of a drag", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
+
+  const PAIR = [
+    aCard(1, { title: "Saldo das contas", grid: { x: 0, y: 0, w: 4, h: 2 } }),
+    aCard(2, { title: "A receber", grid: { x: 4, y: 0, w: 4, h: 2 } }),
+  ];
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`moves the neighbour to its cell with motion set to ${reducedMotion}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await edit(page, PAIR, [aValue({ id: cardId(1) }), aValue({ id: cardId(2) })]);
+      const neighbour = page.getByRole("region", { name: "A receber", exact: true });
+      const before = (await neighbour.boundingBox())!;
+      await neighbour.evaluate((card) => {
+        const animate = card.animate.bind(card);
+        card.animate = (frames, timing) => {
+          card.setAttribute("data-glided", "");
+          return animate(frames, timing);
+        };
+      });
+      const from = await cornersOf(page, "Saldo das contas");
+      await page.mouse.move(from.x + 60, from.y + 90);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60 + from.width + 16, from.y + 90, { steps: 8 });
+      await expect.poll(async () => (await neighbour.boundingBox())!.y).toBeCloseTo(before.y + 192, 0);
+      await expect(neighbour).toHaveAttribute("style", /--row: 3 \/ span 2/);
+      await expect(page.locator("section[data-glided]")).toHaveCount(reducedMotion === "reduce" ? 0 : 1);
+      await page.mouse.up();
+      await expect(page.locator("[data-landing]")).toHaveCount(0);
+    });
+  }
+});
+
 test.describe("the gallery of Editar (G5)", () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
 

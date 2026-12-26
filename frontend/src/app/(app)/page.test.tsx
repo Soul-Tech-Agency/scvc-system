@@ -1,11 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http as mswHttp, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aCard } from "@/features/dashboard/test/dashboard-factories";
 import { fakeDashboard } from "@/features/dashboard/test/dashboard-server";
-import { aTotalsGroup, serveContractsTotals } from "@/features/finance/test/contracts-totals";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -20,16 +19,12 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const OWNER: ActiveCompany["membership"] = { member_id: "m1", role: "owner", permissions: [] };
 const NOBODY = restrictedTo();
 
-type Served = { employee?: boolean; contracts?: number };
+type Served = { employee?: boolean };
 
-function serve({ employee = false, contracts = 200 }: Served = {}) {
-  const page = { data: [], meta: { page: 1, per_page: 1, total: 2 } };
+function serve({ employee = false }: Served = {}) {
   const refused = (status: number) =>
     HttpResponse.json({ error: { code: "forbidden", message: "Sem permissão.", field: null } }, { status });
-  serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
   server.use(
-    mswHttp.get(`${API_URL}/contracts`, () => (contracts === 200 ? HttpResponse.json(page) : refused(contracts))),
-    mswHttp.get(`${API_URL}/partners`, () => HttpResponse.json(page)),
     mswHttp.get(`${API_URL}/employees/me`, () =>
       employee ? HttpResponse.json({ data: { id: "e1", name: "Ana" } }) : refused(404),
     ),
@@ -47,19 +42,17 @@ beforeEach(() => {
 });
 
 describe("who lands on the home (#80 AC-1)", () => {
-  it("shows an owner Avisos above the cards, even when nothing has a value yet", async () => {
+  it("shows an owner only the cards section, even when nothing has a value yet", async () => {
     fakeDashboard();
     renderInCompany(<HomePage />, { membership: OWNER });
 
     expect(await findPage()).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
-    expect(sections()).toEqual(["Avisos", "Cards"]);
-    const notices = screen.getByRole("region", { name: "Avisos" });
-    expect(await within(notices).findByRole("region", { name: "Cadastros incompletos" })).toBeInTheDocument();
+    expect(sections()).toEqual(["Cards"]);
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("fills the empty dashboard of whoever lands on it, and keeps Avisos when that fails", async () => {
+  it("fills the empty dashboard of whoever lands on it, and tries again when that fails", async () => {
     const fake = fakeDashboard();
     fake.suggested = { cards: [aCard(1, { title: "Saldo" })], truncated: false };
     fake.fail("suggest", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
@@ -67,23 +60,20 @@ describe("who lands on the home (#80 AC-1)", () => {
     renderInCompany(<HomePage />, { membership: OWNER });
 
     await screen.findByText("Não foi possível montar o seu dashboard.");
-    expect(await screen.findByText("2 contratos abertos sem via assinada")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("region", { name: "Saldo" })).toBeInTheDocument();
     expect(fake.callsTo("suggest")).toHaveLength(2);
   });
 
-  it("shows the page to a member who only reads contracts", async () => {
+  it("shows the page to a member who only reads contracts and has no card", async () => {
     fakeDashboard();
     renderInCompany(<HomePage />, { membership: restrictedTo("contract:read") });
 
     expect(await findPage()).toBeInTheDocument();
-    expect(await screen.findByText("2 contratos abertos sem via assinada")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Cadastros incompletos" })).not.toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("shows a member with a card and no notice only the cards", async () => {
+  it("shows a member with a card the page", async () => {
     fakeDashboard([aCard(1, { title: "Saldo" })]);
     renderInCompany(<HomePage />, { membership: restrictedTo("account:read") });
 
@@ -92,7 +82,7 @@ describe("who lands on the home (#80 AC-1)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("redirects a member with no card and no notice to the first menu entry", async () => {
+  it("redirects a member with no card and no contract permission to the first menu entry", async () => {
     const fake = fakeDashboard();
     const release = fake.hold("layout");
     renderInCompany(<HomePage />, { membership: restrictedTo("partner:read") });
@@ -128,17 +118,10 @@ describe("who lands on the home (#80 AC-1)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("redirects as before when the dashboard cannot be read, and when the API refuses the contracts", async () => {
+  it("redirects as before when the dashboard cannot be read", async () => {
     fakeDashboard().fail("layout", { status: 500, code: "internal", message: "Erro interno." });
-    const { unmount } = renderInCompany(<HomePage />, { membership: restrictedTo("partner:read") });
+    renderInCompany(<HomePage />, { membership: restrictedTo("partner:read") });
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/parceiros"));
-    unmount();
-    router.replace.mockClear();
-
-    serve({ contracts: 403 });
-    fakeDashboard();
-    renderInCompany(<HomePage />, { membership: restrictedTo("contract:read") });
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/comercial/contratos"));
   });
 
   it("waits for the panel to be read again when the one it remembers is empty", async () => {
@@ -177,7 +160,7 @@ describe("/painel (#80)", () => {
   it.each([
     ["a member who reads nothing", NOBODY],
     ["a member who only reads partners", restrictedTo("partner:read")],
-  ])("never redirects %s, and draws no Avisos", async (_, membership) => {
+  ])("never redirects %s", async (_, membership) => {
     fakeDashboard();
     renderInCompany(<PanelRoute />, { membership });
 
@@ -190,7 +173,7 @@ describe("/painel (#80)", () => {
     fakeDashboard();
     renderInCompany(<PanelRoute />, { membership: OWNER });
 
-    expect(await screen.findByText("2 contratos abertos sem via assinada")).toBeInTheDocument();
-    expect(sections()).toEqual(["Avisos", "Cards"]);
+    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
+    expect(sections()).toEqual(["Cards"]);
   });
 });

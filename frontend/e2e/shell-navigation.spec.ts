@@ -227,7 +227,6 @@ test.describe("Menu and home by kind of company and permission", () => {
     await page.goto("/painel");
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Você ainda não pode ver dados no dashboard." })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Avisos" })).toHaveCount(0);
   });
 
   test("marks the module of the open page in the menu and leaves the other modules unmarked", async ({

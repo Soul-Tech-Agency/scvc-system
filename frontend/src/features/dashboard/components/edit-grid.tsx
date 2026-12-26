@@ -34,6 +34,7 @@ import { cardsOf, changeDraft, isSameCards, isSamePlaces, placesOf, useDraft } f
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isEditableCard, isKnownChartCard, isSameChart } from "../lib/known-chart";
 import { MAX_CARDS } from "../lib/limits";
+import { scrollToCard } from "../lib/motion";
 import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
 import { cardsUsing } from "../lib/references";
 import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
@@ -253,12 +254,12 @@ export function EditGrid({
   const takenId = gesture?.id;
   useEffect(() => {
     if (!takenId || moving) return;
-    document.getElementById(cardTitleId(takenId))?.closest("section")?.scrollIntoView({ block: "nearest" });
+    scrollToCard(document.getElementById(cardTitleId(takenId))?.closest("section"));
   }, [takenId, places, moving]);
 
   useEffect(() => {
     if (!addedId) return;
-    document.getElementById(cardTitleId(addedId))?.closest("section")?.scrollIntoView({ block: "nearest" });
+    scrollToCard(document.getElementById(cardTitleId(addedId))?.closest("section"));
   }, [addedId]);
 
   const { dropped, cards: keptCards } = draft;
@@ -298,7 +299,7 @@ export function EditGrid({
     const pressed = isAtEnd ? (direction === "up" ? "down" : "up") : direction;
     focusNext(() => {
       const button = document.querySelector<HTMLElement>(`[data-card-order="${card.id}:${pressed}"]`);
-      button?.closest("section")?.scrollIntoView({ block: "nearest" });
+      scrollToCard(button?.closest("section"));
       return button;
     });
   };
@@ -757,7 +758,7 @@ export function EditGrid({
                   aria-hidden="true"
                   data-landing=""
                   style={placeStyle(landing)}
-                  className="rounded-xl border-2 border-dashed border-ring bg-secondary max-lg:hidden lg:col-(--col) lg:row-(--row)"
+                  className="rounded-xl border border-primary/30 bg-primary/10 animate-in fade-in-0 duration-200 motion-reduce:animate-none max-lg:hidden lg:col-(--col) lg:row-(--row)"
                 />
               ) : null}
               {placed.map(({ id, x, y, w, h }) => (
@@ -766,7 +767,7 @@ export function EditGrid({
                   aria-hidden="true"
                   data-card-id={id}
                   style={placeStyle({ x, y, w, h })}
-                  className="pointer-events-none relative max-lg:hidden lg:col-(--col) lg:row-(--row) *:pointer-events-auto *:absolute"
+                  className="pointer-events-none relative rounded-xl max-lg:hidden lg:col-(--col) lg:row-(--row) data-dragged:outline-2 data-dragged:outline-primary/40 *:pointer-events-auto *:absolute"
                 >
                   <span data-resize="right" className="inset-y-4 -right-1 w-2 cursor-ew-resize" />
                   <span data-resize="bottom" className="inset-x-4 -bottom-1 h-2 cursor-ns-resize" />

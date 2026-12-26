@@ -373,11 +373,15 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   };
 
   return (
-    <section ref={section} aria-labelledby={HEADING_ID} className="flex flex-col gap-4">
+    <section
+      ref={section}
+      aria-labelledby={HEADING_ID}
+      className="flex flex-col gap-4 rounded-xl has-[>h2:focus-visible]:ring-2 has-[>h2:focus-visible]:ring-ring"
+    >
       <h2
         id={HEADING_ID}
         tabIndex={-1}
-        className="self-start rounded-sm text-lg font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="sr-only"
       >
         {PANEL.title}
       </h2>
