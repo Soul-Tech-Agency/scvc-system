@@ -256,6 +256,10 @@ Given by the user to the Maestro on 2026-12-24, who records them in `docs/delive
 
 Converting today's card accounts still waits for the preview and the user's "pode aplicar". The accounts' own data (days, bank account, whose card) is asked with the preview (C6).
 
+Open question, with no effect while cards are off:
+
+- **Q-9.** On the dashboard, "A pagar por categoria" and what is open with each partner have only the titles, because a card's bill has no category and no partner, so their sum is lower than "A pagar em aberto" by what the bills have open. Keep it so, or show the bills as a part of their own?
+
 ## Out of scope
 
 - Receiving through a card machine, with fees and days to receive (D-9).

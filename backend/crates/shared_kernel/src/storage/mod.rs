@@ -24,7 +24,7 @@ pub use media::{
 pub use memory::InMemoryFileStorage;
 pub use memory_staged::{InMemoryStagedUploads, StagedContent, StagedUploadState};
 #[cfg(feature = "office")]
-pub use office::{OfficeTurn, office_turn, office_type};
+pub use office::{OfficeTurn, office_turn, office_type, read_record_file};
 pub use original_name::{ORIGINAL_NAME_MAX_CHARS, OriginalName};
 pub use purpose::UploadPurpose;
 pub use staged::{

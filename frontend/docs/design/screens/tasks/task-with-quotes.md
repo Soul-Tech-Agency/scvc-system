@@ -26,6 +26,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **Quotes** are ordered by total. "Menor preço" and "Escolhida" are badges with icon and word. The comparison is inside the model (spec AC-4): with a model in the filter, "Menor preço" and "{valor} a mais" look only at it; with "Todos os modelos" and more than one model, the lowest of each has "Menor preço do modelo". The confirmation of the choice and the purchase compare with the lowest of the item, any model, because that is what asks for the reason, and they name the cheaper quote. **The pilot still compares across models;** this is to be built from this text, not from the pilot.
 - **The quote form** asks store, link, model, price and freight; the rest is in "Mais campos". The total updates while typing. The first quote of an item also asks what, how many and the unit.
 - **A quote on the phone** opens in a sheet with every field and its actions. On the desktop, the row has "Escolher" and the link; the store's name opens the same sheet.
+- **Known limit, Back with the sheet open:** the browser's or the phone's Back leaves the page, not only the sheet. During a sending it does not ask: the sending stops, and choosing the same file again goes on from where it stopped.
 - **Who sees prices:** who has `quote:read`, and the responsible in their own task, who also adds, corrects and chooses quotes there. Anyone else does not see the section. The buttons to remove, send for approval, buy and record the expense show only to who has the permission.
 - **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
@@ -81,8 +82,10 @@ Approved by the user with the design. What is not here already exists in the sys
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
 | O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
-| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio |
+| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio, ou com um arquivo parado em “Tentar de novo” |
+| Nenhum arquivo. | Cotação | Sem arquivos, para quem não pode enviar |
 | Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |
+| Este arquivo já estava na cotação. · O envio para. Para continuar, abra esta cotação de novo e escolha o mesmo arquivo. | Cotação | As mesmas situações, nos arquivos de uma cotação |
 | Remover o arquivo “{nome}”? · Esta ação não pode ser desfeita. · Remover · Arquivo removido. | Tarefa | Confirmação e aviso |
 | Histórico · Comentar · Escreva um comentário · Editado | Tarefa | Linha do tempo |
 | Editar comentário · Detalhes · Mostrar mais · Fotos e vídeos ({n}) | Tarefa | the dialog's title, the block's title, the button for older items, the files of an observation |

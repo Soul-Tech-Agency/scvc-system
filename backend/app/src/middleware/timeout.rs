@@ -87,7 +87,8 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
             || path == "/fiscal-profile/certificate"
             || is_payroll_upload(path)
             || is_statement_upload(path)
-            || is_task_file(path))
+            || is_task_file(path)
+            || is_quote_file(path))
 }
 
 /// A task's file is read whole from the staging area (ADR 0054 D5, up to 20 MB).
@@ -95,6 +96,16 @@ fn is_task_file(path: &str) -> bool {
     path.strip_prefix("/tasks/")
         .and_then(|rest| rest.strip_suffix("/files"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// A quote's file, read whole from the staging area as a task's.
+fn is_quote_file(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    matches!(
+        segments.as_slice(),
+        ["", "purchase-requests", id, "quotes", quote, "files"]
+            if !id.is_empty() && !quote.is_empty()
+    )
 }
 
 /// The bank statement's upload holds its OFX file in memory (ADR 0045 D5, up to 2 MB).
@@ -384,6 +395,10 @@ mod tests {
             (Method::POST, format!("/payroll/runs/{id}/documents")),
             (Method::POST, "/payroll/runs/{id}/documents".to_string()),
             (Method::POST, format!("/tasks/{id}/files")),
+            (
+                Method::POST,
+                format!("/purchase-requests/{id}/quotes/{id}/files"),
+            ),
             (Method::POST, format!("/accounts/{id}/statements/2026-11")),
             (
                 Method::POST,
@@ -453,6 +468,11 @@ mod tests {
             (Method::POST, format!("/invoice-imports/{id}/confirm")),
             (Method::PATCH, format!("/invoice-imports/{id}/files/{id}")),
             (Method::GET, format!("/tasks/{id}/files")),
+            (
+                Method::GET,
+                format!("/purchase-requests/{id}/quotes/{id}/files"),
+            ),
+            (Method::POST, format!("/purchase-requests/{id}/quotes")),
             (Method::DELETE, format!("/tasks/{id}/files/{id}")),
             (Method::GET, format!("/payroll/runs/{id}/documents")),
             (Method::DELETE, format!("/payroll/runs/{id}/documents/{id}")),

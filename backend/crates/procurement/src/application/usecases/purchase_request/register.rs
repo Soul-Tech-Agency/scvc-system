@@ -112,7 +112,7 @@ impl RegisterPurchaseRequestUseCase {
         } else {
             &["purchase_request:create"]
         };
-        let access = authorize(&self.ports, actor, permissions, request.task_id).await?;
+        let access = authorize(&*self.ports.tasks, actor, permissions, request.task_id).await?;
         if let Some(task_id) = request.task_id {
             check_task(&self.ports, actor, task_id).await?;
         }

@@ -59,6 +59,17 @@ Example: 10 Saco; Loja A R$ 38,00 + R$ 5,00 = R$ 430,00; Loja B R$ 41,00 + R$ 0,
 
 A quote from before these fields has freight 0 and no other field, so its total is the one it always had.
 
+### A quote's files
+
+Up to 5 per quote (user, #147; ADR 0054 D5): a photo (JPG, PNG or WEBP, 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (20 MB), told by their content.
+
+- **Seeing:** who sees the quote's price sees its files: `purchase_request:read` and `quote:read`, or the responsible of the request's task. An integration key never does. The assistant gets only each file's name and size, never the content.
+- **Sending:** the same plus `quote:update` (or the task's responsible), in any status but `Canceled`, because the store's invoice comes after the purchase. The file goes in parts (purpose `procurement_quote_file`, target `{ request_id, quote_id }`) and is then attached. The same bytes on the same quote answer 200 with the file already there.
+- **Removing:** `quote:update` removes any. The task's responsible removes only what he sent, and only while no store is chosen: from then on the file supports the decision. Nothing is removed from a canceled request.
+- A removed file loses its object and its name; its row stays. Removing the quote deletes the rows and then the objects, and the quote's audit record keeps what they were.
+- **Known limit, objects left behind:** as with a task's files (`crates/tasks/docs/tasks.md`, "Known limit"), a crash between the object and its row, or a storage that fails a delete (logged at `warn`, "could not delete the object of a quote's file"), leaves an object no route serves, under `procurement/<company_id>/`: `<id>`, `<id>.preview`, or both. Only the company's purge deletes it; there is no sweep. To find them, list the keys of that folder, take the id before `.preview`, leave out the objects younger than a day, and keep the ids that aren't in `procurement.quote_files` with `removed_at` null. After a quote is removed its files have no row at all, so only that listing finds what was left.
+- The request's `version` doesn't change. A photo opens in place, the others are only downloaded, always with `no-store`.
+
 ### Value objects
 
 - `RequestNumber`: `year` (`i32`) and `sequence` (`i32`, from 1). Shown as `NNN/AAAA`, the sequence with at least 3 digits (`012/2026`, `1000/2026`), as contract numbers in `finance`. Assigned only under the lock per company and year, in the transaction that saves the request (see Concurrency in `docs/integration.md`).
@@ -103,6 +114,7 @@ A request may be born in a task (`task_id`, ADR 0054). Whoever is, now, a respon
 | the prices in both, and in the answer of every write | `quote:read` |
 | `Quote` `register` | `quote:create` |
 | `Quote` `update`, `mark`, `unmark` | `quote:update` |
+| a quote's files: list, open, send, and remove what he sent (see A quote's files) | `quote:read`, and `quote:update` to send and remove |
 
 Everything else keeps its permission: removing a quote, `choose`, `approve`, `buy`, `cancel`, the undos, `update`, and the name suggestions. The user decided it on 2026-12-24, knowing that naming someone a responsible opens the prices of that task to him.
 
@@ -142,6 +154,7 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 
 - `POST /purchase-requests` takes `requested_on` (optional), `item`, `product_id` (optional), `quantity` (a decimal string), `unit`, `requested_by`, `notes` (optional), `task_id` (optional), and `quote` (optional: the first quote, the body of the next route without `version`; its `invalid` errors come with the field prefixed, as in `quote.link`; an unknown field in it answers 400 `bad_request`), and answers 201 with the request (200 for a retry, see Retries of a register). `PATCH /purchase-requests/{id}` takes the fields of `update`.
 - `POST /purchase-requests/{id}/quotes` takes `store_name`, `product_unit_price`, `service_unit_price`, and the optional `link`, `model`, `quantity` (a decimal string), `freight`, and `notes`, and answers 201; `PATCH` and `DELETE /purchase-requests/{id}/quotes/{quote_id}` change or remove one. In the `PATCH`, `null` clears `link`, `model`, `quantity`, and `notes`; the freight is taken off with 0. All three answer the request.
+- `GET /purchase-requests/{id}/quotes/{quote_id}/files` lists a quote's files, each with `id`, `name`, `size_bytes` and `details` (`kind`, `content_type`, `uploaded_by`, `uploaded_by_name`, `uploaded_at` and `removable`; `null` for the assistant), and `meta.can_send`: whether the caller may send one, by the rule above, the limit aside. `POST` attaches an upload (`upload_id`, and the optional `file_name`): 201, or 200 with the file already there. `GET .../files/{file_id}`, `GET .../files/{file_id}/preview` (a photo) and `DELETE .../files/{file_id}` (204). Ids that don't belong together answer 404.
 - A request carries `id`, `task`, `number` (the text `012/2026`), `requested_on`, `item`, `product_id`, `product_name`, `quantity` (a decimal string), `unit`, `requested_by`, `notes`, `status`, `pending_expense`, `quotes` (each with `id`, `store_name`, `product_unit_price`, `service_unit_price`, `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, `total`, and `lowest`, in the order they were registered), `lowest_total`, `mark`, `choice`, `approval`, `bought`, `cancellation`, and `expense` (their fields in Routes in `docs/choosing-and-buying.md`), `version`, and `created_at`. The list's items carry the same with `quotes_count`, and `quotes` only in the list by task.
 - `GET /purchase-requests` is ordered by `year DESC, sequence DESC`; with `task_id` it brings only that task's requests, ordered by `year, sequence` ascending, each with its `quotes`, from its own statement, so the partial index serves it (a test reads the plan). Filters: `status` (one or more, as a comma-separated list: `status=quoting,awaiting_approval`), `pending_expense` (`true` keeps the requests in "Falta lançar"; `false` keeps every other request, bought or not), `from` and `to` (dates on `requested_on`), `requested_by` (the exact name), `product_id`, and `search`, which finds the requests whose item contains the term (compared without case or accents) or whose number is the term (`12/2026` or `012/2026`).
 
@@ -159,6 +172,7 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 | `product_is_grain` | 422 | Um pedido de compra não leva grão: a compra de grão do produtor é registrada em Compras. | request `register` or `update` naming a `Grain` product |
 | `task_request_limit` | 422 | Esta tarefa já tem 20 itens para comprar. | request `register` by the task's responsible without the permissions |
 | `request_quote_limit` | 422 | Este item já tem 30 cotações. | quote `register` by the task's responsible without `quote:create` |
+| `quote_file_limit` | 422 | Esta cotação já tem 5 arquivos. | sending a 6th file to a quote |
 | `purchase_request_choice_made` | 422 | A loja já foi escolhida. Desfaça a escolha antes. | changing the item, quantity, unit, product, or a quote of a request in `AwaitingApproval` or `Approved`, or choosing again |
 | `purchase_request_bought` | 422 | O pedido já foi comprado. Desfaça a compra antes. | changing the item, quantity, unit, product, or a quote, choosing, or canceling a bought request |
 | `purchase_request_canceled` | 422 | O pedido está cancelado. | any change or action on a canceled request (update, quotes, choose, undo-choice, approve, reject, buy, undo-buy, cancel), checked before any other status error |
@@ -171,3 +185,4 @@ A quote change in another status answers `purchase_request_choice_made` (`Awaiti
 | `procurement.purchase_requests` | requests; with `version`; unique `(company_id, year, sequence)`; `quantity NUMERIC(15,3)` with a `CHECK` above 0; `unit` and `status` restricted by `CHECK`s; `product_id`, `notes`, and `task_id` the only nullable columns. `task_id` (partial index `purchase_requests_task_idx` on `(company_id, task_id)`) is the task the request was born in, with no foreign key: `tasks` is another module |
 | `procurement.quotes` | each request's quotes (`request_id`, `company_id`); `CHECK` both prices `>= 0` and one of them `> 0`; `link`, `model`, `quantity NUMERIC(15,3)` (`CHECK > 0`), and `notes` nullable; `freight` `NOT NULL DEFAULT 0` (`CHECK >= 0`) |
 | `procurement.write_idempotency` | the `Idempotency-Key`s of the registers (see Retries of a register) |
+| `procurement.quote_files` | each quote's files (`quote_id`, `company_id`), the removed ones too; the foreign key has no cascade, so nothing drops a row and forgets its object |
