@@ -19,6 +19,7 @@ import {
   memberOf,
   ownerCompany,
 } from "./shared-accounts-world";
+import { aCardPayment } from "@/features/finance/shared-accounts/test/card-payment";
 import { pageOf } from "@/test/factories";
 
 const TITLE_PATH = `/financeiro/contas-a-pagar/${TITLE_ID}`;
@@ -249,7 +250,12 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
 
 test.describe("B side: conta page label and estorno (AC-10, AC-11, AC-28, AC-31)", () => {
   const paid = (extra: Handlers = {}) =>
-    baseHandlers([ownerCompany, farmOwned], { "GET /titles/*": () => ({ status: 200, body: { data: paidTitle } }), ...offered([]), ...extra });
+    baseHandlers([ownerCompany, farmOwned], {
+      "GET /titles/*": () => ({ status: 200, body: { data: paidTitle } }),
+      "GET /intercompany-payments/*": () => ({ status: 200, body: { data: aCardPayment({ credit_card: false }) } }),
+      ...offered([]),
+      ...extra,
+    });
 
   test("label 'Paga com a conta … da …' as plain text, Estornar, no Corrigir, axe", { tag: "@visual" }, async ({ page }) => {
     await open(page, paid());

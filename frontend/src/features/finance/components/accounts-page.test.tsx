@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { errorBody } from "@/test/factories";
@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { ACCOUNT_TOTALS, aCard, aCashBox, anAccount } from "../test/factories";
-import { renderPage, serveAccounts } from "../test/helpers";
+import { renderPage, serveAccounts, serveCardLabels } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -27,6 +27,10 @@ async function openMenu(name: string) {
   await userEvent.click(await screen.findByRole("button", { name: `Ações da conta ${name}` }));
   return screen.findByRole("menu");
 }
+
+beforeEach(() => {
+  serveCardLabels();
+});
 
 describe("AccountsPage", () => {
   it("lists the accounts with their type, bank, and balance, and the total of the page", async () => {

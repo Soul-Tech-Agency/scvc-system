@@ -133,56 +133,29 @@ describe("AccountCreatePage", () => {
     });
   });
 
-  it("offers Cartão after Caixa in the keyboard order, with its name and description", async () => {
+  it("offers a bank account and a caixa, in the keyboard order, and no card", async () => {
     renderPage(<AccountCreatePage />);
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome" })).toHaveFocus());
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
-    const names = ["Conta bancária", "Caixa", "Cartão"].map((name) => screen.getByRole("radio", { name }));
-    expect(names[2]).toHaveAccessibleDescription("Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.");
-    await userEvent.click(names[0]);
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toEqual(["Conta bancária", "Caixa"].map((name) => screen.getByRole("radio", { name })));
+    await userEvent.click(radios[0]);
     await userEvent.keyboard("{ArrowDown}");
-    expect(names[1]).toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}");
-    expect(names[2]).toHaveFocus();
-    expect(names[2]).toBeChecked();
+    expect(radios[1]).toHaveFocus();
+    expect(radios[1]).toBeChecked();
   });
 
-  it("registers a card without bank details and with a negative opening balance", async () => {
-    const bodies = capture("post");
-    renderPage(<AccountCreatePage />);
-    await userEvent.type(screen.getByRole("textbox", { name: "Código do banco" }), "748");
-    await userEvent.click(screen.getByRole("radio", { name: "Cartão" }));
-    expect(screen.queryByRole("textbox", { name: "Código do banco" })).not.toBeInTheDocument();
-    expect(screen.getByText("Campos da conta bancária ocultos")).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Cartão Corporativo");
-    const balance = screen.getByRole("textbox", { name: "Saldo inicial" });
-    expect(balance).toHaveAccessibleDescription(/Para um cartão, informe o valor da fatura em aberto/);
-    await userEvent.clear(balance);
-    await userEvent.type(balance, "35000");
-    await userEvent.click(screen.getByRole("checkbox", { name: "Saldo negativo" }));
-    await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
-
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({
-      name: "Cartão Corporativo",
-      kind: "card",
-      opening_balance: -35_000,
-      opening_on: todayInBrasilia(),
-    });
-  });
-
-  it("shows a 422 on bank for a card in the alert at the top, not under a field", async () => {
+  it("shows a 422 on bank for a caixa in the alert at the top, not under a field", async () => {
     server.use(
       http.post("/accounts", ({ response }) =>
-        response(422).json(errorBody("invalid", "Cartão não tem banco, agência e número.", "bank")),
+        response(422).json(errorBody("invalid", "Uma conta caixa não tem dados de banco.", "bank")),
       ),
     );
     renderPage(<AccountCreatePage />);
-    await userEvent.click(screen.getByRole("radio", { name: "Cartão" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Cartão Corporativo");
+    await userEvent.click(screen.getByRole("radio", { name: "Caixa" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Caixa da balança");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cartão não tem banco, agência e número.");
-    expect(screen.getByRole("textbox", { name: "Nome" })).not.toHaveAccessibleDescription(/Cartão não tem banco/);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uma conta caixa não tem dados de banco.");
+    expect(screen.getByRole("textbox", { name: "Nome" })).not.toHaveAccessibleDescription(/não tem dados de banco/);
     expect(router.push).not.toHaveBeenCalled();
   });
 

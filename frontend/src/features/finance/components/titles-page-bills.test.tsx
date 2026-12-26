@@ -36,8 +36,8 @@ beforeEach(() => {
 
 describe("card bills in Contas a pagar", () => {
   it("shows a bill among the accounts, with its state, and links to it", async () => {
-    const payables = servePayables(rows(), { open_amount: 244_000, overdue_amount: 0 });
     const titles = serveTitles(() => []);
+    const payables = servePayables(rows(), { open_amount: 244_000, overdue_amount: 0 });
     renderPage(<TitlesPage kind="payable" />);
     const link = await screen.findByRole("link", { name: BILL });
     expect(link).toHaveAttribute("href", BILL_PATH);
@@ -94,8 +94,8 @@ describe("card bills in Contas a pagar", () => {
   });
 
   it("reads only the accounts in Contas a receber, and while cards are not offered", async () => {
-    const payables = servePayables(rows());
     serveTitles(() => [aTitle()]);
+    const payables = servePayables(rows());
     const { unmount } = renderPage(<TitlesPage kind="receivable" />);
     expect(await screen.findByRole("link", { name: aTitle().description })).toBeInTheDocument();
     unmount();

@@ -22,6 +22,7 @@ import {
 import {
   renderPage,
   serveAccounts,
+  serveCardLabels,
   serveCategories,
   serveSettings,
   serveTransactions,
@@ -54,6 +55,7 @@ function failThenSucceed(path: "/accounts" | "/categories" | "/transactions" | "
 
 describe("the finance lists when the API fails", () => {
   it("shows a network failure on the accounts and loads them on retry", async () => {
+    serveCardLabels();
     const recover = failThenSucceed("/accounts", accountPageOf([anAccount()]));
     renderPage(<AccountsPage />);
 

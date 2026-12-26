@@ -14,9 +14,9 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
-import { CARD_OFFER, PAYMENT_ID, failure } from "../shared-accounts/test/serve";
+import { CARD_OFFER, PAYMENT_ID, aCardPayment, failure } from "../shared-accounts/test/serve";
 import { ACCOUNT_TOTALS, aSettlement, aTitle, anAccount } from "../test/factories";
-import { renderPage } from "../test/helpers";
+import { renderPage, titleRow } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
 import { TitlesPage } from "./titles-page";
@@ -302,6 +302,9 @@ describe("the pages behind the settlement window", () => {
         asked.push(`settlement ${companyOf(request)}`);
         return response(200).json({ data: settlement });
       }),
+      http.get("/intercompany-payments/{id}", ({ response }) =>
+        response(200).json({ data: aCardPayment({ credit_card: false }) }),
+      ),
       http.delete("/intercompany-payments/{id}", ({ request, response }) => {
         asked.push(`payment ${companyOf(request)}`);
         return response(204).empty();
@@ -311,7 +314,9 @@ describe("the pages behind the settlement window", () => {
     await userEvent.click((await screen.findAllByRole("button", { name: /^Estornar a baixa/ }))[0]);
     const dialog = await screen.findByRole("alertdialog");
     switchCompany();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
+    const confirm = within(dialog).getByRole("button", { name: "Estornar baixa" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
 
     await waitFor(() => expect(asked.filter((each) => /^(settlement|payment) /.test(each))).toEqual([`${route} first`]));
   });
@@ -337,8 +342,8 @@ describe("the pages behind the settlement window", () => {
   it("keeps the window over the list of contas when the other company cannot see it", async () => {
     serveBaixaWithFailingReceipt();
     server.use(
-      http.get("/titles", ({ response }) =>
-        response(200).json({ data: [aTitle()], meta: { ...META, totals: { open_amount: 0, overdue_amount: 0 } } }),
+      http.get("/payables", ({ response }) =>
+        response(200).json({ data: [titleRow(aTitle())], meta: { ...META, totals: { open_amount: 0, overdue_amount: 0 } } }),
       ),
     );
     renderAcrossCompanies(

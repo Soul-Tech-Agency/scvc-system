@@ -250,7 +250,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
       await page.getByRole("button", { name: /^Mais filtros/ }).click();
       await page.getByRole("dialog", { name: "Mais filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
     }
-    await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Venda", "Fixação", "Retirada", "Acerto entre companhias"]);
+    await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Venda", "Fixação", "Retirada", "Acerto entre companhias", "Reembolso entre companhias"]);
     await page.keyboard.press("Escape");
   });
 
@@ -275,6 +275,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
       "Imposto retido",
       "Pagamento a funcionário",
       "Acerto entre companhias",
+      "Reembolso entre companhias",
     ]);
     await page.keyboard.press("Escape");
   });

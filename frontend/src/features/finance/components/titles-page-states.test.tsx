@@ -131,6 +131,7 @@ describe("TitlesPage: the filters", () => {
       "Fixação",
       "Retirada",
       "Acerto entre companhias",
+      "Reembolso entre companhias",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Fixação" }));
     await waitFor(() => expect(lastQuery(titles).get("origin")).toBe("fixation"));
@@ -153,6 +154,7 @@ describe("TitlesPage: the filters", () => {
       "Imposto retido",
       "Pagamento a funcionário",
       "Acerto entre companhias",
+      "Reembolso entre companhias",
     ]);
   });
 
@@ -203,13 +205,13 @@ describe("TitlesPage: the strip and the totals", () => {
     serveAccounts([anAccount()]);
     serveCategories([aCategory()]);
     server.use(
-      http.get("/titles", ({ request, response }) => {
+      http.get("/payables", ({ request, response }) => {
         const query = new URL(request.url).searchParams;
         if (query.get("status") === "overdue" && query.get("per_page") === "1") {
           return response(500).json(errorBody("internal", "Erro interno. Tente novamente."));
         }
         return response(200).json({
-          data: [aTitle()],
+          data: [titleRow(aTitle())],
           meta: { page: 1, per_page: 20, total: 1, totals: { open_amount: 184_000, overdue_amount: 0 } },
         });
       }),
@@ -283,7 +285,7 @@ describe("TitlesPage: states", () => {
     serveCategories([aCategory()]);
     let failing = true;
     server.use(
-      http.get("/titles", ({ request, response }) => {
+      http.get("/payables", ({ request, response }) => {
         const query = new URL(request.url).searchParams;
         if (query.get("per_page") === "1") {
           return response(200).json({
@@ -293,7 +295,7 @@ describe("TitlesPage: states", () => {
         }
         if (failing) return HttpResponse.error();
         return response(200).json({
-          data: [aTitle()],
+          data: [titleRow(aTitle())],
           meta: { page: 1, per_page: 20, total: 1, totals: { open_amount: 184_000, overdue_amount: 0 } },
         });
       }),
@@ -311,7 +313,7 @@ describe("TitlesPage: states", () => {
   it("shows the forbidden state when the API answers 403", async () => {
     serveAccounts([anAccount()]);
     server.use(
-      http.get("/titles", ({ response }) =>
+      http.get("/payables", ({ response }) =>
         response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação.")),
       ),
     );

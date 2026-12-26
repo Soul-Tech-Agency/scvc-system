@@ -35,7 +35,7 @@ for (const [kindPath, label] of [["contas-a-pagar", "Contas a pagar"]] as const)
     const origin = scope.getByRole("combobox", { name: "Origem: Todas" });
     await origin.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Compra de grão", "Frete", "Compra de insumos", "Comissão de corretagem", "Imposto retido", "Pagamento a funcionário", "Acerto entre companhias"]);
+    await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Compra de grão", "Frete", "Compra de insumos", "Comissão de corretagem", "Imposto retido", "Pagamento a funcionário", "Acerto entre companhias", "Reembolso entre companhias"]);
     await expect(page.getByRole("option", { name: "Salário automático" })).toHaveCount(0);
     await page.getByRole("option", { name: "Pagamento a funcionário" }).click();
     if (phone) await applyFilters(page);

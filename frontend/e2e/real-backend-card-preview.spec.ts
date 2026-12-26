@@ -10,9 +10,10 @@ import { API_URL } from "./support/mock-api";
 import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
+test.skip(!process.env.E2E_PSQL, "Runs only with the database of the backend: set E2E_PSQL to its address.");
 
 const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3100";
-const PSQL = process.env.E2E_PSQL;
+const PSQL = process.env.E2E_PSQL ?? "";
 const PREVIEW_PATH = "/financeiro/contas/conferir-cartoes";
 const OLD = "Cartão antigo";
 const CLEAN = "Cartão da oficina";
@@ -62,6 +63,17 @@ async function createCompany(request: APIRequestContext): Promise<string> {
   return companyId;
 }
 
+function psql(query: string): string {
+  return execFileSync("psql", [PSQL, "-v", "ON_ERROR_STOP=1", "-qAtc", query], { encoding: "utf8" }).trim();
+}
+
+/** An account of kind card, as those from before the credit cards: the API opens no new one. */
+function openOldCard(world: World, name: string, balance: number): Promise<Account> {
+  const id = psql(`INSERT INTO finance.accounts (id, company_id, name, kind, opening_balance, opening_on, created_at)
+    VALUES (gen_random_uuid(), '${world.companyId}', '${name}', 'card', ${balance}, '2026-01-01', now()) RETURNING id`);
+  return call<Account>(world, "get", `/accounts/${id}`);
+}
+
 async function setUpCards(world: World): Promise<{ old: Account; clean: Account }> {
   const register = (name: string, kind: string, opening_balance: number) =>
     call<Account>(world, "post", "/accounts", {
@@ -72,8 +84,8 @@ async function setUpCards(world: World): Promise<{ old: Account; clean: Account 
       bank: kind === "bank" ? { bank_code: "001", branch: "1", number: "10" } : null,
     });
   const bank = await register("Banco Exemplo", "bank", 1_000_000);
-  const old = await register(OLD, "card", -30_000);
-  const clean = await register(CLEAN, "card", 0);
+  const old = await openOldCard(world, OLD, -30_000);
+  const clean = await openOldCard(world, CLEAN, 0);
 
   const categories = await call<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   const category = (name: string) => categories.find((row) => row.name === name)?.id;
@@ -130,10 +142,8 @@ async function everythingRead(world: World, account: Account): Promise<unknown[]
   return answers;
 }
 
-function financeFingerprint(): string | null {
-  if (!PSQL) return null;
-  const query = `SELECT count(*) || ' ' || md5(string_agg(query_to_xml(format('SELECT t::text FROM finance.%I t ORDER BY 1', tablename), true, false, '')::text, '' ORDER BY tablename)) FROM pg_tables WHERE schemaname = 'finance'`;
-  return execFileSync("psql", [PSQL, "-v", "ON_ERROR_STOP=1", "-Atc", query], { encoding: "utf8" }).trim();
+function financeFingerprint(): string {
+  return psql(`SELECT count(*) || ' ' || md5(string_agg(query_to_xml(format('SELECT t::text FROM finance.%I t ORDER BY 1', tablename), true, false, '')::text, '' ORDER BY tablename)) FROM pg_tables WHERE schemaname = 'finance'`);
 }
 
 function sumOf(entries: Entry[]): number {
@@ -179,7 +189,7 @@ test("the preview shows what the statement and the balance say, and changes noth
 
   const read = await everythingRead(world, cards.old);
   const stored = financeFingerprint();
-  if (PSQL) expect(stored).not.toBe(beforeTheCards);
+  expect(stored).not.toBe(beforeTheCards);
 
   await page.goto(PREVIEW_PATH);
   await waitForHydration(page);

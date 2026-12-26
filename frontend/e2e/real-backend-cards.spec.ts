@@ -1,11 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
-
 import { randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi, skipUntilCreditCardsOffered } from "./support/real-backend";
+import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -143,10 +141,8 @@ test("pays a bill with a debit card: the money leaves its account once, and come
 });
 
 test("buys with a credit card in installments, pays a bill and undoes the payment", async ({ page }) => {
-  test.skip(!CREDIT_CARDS_OFFERED, "Credit cards are not offered yet.");
   test.setTimeout(180_000);
   const world = await setup(page);
-  await skipUntilCreditCardsOffered(world.request, world.companyId);
   const bank = await registerBank(world, "Banco Exemplo", "10");
   const categories = await call<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   const title = await call<Bill>(world, "post", "/titles", {

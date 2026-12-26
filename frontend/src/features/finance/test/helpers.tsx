@@ -176,18 +176,40 @@ export function serveTitles(
   } = {},
 ): Served {
   const record = served();
+  const answer = (query: URLSearchParams) => {
+    record.queries.push(query);
+    if (query.get("status") === "overdue" && query.get("per_page") === "1") {
+      return {
+        data: [],
+        meta: { ...meta(query, overdue.count), totals: { open_amount: overdue.amount, overdue_amount: overdue.amount } },
+      };
+    }
+    const rows = pick(query);
+    return { data: rows, meta: { ...meta(query, total ?? rows.length), totals } };
+  };
   server.use(
-    http.get("/titles", ({ request, response }) => {
+    http.get("/titles", ({ request, response }) => response(200).json(answer(new URL(request.url).searchParams))),
+    http.get("/payables", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      query.set("kind", "payable");
+      const page = answer(query);
+      return response(200).json({ ...page, data: page.data.map(titleRow) });
+    }),
+  );
+  return record;
+}
+
+export function titleRow(title: TitleData): TitleRow {
+  return { type: "title", title, bill: null };
+}
+
+export function serveCardLabels(rows: components["schemas"]["CardLabelData"][] = []): Served {
+  const record = served();
+  server.use(
+    http.get("/card-labels", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
-      if (query.get("status") === "overdue" && query.get("per_page") === "1") {
-        return response(200).json({
-          data: [],
-          meta: { ...meta(query, overdue.count), totals: { open_amount: overdue.amount, overdue_amount: overdue.amount } },
-        });
-      }
-      const rows = pick(query);
-      return response(200).json({ data: rows, meta: { ...meta(query, total ?? rows.length), totals } });
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
     }),
   );
   return record;

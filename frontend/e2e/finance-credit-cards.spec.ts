@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
 import {
   CARD_BILL_ID,
   CARD_ID,
@@ -26,8 +25,6 @@ import { documentsOf } from "@/test/finance-documents/factories";
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
-
-test.skip(!CREDIT_CARDS_OFFERED, "Credit cards are not offered: run it with playwright.credit-cards.config.ts.");
 
 const BILL = "Fatura Cartão Exemplo, vence 05/11/2026";
 const BILL_PATH = `/financeiro/contas-a-pagar/faturas/${CARD_BILL_ID}`;

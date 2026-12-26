@@ -1,7 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
-
 import { API_URL } from "./support/mock-api";
 import { BACKEND_LOG } from "./support/real-backend";
 import {
@@ -21,7 +19,6 @@ import {
 } from "./support/shared-card";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
-test.skip(!CREDIT_CARDS_OFFERED, "Credit cards are not offered yet.");
 
 type World = Awaited<ReturnType<typeof shareACard>>;
 type Expected = { expense: number; debt: number; unpaid?: number; owedBack?: number; paid?: number };

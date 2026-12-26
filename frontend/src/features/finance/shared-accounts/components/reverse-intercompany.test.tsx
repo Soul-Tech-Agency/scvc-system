@@ -12,7 +12,7 @@ import { ReverseSettlementDialog } from "../../components/settlement-dialog";
 import { TransactionsPage } from "../../components/transactions-page";
 import { aSettlement, aTransaction, anAccount } from "../../test/factories";
 import { renderPage, serveAccounts, serveTransactions } from "../../test/helpers";
-import { PAYMENT_ID, failure, sharedHttp } from "../test/serve";
+import { PAYMENT_ID, aCardPayment, failure, sharedHttp } from "../test/serve";
 import { ReverseIntercompanyDialog } from "./reverse-intercompany-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -128,6 +128,11 @@ describe("ReverseIntercompanyDialog", () => {
 describe("ReverseSettlementDialog with an inter-company baixa", () => {
   it("uses the payment route, not DELETE /settlements (AC-10)", async () => {
     const calls = serveDelete(noContent);
+    server.use(
+      sharedHttp.get("/intercompany-payments/{id}", ({ response }) =>
+        response(200).json({ data: aCardPayment({ credit_card: false }) }),
+      ),
+    );
     const settlement = {
       ...aSettlement({ account_id: null, kind: "intercompany", settled_on: "2026-11-11" }),
       intercompany: { payment_id: PAYMENT_ID, account_name: "Cartão SCVC", company_name: OTHER },
@@ -144,7 +149,7 @@ describe("ReverseSettlementDialog with an inter-company baixa", () => {
     );
 
     expect(await screen.findByText("Estornar a baixa de 11/11/2026?")).toBeInTheDocument();
-    expect(screen.getByText(/lançamento sai da conta Cartão SCVC da Fazenda São Carlos/)).toBeInTheDocument();
+    expect(await screen.findByText(/lançamento sai da conta Cartão SCVC da Fazenda São Carlos/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar baixa" }));
 
     await waitFor(() => expect(calls).toEqual([PAYMENT_ID]));
