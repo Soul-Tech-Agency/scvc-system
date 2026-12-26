@@ -201,8 +201,8 @@ describe("quadro resumo", () => {
   });
 });
 
-function pasteHtml(html: string, paste: TablePaste | null = PASTE) {
-  const cleaned = cleanPastedHtml(html, paste);
+function pasteHtml(html: string, paste: TablePaste | null = PASTE, inCell = false) {
+  const cleaned = cleanPastedHtml(html, paste, inCell);
   const holder = new DOMParser().parseFromString(cleaned.html, "text/html").body;
   const doc = PmDomParser.fromSchema(documentSchema).parse(holder);
   doc.check();
@@ -318,6 +318,19 @@ describe("pasted tables", () => {
     const html = "<table><caption> Preços <b>da safra</b></caption><tr><td>a</td><td>b</td></tr></table>";
     expect(pasteHtml(html).body).toMatchObject([paragraph("Preços da safra"), { type: "table" }]);
     expect(pasteHtml(html, null).body).toEqual([paragraph("Preços da safra"), paragraph("a"), paragraph("b")]);
+  });
+
+  it("fill the cells of a table without its caption, and say that something was left out", () => {
+    const editor = editorOf([table([["a", "b"]])], "body.0.rows.0.0");
+    const { doc, dropped } = pasteHtml("<table><caption>Preços</caption><tr><td>1</td><td>2</td></tr></table>", PASTE, true);
+    editor.run(pasteInTable(editor.state, new Slice(doc.content, 0, 0)).command);
+    expect(editor.texts()).toEqual([[["1", "2"]]]);
+    expect(dropped).toBe(true);
+  });
+
+  it("keep the header row of a table copied from another editor", () => {
+    const { body } = pasteHtml('<table data-pm-slice="1 1 []"><tr><th>a</th><th>b</th></tr><tr><td><b>1</b></td><td>2</td></tr></table>');
+    expect(body).toMatchObject([{ look: "bands", header_row: true, rows: [{}, [{ content: [{ marks: ["bold"] }] }, {}]] }]);
   });
 
   it("fill the cells also with an empty paragraph beside them", () => {

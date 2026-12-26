@@ -680,7 +680,7 @@ export function DocumentWorkbench({
       return;
     }
     if (!focusedOnce.current) run((state, dispatch) => {
-      dispatch?.(state.tr.setSelection(Selection.atEnd(state.doc)));
+      dispatch?.(state.tr.setSelection(Selection.findFrom(state.doc.resolve(state.doc.content.size), -1, true) ?? Selection.atEnd(state.doc)));
       return true;
     });
     editor.current?.insertChip(type, value, target.trigger);
@@ -1162,16 +1162,18 @@ export function DocumentWorkbench({
           )}
         </div>
       </div>
-      {previewWarnings.length > 0 ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertDescription>
-            {previewWarnings.map((message) => (
-              <p key={message}>{message}</p>
-            ))}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <div role="status" className={previewWarnings.length > 0 ? undefined : "sr-only"}>
+        {previewWarnings.length > 0 ? (
+          <Alert variant="info" role="presentation">
+            <Info aria-hidden="true" />
+            <AlertDescription>
+              {previewWarnings.map((message) => (
+                <p key={message}>{message}</p>
+              ))}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
       {printing ? (
         <>
           <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.printLine}</p>

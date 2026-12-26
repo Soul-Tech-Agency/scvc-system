@@ -422,6 +422,19 @@ describe("the designed editor", () => {
     expect(within(editor).getByRole("button", { name: "Remover trecho" })).toBeInTheDocument();
   });
 
+  it("opens with the cursor in the text and says only what a refused paste left", async () => {
+    const unknown = { type: "chart" } as unknown as DocumentDefinition["body"][number];
+    const { editor } = await openEditor(designed({ body: [unknown, ...aDefinition().body] }));
+    expect(editor.querySelector(".ProseMirror-selectednode")).toBeNull();
+    fireEvent.keyDown(editor, { key: "a", ctrlKey: true });
+    const html = '<p>Novo <img src="x.png"></p>';
+    fireEvent.paste(editor, { clipboardData: { getData: (type: string) => (type === "text/html" ? html : ""), files: [], items: [] } });
+    expect(await screen.findByText(/ele ficou no lugar/)).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText(/Colado só/)).not.toBeInTheDocument();
+    expect(within(editor).getByRole("button", { name: "Remover trecho" })).toBeInTheDocument();
+  });
+
   it("keeps the focus on the button that removed the row before the last one", async () => {
     const user = userEvent.setup();
     const { editor } = await openEditor(designed({ body: [twoByTwo] }));

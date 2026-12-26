@@ -64,7 +64,7 @@ export function setStyle(style: Style): Command {
   };
 }
 
-function listRun(doc: PmNode, at: BlockAt): BlockAt[] {
+export function listRun(doc: PmNode, at: BlockAt): BlockAt[] {
   if (at.node.type !== schema.nodes.list_item) return [at];
   const all: BlockAt[] = [];
   doc.forEach((node, pos) => all.push({ node, pos }));
@@ -76,6 +76,18 @@ function listRun(doc: PmNode, at: BlockAt): BlockAt[] {
   let end = index;
   while (same(all[end + 1])) end += 1;
   return all.slice(start, end + 1);
+}
+
+export function sizeBeside(doc: PmNode, index: number, step: -1 | 1): number | null {
+  const node = doc.maybeChild(index + step);
+  if (!node) return null;
+  let pos = 0;
+  for (let each = 0; each < index + step; each += 1) pos += doc.child(each).nodeSize;
+  return listRun(doc, { node, pos }).reduce((sum, entry) => sum + entry.node.nodeSize, 0);
+}
+
+export function afterSelection({ selection: { $to, to } }: EditorState): number {
+  return $to.depth > 0 ? $to.after(1) : to;
 }
 
 export function setAlign(align: Align): Command {
@@ -120,8 +132,7 @@ export function toggleList(style: ListStyle): Command {
 }
 
 export const insertPageBreak: Command = (state, dispatch) => {
-  const $to = state.selection.$to;
-  const after = $to.depth >= 1 ? $to.after(1) : state.doc.content.size;
+  const after = afterSelection(state);
   if (dispatch) {
     const tr = state.tr;
     tr.insert(after, schema.nodes.page_break.create());

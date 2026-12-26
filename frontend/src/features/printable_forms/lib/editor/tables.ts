@@ -13,6 +13,7 @@ import {
 } from "prosemirror-tables";
 
 import type { StylePreset, TableColumn, TableLimits, TableLook } from "../../api/types";
+import { afterSelection, sizeBeside } from "./commands";
 import { isDocEmpty, tableNode } from "./convert";
 import { isBlank } from "./page-look";
 import { documentSchema as schema } from "./schema";
@@ -87,8 +88,7 @@ export function emptyTable(columns: number, rows: number, headerRow: boolean, lo
 export function insertTable(table: PmNode, atStart = false): Command {
   return (state, dispatch) => {
     if (!dispatch) return true;
-    const { $to, to } = state.selection;
-    const pos = atStart || isDocEmpty(state.doc) ? 0 : $to.depth > 0 ? $to.after(1) : to;
+    const pos = atStart || isDocEmpty(state.doc) ? 0 : afterSelection(state);
     const tr = state.tr.insert(pos, table);
     const end = pos + table.nodeSize;
     if (end === tr.doc.content.size) tr.insert(end, schema.nodes.paragraph.create());
@@ -152,9 +152,9 @@ export const removeTable = inTable((state, { table, tableStart }) => {
 export function moveTable(step: -1 | 1): Command {
   return inTable((state, { table, tableStart }) => {
     const pos = tableStart - 1;
-    const other = state.doc.maybeChild(state.doc.resolve(pos).index(0) + step);
-    if (!other) return null;
-    const target = step < 0 ? pos - other.nodeSize : pos + other.nodeSize;
+    const beside = sizeBeside(state.doc, state.doc.resolve(pos).index(0), step);
+    if (beside === null) return null;
+    const target = pos + step * beside;
     const tr = state.tr.delete(pos, pos + table.nodeSize).insert(target, table);
     const shift = target - pos;
     const { selection } = state;

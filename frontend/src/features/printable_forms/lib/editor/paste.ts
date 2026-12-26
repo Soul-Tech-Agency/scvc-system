@@ -54,13 +54,15 @@ function convertWordLists(doc: Document): void {
   }
 }
 
-function liftCaptions(doc: Document): void {
-  for (const caption of [...doc.querySelectorAll("caption")]) {
+function liftCaptions(doc: Document, inCell: boolean): boolean {
+  const captions = [...doc.querySelectorAll("caption")];
+  for (const caption of captions) {
     const paragraph = doc.createElement("p");
     paragraph.textContent = (caption.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (paragraph.textContent !== "") caption.closest("table")?.before(paragraph);
+    if (!inCell && paragraph.textContent !== "") caption.closest("table")?.before(paragraph);
     caption.remove();
   }
+  return inCell && captions.length > 0;
 }
 
 function flattenTable(doc: Document, table: Element): void {
@@ -177,11 +179,11 @@ function rebuildTable(doc: Document, table: Element, paste: TablePaste, room: nu
     flattenTable(doc, table);
     return { cells: 0, over: true };
   }
-  const header = own ? table.getAttribute("data-header") === "true" : first.closest("thead") !== null || [...first.children].every((cell) => cell.tagName === "TH");
-  const columns = own ? (table.getAttribute("data-columns") ?? "").split(",").slice(0, width) : [];
+  const header = whole ? table.getAttribute("data-header") === "true" : first.closest("thead") !== null || [...first.children].every((cell) => cell.tagName === "TH");
+  const columns = whole ? (table.getAttribute("data-columns") ?? "").split(",").slice(0, width) : [];
   while (columns.length < width) columns.push("1:left");
   const result = doc.createElement("table");
-  result.setAttribute("data-look", (own && table.getAttribute("data-look")) || paste.look);
+  result.setAttribute("data-look", (whole && table.getAttribute("data-look")) || paste.look);
   result.setAttribute("data-header", String(header));
   result.setAttribute("data-columns", columns.join(","));
   for (const cells of grid.slice(0, height)) {
@@ -224,7 +226,7 @@ function resetSliceContext(doc: Document): void {
   }
 }
 
-export function cleanPastedHtml(html: string, tables: TablePaste | null = null): CleanedHtml {
+export function cleanPastedHtml(html: string, tables: TablePaste | null = null, inCell = false): CleanedHtml {
   const doc = new DOMParser().parseFromString(html, "text/html");
   let dropped = false;
   let over = false;
@@ -240,7 +242,7 @@ export function cleanPastedHtml(html: string, tables: TablePaste | null = null):
     if (VISIBLE_STYLE.test(style) || element.tagName === "FONT") dropped = true;
     if (element.tagName === "A" && element.hasAttribute("href")) dropped = true;
   }
-  liftCaptions(doc);
+  if (liftCaptions(doc, inCell)) dropped = true;
   if (tables) over = rebuildTables(doc, tables);
   else {
     const found = [...doc.querySelectorAll("table")];

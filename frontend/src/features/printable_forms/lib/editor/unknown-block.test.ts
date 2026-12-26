@@ -3,6 +3,7 @@ import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, 
 import { describe, expect, it } from "vitest";
 
 import type { BodyBlock } from "../../api/types";
+import { insertPageBreak } from "./commands";
 import { bodyPositions, bodyToDoc, countDoc, docToBody, pathToRange } from "./convert";
 import { dropsUnknownBlock, moveUnknownBlock, removeUnknownBlock } from "./unknown-block";
 
@@ -43,6 +44,7 @@ describe("blocks the editor doesn't know", () => {
     ["a list with an inline of its own", block({ type: "list", style: "numbered", align: "left", items: [{ content: [{ type: "link", href: "x" }] }] })],
     ["a text with a mark of its own", block({ type: "heading", level: 1, align: "left", content: [{ type: "text", text: "a", marks: ["bold", "strike"] }] })],
     ["a table with a wide cell", block({ type: "table", look: "grid", header_row: true, columns: [{ width: 1, align: "left" }], rows: [[{ content: [], span: 2 }]] })],
+    ["a table column with a property of its own", block({ type: "table", look: "grid", header_row: true, columns: [{ width: 1, align: "left", color: "red" }], rows: [[{ content: [] }]] })],
   ])("go back exactly as they came: %s", (_name, unknown) => {
     const body = [paragraph("antes"), unknown, paragraph("depois")];
     const doc = bodyToDoc(body);
@@ -67,6 +69,27 @@ describe("blocks the editor doesn't know", () => {
     expect(editor.body()).toEqual([paragraph("um"), paragraph("dois")]);
     expect(editor.run(undo)).toEqual({ done: true, drops: false });
     expect(editor.body()).toEqual([paragraph("um"), paragraph("dois"), IMAGE]);
+  });
+
+  it("move over a whole list", () => {
+    const list: BodyBlock = { type: "list", style: "numbered", align: "justify", items: [{ content: text("a") }, { content: text("b") }] };
+    const bullets: BodyBlock = { ...list, style: "bulleted" };
+    const editor = editorOf([IMAGE, list, bullets]);
+    editor.select(0);
+    editor.run(moveUnknownBlock(1));
+    expect(editor.body()).toEqual([list, IMAGE, bullets]);
+    editor.run(moveUnknownBlock(1));
+    expect(editor.body()).toEqual([list, bullets, IMAGE]);
+    editor.run(moveUnknownBlock(-1));
+    editor.run(moveUnknownBlock(-1));
+    expect(editor.body()).toEqual([IMAGE, list, bullets]);
+  });
+
+  it("take a page break right after them", () => {
+    const editor = editorOf([paragraph("um"), IMAGE, paragraph("dois")]);
+    editor.select(4);
+    expect(editor.run(insertPageBreak)).toEqual({ done: true, drops: false });
+    expect(editor.body()).toEqual([paragraph("um"), IMAGE, { type: "page_break" }, paragraph("dois")]);
   });
 
   it("are missed when any other change takes them", () => {

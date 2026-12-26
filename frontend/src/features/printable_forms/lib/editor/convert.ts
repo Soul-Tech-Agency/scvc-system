@@ -96,6 +96,7 @@ function isKnownInline(inline: Inline): boolean {
 function isKnownBlock(block: BodyBlock): boolean {
   if (!hasOnly(block, BLOCK_KEYS[block.type])) return false;
   if (block.type === "page_break") return true;
+  if (block.type === "table" && !block.columns.every((column) => hasOnly(column, ["width", "align"]))) return false;
   const parts = block.type === "table" ? block.rows.flat() : block.type === "list" ? block.items : [{ content: block.content }];
   return parts.every((part) => hasOnly(part, ["content"]) && part.content.every(isKnownInline));
 }
