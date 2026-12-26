@@ -415,7 +415,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); or in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

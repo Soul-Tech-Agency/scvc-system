@@ -8,7 +8,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::card::check_bills;
 use crate::enterprise::entities::transaction::Transaction;
-use crate::enterprise::value_objects::calendar::format_month;
+use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
 
 fn refused(
@@ -283,6 +283,40 @@ async fn first_closed_of(
         .map(|(month, company_id)| (company_id, ClosedPeriod::Month { month })))
 }
 
+/// Refuses to undo a transaction of a removed account until the account is restored. The unit of
+/// work checks again with the account locked.
+pub async fn check_undone_accounts(
+    repositories: &Repositories,
+    changes: &Changes,
+) -> Result<(), UseCaseError> {
+    for transaction in changes.transactions.iter().map(Stored::entity) {
+        if transaction.is_removed()
+            && let Some(account) = repositories
+                .accounts
+                .find_any(transaction.company_id(), transaction.account_id())
+                .await?
+        {
+            account.check_undo()?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a write without an account dated in a closed month of the company.
+pub async fn check_month(
+    repositories: &Repositories,
+    company_id: Uuid,
+    date: NaiveDate,
+) -> Result<(), UseCaseError> {
+    match closed_months(repositories, company_id, &[first_of_month(date)])
+        .await?
+        .first()
+    {
+        Some(month) => Err(refusal_of(ClosedPeriod::Month { month: *month }, None, false).into()),
+        None => Ok(()),
+    }
+}
+
 /// The oldest touched month without an account that is a closed month of its company.
 pub async fn first_closed_month(
     repositories: &Repositories,
@@ -343,6 +377,7 @@ pub async fn commit(repositories: &Repositories, changes: Changes) -> Result<boo
     if let Some(month) = first_closed_month(repositories, &changes).await? {
         return Err(refusal_of(ClosedPeriod::Month { month }, None, false).into());
     }
+    check_undone_accounts(repositories, &changes).await?;
     Ok(repositories.unit_of_work.commit(changes).await?)
 }
 

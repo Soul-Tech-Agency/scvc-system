@@ -19,6 +19,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::usecases::period_lock::check_month;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
@@ -250,6 +251,7 @@ pub async fn check(
         },
         &mut after,
     )?;
+    check_month(repositories, company_id, input.settled_on).await?;
     Ok(Checked {
         title,
         reason,

@@ -433,7 +433,7 @@ pub async fn get(
         (status = 403, description = "Missing `transaction:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`)", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

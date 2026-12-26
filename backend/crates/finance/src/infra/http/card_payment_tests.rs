@@ -533,6 +533,50 @@ async fn undoing_a_payment_of_a_removed_card_says_why_it_is_refused(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payment_from_a_removed_account_is_undone_only_after_the_restore(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let paying = api
+        .created(
+            "/accounts",
+            json!({
+                "name": "Banco antigo", "kind": "bank", "opening_balance": 1_000,
+                "opening_on": "2026-01-01",
+                "bank": { "bank_code": "001", "branch": "0001", "number": "1111-1" }
+            }),
+        )
+        .await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    api.bought(&card, 1_000, "2026-01-20", 1).await;
+    let bill = api.bill_due(&card, "2026-02-05").await;
+    let paid = api
+        .pay(&bill, payment(&paying, 1_000, 1_000, "2026-02-05"))
+        .await;
+    api.ok(Method::DELETE, &at("accounts", &paying), None).await;
+    let undo = at("card-bill-payments", &paid);
+
+    let (status, body) = api.owner(Method::DELETE, &undo, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "account_id", "{body}");
+    assert_eq!(
+        api.bill_due(&card, "2026-02-05").await["open_amount"],
+        0,
+        "the bill stays paid"
+    );
+
+    let removed = api.ok(Method::GET, "/accounts/removed", None).await;
+    api.ok(
+        Method::POST,
+        &format!("{}/restore", at("accounts", &paying)),
+        Some(json!({ "version": removed["data"][0]["version"] })),
+    )
+    .await;
+    let (status, body) = api.owner(Method::DELETE, &undo, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(api.balance_of(&paying["id"]).await, 1_000);
+}
+
+#[sqlx::test(migrations = false)]
 async fn undoing_a_payment_behind_the_credit_of_a_checked_bill_is_refused(pool: PgPool) {
     let api = closing_api(&pool).await;
     let bank = api.paying_bank().await;

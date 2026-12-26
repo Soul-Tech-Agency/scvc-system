@@ -369,9 +369,10 @@ async fn the_category_of_a_title_paid_by_a_restored_account_stays_in_a_closed_mo
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_removed_account_undoes_entries_only_in_an_open_month(pool: PgPool) {
+async fn a_removed_account_undoes_nothing_until_it_is_restored(pool: PgPool) {
     let api = api(&pool).await;
-    let account = cash(&api, "Caixa antigo", 4_000).await;
+    let account = cash(&api, "Caixa antigo", 5_000).await;
+    let other = cash(&api, "Caixa novo", 0).await;
     let energy = api.category("Energia").await;
     let title = api.payable_to_the_supplier().await;
     let mut undos = Vec::new();
@@ -385,11 +386,20 @@ async fn a_removed_account_undoes_entries_only_in_an_open_month(pool: PgPool) {
                 json!({ "title_id": title["id"], "installment_number": 1, "account_id": account["id"], "amount": 1_000, "settled_on": day }),
             )
             .await;
-        undos.push([
+        undos.push(vec![
             format!("/transactions/{}", id(&entry)),
             format!("/settlements/{}", id(&settlement)),
         ]);
     }
+    let sent = api
+        .created(
+            &format!("/accounts/{}/transfer", id(&account)),
+            json!({ "to_account_id": other["id"], "amount": 1_000, "occurred_on": "2026-04-11", "description": "Depósito" }),
+        )
+        .await;
+    let [outgoing, incoming] = ["outgoing", "incoming"]
+        .map(|side| format!("/transactions/{}", sent[side]["id"].as_str().unwrap()));
+    undos[1].extend([outgoing, incoming.clone()]);
     api.ok(Method::DELETE, &format!("/accounts/{}", id(&account)), None)
         .await;
     close_march(&api, &pool).await;
@@ -400,10 +410,23 @@ async fn a_removed_account_undoes_entries_only_in_an_open_month(pool: PgPool) {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
         assert_eq!(body["error"]["message"], MONTH_CLOSED, "{undo}");
     }
-    assert_eq!(figures(&pool).await, before);
     for undo in &undos[1] {
+        let (status, body) = api.owner(Method::DELETE, undo, None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{undo}: {body}");
+        assert_eq!(body["error"]["code"], "invalid", "{undo}");
+        assert_eq!(body["error"]["field"], "account_id", "{undo}");
+        assert_eq!(
+            body["error"]["message"],
+            "A conta Caixa antigo foi removida. Para desfazer este lançamento, restaure a conta antes.",
+            "{undo}"
+        );
+    }
+    assert_eq!(figures(&pool).await, before);
+
+    restore(&api, &account).await;
+    for undo in undos[1].iter().filter(|undo| **undo != incoming) {
         let (status, body) = api.owner(Method::DELETE, undo, None).await;
         assert!(status.is_success(), "{undo}: {status} {body}");
     }
-    assert_eq!(figures(&pool).await, (before.0 - 2, before.1 + 2_000));
+    assert_eq!(figures(&pool).await, (before.0 - 4, before.1 + 2_000));
 }

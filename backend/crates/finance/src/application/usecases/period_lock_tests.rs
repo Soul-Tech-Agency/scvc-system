@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use shared_kernel::{Actor, PeriodScope, UseCaseError};
+use shared_kernel::{Actor, DomainError, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::account::transfer::{
@@ -1277,7 +1277,7 @@ async fn a_closed_month_refuses_only_the_restored_account() {
 }
 
 #[tokio::test]
-async fn a_closed_month_refuses_undoing_an_entry_of_a_removed_account() {
+async fn an_entry_of_a_removed_account_is_not_undone_and_a_closed_month_answers_first() {
     let locked = Locked::new();
     locked.register("2026-10-10").await.unwrap();
     locked.register("2026-11-10").await.unwrap();
@@ -1312,7 +1312,18 @@ async fn a_closed_month_refuses_undoing_an_entry_of_a_removed_account() {
         .await;
 
     assert_eq!(refusal(refused).1, PeriodScope::Month);
-    undo.handle(&locked.owner(), RemoveTransactionRequest { id: in_open })
-        .await
-        .unwrap();
+    let refused = undo
+        .handle(&locked.owner(), RemoveTransactionRequest { id: in_open })
+        .await;
+    assert!(
+        matches!(
+            &refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "account_id",
+                ..
+            }))
+        ),
+        "{:?}",
+        refused.err()
+    );
 }

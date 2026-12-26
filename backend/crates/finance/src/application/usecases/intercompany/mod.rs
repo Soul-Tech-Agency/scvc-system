@@ -21,7 +21,8 @@ use crate::application::repositories::traits::unit_of_work::{
 };
 use crate::application::usecases::card::{check_bills, over_purchase, purchase_has_refund};
 use crate::application::usecases::period_lock::{
-    first_closed, first_closed_month, intercompany_closed, saved_transactions,
+    check_undone_accounts, first_closed, first_closed_month, intercompany_closed,
+    saved_transactions,
 };
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
 use crate::application::usecases::{invalid, rule};
@@ -249,7 +250,16 @@ impl Counterparties<'_> {
                 self.expense_company_name,
                 closed.month(),
             )),
-            None => Ok(()),
+            None => match check_undone_accounts(repositories, changes).await {
+                Err(UseCaseError::Domain(_)) if !self.by_account_side => Err(invalid(
+                    "account_id",
+                    &format!(
+                        "A conta usada neste pagamento, da companhia {0}, foi removida. Para desfazer, a {0} precisa restaurar a conta antes.",
+                        self.account_company_name
+                    ),
+                )),
+                checked => checked,
+            },
         }
     }
 
