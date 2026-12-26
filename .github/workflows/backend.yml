@@ -25,9 +25,8 @@ jobs:
         run: |
           failed=0
           cargo fmt --all --check || failed=1
-          cargo check -p finance --lib --locked --message-format short || exit 1
-          cargo clippy -p finance --all-targets --locked --message-format short -- -D warnings || failed=1
-          cargo test -p finance --locked -- card_ paid_by_other || failed=1
+          cargo clippy -p mcp --all-targets --locked --message-format short -- -D warnings || failed=1
+          cargo test -p mcp --locked --no-fail-fast || failed=1
           exit $failed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

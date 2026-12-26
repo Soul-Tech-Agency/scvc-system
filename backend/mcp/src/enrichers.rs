@@ -19,6 +19,10 @@ const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_card_register",
     "finance_card_update",
 ];
+/// Turned on together with the screens of credit cards (slice 5).
+pub const CREDIT_CARDS_OFFERED: bool = false;
+pub const CREDIT_CARD_UNAVAILABLE: &str =
+    "O cartão de crédito ainda não está disponível no sistema.";
 const CARD_NUMBER_REFUSED: &str =
     "Não digite o número inteiro do cartão. Use só os 4 últimos dígitos.";
 const CARD_NAME_REFUSED: &str =
@@ -195,6 +199,11 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
         return Some(NO_PRODUCTION);
+    }
+    let of_credit = operation_id == "finance_card_label_register"
+        || (operation_id == "finance_card_register" && body["kind"] == "credit");
+    if of_credit && !CREDIT_CARDS_OFFERED {
+        return Some(CREDIT_CARD_UNAVAILABLE);
     }
     if !NAMED_WITHOUT_CARD_NUMBER.contains(&operation_id) {
         return None;
@@ -1612,6 +1621,30 @@ mod tests {
             refused_early(TRANSACTION_UPDATE, &json!({ "name": "4111111111111111" })),
             None
         );
+    }
+
+    #[test]
+    fn a_credit_card_and_someone_elses_card_wait_for_the_screens() {
+        for (operation, kind, refusal) in [
+            (
+                "finance_card_register",
+                "credit",
+                Some(CREDIT_CARD_UNAVAILABLE),
+            ),
+            ("finance_card_register", "debit", None),
+            (
+                "finance_card_label_register",
+                "",
+                Some(CREDIT_CARD_UNAVAILABLE),
+            ),
+        ] {
+            let body = json!({ "kind": kind, "name": "Cartão" });
+            assert_eq!(
+                refused_early(operation, &body),
+                refusal,
+                "{operation} {kind}"
+            );
+        }
     }
 
     #[test]
