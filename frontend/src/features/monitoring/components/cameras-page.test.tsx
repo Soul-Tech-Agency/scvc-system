@@ -173,7 +173,10 @@ describe("CamerasPage", () => {
     const refetch = async () => {
       const previous = Date.now();
       await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(previous));
-      await act(() => queryClient.refetchQueries({ queryKey: cameraKeys.lists() }));
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: cameraKeys.lists() });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
     };
     await refetch();
     expect(failing).toBe(true);
