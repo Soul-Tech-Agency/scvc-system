@@ -62,7 +62,7 @@ import { NotChargedReasonField } from "./not-charged-reason-field";
 type Problem = {
   tone: "destructive" | "warning";
   message: string;
-  action: "close" | "refresh" | "recheck" | "another" | null;
+  action: "close" | "refresh" | "recheck" | "resend" | "another" | null;
 };
 
 const CLOSING_CODES = [
@@ -90,6 +90,7 @@ function ProblemAlert({
   actionRef,
   onRefresh,
   onRecheck,
+  onResend,
   onRegisterAsNew,
 }: {
   problem: Problem;
@@ -97,6 +98,7 @@ function ProblemAlert({
   actionRef: RefObject<HTMLButtonElement | null>;
   onRefresh: () => void;
   onRecheck: () => void;
+  onResend: () => void;
   onRegisterAsNew: () => void;
 }) {
   const Icon = problem.tone === "warning" ? TriangleAlert : CircleAlert;
@@ -108,6 +110,11 @@ function ProblemAlert({
         {problem.action === "refresh" ? (
           <Button ref={actionRef} type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onRefresh}>
             {NOT_CHARGED_TEXTS.refresh}
+          </Button>
+        ) : null}
+        {problem.action === "resend" ? (
+          <Button ref={actionRef} type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onResend}>
+            {NOT_CHARGED_TEXTS.resend}
           </Button>
         ) : null}
         {problem.action === "another" ? (
@@ -315,6 +322,7 @@ function NotChargedFlow({
   const [problem, setProblem] = useState<Problem | null>(null);
   const { renew: renewKey } = useRegisterKey(REGISTER_NOT_CHARGED_PATH, title.id);
   const outcome = useRegisterOutcome();
+  const answerLost = useRef(false);
   const unanswered = useRef<RegisterNotChargedBody | null>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -336,10 +344,12 @@ function NotChargedFlow({
   }, [step, shown, problem]);
 
   useEffect(() => {
-    if (problem?.action === "refresh" || problem?.action === "recheck") problemAction.current?.focus();
+    if (pending) return;
+    if (problem?.action === "refresh" || problem?.action === "recheck" || problem?.action === "resend")
+      problemAction.current?.focus();
     else if (problem?.action === "another") backButton.current?.focus();
     else if (problem?.action === null) confirmButton.current?.focus();
-  }, [problem]);
+  }, [problem, pending]);
 
   const toField = (field: keyof NotChargedFormInput, message: string) => {
     setStep(1);
@@ -407,13 +417,14 @@ function NotChargedFlow({
     setProblem(null);
     onSend();
     try {
-      const { alreadySaved } = await register.mutateAsync({ ...body, answerLost: unanswered.current !== null });
+      const { alreadySaved } = await register.mutateAsync({ ...body, answerLost: answerLost.current });
       outcome.saved(alreadySaved, NOT_CHARGED_KIND_TEXTS[kind].registered);
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;
-      if (isFirstAnswerLost(error)) unanswered.current = body;
+      if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isLostAnswer(error)) {
-        setProblem({ tone: "destructive", message: LOST_ANSWER_MESSAGE, action: null });
+        unanswered.current = body;
+        setProblem({ tone: "destructive", message: LOST_ANSWER_MESSAGE, action: step === 1 ? "resend" : null });
         return;
       }
       fail(error);
@@ -439,6 +450,8 @@ function NotChargedFlow({
       fail(error);
     }
   };
+
+  const checkFilled = (values: NotChargedFormValues) => void check({ ...values, version });
 
   const confirm = async () => {
     if (!sent || !shown?.preview_token) return;
@@ -480,16 +493,20 @@ function NotChargedFlow({
       {problem ? (
         <ProblemAlert
           problem={problem}
-          pending={preview.isPending}
+          pending={pending}
           actionRef={problemAction}
           onRefresh={refresh}
           onRecheck={() => {
             if (sent) void check(sent);
           }}
+          onResend={() => {
+            if (unanswered.current) void send(unanswered.current);
+          }}
           onRegisterAsNew={() => {
             renewKey();
+            answerLost.current = false;
             unanswered.current = null;
-            void confirm();
+            void (step === 1 ? form.handleSubmit(checkFilled)() : confirm());
           }}
         />
       ) : null}
@@ -512,7 +529,7 @@ function NotChargedFlow({
             kind={kind}
             openAmount={openAmount}
             formId={formId}
-            onSubmit={(values) => void check({ ...values, version })}
+            onSubmit={checkFilled}
           />
         </div>
       </fieldset>
@@ -524,6 +541,7 @@ function NotChargedFlow({
         ) : step === 1 ? (
           <>
             <Button
+              ref={backButton}
               type="button"
               variant="outline"
               disabled={pending}
@@ -535,7 +553,7 @@ function NotChargedFlow({
             <PendingButton
               type="submit"
               form={formId}
-              pending={preview.isPending}
+              pending={pending}
               pendingLabel={NOT_CHARGED_TEXTS.checking}
               className="max-sm:w-full"
             >
