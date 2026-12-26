@@ -1,9 +1,10 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::storage::FileStorage;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, CONTENTION, RepositoryError, UseCaseError};
 use tracing::Instrument;
+use uuid::Uuid;
 
 use super::{delete_files, logo_json, require_change};
 use crate::application::repositories::traits::company_logo_repository::CompanyLogoRepository;
@@ -35,29 +36,47 @@ impl RemoveCompanyLogoUseCase {
         let company_id = actor.company_id();
         let action =
             ActionPerformed::new(actor, "party.company.remove_logo", "company", company_id);
-        let removing = async move {
-            let removed = usecase
-                .logos
-                .remove(company_id, &|before| match before {
-                    Some(logo) => action.clone().before(logo_json(logo)),
-                    None => action.clone(),
-                })
-                .await?
-                .ok_or(UseCaseError::NotFound("company_logo"))?;
-            delete_files(usecase.file_storage.as_ref(), &removed).await;
-            Ok::<(), UseCaseError>(())
-        };
+        let removing = async move { usecase.remove(company_id, &action).await };
         tokio::spawn(removing.in_current_span())
             .await
             .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?
     }
+
+    async fn remove(&self, company_id: Uuid, action: &ActionPerformed) -> Result<(), UseCaseError> {
+        let found = OnceLock::new();
+        let removed = self
+            .logos
+            .remove(company_id, &|before| match before {
+                Some(logo) => {
+                    found.get_or_init(|| logo.clone());
+                    action.clone().before(logo_json(logo))
+                }
+                None => action.clone(),
+            })
+            .await;
+        let removed = match (removed, found.into_inner()) {
+            (Ok(removed), _) => removed.ok_or(UseCaseError::NotFound("company_logo"))?,
+            (Err(error), Some(logo)) if !is_contention(&error) => {
+                match self.logos.is_saved(company_id, logo.file_id).await {
+                    Ok(false) => logo,
+                    Ok(true) | Err(_) => return Err(error.into()),
+                }
+            }
+            (Err(error), _) => return Err(error.into()),
+        };
+        delete_files(self.file_storage.as_ref(), &removed).await;
+        Ok(())
+    }
+}
+
+fn is_contention(error: &RepositoryError) -> bool {
+    matches!(error, RepositoryError::Conflict(what) if what == CONTENTION)
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
     use shared_kernel::storage::InMemoryFileStorage;
-    use uuid::Uuid;
 
     use super::super::testing::*;
     use super::*;
@@ -176,7 +195,7 @@ mod tests {
         for failure in [
             LogoFailure::BeforeTheCommit,
             LogoFailure::Contention,
-            LogoFailure::AfterTheCommit,
+            LogoFailure::Unknown,
         ] {
             let harness = harness();
             *harness.logos.failure.lock().unwrap() = Some(failure);
@@ -190,6 +209,21 @@ mod tests {
             );
             assert_eq!(harness.storage.keys().len(), 4, "{failure:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_removal_whose_answer_was_lost_deletes_the_files_and_succeeds() {
+        let harness = harness();
+        *harness.logos.failure.lock().unwrap() = Some(LogoFailure::AfterTheCommit);
+
+        harness
+            .usecase
+            .handle(&owner(&harness.company), RemoveCompanyLogoRequest)
+            .await
+            .unwrap();
+
+        assert_eq!(harness.storage.keys(), harness.other.keys());
+        assert_eq!(harness.logos.actions.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

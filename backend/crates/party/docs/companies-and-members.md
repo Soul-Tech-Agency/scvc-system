@@ -117,7 +117,7 @@ One image per company (ADR 0035 D14 and A3.7), which the document models will pr
 
 - **Who:** any member reads it; an owner or `company:update` sends or removes it. An integration key and the assistant get 403 on all three routes (`closed` in `assistant-operations.txt`). `PUT` checks this before it reads the body.
 - **The file:** `PUT /company/logo` takes a multipart form with one part, `file`, and nothing else (400 `bad_request`). The kernel's `print_image` with `ImagePurpose::Logo` checks it (a PNG or a JPEG up to 1 MB and 4096 × 4096 pixels) and writes it again, reduced to 600 px: the file sent is never stored, nor its name, nor its hidden data. A refusal is 422 `invalid` on `file`, with the kernel's texts, and keeps the present logo.
-- **Stored:** the print file at `party/<company_id>/<file_id>` and the previews' one at the same key plus `.preview`. `GET /company/logo` answers the print file, `inline`, with `nosniff`, `Cache-Control: private, no-cache` and an `ETag`, the file's SHA-256 (304 for `If-None-Match`); 404 `not_found` when there is none.
+- **Stored:** the print file at `party/<company_id>/<file_id>` and the previews' one at the same key plus `.preview`. `GET /company/logo` answers the print file, `inline`, with `nosniff`, `Cache-Control: private, no-cache` and an `ETag`, the file's SHA-256 (304 for `If-None-Match`, without opening the storage); 404 `not_found` when there is none.
 - **Limits:** the upload limiter and 20 per hour per user, apart from the images of the document templates (see `app/docs/middleware.md`).
 
 **Sending** runs in a task of its own, so a request dropped midway still ends:
@@ -134,7 +134,7 @@ One image per company (ADR 0035 D14 and A3.7), which the document models will pr
 | the lock took too long | 503 `busy` | the new ones are deleted |
 | another failure | the row is read again: 200 when it was saved, else the error | the new ones are deleted only when it surely wasn't saved |
 
-**Removing** deletes the row and then the files; a second removal is 404 and records nothing. A file that can't be deleted is logged by its ids and stays in the company's folder, which the purge deletes whole; the answer is still a success.
+**Removing** deletes the row and then the files; a second removal is 404 and records nothing. After a failure other than the lock's, the row is read again: when it is gone, the files are deleted and the answer is a success. A file that can't be deleted is logged by its ids and stays in the company's folder, which the purge deletes whole; the answer is still a success.
 
 **Audit:** `party.company.update_logo` and `party.company.remove_logo` (entity `company`), with `{ sha256, media_type, width_px, height_px }` before and after; never the file nor its name.
 

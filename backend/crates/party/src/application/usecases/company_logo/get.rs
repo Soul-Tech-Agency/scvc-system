@@ -7,12 +7,17 @@ use super::require_member;
 use crate::application::repositories::traits::company_logo_repository::CompanyLogoRepository;
 use crate::enterprise::entities::company_logo::CompanyLogo;
 
-pub struct GetCompanyLogoRequest;
+#[derive(Default)]
+pub struct GetCompanyLogoRequest {
+    /// The SHA-256, in hexadecimal, of the files the reader already holds.
+    pub held: Vec<String>,
+}
 
 #[derive(Debug)]
 pub struct GetCompanyLogoResponse {
     pub data: CompanyLogo,
-    pub file: StoredFile,
+    /// `None` when the reader already holds it.
+    pub file: Option<StoredFile>,
 }
 
 pub struct GetCompanyLogoUseCase {
@@ -32,7 +37,7 @@ impl GetCompanyLogoUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        _request: GetCompanyLogoRequest,
+        request: GetCompanyLogoRequest,
     ) -> Result<GetCompanyLogoResponse, UseCaseError> {
         require_member(actor)?;
         let mut missing = None;
@@ -42,13 +47,22 @@ impl GetCompanyLogoUseCase {
                 .find(actor.company_id())
                 .await?
                 .ok_or(UseCaseError::NotFound("company_logo"))?;
+            if request.held.contains(&hex::encode(&logo.sha256)) {
+                return Ok(GetCompanyLogoResponse {
+                    data: logo,
+                    file: None,
+                });
+            }
             if missing == Some(logo.file_id) {
                 return Err(
                     RepositoryError::Unexpected("the company's logo has no file".into()).into(),
                 );
             }
             if let Some(file) = self.file_storage.get(&logo.key()).await? {
-                return Ok(GetCompanyLogoResponse { data: logo, file });
+                return Ok(GetCompanyLogoResponse {
+                    data: logo,
+                    file: Some(file),
+                });
             }
             missing = Some(logo.file_id);
         }
@@ -76,15 +90,17 @@ mod tests {
 
         for allowed in [owner(&company), editor(&company), member(&company)] {
             let read = usecase
-                .handle(&allowed, GetCompanyLogoRequest)
+                .handle(&allowed, GetCompanyLogoRequest::default())
                 .await
                 .unwrap();
             assert_eq!(read.data, logo);
-            assert_eq!(read.file.size_bytes, Some(4));
+            assert_eq!(read.file.unwrap().size_bytes, Some(4));
         }
         for refused in [assistant(&company), key(&company)] {
             assert!(is_forbidden(
-                usecase.handle(&refused, GetCompanyLogoRequest).await
+                usecase
+                    .handle(&refused, GetCompanyLogoRequest::default())
+                    .await
             ));
         }
     }
@@ -101,7 +117,7 @@ mod tests {
         let is_not_found = async || {
             matches!(
                 usecase
-                    .handle(&owner(&company), GetCompanyLogoRequest)
+                    .handle(&owner(&company), GetCompanyLogoRequest::default())
                     .await,
                 Err(UseCaseError::NotFound("company_logo"))
             )
@@ -128,10 +144,32 @@ mod tests {
 
         assert!(matches!(
             usecase
-                .handle(&owner(&company), GetCompanyLogoRequest)
+                .handle(&owner(&company), GetCompanyLogoRequest::default())
                 .await,
             Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_logo_the_reader_holds_does_not_open_the_storage() {
+        let company = company_owned_by(Uuid::now_v7());
+        let logo = company_logo(company.id(), 1);
+        let logos = Arc::new(FakeCompanyLogoRepository::with(vec![logo.clone()]));
+        let storage = Arc::new(InMemoryFileStorage::default());
+        storage.fail_gets(true);
+        let usecase = GetCompanyLogoUseCase::new(logos, storage);
+        let ask = async |hash: String| {
+            let held = vec![hash];
+            usecase
+                .handle(&owner(&company), GetCompanyLogoRequest { held })
+                .await
+        };
+
+        let read = ask("01".repeat(32)).await.unwrap();
+
+        assert_eq!(read.data, logo);
+        assert!(read.file.is_none());
+        assert!(ask("02".repeat(32)).await.is_err());
     }
 
     /// Replaces the logo when its file is asked for, as another member's sending would.
@@ -176,7 +214,7 @@ mod tests {
         };
 
         let read = GetCompanyLogoUseCase::new(logos, Arc::new(storage))
-            .handle(&owner(&company), GetCompanyLogoRequest)
+            .handle(&owner(&company), GetCompanyLogoRequest::default())
             .await
             .unwrap();
 

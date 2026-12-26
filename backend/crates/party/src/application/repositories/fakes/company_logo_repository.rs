@@ -121,10 +121,11 @@ impl CompanyLogoRepository for FakeCompanyLogoRepository {
         company_id: Uuid,
         action: MakeAction<'_>,
     ) -> Result<Option<CompanyLogo>, RepositoryError> {
-        self.before_the_commit()?;
         let current = self.of(company_id);
+        let action = action(current.as_ref());
+        self.before_the_commit()?;
         if current.is_some() {
-            self.write(company_id, None, action(current.as_ref()))?;
+            self.write(company_id, None, action)?;
         }
         Ok(current)
     }
