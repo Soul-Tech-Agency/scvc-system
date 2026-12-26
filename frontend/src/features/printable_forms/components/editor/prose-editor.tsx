@@ -190,7 +190,7 @@ const fromButton = (event: Event) => event.target instanceof Element && event.ta
 function unknownBlockView(view: EditorView, getPos: () => number | undefined, onRemoved: () => void): NodeView {
   const dom = document.createElement("div");
   dom.contentEditable = "false";
-  dom.className = "group/unknown my-3 flow-root [&.ProseMirror-selectednode>div]:ring-2";
+  dom.className = "group/unknown flow-root my-3 flow-root [&.ProseMirror-selectednode>div]:ring-2";
   dom.setAttribute("data-unknown-block", "");
   dom.setAttribute("role", "group");
   dom.setAttribute("aria-label", UNKNOWN_BLOCK_LABEL);

@@ -76,6 +76,7 @@
 }
 
 .document-body .ProseMirror > [data-document-image] {
+  display: flow-root;
   margin-top: calc(8 * var(--gap));
   line-height: 1.4;
 }

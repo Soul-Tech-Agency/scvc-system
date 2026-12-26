@@ -69,8 +69,11 @@ describe("images in the designed editor", () => {
   it("sends an image with its name, puts it in the text and changes it in its card", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");
-    serveImages([]);
-    upload.mockResolvedValue({ data: FRONT });
+    const library = serveImages([]);
+    upload.mockImplementation(async () => {
+      library.images = [FRONT];
+      return { data: FRONT };
+    });
     const { editor, saves } = await openEditor(designed());
     const dialog = await openInsert(user);
     await user.click(dialog.getByRole("button", { name: "Enviar e inserir" }));
@@ -98,7 +101,7 @@ describe("images in the designed editor", () => {
     await user.click(card.getByRole("button", { name: "Remover imagem do documento" }));
     expect(within(editor).queryByRole("img", { name: "Fachada" })).not.toBeInTheDocument();
     act(() => success.mock.lastCall?.[1]?.action?.onClick());
-    expect(within(editor).getByRole("img", { name: "Fachada" })).toBeInTheDocument();
+    expect(await within(editor).findByRole("img", { name: "Fachada" })).toBeInTheDocument();
   });
 
   it("keeps the file and the name when the sending fails, and stops at the company's limit", async () => {

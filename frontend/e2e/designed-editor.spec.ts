@@ -253,7 +253,9 @@ test.describe("The designed editor", () => {
       }),
     );
     expect(boxes[0].share).toBeCloseTo(0.25, 1);
-    expect(boxes[0].left).toBeLessThan(2);
+    expect(boxes[0].left).toBeLessThan(boxes[0].right / 4);
+    expect(boxes[1].right).toBeLessThan(boxes[1].left / 4);
+    expect(Math.abs(boxes[2].left - boxes[2].right)).toBeLessThan(2);
     expect(boxes[1].share).toBeCloseTo(0.5, 1);
     expect(boxes.every(({ left, right }) => left >= -1 && right >= -1)).toBe(true);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
