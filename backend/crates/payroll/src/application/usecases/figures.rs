@@ -232,12 +232,16 @@ impl Ledger {
 
     pub fn provision_months(
         &self,
+        only: Option<Uuid>,
         from: Competence,
         to: Competence,
     ) -> BTreeMap<Uuid, Vec<MonthFacts>> {
         let mut employees: BTreeMap<Uuid, EmployeeMonths> = BTreeMap::new();
         for (run, version) in &self.runs {
-            for (employee_id, figures) in figures_of(run, version, &self.catalog) {
+            for (employee_id, figures) in figures_of(run, version, &self.catalog)
+                .into_iter()
+                .filter(|(employee_id, _)| only.is_none_or(|only| only == *employee_id))
+            {
                 let employee = employees.entry(employee_id).or_default();
                 if run.run_type() == RunType::Monthly {
                     *employee.variable.entry(run.competence()).or_default() += figures.variable;

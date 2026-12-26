@@ -155,7 +155,7 @@ impl ProvisionsUseCase {
             .await?;
         let openings = openings_from(&all, &ledger, request.employee_id, to);
         let months = ledger
-            .provision_months(first_month(&ledger, to), to)
+            .provision_months(Some(request.employee_id), first_month(&ledger, to), to)
             .remove(&request.employee_id)
             .unwrap_or_default();
         let rows = statement_with_history(&months, &histories, &openings);
@@ -197,7 +197,8 @@ impl ProvisionsUseCase {
             .into_iter()
             .map(|employee| (employee.id, employee))
             .collect();
-        let mut months = ledger.provision_months(first_month(&ledger, competence), competence);
+        let mut months =
+            ledger.provision_months(None, first_month(&ledger, competence), competence);
         let mut data = Vec::with_capacity(employees.len());
         for employee_id in employees {
             let rows = statement(

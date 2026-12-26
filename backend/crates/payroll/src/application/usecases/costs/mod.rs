@@ -95,7 +95,7 @@ impl EmployerCostsUseCase {
                 .unwrap_or(group.employer_estimate())
         });
         let rates = ledger.rates(competence);
-        let months = ledger.provision_months(competence, competence);
+        let months = ledger.provision_months(None, competence, competence);
         let inputs: Vec<EmployeeMonth> = month
             .iter()
             .map(|(employee_id, figures)| {
