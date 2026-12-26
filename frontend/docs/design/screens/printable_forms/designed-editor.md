@@ -19,7 +19,7 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 ```
 +-------------------------------------------------------------------------------------------+
 | Fichas e formulários / Modelos / Contrato de compra de grãos                               |
-| Contrato de compra de gr… (lápis) [Documento] [Rascunho] Salvo às 14:32 [...] [Publicar]   |
+| Contrato de compra de grãos [Documento] [Rascunho]        Salvo às 14:32 [...] [Publicar]   |
 | [Parágrafo v] N I S | alinhar | listas | quebra | desfazer | Inserir v | Inserir variável  |
 +----------------------------------------------------------------+--------------------------+
 |  [Ver como imprime]                 Ajustar · 100% · 150%       | (selected item's card,   |
@@ -42,6 +42,8 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 | 768 to 1023 px | page region only; the toolbar gains **"Ajustes"**, which opens the panel in a right `Sheet` |
 | < 768 px | see "Phone" |
 
+- The header is the app's `PageHeader`: the template's name, the badges, the save status, the menu "Mais ações do modelo" (which has "Renomear modelo") and one main action, "Publicar".
+- The toolbar and the side panel are `surface` cards on the page's background; the sheet lies directly on that background.
 - The side panel has `Tabs` "Estilo" (default when the template is designed) and "Dados e campos" (default on an empty new draft).
 - Selecting an image, a table, the header or the footer puts its card **above** the tabs ("Imagem", "Tabela", "Cabeçalho", "Rodapé"). The tab never changes by itself and focus never moves by selecting.
 - "Inserir" is one `DropdownMenu` in the toolbar: "Inserir imagem", "Inserir tabela", "Inserir quadro resumo", "Quebra de página", "Cabeçalho", "Rodapé", "Assinaturas".
@@ -53,7 +55,17 @@ While `GET /printable-forms/limits` says `format: 2` is off (ADR 0035 A3.10), th
 - Everything on the page uses `overflow-wrap: anywhere`: a long word never leaves its block.
 - **Page ends** come from `page_starts` of the builder preview, requested about 400 ms after the last change (today's debounce). Between blocks: a dashed rule with "A página {n} começa por aqui". A page where no block begins: the same words in the right margin, beside the block that crosses it. The mark is a guide, not the exact place (see "Known limits"). While updating, the marks are dimmed; with no answer yet there is no mark.
 - Under the sheet: today's counters, then the page count "{n} páginas". Over 10 pages: today's `Alert` and "Publicar" `aria-disabled`.
+- The counters include the header's title and subtitle and the footer's text, as the API counts them.
+- **Notices of the preview** (`warnings`), such as "Um CNPJ com letras ocupa duas linhas na coluna de {campo}. Para evitar, aumente a largura.": an `Alert` (`info`, `role="status"`) above the sheet and above the printed pages, each text once. They never stop saving or publishing.
 - **"Ver como imprime"** (`Button` `outline`, `Eye`, `aria-pressed`) swaps the sheet for `PagesPreview`; the label becomes **"Voltar a editar"** (`Pencil`). Toolbar editing controls are disabled meanwhile, with the visible line "Volte a editar para mudar o texto." Returning restores the cursor and the scroll. Line under it: "Estas são as páginas como vão sair no PDF."
+
+## A block the editor doesn't know
+
+A block of the draft whose type, properties, inline content or marks this version of the editor doesn't know opens as a fixed box, in its place: "Este trecho ainda não pode ser editado aqui." It goes back to the API exactly as it came.
+
+- Its buttons are "Mover para cima", "Mover para baixo" (each absent when there is nowhere to go) and "Remover trecho" (`text-destructive`), 44 px high on a phone. Toast after removing: "Trecho removido." with "Desfazer".
+- Nothing else takes it out: Backspace, typing over it, cutting or pasting over a selection that holds it changes nothing and shows "Há um trecho que não pode ser editado aqui, e ele ficou no lugar. Para tirar, use Remover trecho."
+- It isn't copied with the text around it.
 
 ## Header and footer (AC-78, AC-79)
 
@@ -125,7 +137,8 @@ Autosave, `SaveStatus` and leaving stay as `document-editor.md`.
 ```
 +------------------------------+
 | < Modelos                    |
-| Contrato de com… [Rascunho]  |
+| Contrato de compra           |
+| [Documento] [Rascunho]  [...]|
 | [Parágrafo v] N I S [...]    |
 | [Inserir] [Variável] [Tabela]|
 |  Ajustar | 100%    [Ver]     |

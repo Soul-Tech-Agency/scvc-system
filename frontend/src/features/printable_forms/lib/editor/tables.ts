@@ -14,6 +14,7 @@ import {
 
 import type { StylePreset, TableColumn, TableLimits, TableLook } from "../../api/types";
 import { isDocEmpty, tableNode } from "./convert";
+import { isBlank } from "./page-look";
 import { documentSchema as schema } from "./schema";
 
 export const PRESET_TABLE_LOOKS: Record<StylePreset, TableLook> = { classico: "lines", moderno: "bands", campo: "bands", formal: "grid" };
@@ -48,8 +49,8 @@ function cellsIn(table: PmNode): number {
   return table.children.reduce((sum, row) => sum + row.childCount, 0);
 }
 
-export function cellCount(doc: PmNode): number {
-  return tablesOf(doc).reduce((sum, { node }) => sum + cellsIn(node), 0);
+export function cellCount(doc: PmNode, replaced: { from: number; to: number } | null = null): number {
+  return tablesOf(doc).reduce((sum, { node, pos }) => (replaced && replaced.from <= pos && pos + node.nodeSize <= replaced.to ? sum : sum + cellsIn(node)), 0);
 }
 
 export const TABLE_LIMIT_TEXTS = {
@@ -231,7 +232,8 @@ function pasteCells(pasted: PmNode): Command {
 }
 
 export function pasteInTable(state: EditorState, slice: Slice): { command: Command; over: boolean } {
-  const only = slice.content.childCount === 1 ? slice.content.firstChild : null;
+  const blocks = slice.content.content.filter((node) => !node.isTextblock || !isBlank(node));
+  const only = blocks.length === 1 ? blocks[0] : null;
   if (only?.type !== schema.nodes.table) return { command: pasteText(slice), over: false };
   const { map, top, left } = selectedRect(state);
   return { command: pasteCells(only), over: top + only.childCount > map.height || left + only.child(0).childCount > map.width };

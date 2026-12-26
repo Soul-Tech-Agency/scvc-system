@@ -3,6 +3,7 @@ import { Schema, type DOMOutputSpec, type MarkSpec, type NodeSpec } from "prosem
 import type { Align, TableColumn, TableLook } from "../../api/types";
 
 export const PAGE_BREAK_LABEL = "Quebra de página";
+export const UNKNOWN_BLOCK_LABEL = "Este trecho ainda não pode ser editado aqui.";
 export const PARAGRAPH_ALIGN: Align = "justify";
 export const TITLE_ALIGN: Align = "center";
 
@@ -105,6 +106,14 @@ const pageBreak: NodeSpec = {
     },
     PAGE_BREAK_LABEL,
   ],
+};
+
+const unknownBlock: NodeSpec = {
+  group: "block",
+  atom: true,
+  selectable: true,
+  attrs: { block: {} },
+  toDOM: (): DOMOutputSpec => ["div", { "data-unknown-block": "" }, UNKNOWN_BLOCK_LABEL],
 };
 
 const TABLE_LOOKS: readonly TableLook[] = ["lines", "grid", "bands"];
@@ -241,6 +250,7 @@ export const documentSchema = new Schema({
     heading,
     list_item: listItem,
     page_break: pageBreak,
+    unknown_block: unknownBlock,
     table,
     table_row: tableRow,
     table_cell: tableCell,

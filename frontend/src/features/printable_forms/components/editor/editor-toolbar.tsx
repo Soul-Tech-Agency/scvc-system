@@ -167,7 +167,7 @@ export function EditorToolbar({
           actions.backToText();
         }
       }}
-      className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-b bg-background p-1"
+      className={cn("sticky top-0 z-10 flex flex-wrap items-center gap-1", insertMenu ? "surface p-1.5" : "border-b bg-background p-1")}
     >
       <Select value={state.style ?? ""} onValueChange={(value) => actions.setStyle(value as Style)} disabled={blocked}>
         <Toolbar.Button asChild>

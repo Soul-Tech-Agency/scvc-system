@@ -70,6 +70,36 @@ export function tableNode({ look, header_row, columns, rows }: Omit<TableBlock, 
   );
 }
 
+const BLOCK_KEYS: Record<BodyBlock["type"], readonly string[]> = {
+  heading: ["type", "level", "align", "content"],
+  paragraph: ["type", "align", "content"],
+  list: ["type", "style", "align", "items"],
+  page_break: ["type"],
+  table: ["type", "look", "header_row", "columns", "rows"],
+};
+
+const INLINE_KEYS: Record<Inline["type"], readonly string[]> = {
+  text: ["type", "text", "marks"],
+  variable: ["type", "key", "marks"],
+  free_field: ["type", "id", "marks"],
+  line_break: ["type"],
+};
+
+function hasOnly(value: object, keys: readonly string[] | undefined): boolean {
+  return keys !== undefined && Object.keys(value).every((key) => keys.includes(key));
+}
+
+function isKnownInline(inline: Inline): boolean {
+  return hasOnly(inline, INLINE_KEYS[inline.type]) && (inline.type === "line_break" || (inline.marks ?? []).every((mark) => MARK_ORDER.includes(mark)));
+}
+
+function isKnownBlock(block: BodyBlock): boolean {
+  if (!hasOnly(block, BLOCK_KEYS[block.type])) return false;
+  if (block.type === "page_break") return true;
+  const parts = block.type === "table" ? block.rows.flat() : block.type === "list" ? block.items : [{ content: block.content }];
+  return parts.every((part) => hasOnly(part, ["content"]) && part.content.every(isKnownInline));
+}
+
 export function isDocEmpty(doc: PmNode): boolean {
   return doc.childCount === 1 && doc.firstChild?.type.name === "paragraph" && doc.firstChild.content.size === 0;
 }
@@ -78,7 +108,8 @@ export function bodyToDoc(body: readonly BodyBlock[], design: Design | null = nu
   const schema = documentSchema;
   const blocks: PmNode[] = [];
   for (const block of body) {
-    if (block.type === "paragraph") blocks.push(schema.nodes.paragraph.create({ align: block.align }, inlineNodes(block.content)));
+    if (!isKnownBlock(block)) blocks.push(schema.nodes.unknown_block.create({ block }));
+    else if (block.type === "paragraph") blocks.push(schema.nodes.paragraph.create({ align: block.align }, inlineNodes(block.content)));
     else if (block.type === "heading") blocks.push(schema.nodes.heading.create({ level: block.level, align: block.align }, inlineNodes(block.content)));
     else if (block.type === "list") {
       for (const item of block.items) {
@@ -129,6 +160,7 @@ function walkBody(doc: PmNode): { body: BodyBlock[]; index: BlockIndex[] } {
     }
     if (name === "paragraph") body.push({ type: "paragraph", align: node.attrs.align as Align, content: contentOf(node) });
     else if (name === "heading") body.push({ type: "heading", level: node.attrs.level as 1 | 2, align: node.attrs.align as Align, content: contentOf(node) });
+    else if (name === "unknown_block") body.push(node.attrs.block as BodyBlock);
     else body.push({ type: "page_break" });
   });
   return { body, index };
@@ -182,9 +214,10 @@ export function pathToRange(doc: PmNode, path: string, offset?: number): PathTar
 export type DocCounts = { chars: number; chips: number; blocks: number };
 
 export function countDoc(doc: PmNode): DocCounts {
-  let chars = 0;
+  const design = doc.attrs.design as Design | null;
+  let chars = [design?.header?.title, design?.header?.subtitle, design?.footer?.text].reduce((sum, text) => sum + scalarLength(text ?? ""), 0);
   let chips = 0;
-  if (isDocEmpty(doc)) return { chars: 0, chips: 0, blocks: 0 };
+  if (isDocEmpty(doc)) return { chars, chips: 0, blocks: 0 };
   doc.descendants((node) => {
     if (node.isText) chars += scalarLength(node.text ?? "");
     else if (node.type.name === "hard_break") chars += 1;

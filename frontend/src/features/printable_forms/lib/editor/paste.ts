@@ -26,7 +26,7 @@ export function cleanText(text: string): string {
     .join("");
 }
 
-const DROPPED_TAGS = ["img", "picture", "svg", "video", "audio", "iframe", "object", "embed", "canvas", "style", "script", "meta", "link", "title", "head"];
+const DROPPED_TAGS = ["img", "picture", "svg", "video", "audio", "iframe", "object", "embed", "canvas", "style", "script", "meta", "link", "title", "head", "[data-unknown-block]"];
 const VISIBLE_STYLE = /(?:^|;)\s*(?:color|background|background-color|font-family|font-size|font|mso-highlight)\s*:/i;
 
 export type CleanedHtml = { html: string; dropped: boolean; over: boolean };
@@ -54,6 +54,15 @@ function convertWordLists(doc: Document): void {
   }
 }
 
+function liftCaptions(doc: Document): void {
+  for (const caption of [...doc.querySelectorAll("caption")]) {
+    const paragraph = doc.createElement("p");
+    paragraph.textContent = (caption.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (paragraph.textContent !== "") caption.closest("table")?.before(paragraph);
+    caption.remove();
+  }
+}
+
 function flattenTable(doc: Document, table: Element): void {
   const paragraphs: HTMLElement[] = [];
   for (const cell of [...table.querySelectorAll("td, th")]) {
@@ -74,6 +83,7 @@ function flattenTable(doc: Document, table: Element): void {
 export type TablePaste = { limits: TableLimits; room: number; look: TableLook };
 
 const OWN_TABLE = "data-document-table";
+const OWN_SLICE = "data-pm-slice";
 const CELL_MARKS: Record<string, string> = { STRONG: "strong", B: "strong", EM: "em", I: "em", U: "u" };
 const CELL_BLOCKS = new Set(["P", "DIV", "LI", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "TABLE", "TR", "TD", "TH"]);
 const CHIP_ATTRIBUTES = ["data-variable", "data-free-field"];
@@ -151,10 +161,11 @@ function gridOf(rows: readonly Element[], columns: number): { grid: (Element | n
 }
 
 function rebuildTable(doc: Document, table: Element, paste: TablePaste, room: number): { cells: number; over: boolean } {
-  const own = table.hasAttribute(OWN_TABLE);
+  const whole = table.hasAttribute(OWN_TABLE);
+  const own = whole || table.hasAttribute(OWN_SLICE);
   const all = [...table.querySelectorAll("tr")].filter((row) => row.closest("table") === table);
   const first = all[0];
-  if (!first || (!own && all.length === 1 && first.children.length === 1)) {
+  if (!first || (!whole && all.length === 1 && first.children.length === 1)) {
     table.replaceWith(...(first?.children[0].childNodes ?? []));
     return { cells: 0, over: false };
   }
@@ -207,9 +218,9 @@ function rebuildTables(doc: Document, paste: TablePaste): boolean {
 
 function resetSliceContext(doc: Document): void {
   const table = doc.querySelector("table") !== null;
-  for (const element of doc.querySelectorAll("[data-pm-slice]")) {
-    if (table) element.removeAttribute("data-pm-slice");
-    else if (element.getAttribute("data-pm-slice")?.includes('"table"')) element.setAttribute("data-pm-slice", "1 1 []");
+  for (const element of doc.querySelectorAll(`[${OWN_SLICE}]`)) {
+    if (table) element.removeAttribute(OWN_SLICE);
+    else if (element.getAttribute(OWN_SLICE)?.includes('"table"')) element.setAttribute(OWN_SLICE, "1 1 []");
   }
 }
 
@@ -229,6 +240,7 @@ export function cleanPastedHtml(html: string, tables: TablePaste | null = null):
     if (VISIBLE_STYLE.test(style) || element.tagName === "FONT") dropped = true;
     if (element.tagName === "A" && element.hasAttribute("href")) dropped = true;
   }
+  liftCaptions(doc);
   if (tables) over = rebuildTables(doc, tables);
   else {
     const found = [...doc.querySelectorAll("table")];

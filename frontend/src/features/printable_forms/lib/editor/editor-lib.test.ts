@@ -5,6 +5,7 @@ import type { BodyBlock } from "../../api/types";
 import { CATALOG, aDefinition, aFreeField } from "../../test/factories";
 import { ChipCatalog, matchesSearch } from "../catalog";
 import { enterCommand, insertPageBreak, setAlign, setStyle, toggleList, toolbarState } from "./commands";
+import { PRESETS } from "../design";
 import { bodyToDoc, chipsOf, countDoc, docToBody, docToPlain, pathToRange, plainToDoc, scalarLength, scalarToUnits } from "./convert";
 import { cleanPastedHtml, cleanText } from "./paste";
 import { documentSchema } from "./schema";
@@ -49,6 +50,12 @@ describe("definition conversion", () => {
     expect(countDoc(doc)).toEqual({ chars: 4, chips: 1, blocks: 1 });
     expect(scalarLength("😀é")).toBe(2);
     expect(scalarToUnits("😀ab", 1)).toBe(2);
+  });
+
+  it("counts the header and the footer with the text", () => {
+    const design = { style: PRESETS.classico, header: { logo: { source: "none" as const }, title: "Título", subtitle: "Ação" }, footer: { company: [], text: "Fim" } };
+    expect(countDoc(bodyToDoc([], design))).toEqual({ chars: 13, chips: 0, blocks: 0 });
+    expect(countDoc(bodyToDoc([{ type: "paragraph", align: "left", content: [{ type: "text", text: "ab" }] }], design)).chars).toBe(15);
   });
 
   it("maps an API path with an offset to the offending character", () => {

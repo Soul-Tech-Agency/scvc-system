@@ -2,6 +2,7 @@ import { DOMParser as PmDomParser, DOMSerializer, Slice } from "prosemirror-mode
 import { history, undo } from "prosemirror-history";
 import { EditorState, TextSelection, type Command } from "prosemirror-state";
 import { CellSelection, tableEditing } from "prosemirror-tables";
+import { EditorView } from "prosemirror-view";
 import { describe, expect, it } from "vitest";
 
 import type { BodyBlock, TableBlock } from "../../api/types";
@@ -15,6 +16,7 @@ import {
   addColumn,
   addProblems,
   addRow,
+  cellCount,
   columnsPlugin,
   emptyTable,
   insertTable,
@@ -290,6 +292,46 @@ describe("pasted tables", () => {
     const holder = document.createElement("div");
     holder.append(DOMSerializer.fromSchema(documentSchema).serializeFragment(bodyToDoc([own]).content));
     expect(pasteHtml(holder.innerHTML)).toMatchObject({ body: [own], dropped: false, over: false });
+  });
+
+  it("keep the marks of cells copied from this editor and pasted back", () => {
+    const rows = [
+      [{ content: [{ type: "text" as const, text: "a", marks: ["bold" as const, "underline" as const] }] }, { content: [{ type: "text" as const, text: "b", marks: ["italic" as const] }] }],
+      [cell("c"), cell("d")],
+    ];
+    const editor = editorOf([table([["", ""], ["", ""]], { rows })], "body.0.rows.0.0");
+    editor.run((state, dispatch) => {
+      dispatch?.(state.tr.setSelection(CellSelection.create(state.doc, 2, 7)));
+      return true;
+    });
+    const view = new EditorView(null, { state: editor.state });
+    const copied = view.serializeForClipboard(editor.state.selection.content()).dom.innerHTML;
+    view.destroy();
+    expect(copied).toContain("data-pm-slice");
+    const { doc } = pasteHtml(copied);
+    const target = editorOf([table([["1", "2"], ["3", "4"]])], "body.0.rows.0.0");
+    target.run(pasteInTable(target.state, new Slice(doc.content, 0, 0)).command);
+    expect(target.body()).toMatchObject([{ rows: [rows[0], [cell("3"), cell("4")]] }]);
+  });
+
+  it("write a caption as a paragraph before the table", () => {
+    const html = "<table><caption> Preços <b>da safra</b></caption><tr><td>a</td><td>b</td></tr></table>";
+    expect(pasteHtml(html).body).toMatchObject([paragraph("Preços da safra"), { type: "table" }]);
+    expect(pasteHtml(html, null).body).toEqual([paragraph("Preços da safra"), paragraph("a"), paragraph("b")]);
+  });
+
+  it("fill the cells also with an empty paragraph beside them", () => {
+    const editor = editorOf([table([["a", "b"]])], "body.0.rows.0.0");
+    const { doc } = pasteHtml("<table><tr><td>1</td><td>2</td></tr></table><p>&nbsp;</p>");
+    editor.run(pasteInTable(editor.state, new Slice(doc.content, 0, 0)).command);
+    expect(editor.texts()).toEqual([[["1", "2"]]]);
+  });
+
+  it("leave the cells that a paste replaces out of the count", () => {
+    const doc = bodyToDoc([paragraph("um"), table([["a", "b"]]), table([["c"]])]);
+    expect(cellCount(doc)).toBe(3);
+    expect(cellCount(doc, { from: 4, to: 4 + doc.child(1).nodeSize })).toBe(1);
+    expect(cellCount(doc, { from: 6, to: 6 })).toBe(3);
   });
 
   it("become paragraphs in a draft that has no tables", () => {

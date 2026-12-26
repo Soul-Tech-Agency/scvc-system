@@ -126,10 +126,11 @@ export function TableCard({
             type="button"
             variant="outline"
             size="sm"
-            className={cn("h-auto min-h-8 whitespace-normal max-md:min-h-11", action.destructive && "col-span-2 text-destructive")}
-            disabled={disabled || action.disabled || action.reason !== null}
+            className={cn("h-auto min-h-8 whitespace-normal aria-disabled:opacity-50 max-md:min-h-11", action.destructive && "col-span-2 text-destructive")}
+            disabled={disabled}
+            aria-disabled={action.disabled || action.reason !== null || undefined}
             aria-describedby={action.reason ? `${id}-reasons` : undefined}
-            onClick={action.onSelect}
+            onClick={() => !action.disabled && action.reason === null && action.onSelect()}
           >
             {action.label}
           </Button>

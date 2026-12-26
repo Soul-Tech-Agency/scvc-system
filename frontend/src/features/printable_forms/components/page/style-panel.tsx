@@ -173,7 +173,7 @@ function OtherColor({ accent, disabled, onUse }: { accent: string; disabled: boo
           </div>
           {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
         </Field>
-        <Button type="button" className="max-md:h-11" onClick={use}>
+        <Button type="button" onClick={use}>
           {STYLE_TEXTS.useColor}
         </Button>
       </PopoverContent>

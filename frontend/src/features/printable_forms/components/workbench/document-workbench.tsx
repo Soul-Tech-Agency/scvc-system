@@ -12,6 +12,7 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
   AlertDialog,
@@ -205,6 +206,8 @@ export const EDITOR_TEXTS = {
   tableRemoved: "Tabela removida.",
   pasteDropped: "Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora.",
   pasteOver: "A tabela colada passou do limite. Confira as últimas linhas e colunas.",
+  unknownKept: "Há um trecho que não pode ser editado aqui, e ele ficou no lugar. Para tirar, use Remover trecho.",
+  unknownRemoved: "Trecho removido.",
   narrowColumn: "Coluna estreita demais",
   see: "Ver",
 };
@@ -918,6 +921,7 @@ export function DocumentWorkbench({
                 setPasteNotice([over ? EDITOR_TEXTS.pasteOver : null, dropped ? (design ? EDITOR_TEXTS.pasteDropped : EDITOR_TEXTS.pasteNotice) : null].filter(Boolean).join(" "))
               }
               onCard={() => focusCard()}
+              onUnknownBlock={(event) => (event === "removed" ? offerUndo(EDITOR_TEXTS.unknownRemoved) : setPasteNotice(EDITOR_TEXTS.unknownKept))}
               tables={design && tableLimits ? { limits: tableLimits, look: tableLook } : null}
               onToolbar={() => toolbar.current?.querySelector<HTMLElement>("button, [role=combobox]")?.focus()}
               onAnnounce={announce}
@@ -1109,11 +1113,13 @@ export function DocumentWorkbench({
     </div>
   );
 
+  const previewWarnings = [...new Set(preview.data?.warnings?.map(({ message }) => message))];
+
   const pagePane = (
     <section
       ref={region}
       aria-labelledby={`${id}-page`}
-      className="flex min-w-0 flex-col gap-3 p-3 max-md:px-0 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem] lg:overflow-y-auto"
+      className="flex min-w-0 flex-col gap-3 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem] lg:overflow-y-auto"
     >
       <h2 id={`${id}-page`} className="sr-only">
         {EDITOR_TEXTS.region}
@@ -1136,14 +1142,14 @@ export function DocumentWorkbench({
                 setZoomed(true);
               }}
               aria-label={PAGES_PREVIEW_TEXTS.zoomGroup}
-              className="inline-flex rounded-md border"
+              className="inline-flex rounded-md bg-(--control) shadow-(--control-shadow)"
             >
               {ZOOMS.map(([value, label, zoomName]) => (
                 <ToggleGroup.Item
                   key={value}
                   value={value}
                   aria-label={zoomName}
-                  className="h-8 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-accent data-[state=on]:font-medium max-md:h-11"
+                  className="h-8 rounded-md px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-accent data-[state=on]:font-medium max-md:h-11"
                 >
                   {label}
                 </ToggleGroup.Item>
@@ -1158,6 +1164,16 @@ export function DocumentWorkbench({
           )}
         </div>
       </div>
+      {previewWarnings.length > 0 ? (
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertDescription>
+            {previewWarnings.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {printing ? (
         <>
           <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.printLine}</p>
@@ -1239,30 +1255,50 @@ export function DocumentWorkbench({
     </section>
   );
 
+  const badges = (
+    <>
+      <StatusBadge variant="outline" icon={FileText} label={TEXTS.documentBadge} />
+      <StatusBadge
+        variant={neverPublished ? "outline" : "info"}
+        icon={Pencil}
+        label={neverPublished ? EDITOR_TEXTS.draft : EDITOR_TEXTS.draftOf(draftNumber)}
+      />
+    </>
+  );
+  const actionsMenu = <ActionsMenu label={EDITOR_TEXTS.moreActions} entries={readOnly ? [] : menuEntries} />;
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <DocumentTitle title={EDITOR_TEXTS.pageTitle(name)} />
       <PageBreadcrumb trail={[{ label: TEXTS.areaGroup }, { label: TEXTS.templates, href: TEMPLATES_PATH }]} current={name} />
-      <div role="toolbar" aria-label="Ferramentas do modelo" className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold wrap-anywhere">{name}</h1>
-        <Button type="button" variant="ghost" size="icon" className="size-8 max-md:size-11" aria-label={EDITOR_TEXTS.rename} disabled={readOnly} onClick={() => setDialog("rename")}>
-          <Pencil aria-hidden="true" />
-        </Button>
-        <StatusBadge variant="outline" icon={FileText} label={TEXTS.documentBadge} />
-        <StatusBadge
-          variant={neverPublished ? "outline" : "info"}
-          icon={Pencil}
-          label={neverPublished ? EDITOR_TEXTS.draft : EDITOR_TEXTS.draftOf(draftNumber)}
+      {designed ? (
+        <PageHeader
+          title={name}
+          badges={badges}
+          description={!closed && template.published_version !== null ? EDITOR_TEXTS.stillValid(template.published_version) : undefined}
+          actions={
+            <>
+              {phone ? null : saveStatus}
+              {actionsMenu}
+            </>
+          }
+          primaryAction={phone ? undefined : publishButton}
+          className="pb-0"
         />
-        {phone ? null : saveStatus}
-        <span className="ml-auto flex items-center gap-2">
-          <ActionsMenu label={EDITOR_TEXTS.moreActions} entries={readOnly ? [] : menuEntries} />
-          {phone ? null : publishButton}
-        </span>
-      </div>
-      {designed && !closed && template.published_version !== null ? (
-        <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.stillValid(template.published_version)}</p>
-      ) : null}
+      ) : (
+        <div role="toolbar" aria-label="Ferramentas do modelo" className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold wrap-anywhere">{name}</h1>
+          <Button type="button" variant="ghost" size="icon" className="size-8 max-md:size-11" aria-label={EDITOR_TEXTS.rename} disabled={readOnly} onClick={() => setDialog("rename")}>
+            <Pencil aria-hidden="true" />
+          </Button>
+          {badges}
+          {phone ? null : saveStatus}
+          <span className="ml-auto flex items-center gap-2">
+            {actionsMenu}
+            {phone ? null : publishButton}
+          </span>
+        </div>
+      )}
       {closed ? (
         <Alert variant="info">
           <Info aria-hidden="true" />
@@ -1308,10 +1344,10 @@ export function DocumentWorkbench({
         {problemsResolved ? PROBLEMS_TEXTS.allFixed : announcement}
       </p>
       {designed ? (
-        <main className={cn("min-w-0", desktop && "grid grid-cols-[minmax(0,1fr)_320px] divide-x surface", phone && "pb-24")}>
+        <main className={cn("min-w-0", desktop && "grid grid-cols-[minmax(0,1fr)_320px] gap-4", phone && "pb-24")}>
           {pagePane}
           {desktop ? (
-            <section aria-labelledby={`${id}-settings`} className="min-w-0 overflow-y-auto p-3 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem]">
+            <section aria-labelledby={`${id}-settings`} className="surface min-w-0 overflow-y-auto p-4 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem]">
               <h2 id={`${id}-settings`} className="sr-only">
                 {EDITOR_TEXTS.panel}
               </h2>
@@ -1381,7 +1417,7 @@ export function DocumentWorkbench({
         <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {saveStatus}
           {designed ? (
-            <Button type="button" variant="outline" className="h-11 flex-1" onClick={() => setSettingsOpen(true)}>
+            <Button type="button" variant="outline" className="flex-1" onClick={() => setSettingsOpen(true)}>
               {EDITOR_TEXTS.settings}
             </Button>
           ) : null}
@@ -1454,7 +1490,6 @@ export function DocumentWorkbench({
         <InsertTableDialog
           open={tableDialog}
           onOpenChange={setTableDialog}
-          phone={phone}
           limits={tableLimits}
           otherCells={otherCells}
           onInsert={({ columns, rows, headerRow }) => {

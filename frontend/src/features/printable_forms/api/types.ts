@@ -146,6 +146,7 @@ export type DocumentBuilderPreview = {
   too_long: boolean;
   details: PathMessage[];
   page_starts?: (string | null)[];
+  warnings?: PathMessage[];
 };
 
 export type DocumentIssuePreview = {

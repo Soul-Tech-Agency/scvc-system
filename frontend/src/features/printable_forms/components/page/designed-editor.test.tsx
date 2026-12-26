@@ -402,6 +402,44 @@ describe("the designed editor", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a block it doesn't know as a fixed box, moves it and takes it out only by its button", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success");
+    const image = { type: "image", image_id: "i1", width_mm: 60, align: "center" } as unknown as DocumentDefinition["body"][number];
+    const { editor, saves } = await openEditor(designed({ body: [...aDefinition().body, image] }));
+    const box = within(editor).getByRole("group", { name: "Este trecho ainda não pode ser editado aqui." });
+    await user.click(within(box).getByRole("button", { name: "Mover para cima" }));
+    expect(within(editor).getByRole("button", { name: "Mover para cima" })).toHaveFocus();
+    await waitFor(() => expect(lastDefinition(saves).body.at(-2)).toEqual(image), { timeout: 8000 });
+    editor.focus();
+    fireEvent.keyDown(editor, { key: "Backspace", keyCode: 8 });
+    expect(within(editor).getByRole("button", { name: "Remover trecho" })).toBeInTheDocument();
+    expect(await screen.findByText(/ele ficou no lugar/)).toBeInTheDocument();
+    await user.click(within(editor).getByRole("button", { name: "Remover trecho" }));
+    expect(within(editor).queryByRole("button", { name: "Remover trecho" })).not.toBeInTheDocument();
+    expect(success).toHaveBeenCalledWith("Trecho removido.", expect.anything());
+    act(() => success.mock.lastCall?.[1]?.action?.onClick());
+    expect(within(editor).getByRole("button", { name: "Remover trecho" })).toBeInTheDocument();
+  });
+
+  it("keeps the focus on the button that removed the row before the last one", async () => {
+    const user = userEvent.setup();
+    const { editor } = await openEditor(designed({ body: [twoByTwo] }));
+    const remove = within(await screen.findByRole("region", { name: "Tabela" })).getByRole("button", { name: "Remover linha" });
+    await user.click(remove);
+    expect(remove).toHaveFocus();
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    await user.click(remove);
+    expect(within(editor).getAllByRole("row")).toHaveLength(1);
+  });
+
+  it("shows the notices of the preview without holding the publishing", async () => {
+    const message = "Um CNPJ com letras ocupa duas linhas na coluna de CPF/CNPJ. Para evitar, aumente a largura.";
+    await openEditor(designed(), previewOf({ warnings: [{ path: "body.0.rows.0.0.content.0", message }, { path: "body.0.rows.1.0.content.0", message }] }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeEnabled();
+  });
+
   it("goes from a narrow column's problem to its width", async () => {
     const user = userEvent.setup();
     await openEditor(designed({ body: [...aDefinition().body, twoByTwo] }));

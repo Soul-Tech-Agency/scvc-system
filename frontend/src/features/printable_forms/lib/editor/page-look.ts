@@ -8,7 +8,7 @@ export type BoxPart = "only" | "start" | "middle" | "end";
 
 export const pageStartText = (page: number) => `A página ${page + 1} começa por aqui`;
 
-function isBlank(node: PmNode): boolean {
+export function isBlank(node: PmNode): boolean {
   let blank = true;
   node.forEach((child) => {
     if (child.type.name === "hard_break") return;

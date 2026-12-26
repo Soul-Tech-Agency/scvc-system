@@ -1,0 +1,88 @@
+import { history, undo } from "prosemirror-history";
+import { AllSelection, EditorState, NodeSelection, TextSelection, type Command, type Transaction } from "prosemirror-state";
+import { describe, expect, it } from "vitest";
+
+import type { BodyBlock } from "../../api/types";
+import { bodyPositions, bodyToDoc, countDoc, docToBody, pathToRange } from "./convert";
+import { dropsUnknownBlock, moveUnknownBlock, removeUnknownBlock } from "./unknown-block";
+
+const text = (value: string) => [{ type: "text" as const, text: value }];
+const paragraph = (value: string): BodyBlock => ({ type: "paragraph", align: "justify", content: text(value) });
+const block = (value: unknown) => value as BodyBlock;
+
+const IMAGE = block({ type: "image", image_id: "0b8f7c52-6f43-4f0e-9a39-0f6b3f5d1c11", width_mm: 60, align: "center" });
+const INVENTED = block({ zeta: [1, { b: null, a: "ç" }], type: "chart", content: "x", items: {} });
+
+function editorOf(body: BodyBlock[]) {
+  let state = EditorState.create({ doc: bodyToDoc(body), plugins: [history()] });
+  return {
+    get state() {
+      return state;
+    },
+    select(from: number) {
+      state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, from)));
+    },
+    run(command: Command) {
+      let tr: Transaction | null = null;
+      const before = state;
+      const done = command(state, (next) => {
+        tr = next;
+        state = state.apply(next);
+      });
+      return { done, drops: tr !== null && dropsUnknownBlock(before.doc, tr) };
+    },
+    body: () => docToBody(state.doc),
+  };
+}
+
+describe("blocks the editor doesn't know", () => {
+  it.each([
+    ["an image", IMAGE],
+    ["an invented block", INVENTED],
+    ["a paragraph with a property of its own", block({ type: "paragraph", align: "left", content: text("a"), indent: 2 })],
+    ["a list with an inline of its own", block({ type: "list", style: "numbered", align: "left", items: [{ content: [{ type: "link", href: "x" }] }] })],
+    ["a text with a mark of its own", block({ type: "heading", level: 1, align: "left", content: [{ type: "text", text: "a", marks: ["bold", "strike"] }] })],
+    ["a table with a wide cell", block({ type: "table", look: "grid", header_row: true, columns: [{ width: 1, align: "left" }], rows: [[{ content: [], span: 2 }]] })],
+  ])("go back exactly as they came: %s", (_name, unknown) => {
+    const body = [paragraph("antes"), unknown, paragraph("depois")];
+    const doc = bodyToDoc(body);
+    doc.check();
+    expect(doc.child(1).type.name).toBe("unknown_block");
+    expect(JSON.stringify(docToBody(doc))).toBe(JSON.stringify(body));
+    expect(countDoc(doc)).toEqual({ chars: 11, chips: 0, blocks: 3 });
+    expect(bodyPositions(doc)).toHaveLength(3);
+    expect(pathToRange(doc, "body.1.image_id") ?? pathToRange(doc, "body.1")).toMatchObject({ kind: "block" });
+  });
+
+  it("move over the block beside them and leave only by their own command", () => {
+    const editor = editorOf([paragraph("um"), IMAGE, paragraph("dois")]);
+    editor.select(4);
+    expect(editor.run(moveUnknownBlock(-1))).toEqual({ done: true, drops: false });
+    expect(editor.body()).toEqual([IMAGE, paragraph("um"), paragraph("dois")]);
+    expect(editor.run(moveUnknownBlock(-1)).done).toBe(false);
+    editor.run(moveUnknownBlock(1));
+    editor.run(moveUnknownBlock(1));
+    expect(editor.body()).toEqual([paragraph("um"), paragraph("dois"), IMAGE]);
+    expect(editor.run(removeUnknownBlock)).toEqual({ done: true, drops: false });
+    expect(editor.body()).toEqual([paragraph("um"), paragraph("dois")]);
+    expect(editor.run(undo)).toEqual({ done: true, drops: false });
+    expect(editor.body()).toEqual([paragraph("um"), paragraph("dois"), IMAGE]);
+  });
+
+  it("are missed when any other change takes them", () => {
+    const { state } = editorOf([paragraph("um"), IMAGE, INVENTED, paragraph("dois")]);
+    const all = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+    expect(dropsUnknownBlock(state.doc, all.tr.deleteSelection())).toBe(true);
+    const picked = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 4)));
+    expect(dropsUnknownBlock(state.doc, picked.tr.insertText("x"))).toBe(true);
+    const typed = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1)));
+    expect(dropsUnknownBlock(state.doc, typed.tr.insertText("x"))).toBe(false);
+  });
+
+  it("leave an empty text behind when they were alone", () => {
+    const editor = editorOf([IMAGE]);
+    editor.select(0);
+    editor.run(removeUnknownBlock);
+    expect(editor.body()).toEqual([]);
+  });
+});

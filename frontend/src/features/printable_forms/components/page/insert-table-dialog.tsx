@@ -12,7 +12,6 @@ import { NumberTextInput } from "@/components/shared/number-text-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -91,10 +90,10 @@ function InsertTableForm({
         render={({ field, controlProps }) => <Switch {...controlProps} checked={field.value} onCheckedChange={field.onChange} onBlur={field.onBlur} />}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" className="max-md:h-11" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={INSERT_TABLE_TEXTS.inserting} className="max-md:h-11">
+        <SubmitButton pendingLabel={INSERT_TABLE_TEXTS.inserting}>
           {INSERT_TABLE_TEXTS.insert}
         </SubmitButton>
       </DialogFooter>
@@ -104,7 +103,6 @@ function InsertTableForm({
 
 export function InsertTableDialog({
   open,
-  phone,
   limits,
   otherCells,
   onOpenChange,
@@ -112,34 +110,21 @@ export function InsertTableDialog({
   onCloseAutoFocus,
 }: {
   open: boolean;
-  phone: boolean;
   limits: TableLimits;
   otherCells: number;
   onOpenChange: (open: boolean) => void;
   onInsert: (table: NewTable) => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  const form = <InsertTableForm limits={limits} otherCells={otherCells} onCancel={() => onOpenChange(false)} onInsert={onInsert} />;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
-  const content = { ...returnFocus, onSubmit: (event: FormEvent) => event.stopPropagation() };
-  return phone ? (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent {...content} side="bottom" className="max-h-[85dvh] overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle>{INSERT_TABLE_TEXTS.title}</SheetTitle>
-          <SheetDescription>{INSERT_TABLE_TEXTS.description}</SheetDescription>
-        </SheetHeader>
-        <div className="px-4 pb-4">{form}</div>
-      </SheetContent>
-    </Sheet>
-  ) : (
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent {...content} className="sm:max-w-md">
+      <DialogContent {...returnFocus} onSubmit={(event: FormEvent) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{INSERT_TABLE_TEXTS.title}</DialogTitle>
           <DialogDescription>{INSERT_TABLE_TEXTS.description}</DialogDescription>
         </DialogHeader>
-        {form}
+        <InsertTableForm limits={limits} otherCells={otherCells} onCancel={() => onOpenChange(false)} onInsert={onInsert} />
       </DialogContent>
     </Dialog>
   );

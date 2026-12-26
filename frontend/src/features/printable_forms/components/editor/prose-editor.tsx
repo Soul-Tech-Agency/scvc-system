@@ -9,6 +9,7 @@ import { isInTable, tableEditing } from "prosemirror-tables";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import type { TableLimits, TableLook } from "../../api/types";
@@ -17,8 +18,9 @@ import { enterCommand, lineBreakCommand, markCommand } from "../../lib/editor/co
 import type { Design } from "../../lib/design";
 import { closingStart, pageStartText, sectionBoxes, type PageLook } from "../../lib/editor/page-look";
 import { cleanPastedHtml, cleanSlice, cleanText } from "../../lib/editor/paste";
-import { documentSchema, lineSchema } from "../../lib/editor/schema";
+import { UNKNOWN_BLOCK_LABEL, documentSchema, lineSchema } from "../../lib/editor/schema";
 import { cellCount, columnsPlugin, pasteInTable, tableAt, tablesOf, tabCommand } from "../../lib/editor/tables";
+import { dropsUnknownBlock, moveUnknownBlock, removeUnknownBlock } from "../../lib/editor/unknown-block";
 
 export type Highlight = { from: number; to: number } | null;
 
@@ -36,6 +38,8 @@ export type ProseEditorHandle = {
   redo: () => void;
 };
 
+export const UNKNOWN_BLOCK_TEXTS = { moveUp: "Mover para cima", moveDown: "Mover para baixo", remove: "Remover trecho" };
+
 export type PasteNotice = { dropped: boolean; over: boolean };
 
 export type ProseEditorProps = {
@@ -47,6 +51,7 @@ export type ProseEditorProps = {
   onTrigger?: (pos: number) => void;
   onPasteNotice?: (notice: PasteNotice) => void;
   onCard?: () => void;
+  onUnknownBlock?: (event: "kept" | "removed") => void;
   tables?: { limits: TableLimits; look: TableLook } | null;
   onToolbar?: () => void;
   onAnnounce?: (text: string) => void;
@@ -134,6 +139,49 @@ class ChipView implements NodeView {
   destroy(): void {
     this.registry.delete(this);
   }
+}
+
+const UNKNOWN_BLOCK_ACTIONS: readonly { label: string; command: Command; className?: string }[] = [
+  { label: UNKNOWN_BLOCK_TEXTS.moveUp, command: moveUnknownBlock(-1), className: "group-first/unknown:hidden" },
+  { label: UNKNOWN_BLOCK_TEXTS.moveDown, command: moveUnknownBlock(1), className: "group-last/unknown:hidden" },
+  { label: UNKNOWN_BLOCK_TEXTS.remove, command: removeUnknownBlock, className: "text-destructive" },
+];
+
+function unknownBlockView(view: EditorView, getPos: () => number | undefined, onRemoved: () => void): NodeView {
+  const dom = document.createElement("div");
+  dom.contentEditable = "false";
+  dom.className = "group/unknown my-3 [&.ProseMirror-selectednode>div]:ring-2";
+  dom.setAttribute("data-unknown-block", "");
+  dom.setAttribute("role", "group");
+  dom.setAttribute("aria-label", UNKNOWN_BLOCK_LABEL);
+  const box = document.createElement("div");
+  box.className = "on-surface flex flex-col gap-2 rounded-lg border bg-card p-3 text-left font-sans text-sm text-card-foreground ring-ring";
+  const text = document.createElement("p");
+  text.textContent = UNKNOWN_BLOCK_LABEL;
+  const buttons = document.createElement("div");
+  buttons.className = "flex flex-wrap gap-2 in-aria-readonly:hidden";
+  UNKNOWN_BLOCK_ACTIONS.forEach(({ label, command, className }, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = cn(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-11", className);
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      const pos = getPos();
+      if (pos === undefined) return;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+      if (!command(view.state, view.dispatch)) return;
+      view.focus();
+      if (command === removeUnknownBlock) onRemoved();
+      else {
+        const moved = view.nodeDOM(view.state.selection.from);
+        if (moved instanceof HTMLElement) moved.querySelectorAll("button")[index]?.focus();
+      }
+    });
+    buttons.append(button);
+  });
+  box.append(text, buttons);
+  dom.append(box);
+  return { dom, stopEvent: (event) => event.target instanceof Element && event.target.closest("button") !== null, ignoreMutation: () => true };
 }
 
 const decorationKey = new PluginKey<Highlight>("printable-forms-decorations");
@@ -281,7 +329,7 @@ function plainOfSlice(slice: Slice, chips: ChipCatalog): string {
         current = "";
       }
       node.forEach(walk);
-      if (node.type.name === "page_break") return;
+      if (node.type.name === "page_break" || node.type.name === "unknown_block") return;
       lines.push(current);
       current = "";
     }
@@ -303,6 +351,7 @@ export function ProseEditor({
   onTrigger,
   onPasteNotice,
   onCard,
+  onUnknownBlock,
   tables = null,
   onToolbar,
   onAnnounce,
@@ -320,12 +369,12 @@ export function ProseEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const registry = useRef(new Set<ChipView>());
-  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
+  const props = useRef({ onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id });
   const pasted = useRef<PasteNotice>({ dropped: false, over: false });
   const initial = useRef(initialDoc);
 
   useEffect(() => {
-    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
+    props.current = { onLeave, chips, onChange, onSnapshot, onTrigger, onPasteNotice, onCard, onUnknownBlock, tables, onToolbar, onAnnounce, readOnly, ariaLabel, ariaDescribedBy, ariaInvalid, id };
     viewRef.current?.setProps({});
   });
 
@@ -369,7 +418,11 @@ export function ProseEditor({
         doc: initial.current.type.schema === schema ? initial.current : schema.topNodeType.createAndFill() ?? undefined,
         plugins: [history(), keymap(keys), keymap(baseKeymap), decorationsPlugin(), ...(variant === "document" ? [pagePlugin(), tableEditing(), columnsPlugin()] : [])],
       }),
-      nodeViews: { variable: chipView, free_field: chipView },
+      nodeViews: {
+        variable: chipView,
+        free_field: chipView,
+        unknown_block: (_node, blockView, getPos) => unknownBlockView(blockView, getPos, () => props.current.onUnknownBlock?.("removed")),
+      },
       editable: () => !props.current.readOnly,
       attributes: () => {
         const current = props.current;
@@ -403,7 +456,7 @@ export function ProseEditor({
       },
       transformPastedHTML: (html) => {
         const tables = props.current.tables;
-        const room = tables && !isInTable(view.state) ? tables.limits.document_cells - cellCount(view.state.doc) : Number.POSITIVE_INFINITY;
+        const room = tables && !isInTable(view.state) ? tables.limits.document_cells - cellCount(view.state.doc, view.state.selection) : Number.POSITIVE_INFINITY;
         const cleaned = cleanPastedHtml(html, tables && { ...tables, room });
         pasted.current = { dropped: cleaned.dropped, over: cleaned.over };
         return cleaned.html;
@@ -439,6 +492,11 @@ export function ProseEditor({
       clipboardTextSerializer: (slice) => plainOfSlice(slice, props.current.chips),
       dispatchTransaction: (tr) => {
         const before = view.state;
+        if (dropsUnknownBlock(before.doc, tr)) {
+          view.updateState(before);
+          props.current.onUnknownBlock?.("kept");
+          return;
+        }
         const next = before.apply(tr);
         view.updateState(next);
         if (tr.docChanged) {

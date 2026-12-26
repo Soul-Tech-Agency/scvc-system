@@ -184,6 +184,36 @@ test.describe("The designed editor", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`shows a block it doesn't know as a fixed box in ${colorScheme}`, { tag: "@visual" }, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      const unknown = { type: "chart", source: "invented" } as unknown as DocumentDefinition["body"][number];
+      const [title, parties, ...rest] = aDesigned().body;
+      await openDesigned(page, aDesigned({ body: [title, parties, unknown, ...rest] }));
+      const box = page.getByRole("group", { name: "Este trecho ainda não pode ser editado aqui." });
+      await expect(box.getByRole("button", { name: "Mover para baixo" })).toBeVisible();
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.getByRole("textbox", { name: "Texto do documento" }).focus();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await expect(page.getByText(/ele ficou no lugar/)).toBeVisible();
+      for (let step = 0; step < 2; step += 1) await box.getByRole("button", { name: "Mover para cima" }).click();
+      await expect(box.getByRole("button", { name: "Mover para cima" })).toBeHidden();
+      await expect(box.getByRole("button", { name: "Remover trecho" })).toBeVisible();
+    });
+  }
+
+  test("leaves only the editor's own bar at the bottom of a phone", async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 1280) >= 768, "only on a phone");
+    await openDesigned(page);
+    await expect(page.getByRole("navigation", { name: "Atalhos" })).toBeHidden();
+    await page.getByRole("button", { name: "Inserir", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Inserir tabela" }).click();
+    const dialog = page.getByRole("dialog", { name: "Inserir tabela" });
+    const height = page.viewportSize()?.height ?? 0;
+    await expect.poll(async () => dialog.evaluate((node) => node.getBoundingClientRect().bottom)).toBe(height);
+  });
+
   test("keeps the tools in three rows on a phone", async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 1280) >= 768, "only on a phone");
     await page.setViewportSize({ width: 360, height: 780 });

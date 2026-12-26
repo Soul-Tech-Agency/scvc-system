@@ -6,7 +6,7 @@ Part of `designed-editor.md`. **Covers:** AC-80 to AC-85, AC-89, AC-90. Limits c
 
 ## Insert
 
-"Inserir tabela" opens a `Dialog` (bottom `Sheet` on phones):
+"Inserir tabela" opens a `Dialog`, which comes from the bottom on phones:
 
 | Label | Type | Default | Message | API field |
 |---|---|---|---|---|
@@ -52,7 +52,7 @@ Tab and Shift+Tab move between cells. Tab on the last cell leaves the table to t
 | 201st cell in a table | "A tabela pode ter no máximo 200 células." |
 | 401st cell in the document | "O documento pode ter no máximo 400 células de tabela." |
 | At publish, a column too narrow for a number, date or document | "Coluna estreita demais para {campo}. Aumente a largura." The problem link selects the table and focuses that column's width |
-| Last row or column | the remove button is disabled: "Para apagar tudo, use Remover tabela." |
+| Last row or column | the remove button is `aria-disabled`, so it keeps the focus: "Para apagar tudo, use Remover tabela." |
 
 Disabled add buttons show the reason as visible text. A long word breaks inside its cell and the row grows.
 
@@ -61,9 +61,10 @@ Disabled add buttons show the reason as visible text. A long word breaks inside 
 A pasted table becomes a table with only the text. Over the limits it is cut at the limit, with "A tabela colada passou do limite. Confira as últimas linhas e colunas." Merged cells are separated. After a paste that dropped something: "Colado só com o texto e as tabelas. Fontes, cores e imagens ficaram de fora." (replaces today's paste notice).
 
 - Kept: the text, one line per paragraph or line break of the cell, and known variables and free fields. The first row is the header when it is a `thead` or all `th`. Everything else in the cells is dropped; nothing is kept as HTML.
-- A table copied from this editor keeps its look, columns and bold, italic and underline too.
+- A table copied from this editor keeps its look, columns and bold, italic and underline too. Cells copied from it keep bold, italic and underline.
+- A caption becomes a paragraph before the table.
 - A table of one cell only lays the page out: its content goes in as text. A table inside a cell becomes lines of that cell.
-- Pasting with the cursor in a cell: text goes into the cell as lines; a table fills the cells from the cursor on, and what doesn't fit is left out with the limit's notice.
+- Pasting with the cursor in a cell: text goes into the cell as lines; a table, even with empty paragraphs beside it, fills the cells from the cursor on, and what doesn't fit is left out with the limit's notice.
 - In a draft in the old layout, a pasted table becomes paragraphs, with today's notice.
 
 # Images (V-8c)
