@@ -38,6 +38,16 @@ impl FakeDocumentPages {
         pages
     }
 
+    /// How many files the rendered documents took.
+    pub fn files(&self) -> usize {
+        let rendered = self.rendered.lock().unwrap();
+        let designed = rendered.iter().filter_map(|tree| match tree {
+            DocumentTree::First(_) => None,
+            DocumentTree::Designed(tree) => Some(tree.images().files().len()),
+        });
+        designed.sum()
+    }
+
     pub fn rendered(&self) -> Vec<RenderTree> {
         self.rendered
             .lock()

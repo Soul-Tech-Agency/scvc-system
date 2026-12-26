@@ -476,13 +476,17 @@ impl DocumentDefinition {
             })
     }
 
+    pub fn header_logo(&self) -> Option<HeaderLogo> {
+        let header = self.design.as_ref()?.header.as_ref()?;
+        Some(header.logo)
+    }
+
     /// Each image with the purpose it must have there.
     pub fn image_ids(&self) -> Vec<(String, Uuid, ImagePurpose)> {
         let logo = self
-            .design
-            .iter()
-            .filter_map(|design| design.header.as_ref())
-            .filter_map(|header| match header.logo {
+            .header_logo()
+            .into_iter()
+            .filter_map(|logo| match logo {
                 HeaderLogo::Template(id) => {
                     id.map(|id| ("header.logo.logo_id".to_string(), id, ImagePurpose::Logo))
                 }

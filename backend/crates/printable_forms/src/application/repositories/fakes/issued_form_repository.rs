@@ -38,6 +38,7 @@ pub fn issued_form_at(company_id: Uuid, issued_at: DateTime<Utc>) -> IssuedForm 
         file_sha256: vec![0; 32],
         file_size: 2048,
         page_count: 1,
+        logo_sha256: None,
         request_id: Uuid::now_v7(),
         issued_by: Uuid::now_v7(),
         issued_at,

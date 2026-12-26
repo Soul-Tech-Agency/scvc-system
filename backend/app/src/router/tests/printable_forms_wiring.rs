@@ -524,6 +524,25 @@ async fn the_121st_render_request_of_a_user_in_ten_minutes_is_429(pool: PgPool) 
 }
 
 #[sqlx::test]
+async fn the_61st_document_a_company_issues_in_ten_minutes_is_429(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+
+    for round in 0..60 {
+        let (status, _) = desk
+            .call("POST", "/printable-forms/issued", Some(json!({})))
+            .await;
+        assert_ne!(status, StatusCode::TOO_MANY_REQUESTS, "{round}");
+    }
+    let (status, refused) = desk
+        .call("POST", "/printable-forms/issued", Some(json!({})))
+        .await;
+
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused["error"]["code"], "too_many_requests");
+}
+
+#[sqlx::test]
 async fn a_body_over_its_limit_never_spends_the_render_budget(pool: PgPool) {
     let api = Running::start(pool).await;
     let desk = desk(&api).await;

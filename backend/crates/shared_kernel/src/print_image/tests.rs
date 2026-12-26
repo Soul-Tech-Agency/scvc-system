@@ -442,6 +442,34 @@ async fn an_image_sent_becomes_its_two_files() {
     assert_eq!(size(image.print()), (20, 10));
 }
 
+#[test]
+fn a_stored_image_is_only_the_recorded_file_of_its_format_and_size() {
+    let made = made(&png(noise(900)), ImagePurpose::Image);
+    let (format, print, preview) = (made.format(), made.print().bytes(), made.preview().bytes());
+    let hash = Sha256::digest(print);
+
+    let stored = StoredImage::print(format, print.clone(), &hash).unwrap();
+    assert_eq!((stored.format(), stored.bytes()), (format, print));
+    assert!(StoredImage::preview(format, preview.clone()).is_some());
+
+    assert!(StoredImage::print(format, print.clone(), &[7; 32]).is_none());
+    assert!(StoredImage::preview(format, print.clone()).is_none());
+    let large = Bytes::from(png(RgbImage::new(1_601, 1)));
+    assert!(StoredImage::print(PrintFormat::Png, large.clone(), &Sha256::digest(&large)).is_none());
+}
+
+#[test]
+fn a_stored_image_is_never_a_file_of_another_type() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>";
+    for file in [svg, "%PDF-1.7\n", "GIF89a\x01\0\x01\0", "/etc/hostname", ""] {
+        let bytes = Bytes::from_static(file.as_bytes());
+        for format in [PrintFormat::Png, PrintFormat::Jpeg] {
+            assert!(StoredImage::preview(format, bytes.clone()).is_none());
+            assert!(StoredImage::print(format, bytes.clone(), &Sha256::digest(&bytes)).is_none());
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod memory {
     use super::*;

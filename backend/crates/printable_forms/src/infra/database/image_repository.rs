@@ -207,6 +207,22 @@ impl ImageRepository for PgImageRepository {
         find(&self.pool, company_id, id).await
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateImage>, RepositoryError> {
+        let rows: Vec<ImageRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM printable_forms.logos
+             WHERE company_id = $1 AND id = ANY($2) AND purpose IS NOT NULL"
+        )))
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(TemplateImage::try_from).collect()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

@@ -1,13 +1,14 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{not_found, require_manage};
-use crate::application::definition::check::convert_to_designed;
+use crate::application::definition::check::{DefinitionRoute, convert_to_designed};
+use crate::application::definition::json::document_definition_json;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::font_coverage::FontCoverage;
+use crate::application::usecases::image::draw::DocumentImages;
 
 pub struct ConvertDefinitionRequest {
     pub definition: Value,
@@ -21,16 +22,19 @@ pub struct ConvertDefinitionResponse {
 pub struct ConvertDefinitionUseCase {
     company_directory: Arc<dyn CompanyDirectory>,
     font_coverage: Arc<dyn FontCoverage>,
+    images: DocumentImages,
 }
 
 impl ConvertDefinitionUseCase {
     pub fn new(
         company_directory: Arc<dyn CompanyDirectory>,
         font_coverage: Arc<dyn FontCoverage>,
+        images: DocumentImages,
     ) -> Self {
         Self {
             company_directory,
             font_coverage,
+            images,
         }
     }
 
@@ -49,8 +53,16 @@ impl ConvertDefinitionUseCase {
             &request.definition,
             company_kind,
             self.font_coverage.as_ref(),
-            &HashMap::new(),
         )?;
-        Ok(ConvertDefinitionResponse { definition })
+        self.images
+            .check(
+                actor.company_id(),
+                &definition,
+                DefinitionRoute::BuilderPreview,
+            )
+            .await?;
+        Ok(ConvertDefinitionResponse {
+            definition: document_definition_json(&definition),
+        })
     }
 }

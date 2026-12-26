@@ -8,7 +8,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
-use shared_kernel::events::{CompanyPurged, EventEnvelope};
+use shared_kernel::events::{ActionPerformed, CompanyPurged, EventEnvelope};
+use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, AssistantReach, Caller, CallerKind, UseCaseError};
@@ -20,18 +21,22 @@ use super::{PrintableFormsPorts, router};
 use crate::application::definition::json::document_definition_json;
 use crate::application::ports::clock::Clock;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::company_logo_source::FoundLogo;
 use crate::application::ports::fakes::clock::FakeClock;
 use crate::application::ports::fakes::pdf_store::FakePdfStore;
 use crate::application::ports::fakes::print_sources::FakePrintSources;
 use crate::application::ports::pdf_store::PdfStore;
 use crate::application::ports::pdf_store::StoredPdf;
+use crate::application::repositories::image_repository::ImageRepository;
+use crate::application::usecases::image::testing::{Library, company_logo, printed};
 use crate::application::usecases::issue::IssueSources;
 use crate::application::usecases::issue::create::{IssueDocumentRequest, IssueDocumentUseCase};
 use crate::enterprise::services::fixtures::{
-    ac_71, ac_72, agro_boa_safra, company, contract_004, contract_005, joao,
+    ac_71, ac_72, agro_boa_safra, company, contract_004, contract_005, designed, joao,
 };
 use crate::enterprise::value_objects::document_definition::DataSource;
 use crate::enterprise::value_objects::print_sources::{ContractKind, ContractPrint};
+use crate::infra::database::image_repository::PgImageRepository;
 use crate::infra::database::issued_form_repository::PgIssuedFormRepository;
 use crate::infra::database::template_repository::PgTemplateRepository;
 use crate::infra::fonts::TypesetFontCoverage;
@@ -110,6 +115,7 @@ struct World {
     typesetter: Typesetter,
     sources: Arc<FakePrintSources>,
     pdfs: Arc<WatchedStore>,
+    library: Library,
 }
 
 struct Reply {
@@ -211,10 +217,12 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
     let typesetter = Typesetter::new(2)
         .unwrap()
         .with_compile_cap(Duration::from_secs(60));
+    let library = Library::default();
     let router = router(
         pool.clone(),
         PrintableFormsPorts {
             company_directory: Arc::new(Directory),
+            company_logos: library.logos.clone(),
             companies: sources.clone(),
             partners: sources.clone(),
             contracts: sources.clone(),
@@ -223,7 +231,7 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
             members: Arc::new(
                 crate::application::ports::fakes::member_names::FakeMemberNames::default(),
             ),
-            file_storage: Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+            file_storage: library.storage.clone(),
         },
         typesetter.clone(),
         designed_format,
@@ -234,6 +242,7 @@ async fn world_accepting(pool: PgPool, designed_format: bool) -> Arc<World> {
         typesetter,
         sources,
         pdfs,
+        library,
     })
 }
 
@@ -320,6 +329,35 @@ impl World {
             headers,
             bytes,
         }
+    }
+
+    /// The two images of `fixtures::designed`, with their rows and files.
+    async fn add_images(&self) {
+        let images = PgImageRepository::new(self.pool.clone());
+        for (id, purpose) in [(11, ImagePurpose::Image), (12, ImagePurpose::Logo)] {
+            let image = self.library.add(uuid(C0), id, purpose).await;
+            let actor = Actor::system(None, uuid(C0));
+            let action = ActionPerformed::new(&actor, "test", "template_image", image.id);
+            images.add(&image, &action).await.unwrap();
+        }
+    }
+
+    async fn preview_of(&self, template: Uuid) -> Reply {
+        self.call(
+            As::IssuerAll,
+            Method::POST,
+            &format!("/printable-forms/templates/{template}/issue-preview"),
+            Some(json!({ "template_version": 1, "record_id": uuid(4), "free_values": {} })),
+        )
+        .await
+    }
+
+    async fn pdf(&self, issued: &Reply) -> Vec<u8> {
+        let id = issued.data()["id"].as_str().unwrap().to_string();
+        let uri = format!("/printable-forms/issued/{id}/pdf");
+        let pdf = self.call(As::Owner, Method::GET, &uri, None).await;
+        assert_eq!(pdf.status, StatusCode::OK);
+        pdf.bytes
     }
 
     async fn template(&self, name: &str, definition: Value) -> Uuid {
@@ -1536,6 +1574,7 @@ async fn today_and_the_number_are_taken_after_the_counter_across_midnight(pool: 
         partners: world.sources.clone(),
         contracts: world.sources.clone(),
         fonts: Arc::new(TypesetFontCoverage),
+        images: world.library.document_images(),
     };
     let late = Utc.with_ymd_and_hms(2026, 12, 22, 2, 59, 59).unwrap();
     let after_midnight = Utc.with_ymd_and_hms(2026, 12, 22, 3, 0, 1).unwrap();
@@ -1950,4 +1989,87 @@ async fn the_issued_list_refuses_a_date_outside_the_window_with_422_on_its_field
             "{query}"
         );
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_document_prints_the_images_of_its_company_and_none_of_another(pool: PgPool) {
+    let world = world(pool.clone()).await;
+    world.add_images().await;
+    let template = world
+        .template("Contrato", document_definition_json(&designed()))
+        .await;
+
+    let preview = world.preview_of(template).await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.json());
+    let page = preview.data()["pages"][0].as_str().unwrap().to_string();
+    assert_eq!(page.matches("data:image/").count(), 2);
+    let issue = || world.issue(As::IssuerAll, template, Some(uuid(4)), json!({}));
+    let issued = issue().await;
+    assert_eq!(issued.status, StatusCode::CREATED, "{:?}", issued.json());
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; SET LOCAL session_replication_role = replica;
+         UPDATE printable_forms.logos SET company_id = '{}'; COMMIT;",
+        uuid(C1)
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    for refused in [world.preview_of(template).await, issue().await] {
+        assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.code(), "invalid");
+        assert_eq!(
+            refused.message(),
+            "Uma imagem deste modelo não foi encontrada. Avise quem edita os modelos da companhia."
+        );
+    }
+    assert_eq!(world.rows().await, 1);
+    assert_eq!(world.counter(template).await, Some(1));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replaced_or_removed_company_logo_changes_only_the_next_documents(pool: PgPool) {
+    let world = world(pool.clone()).await;
+    let mut definition = designed_contract();
+    definition["header"]["logo"] = json!({ "source": "company" });
+    let template = world.template("Contrato", definition).await;
+    let issue = || world.issue(As::IssuerAll, template, Some(uuid(4)), json!({}));
+
+    let mut documents = Vec::new();
+    for logo in [
+        FoundLogo::None,
+        company_logo(&printed(90, 60, ImagePurpose::Logo).await),
+        company_logo(&printed(60, 90, ImagePurpose::Logo).await),
+        FoundLogo::None,
+    ] {
+        let hash = match &logo {
+            FoundLogo::Found(logo) => Some(logo.sha256.clone()),
+            _ => None,
+        };
+        world.library.logos.set(uuid(C0), logo);
+        let issued = issue().await;
+        assert_eq!(issued.status, StatusCode::CREATED, "{:?}", issued.json());
+        let pdf = world.pdf(&issued).await;
+        documents.push((issued, pdf, hash));
+    }
+
+    for (issued, pdf, hash) in &documents {
+        assert_eq!(&world.pdf(issued).await, pdf);
+        let recorded: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT logo_sha256 FROM printable_forms.issued_forms WHERE id = $1::uuid",
+        )
+        .bind(issued.data()["id"].as_str().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(&recorded, hash);
+    }
+
+    world.library.logos.set(uuid(C0), FoundLogo::WithoutFile);
+    let refused = issue().await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.message(),
+        "O logotipo da companhia não foi encontrado. Envie-o de novo nas configurações da companhia."
+    );
 }

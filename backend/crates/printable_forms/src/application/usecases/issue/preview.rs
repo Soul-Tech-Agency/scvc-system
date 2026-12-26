@@ -6,8 +6,9 @@ use uuid::Uuid;
 
 use super::IssueSources;
 use crate::application::ports::clock::Clock;
+use crate::application::ports::company_logo_source::ImageFile;
 use crate::application::ports::document_pages::DocumentPages;
-use crate::application::usecases::template::{ISSUE, guard, pages_error};
+use crate::application::usecases::template::{ISSUE, check_preview_size, guard, pages_error};
 use crate::enterprise::format::brasilia_date;
 use crate::enterprise::services::document_snapshot::missing_labels;
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
@@ -78,17 +79,28 @@ impl PreviewIssueUseCase {
             None,
             self.sources.fonts.as_ref(),
         )?;
+        let images = self
+            .sources
+            .images
+            .for_version(
+                actor.company_id(),
+                &prepared.version.definition,
+                ImageFile::Preview,
+            )
+            .await?;
         let limits = LayoutRevision::of(&prepared.version.definition).limits();
         let bounded = build_document_tree(
             &prepared.version.definition,
             RenderValues::Resolved(&values),
-        );
+        )
+        .map(|tree| tree.with_images(images));
         let cut = bounded.cut_reason().is_some();
         let pages = self
             .pages
             .preview(actor.company_id(), bounded.tree())
             .await
             .map_err(|failure| pages_error(actor.company_id(), failure))?;
+        check_preview_size(bounded.tree(), &pages.pages)?;
         Ok(PreviewIssueResponse {
             data: DocumentIssuePreview {
                 template_version: prepared.version.number,
@@ -112,7 +124,31 @@ mod tests {
     use crate::application::ports::fakes::clock::FakeClock;
     use crate::application::ports::fakes::document_pages::FakeDocumentPages;
     use crate::application::usecases::issue::testing::*;
-    use crate::enterprise::services::fixtures::ac_72;
+    use crate::application::usecases::template::testing::{company, other_company};
+    use crate::enterprise::services::fixtures::{ac_72, contract_004};
+
+    #[tokio::test]
+    async fn draws_the_images_of_the_company_and_refuses_another_companys() {
+        for (owner, drawn) in [(company(), 2), (other_company(), 0)] {
+            let world = World::new();
+            let id = world.designed_template(owner).await;
+            let pages = Arc::new(FakeDocumentPages::with_pages(1));
+            let clock = Arc::new(FakeClock::at(noon()));
+            let answer = PreviewIssueUseCase::new(world.sources(), pages.clone(), clock)
+                .handle(
+                    &issuing(&["contract:read", "partner:read"]),
+                    PreviewIssueRequest {
+                        template_id: id,
+                        template_version: 1,
+                        record_id: Some(contract_004().id),
+                        free_values: json!({}),
+                    },
+                )
+                .await;
+            assert_eq!(answer.is_ok(), drawn > 0);
+            assert_eq!(pages.files(), drawn);
+        }
+    }
 
     #[tokio::test]
     async fn lists_the_blanks_and_the_empty_required_fields_without_refusing() {

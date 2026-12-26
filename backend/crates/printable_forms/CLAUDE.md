@@ -4,7 +4,7 @@
 
 Printable documents built by the company's users (ADR 0035, Amendment 2, slice 1): document templates with variables and free fields, their drafts and published versions, the builder preview, the issue of numbered documents from a company, a partner or a contract, the stored PDFs and their reprint.
 
-**Not this module's responsibility:** the records printed (`party` companies and partners, `fiscal` profiles, `finance` contracts, `inventory` names), read only through ports; the company logo (`party`, slice 2); fichas (`kind: form`, slice 3).
+**Not this module's responsibility:** the records printed (`party` companies and partners, `fiscal` profiles, `finance` contracts, `inventory` names), read only through ports; the company logo (`party`, read through `CompanyLogoSource`); fichas (`kind: form`, slice 3).
 
 This file is the module's index: the rules every task here needs are below, and the rest live in the topic files in `docs/`, one subject each.
 
@@ -23,7 +23,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/templates.md` | templates, drafts, publish, the builder preview, validation levels, limits, catalog, routes and errors | changing templates, the definition, validation or the builder |
-| `docs/images.md` | the library of images and logos: sending, checks, limits, files, the lock, list, deletion, export | changing the images |
+| `docs/images.md` | the library of images and logos: sending, checks, limits, files, the lock, list, deletion, drawing, the company's logo, export | changing the images |
 | `docs/issue.md` | issue preview, contract picker, the issue transaction, numbering, the snapshot, issued reads and the PDF | changing the issue or the issued documents |
 | `docs/personal-data.md` | what is personal, where it lives, the legal basis, audit, export and purge | touching personal data, audit, export or purge |
 | `docs/export.md` | the files of the company export (AC-42, AC-70) | changing the export |
@@ -55,4 +55,4 @@ Record permissions of other modules checked in the usecases (ADR 0035 A2.6, M-25
 
 ## Pending (do not implement until defined)
 
-1. Fichas (`kind: form`), the header and logos, blank print, "Emitir de novo" and the source `purchase` (slices 2 and 3).
+1. Fichas (`kind: form`), blank print, "Emitir de novo" and the source `purchase` (slices 2 and 3).

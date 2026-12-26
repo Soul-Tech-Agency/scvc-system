@@ -1,5 +1,6 @@
 #let tree = json(bytes(sys.inputs.tree))
 #let meta = json(bytes(sys.inputs.meta))
+#let picture(file, width, height) = image(file.data, format: if file.png { "png" } else { "jpg" }, width: width, height: height, fit: "stretch")
 
 #let families = (
   dejavu_sans: "DejaVu Sans",
@@ -30,6 +31,7 @@
 #let closing-gap = 12pt
 #let lines-kept-whole = 5
 #let narrowest-column = 11mm
+#let logo-box = (width: 50.7pt, height: 62pt, gap: 12pt)
 #let widest-glyph = 2.1
 #let most-spaced-bytes = 500
 
@@ -310,6 +312,15 @@
   )
 })
 
+#let picture-block(data, width, height) = {
+  let (across, down) = (data.width * 1mm, data.height * 1mm)
+  let scale = calc.min(1, width / across, (height - 1pt) / down)
+  block(breakable: false, above: gap(8pt), below: gap(8pt), width: 100%, align(alignment(data.align))[
+    #marker(data.index)
+    #picture(sys.inputs.files.at(data.file), across * scale, down * scale)
+  ])
+}
+
 #let signature-slot(line-data, width) = block(width: 100%)[
   #v(28pt)
   #line(length: 100%, stroke: 0.5pt + ink)
@@ -358,6 +369,8 @@
   list-block(data, width)
 } else if data.type == "table" {
   table-block(data, width, height)
+} else if data.type == "picture" {
+  picture-block(data, width, height)
 } else {
   paragraph(data, width)
 }
@@ -384,18 +397,36 @@
   ))
 }
 
+#let header-texts(data, width) = [
+  #block(above: 0pt, below: 0pt, width: 100%, text(size: 16pt, fill: accent, line-runs(data.title, bold: true, width: width)))
+  #if data.subtitle != none {
+    block(above: 7pt, below: 0pt, width: 100%, text(size: 10pt, fill: caption-color, line-runs(data.subtitle, width: width)))
+  }
+]
+
+#let logo-picture(logo) = if logo.file != none {
+  let scale = calc.min(logo-box.width / logo.width, logo-box.height / logo.height)
+  picture(sys.inputs.files.at(logo.file), logo.width * scale, logo.height * scale)
+}
+
 #let document-header(data) = block(
   width: 100%,
   above: 0pt,
   below: 14pt,
   stroke: (bottom: 1pt + accent),
   inset: (bottom: 8pt),
-)[
-  #block(above: 0pt, below: 0pt, width: 100%, text(size: 16pt, fill: accent, line-runs(data.title, bold: true)))
-  #if data.subtitle != none {
-    block(above: 7pt, below: 0pt, width: 100%, text(size: 10pt, fill: caption-color, line-runs(data.subtitle)))
-  }
-]
+  if "logo" in data {
+    grid(
+      columns: (logo-box.width, 1fr),
+      column-gutter: logo-box.gap,
+      align: left + horizon,
+      block(width: logo-box.width, height: logo-box.height, align(left + horizon, logo-picture(data.logo))),
+      header-texts(data, text-width - logo-box.width - logo-box.gap),
+    )
+  } else {
+    header-texts(data, text-width)
+  },
+)
 
 #let document-body(height) = {
   if tree.header != none { document-header(tree.header) }

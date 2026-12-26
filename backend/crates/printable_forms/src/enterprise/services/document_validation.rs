@@ -1,8 +1,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use shared_kernel::PathMessage;
-use shared_kernel::print_image::ImagePurpose;
+use shared_kernel::print_image::{ImagePurpose, PRINT_BYTES};
 use shared_kernel::text::normalize_for_search;
+use shared_kernel::typeset::MAX_FILE_BYTES;
 use shared_kernel::value_objects::CompanyKind;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use uuid::Uuid;
@@ -37,8 +38,7 @@ pub const ACCENT_TOO_LIGHT: &str =
 pub const IMAGE_NOT_FOUND: &str = "Imagem não encontrada. Envie a imagem de novo.";
 pub const HEADER_TITLE_EMPTY: &str = "Escreva o título do cabeçalho.";
 pub const HEADER_LOGO_EMPTY: &str = "Escolha o logotipo do cabeçalho.";
-pub const COMPANY_LOGO_UNAVAILABLE: &str =
-    "O logotipo da empresa ainda não está disponível. Tire o logotipo do cabeçalho.";
+pub const IMAGES_TOO_HEAVY: &str = "As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor.";
 const REMOVED_FIELD: &str = "este campo";
 const MIN_ACCENT_CONTRAST: f64 = 4.5;
 
@@ -404,16 +404,44 @@ fn check_images_and_tables(definition: &DocumentDefinition, details: &mut Vec<Pa
     }
 }
 
-pub fn images_not_found(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibraryImage {
+    pub purpose: ImagePurpose,
+    pub size_bytes: usize,
+}
+
+/// What a definition's images break: one the company doesn't have for that place, or files too
+/// heavy together. The company's logo counts as the heaviest one it may be.
+pub fn refused_images(
     definition: &DocumentDefinition,
-    company_images: &HashMap<Uuid, ImagePurpose>,
+    company_images: &HashMap<Uuid, LibraryImage>,
 ) -> Vec<PathMessage> {
-    definition
-        .image_ids()
-        .into_iter()
-        .filter(|(_, id, purpose)| company_images.get(id) != Some(purpose))
-        .map(|(path, _, _)| PathMessage::new(path, IMAGE_NOT_FOUND))
-        .collect()
+    let used = definition.image_ids();
+    let missing: Vec<PathMessage> = used
+        .iter()
+        .filter(|(_, id, purpose)| {
+            company_images.get(id).map(|image| image.purpose) != Some(*purpose)
+        })
+        .map(|(path, _, _)| PathMessage::new(path.clone(), IMAGE_NOT_FOUND))
+        .collect();
+    if !missing.is_empty() {
+        return missing;
+    }
+    let ids: HashSet<Uuid> = used.iter().map(|(_, id, _)| *id).collect();
+    let bytes: usize = ids
+        .iter()
+        .filter_map(|id| company_images.get(id))
+        .map(|image| image.size_bytes)
+        .sum();
+    let company_logo = if definition.header_logo() == Some(HeaderLogo::Company) {
+        PRINT_BYTES
+    } else {
+        0
+    };
+    if bytes + company_logo > MAX_FILE_BYTES {
+        return vec![PathMessage::new("body", IMAGES_TOO_HEAVY)];
+    }
+    Vec::new()
 }
 
 fn removal_guard(definition: &DocumentDefinition, stored: &DocumentDefinition) -> Vec<PathMessage> {
@@ -448,10 +476,7 @@ pub fn incomplete_items(definition: &DocumentDefinition) -> Vec<PathMessage> {
             HeaderLogo::Template(None) => {
                 details.push(PathMessage::new("header.logo.logo_id", HEADER_LOGO_EMPTY));
             }
-            HeaderLogo::Company => {
-                details.push(PathMessage::new("header.logo", COMPANY_LOGO_UNAVAILABLE));
-            }
-            HeaderLogo::Template(Some(_)) | HeaderLogo::None => {}
+            HeaderLogo::Template(Some(_)) | HeaderLogo::Company | HeaderLogo::None => {}
         }
         if header.title.trim().is_empty() {
             details.push(PathMessage::new("header.title", HEADER_TITLE_EMPTY));
@@ -2076,30 +2101,68 @@ mod tests {
         );
     }
 
+    fn library(images: &[(u128, ImagePurpose, usize)]) -> HashMap<Uuid, LibraryImage> {
+        images
+            .iter()
+            .map(|(id, purpose, size_bytes)| {
+                let image = LibraryImage {
+                    purpose: *purpose,
+                    size_bytes: *size_bytes,
+                };
+                (Uuid::from_u128(*id), image)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_images_and_the_logo_weigh_6_mb_together_and_a_repeated_one_counts_once() {
+        let mut definition = fixtures::designed();
+        definition.body.push(definition.body[0].clone());
+        let weighing = |bytes: usize| {
+            library(&[
+                (11, ImagePurpose::Image, bytes),
+                (12, ImagePurpose::Logo, 1_000),
+            ])
+        };
+        let room = MAX_FILE_BYTES - 1_000;
+        assert!(refused_images(&definition, &weighing(room)).is_empty());
+        assert_eq!(
+            messages(&refused_images(&definition, &weighing(room + 1))),
+            [("body", IMAGES_TOO_HEAVY)]
+        );
+
+        let header = definition.design.as_mut().unwrap().header.as_mut().unwrap();
+        header.logo = HeaderLogo::Company;
+        let room = MAX_FILE_BYTES - PRINT_BYTES;
+        assert!(refused_images(&definition, &weighing(room)).is_empty());
+        assert_eq!(
+            messages(&refused_images(&definition, &weighing(room + 1))),
+            [("body", IMAGES_TOO_HEAVY)]
+        );
+    }
+
     #[test]
     fn an_image_or_logo_outside_the_company_is_not_found() {
         let definition = fixtures::designed();
-        let owned = HashMap::from([(Uuid::from_u128(11), ImagePurpose::Image)]);
+        let owned = library(&[(11, ImagePurpose::Image, 1)]);
         assert_eq!(
-            messages(&images_not_found(&definition, &owned)),
+            messages(&refused_images(&definition, &owned)),
             [("header.logo.logo_id", IMAGE_NOT_FOUND)]
         );
         assert_eq!(
-            messages(&images_not_found(&definition, &HashMap::new())),
+            messages(&refused_images(&definition, &HashMap::new())),
             [
                 ("header.logo.logo_id", IMAGE_NOT_FOUND),
                 ("body.0.image_id", IMAGE_NOT_FOUND),
             ]
         );
     }
+
     #[test]
     fn a_logo_in_the_text_or_an_image_in_the_header_is_not_found() {
-        let swapped = HashMap::from([
-            (Uuid::from_u128(11), ImagePurpose::Logo),
-            (Uuid::from_u128(12), ImagePurpose::Image),
-        ]);
+        let swapped = library(&[(11, ImagePurpose::Logo, 1), (12, ImagePurpose::Image, 1)]);
         assert_eq!(
-            messages(&images_not_found(&fixtures::designed(), &swapped)),
+            messages(&refused_images(&fixtures::designed(), &swapped)),
             [
                 ("header.logo.logo_id", IMAGE_NOT_FOUND),
                 ("body.0.image_id", IMAGE_NOT_FOUND),

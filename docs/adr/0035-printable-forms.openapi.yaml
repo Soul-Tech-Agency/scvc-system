@@ -503,6 +503,7 @@ paths:
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/VersionChanged' }
         "413": { $ref: '#/components/responses/TooLarge' }
+        "429": { $ref: '#/components/responses/TooManyRequests' }
         "503": { $ref: '#/components/responses/RenderBusy' }
         "422":
           description: "`invalid` with field (the first) and details (every refused value), `form_overflow` with fields, `template_archived`; documents also `record_unavailable` and `document_too_long` (A2.11)"

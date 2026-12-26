@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone, Utc};
 use shared_kernel::Actor;
+use shared_kernel::print_image::ImagePurpose;
 use uuid::Uuid;
 
 use super::IssueSources;
@@ -10,6 +11,7 @@ use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
 use crate::application::ports::fakes::print_sources::FakePrintSources;
 use crate::application::repositories::fakes::issued_form_repository::FakeIssuedFormRepository;
 use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
+use crate::application::usecases::image::testing::Library;
 use crate::application::usecases::template::testing::{company, published, seed, user};
 use crate::application::usecases::template::{ISSUE, READ};
 use crate::enterprise::services::fixtures;
@@ -35,6 +37,7 @@ pub struct World {
     pub templates: Arc<FakeTemplateRepository>,
     pub issued: Arc<FakeIssuedFormRepository>,
     pub prints: Arc<FakePrintSources>,
+    pub library: Library,
 }
 
 impl World {
@@ -63,6 +66,7 @@ impl World {
             issued: Arc::new(FakeIssuedFormRepository::new(templates.clone())),
             templates,
             prints: Arc::new(prints),
+            library: Library::default(),
         }
     }
 
@@ -73,7 +77,17 @@ impl World {
             partners: self.prints.clone(),
             contracts: self.prints.clone(),
             fonts: Arc::new(FakeFontCoverage::default()),
+            images: self.library.document_images(),
         }
+    }
+
+    /// A designed template with an image and a logo of `owner` (`fixtures::designed`).
+    pub async fn designed_template(&self, owner: Uuid) -> Uuid {
+        self.library.add(owner, 11, ImagePurpose::Image).await;
+        self.library.add(owner, 12, ImagePurpose::Logo).await;
+        let mut version = published(1, fixtures::designed());
+        version.layout_revision = Some(2);
+        seed(&self.templates, company(), "Contrato", vec![version], false)
     }
 
     pub fn template(&self, name: &str, definition: DocumentDefinition, archived: bool) -> Uuid {

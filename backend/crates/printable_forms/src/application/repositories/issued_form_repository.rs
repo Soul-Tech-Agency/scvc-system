@@ -27,6 +27,8 @@ pub struct IssuedForm {
     pub file_sha256: Vec<u8>,
     pub file_size: i64,
     pub page_count: i32,
+    /// The company's logo printed on it.
+    pub logo_sha256: Option<Vec<u8>>,
     pub request_id: Uuid,
     pub issued_by: Uuid,
     pub issued_at: DateTime<Utc>,

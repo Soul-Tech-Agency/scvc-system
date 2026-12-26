@@ -79,7 +79,7 @@ pub enum Reactivation {
 pub enum Written {
     Saved,
     /// Nothing was stored: images of the definition that the company doesn't have.
-    ImagesNotFound(Vec<PathMessage>),
+    ImagesRefused(Vec<PathMessage>),
 }
 
 #[async_trait]

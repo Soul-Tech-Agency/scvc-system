@@ -132,6 +132,7 @@ An image or a logo printed in a document goes through `print_image(file, purpose
 - **Out:** a print file, at most 1,600 px on the long side (600 px for a logo) and 1 MB, and a preview, at most 400 px and 200 KB, both of the same type: PNG when some pixel is transparent, else JPEG; 8 bits, gray, RGB or RGBA. Each is reduced to 3/4 up to 4 times to fit, then refused. The orientation is applied. Everything else is dropped: EXIF, XMP, IPTC, comments, text blocks, the color profile, and bytes after the image's end.
 - **Gate:** one at a time in the process, apart from the photos', held until the work really ends. After 10 s, the wait included, the answer is 503 `busy`.
 - **Memory:** under 250 MB for the largest images, held by a test that runs each one in a process of its own.
+- **Read back:** `StoredImage::print` (type, size, pixels and the recorded hash) or `::preview` (the same without a hash), the only images the document engine takes (`docs/typeset.md`).
 - **`image` is pinned exactly** in the workspace, and `Cargo.lock` holds its decoders (`zune-jpeg`, `png`): it writes the files that documents print, and the engine uses it too. A new version runs the check of `crates/printable_forms/docs/check.md`.
 
 ### Viewing

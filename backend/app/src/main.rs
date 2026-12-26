@@ -467,12 +467,10 @@ async fn check_printable_templates(args: CheckPrintableTemplatesArgs) -> Result<
     if args.until > Utc::now() - CHECK_MARGIN {
         return Err("--until must be at least 5 minutes ago".into());
     }
-    let pdfs = if args.skip_files {
+    let file_storage = if args.skip_files {
         None
     } else {
-        Some(adapters::printable_forms_pdfs(gateways::file_storage(
-            &config::file_storage_from_env()?,
-        )?))
+        Some(gateways::file_storage(&config::file_storage_from_env()?)?)
     };
     let typesetter = Typesetter::new(1)?.with_compile_cap(CHECK_COMPILE_CAP);
     let options = config::database_url_from_env()?
@@ -484,7 +482,7 @@ async fn check_printable_templates(args: CheckPrintableTemplatesArgs) -> Result<
     let ok = printable_forms::check_published_templates(
         pool.clone(),
         typesetter,
-        pdfs,
+        file_storage.map(|file_storage| adapters::printable_forms_check_ports(&pool, file_storage)),
         args.until,
         &mut |line| println!("{line}"),
     )

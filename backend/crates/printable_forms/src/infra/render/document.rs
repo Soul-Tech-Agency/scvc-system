@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::Value;
 use shared_kernel::http::error_response;
+use shared_kernel::print_image::StoredImage;
 use shared_kernel::typeset::{
     FontSet, Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter,
 };
@@ -24,7 +25,8 @@ pub const DESIGNED_PROGRAM: Program = Program::new(
     "printable_forms.document_v2",
     include_str!("document_v2.typ"),
 )
-.with_fonts(FontSet::Documents);
+.with_fonts(FontSet::Documents)
+.drawing_files();
 pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
 pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
@@ -110,6 +112,10 @@ pub trait Printed: Sync {
     fn revision(&self) -> LayoutRevision;
     fn program(&self) -> (Program, Value);
 
+    fn files(&self) -> Vec<StoredImage> {
+        Vec::new()
+    }
+
     fn max_pages(&self) -> usize {
         self.revision().limits().pages as usize
     }
@@ -136,6 +142,13 @@ impl Printed for DocumentTree {
             DocumentTree::Designed(tree) => (DESIGNED_PROGRAM, designed_tree_json(tree)),
         }
     }
+
+    fn files(&self) -> Vec<StoredImage> {
+        match self {
+            DocumentTree::First(_) => Vec::new(),
+            DocumentTree::Designed(tree) => tree.images().files(),
+        }
+    }
 }
 
 pub fn document_job(tree: &impl Printed, number_text: &str, preview: bool) -> Job {
@@ -149,14 +162,16 @@ pub(crate) fn job_with_markers(
     markers: bool,
 ) -> Job {
     let (program, json) = tree.program();
-    Job::new(program)
+    let mut job = Job::new(program)
         .input("tree", json.to_string().into_bytes())
         .input(
             "meta",
             meta_json(number_text, preview, markers)
                 .to_string()
                 .into_bytes(),
-        )
+        );
+    job.files = tree.files();
+    job
 }
 
 fn columns(metadata: &[Value], refused: bool) -> Vec<String> {

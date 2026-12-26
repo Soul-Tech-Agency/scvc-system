@@ -16,6 +16,7 @@ use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::clock::Clock;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::company_logo_source::CompanyLogoSource;
 use crate::application::ports::document_issuer::DocumentIssuer;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
@@ -28,6 +29,7 @@ use crate::application::repositories::image_repository::ImageRepository;
 use crate::application::repositories::issued_form_repository::IssuedFormRepository;
 use crate::application::repositories::template_repository::TemplateRepository;
 use crate::application::usecases::image::delete::DeleteImageUseCase;
+use crate::application::usecases::image::draw::DocumentImages;
 use crate::application::usecases::image::list::ListImagesUseCase;
 use crate::application::usecases::image::thumbnail::GetImageThumbnailUseCase;
 use crate::application::usecases::image::upload::UploadImageUseCase;
@@ -94,6 +96,7 @@ struct UseCases {
 
 pub struct PrintableFormsPorts {
     pub company_directory: Arc<dyn CompanyDirectory>,
+    pub company_logos: Arc<dyn CompanyLogoSource>,
     pub companies: Arc<dyn CompanyPrintSource>,
     pub partners: Arc<dyn PartnerPrintSource>,
     pub contracts: Arc<dyn ContractPrintSource>,
@@ -121,12 +124,18 @@ pub fn router(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let fonts: Arc<dyn FontCoverage> = Arc::new(TypesetFontCoverage);
     let pages: Arc<dyn DocumentPages> = renderer;
+    let document_images = DocumentImages::new(
+        images.clone(),
+        ports.company_logos,
+        ports.file_storage.clone(),
+    );
     let sources = IssueSources {
         templates: templates.clone(),
         companies: ports.companies,
         partners: ports.partners,
         contracts: ports.contracts,
         fonts: fonts.clone(),
+        images: document_images.clone(),
     };
     let usecases = UseCases {
         upload_image: UploadImageUseCase::new(
@@ -158,6 +167,7 @@ pub fn router(
             company_directory.clone(),
             fonts.clone(),
             pages.clone(),
+            document_images.clone(),
         ),
         archive: ArchiveTemplateUseCase::new(templates.clone()),
         reactivate: ReactivateTemplateUseCase::new(templates.clone()),
@@ -167,8 +177,13 @@ pub fn router(
             company_directory.clone(),
             fonts.clone(),
             pages.clone(),
+            document_images.clone(),
         ),
-        convert_definition: ConvertDefinitionUseCase::new(company_directory, fonts),
+        convert_definition: ConvertDefinitionUseCase::new(
+            company_directory,
+            fonts,
+            document_images,
+        ),
         issue_preview: PreviewIssueUseCase::new(sources.clone(), pages, clock.clone()),
         contracts: PickContractUseCase::new(templates, ports.contract_picker),
         issue: IssueDocumentUseCase::new(

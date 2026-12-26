@@ -10,6 +10,7 @@ The embedded Typst 0.15.1 renderer of ADR 0035 (D1, D8, D10, A2.7). A module kee
 - Every program starts with `#set text(font: "DejaVu Sans", lang: "pt", region: "BR", hyphenate: false)`.
 - Inputs are bytes: `Job::input(name, bytes)` puts `Value::Bytes` in `sys.inputs`, read by the program as `json(bytes(sys.inputs.<name>))`.
 - A program is fixed code that never reads, includes or evaluates anything: `assert_program_is_safe(&program)` (a test helper, with `program_hazards`) refuses the names `eval`, `plugin`, `bibliography`, `cite`, `read`, `image`, `xml` and `yaml` as whole words (called or not, so `#let e = eval` is caught, while `thread` or `my_image` pass), `include`, `#import`, and `raw(` with `syntaxes` or `theme`. Every module calls it in a test on each of its programs.
+- **Images:** only a program declared with `drawing_files()` may use `image`, once, in the exact line `FILE_LINE`. It draws `Job::files`, at most 11 files and 6 MiB together (`TooLarge`), and each is a `StoredImage`: a PNG or JPEG that `print_image` wrote, read back and checked. The program gets them in `sys.inputs.files`, never by path; files given to another program answer `Sandbox`.
 - Errors carry only counts and the program's line (`TypesetError::Compile { errors, line }`); logs carry only the program's name and the company id. Never inputs, values or snippets.
 
 ## Rendering

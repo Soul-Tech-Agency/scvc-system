@@ -90,6 +90,7 @@ fn form(
         file_sha256: vec![7; 32],
         file_size: 10,
         page_count: 1,
+        logo_sha256: None,
         request_id,
         issued_by: Uuid::nil(),
         issued_at: Utc::now(),

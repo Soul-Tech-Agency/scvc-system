@@ -10,16 +10,20 @@ use uuid::Uuid;
 
 use crate::application::definition::json::parse_any_definition;
 use crate::application::ports::check_renderer::CheckRenderer;
+use crate::application::ports::company_logo_source::ImageFile;
 use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::check_repository::{
     CheckRepository, StoredIssued, StoredVersion, VersionKey,
 };
+use crate::application::usecases::image::draw::DocumentImages;
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::document_definition::{DocumentDefinition, FreeFieldType};
+use crate::enterprise::value_objects::document_design::HeaderLogo;
 use crate::enterprise::value_objects::document_values::{
     DocumentValues, FrozenFreeField, ResolvedVariable,
 };
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
+use crate::enterprise::value_objects::page_images::PageImages;
 
 const VALUES: &str = include_str!("check_values.json");
 
@@ -137,19 +141,34 @@ pub type Report<'a> = &'a mut (dyn FnMut(String) + Send);
 pub struct CheckTemplatesUseCase {
     repository: Arc<dyn CheckRepository>,
     renderer: Arc<dyn CheckRenderer>,
-    pdfs: Option<Arc<dyn PdfStore>>,
+    files: Option<CheckFiles>,
+}
+
+/// What `--skip-files` leaves out.
+pub struct CheckFiles {
+    pub pdfs: Arc<dyn PdfStore>,
+    pub images: DocumentImages,
+}
+
+/// Whether the definition draws no image, so nothing of the storage is needed.
+fn only_text(definition: &DocumentDefinition) -> bool {
+    definition.image_ids().is_empty()
+        && matches!(
+            definition.header_logo(),
+            None | Some(HeaderLogo::None | HeaderLogo::Template(None))
+        )
 }
 
 impl CheckTemplatesUseCase {
     pub fn new(
         repository: Arc<dyn CheckRepository>,
         renderer: Arc<dyn CheckRenderer>,
-        pdfs: Option<Arc<dyn PdfStore>>,
+        files: Option<CheckFiles>,
     ) -> Self {
         Self {
             repository,
             renderer,
-            pdfs,
+            files,
         }
     }
 
@@ -200,7 +219,10 @@ impl CheckTemplatesUseCase {
                 ok = false;
                 continue;
             };
-            match self.rerender(form.id, &stored, &form.file_sha256).await {
+            match self
+                .rerender(form.company_id, form.id, &stored, &form.file_sha256)
+                .await
+            {
                 Rerendered::Equal => equal += 1,
                 Rerendered::Different => {
                     tracing::error!(issued_form_id = %form.id, "rendered again with other bytes");
@@ -212,7 +234,7 @@ impl CheckTemplatesUseCase {
                     ok = false;
                 }
             }
-            if let Some(pdfs) = &self.pdfs {
+            if let Some(CheckFiles { pdfs, .. }) = &self.files {
                 checked += 1;
                 match pdfs.get(&pdf_key(form.company_id, stored.file_id)).await? {
                     None => {
@@ -231,7 +253,7 @@ impl CheckTemplatesUseCase {
         report(format!(
             "rerender {count} {equal} {different} {not_checked}"
         ));
-        report(match self.pdfs {
+        report(match self.files {
             Some(_) => format!("files {checked} {missing} {changed}"),
             None => "files skipped".to_string(),
         });
@@ -245,6 +267,21 @@ impl CheckTemplatesUseCase {
             ));
         }
         Ok(ok)
+    }
+
+    async fn images(
+        &self,
+        company_id: Uuid,
+        definition: &DocumentDefinition,
+    ) -> Option<PageImages> {
+        match &self.files {
+            Some(files) => files
+                .images
+                .for_version(company_id, definition, ImageFile::Print)
+                .await
+                .ok(),
+            None => only_text(definition).then(PageImages::default),
+        }
     }
 
     async fn version_lines(
@@ -264,6 +301,14 @@ impl CheckTemplatesUseCase {
             );
             return Ok(None);
         };
+        let Some(images) = self.images(key.company_id, &definition).await else {
+            tracing::error!(
+                template_id = %key.template_id,
+                number = key.number,
+                "the published version's images can't be read"
+            );
+            return Ok(None);
+        };
         let mut lines = Vec::new();
         for (case, resolved) in [
             ("filled", values.filled(&definition)),
@@ -272,7 +317,8 @@ impl CheckTemplatesUseCase {
             let rendered = match &resolved {
                 Some(resolved) => {
                     let bounded =
-                        build_document_tree(&definition, RenderValues::Resolved(resolved));
+                        build_document_tree(&definition, RenderValues::Resolved(resolved))
+                            .map(|tree| tree.with_images(images.clone()));
                     self.renderer
                         .render(
                             bounded.tree(),
@@ -312,7 +358,13 @@ impl CheckTemplatesUseCase {
         Ok(Some(lines))
     }
 
-    async fn rerender(&self, id: Uuid, stored: &StoredIssued, recorded: &[u8]) -> Rerendered {
+    async fn rerender(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        stored: &StoredIssued,
+        recorded: &[u8],
+    ) -> Rerendered {
         let Some(definition) = definition_of(&stored.version) else {
             tracing::error!(issued_form_id = %id, "the document's version can't be read");
             return Rerendered::Failed;
@@ -325,7 +377,19 @@ impl CheckTemplatesUseCase {
         ) else {
             return Rerendered::NotChecked;
         };
-        let tree = build_document_tree(&definition, RenderValues::Resolved(&values)).into_whole();
+        if self.files.is_none() && !only_text(&definition) {
+            return Rerendered::NotChecked;
+        }
+        let Some(images) = self.images(company_id, &definition).await else {
+            tracing::error!(issued_form_id = %id, "the document's images can't be read");
+            return Rerendered::Failed;
+        };
+        if images.company_logo_sha256 != stored.logo_sha256 {
+            return Rerendered::NotChecked;
+        }
+        let tree = build_document_tree(&definition, RenderValues::Resolved(&values))
+            .map(|tree| tree.with_images(images))
+            .into_whole();
         let rendered = match &tree {
             Ok(tree) => self
                 .renderer

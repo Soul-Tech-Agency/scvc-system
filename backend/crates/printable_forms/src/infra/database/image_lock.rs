@@ -1,11 +1,9 @@
-use std::collections::HashMap;
-
 use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::{PathMessage, RepositoryError, contention};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::enterprise::services::document_validation::images_not_found;
+use crate::enterprise::services::document_validation::{LibraryImage, refused_images};
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 
 /// The protocol of the company's images (ADR 0035 A3.5): every transaction is READ COMMITTED and
@@ -42,7 +40,7 @@ pub(super) async fn exclusive(
 
 /// Checks the images of a definition about to be stored and holds them until the commit: none can
 /// be deleted meanwhile. Comes before any other lock of the transaction.
-pub(super) async fn missing_images(
+pub(super) async fn refused(
     tx: &mut Transaction<'_, Postgres>,
     company_id: Uuid,
     definition: &DocumentDefinition,
@@ -63,17 +61,23 @@ pub(super) async fn missing_images(
     .execute(&mut **tx)
     .await
     .map_err(|error| contention(error.into()))?;
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, purpose FROM printable_forms.logos
+    let rows: Vec<(Uuid, String, i32)> = sqlx::query_as(
+        "SELECT id, purpose, size_bytes FROM printable_forms.logos
          WHERE company_id = $1 AND id = ANY($2) AND purpose IS NOT NULL",
     )
     .bind(company_id)
     .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
-    let images: HashMap<Uuid, ImagePurpose> = rows
+    let images = rows
         .into_iter()
-        .filter_map(|(id, purpose)| Some((id, ImagePurpose::parse(&purpose)?)))
+        .filter_map(|(id, purpose, size_bytes)| {
+            let image = LibraryImage {
+                purpose: ImagePurpose::parse(&purpose)?,
+                size_bytes: usize::try_from(size_bytes).ok()?,
+            };
+            Some((id, image))
+        })
         .collect();
-    Ok(images_not_found(definition, &images))
+    Ok(refused_images(definition, &images))
 }

@@ -426,18 +426,38 @@ pub struct LengthsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct DesignedLimitsData {
+    images: usize,
+    image_width_mm: RangeData,
+    table_columns: usize,
+    table_rows: usize,
+    table_cells: usize,
+    document_cells: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct LimitsData {
     lengths: LengthsData,
     document: DocumentLimitsData,
+    designed: DesignedLimitsData,
     designed_format: bool,
 }
 
 impl LimitsData {
     pub fn new(limits: &TemplateLimits, designed_format: bool) -> Self {
         let document = &limits.document;
+        let designed = &limits.designed;
         let weights = document.render_budget.weights;
         Self {
             designed_format,
+            designed: DesignedLimitsData {
+                images: designed.images,
+                image_width_mm: designed.image_width_mm.into(),
+                table_columns: designed.table_columns,
+                table_rows: designed.table_rows,
+                table_cells: designed.table_cells,
+                document_cells: designed.document_cells,
+            },
             lengths: LengthsData {
                 name: limits.lengths.name,
             },

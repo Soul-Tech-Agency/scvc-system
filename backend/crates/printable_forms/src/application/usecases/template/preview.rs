@@ -1,20 +1,19 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
 use shared_kernel::{Actor, PathMessage, UseCaseError};
 
-use super::{not_found, pages_error, require_manage};
+use super::{check_preview_size, not_found, pages_error, require_manage};
 use crate::application::definition::check::{
     DefinitionRoute, builder_preview_warnings, check_any_level_one,
 };
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
+use crate::application::usecases::image::draw::{DocumentImages, logo_warning};
 use crate::enterprise::services::document_validation::{narrow_columns, tight_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
-use crate::enterprise::value_objects::render_tree::CutReason;
 
 pub struct PreviewDocumentRequest {
     pub definition: Value,
@@ -39,6 +38,7 @@ pub struct PreviewDocumentUseCase {
     company_directory: Arc<dyn CompanyDirectory>,
     font_coverage: Arc<dyn FontCoverage>,
     document_pages: Arc<dyn DocumentPages>,
+    images: DocumentImages,
 }
 
 impl PreviewDocumentUseCase {
@@ -46,11 +46,13 @@ impl PreviewDocumentUseCase {
         company_directory: Arc<dyn CompanyDirectory>,
         font_coverage: Arc<dyn FontCoverage>,
         document_pages: Arc<dyn DocumentPages>,
+        images: DocumentImages,
     ) -> Self {
         Self {
             company_directory,
             font_coverage,
             document_pages,
+            images,
         }
     }
 
@@ -70,30 +72,40 @@ impl PreviewDocumentUseCase {
             company_kind,
             DefinitionRoute::BuilderPreview,
             self.font_coverage.as_ref(),
-            &HashMap::new(),
         )?;
+        let images = self
+            .images
+            .for_template(
+                actor.company_id(),
+                &definition,
+                DefinitionRoute::BuilderPreview,
+            )
+            .await?;
+        let no_logo = logo_warning(&definition, &images);
         let limits = LayoutRevision::of(&definition).limits();
-        let bounded = build_document_tree(&definition, RenderValues::Bracketed);
-        let cut = bounded
-            .cut_reason()
-            .is_some_and(|reason| reason != CutReason::NotDrawnYet);
+        let bounded = build_document_tree(&definition, RenderValues::Bracketed)
+            .map(|tree| tree.with_images(images));
+        let cut = bounded.cut_reason().is_some();
         let pages = self
             .document_pages
             .preview(actor.company_id(), bounded.tree())
             .await
             .map_err(|failure| pages_error(actor.company_id(), failure))?;
+        check_preview_size(bounded.tree(), &pages.pages)?;
         let page_count = (!cut).then_some(pages.page_count);
         let mut details = builder_preview_warnings(&definition);
         details.extend(narrow_columns(&definition, &pages.narrow_columns));
         let mut tight = pages.tight_columns;
         tight.retain(|path| !pages.narrow_columns.contains(path));
+        let mut warnings = tight_columns(&definition, &tight);
+        warnings.extend(no_logo);
         Ok(PreviewDocumentResponse {
             data: DocumentBuilderPreview {
                 pages: pages.pages,
                 page_count,
                 too_long: cut || pages.page_count > limits.pages as usize,
                 details,
-                warnings: tight_columns(&definition, &tight),
+                warnings,
                 page_starts: pages.page_starts,
             },
         })
@@ -102,6 +114,7 @@ impl PreviewDocumentUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::print_image::ImagePurpose;
     use shared_kernel::value_objects::CompanyKind;
 
     use super::*;
@@ -110,11 +123,14 @@ mod tests {
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::document_pages::FakeDocumentPages;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
+    use crate::application::usecases::image::draw::COMPANY_WITHOUT_LOGO;
+    use crate::application::usecases::image::testing::Library;
     use crate::application::usecases::template::testing::*;
-    use crate::enterprise::services::document_validation::{
-        COMPANY_LOGO_UNAVAILABLE, FREE_FIELD_REMOVED,
+    use crate::application::usecases::template::{MAX_PREVIEW_BYTES, PREVIEW_TOO_HEAVY};
+    use crate::enterprise::services::document_validation::{FREE_FIELD_REMOVED, IMAGE_NOT_FOUND};
+    use crate::enterprise::services::fixtures::{
+        ac_71, ac_72, designed, paragraph, t, with_company_logo,
     };
-    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t, with_company_logo};
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition,
     };
@@ -124,12 +140,21 @@ mod tests {
         pages: FakeDocumentPages,
         kind: CompanyKind,
     ) -> (PreviewDocumentUseCase, Arc<FakeDocumentPages>) {
+        with_library(pages, kind, &Library::default())
+    }
+
+    fn with_library(
+        pages: FakeDocumentPages,
+        kind: CompanyKind,
+        library: &Library,
+    ) -> (PreviewDocumentUseCase, Arc<FakeDocumentPages>) {
         let pages = Arc::new(pages);
         (
             PreviewDocumentUseCase::new(
                 Arc::new(FakeCompanyDirectory::default().with(company(), kind)),
                 Arc::new(FakeFontCoverage::default()),
                 pages.clone(),
+                library.document_images(),
             ),
             pages,
         )
@@ -205,7 +230,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_company_logo_is_a_detail_and_not_a_long_document() {
+    async fn a_company_without_a_logo_is_only_a_warning() {
         let (usecase, _) = usecase(FakeDocumentPages::with_pages(2), CompanyKind::Farm);
         let preview = data(
             usecase
@@ -213,10 +238,58 @@ mod tests {
                 .await,
         );
         assert_eq!((preview.page_count, preview.too_long), (Some(2), false));
+        assert!(preview.details.is_empty());
         assert_eq!(
-            preview.details,
-            [PathMessage::new("header.logo", COMPANY_LOGO_UNAVAILABLE)]
+            preview.warnings,
+            [PathMessage::new("header.logo", COMPANY_WITHOUT_LOGO)]
         );
+    }
+
+    #[test]
+    fn a_designed_preview_above_eight_megabytes_is_refused() {
+        let [designed, first] = [designed(), ac_72()].map(|definition| {
+            build_document_tree(&definition, RenderValues::Bracketed)
+                .into_whole()
+                .unwrap()
+        });
+        let half = "a".repeat(MAX_PREVIEW_BYTES / 2);
+        let largest = [half.clone(), half.clone()];
+        let above = [half.clone(), half, "a".to_string()];
+        assert!(check_preview_size(&designed, &largest).is_ok());
+        assert!(check_preview_size(&first, &above).is_ok());
+        let Err(UseCaseError::Detailed(refused)) = check_preview_size(&designed, &above) else {
+            panic!("accepted");
+        };
+        assert_eq!(
+            refused.details,
+            [PathMessage::new("body", PREVIEW_TOO_HEAVY)]
+        );
+    }
+
+    #[tokio::test]
+    async fn draws_the_images_of_the_company_and_refuses_another_companys() {
+        for (owner, drawn) in [(company(), true), (other_company(), false)] {
+            let library = Library::default();
+            library.add(owner, 11, ImagePurpose::Image).await;
+            library.add(owner, 12, ImagePurpose::Logo).await;
+            let (usecase, pages) = with_library(
+                FakeDocumentPages::with_pages(1),
+                CompanyKind::GrainMerchant,
+                &library,
+            );
+            let answer = usecase.handle(&manager(), request(&designed())).await;
+            if drawn {
+                assert!(data(answer).details.is_empty());
+                assert_eq!(pages.files(), 2);
+            } else {
+                let Err(UseCaseError::Detailed(refused)) = answer else {
+                    panic!("previewed");
+                };
+                assert_eq!(refused.message, IMAGE_NOT_FOUND);
+                assert_eq!(refused.details.len(), 2);
+                assert_eq!(pages.files(), 0);
+            }
+        }
     }
 
     #[tokio::test]

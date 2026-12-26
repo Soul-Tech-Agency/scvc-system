@@ -27,6 +27,7 @@ struct IssuedRow {
     number: i64,
     issued_at: DateTime<Utc>,
     file_id: Uuid,
+    logo_sha256: Option<Vec<u8>>,
 }
 
 #[async_trait]
@@ -96,7 +97,7 @@ impl CheckRepository for PgCheckRepository {
     ) -> Result<Option<StoredIssued>, RepositoryError> {
         let row: Option<IssuedRow> = sqlx::query_as(
             "SELECT v.layout_revision, v.definition, i.field_values, i.number, i.issued_at,
-                    i.file_id
+                    i.file_id, i.logo_sha256
              FROM printable_forms.issued_forms i
              JOIN printable_forms.template_versions v
                ON v.company_id = i.company_id AND v.template_id = i.template_id
@@ -116,6 +117,7 @@ impl CheckRepository for PgCheckRepository {
             number: row.number,
             issued_at: row.issued_at,
             file_id: row.file_id,
+            logo_sha256: row.logo_sha256,
         }))
     }
 }
