@@ -150,12 +150,12 @@ const UNKNOWN_BLOCK_ACTIONS: readonly { label: string; command: Command; classNa
 function unknownBlockView(view: EditorView, getPos: () => number | undefined, onRemoved: () => void): NodeView {
   const dom = document.createElement("div");
   dom.contentEditable = "false";
-  dom.className = "group/unknown my-3 [&.ProseMirror-selectednode>div]:ring-2";
+  dom.className = "group/unknown my-3 flow-root [&.ProseMirror-selectednode>div]:ring-2";
   dom.setAttribute("data-unknown-block", "");
   dom.setAttribute("role", "group");
   dom.setAttribute("aria-label", UNKNOWN_BLOCK_LABEL);
   const box = document.createElement("div");
-  box.className = "on-surface flex flex-col gap-2 rounded-lg border bg-card p-3 text-left font-sans text-sm text-card-foreground ring-ring";
+  box.className = "on-surface my-2 flex flex-col gap-2 rounded-lg border bg-card p-3 text-left font-sans text-sm text-card-foreground ring-ring";
   const text = document.createElement("p");
   text.textContent = UNKNOWN_BLOCK_LABEL;
   const buttons = document.createElement("div");

@@ -828,17 +828,13 @@ export function DocumentWorkbench({
       <DropdownMenuContent align="start" className="w-auto max-w-72 min-w-56" onCloseAutoFocus={focusTextOnClose}>
         {tableLimits ? menuItem("table", EDITOR_TEXTS.insertTable, tableReason, () => setTableDialog(true)) : null}
         {tableLimits && (!contractSource || SUMMARY_SOURCES.includes(dataSource)) ? menuItem("summary", EDITOR_TEXTS.insertSummary, summaryReason, insertSummary) : null}
-        <DropdownMenuItem onSelect={actions.pageBreak}>{TOOLBAR_TEXTS.pageBreak}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => selectPart("header")}>{EDITOR_TEXTS.insertHeader}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => selectPart("footer")}>{EDITOR_TEXTS.insertFooter}</DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            showTab("panel");
-            window.setTimeout(() => signaturesBox.current?.querySelector<HTMLElement>("[role=textbox], button")?.focus(), 0);
-          }}
-        >
-          {EDITOR_TEXTS.insertSignatures}
-        </DropdownMenuItem>
+        {menuItem("page-break", TOOLBAR_TEXTS.pageBreak, null, actions.pageBreak)}
+        {menuItem("header", EDITOR_TEXTS.insertHeader, null, () => selectPart("header"))}
+        {menuItem("footer", EDITOR_TEXTS.insertFooter, null, () => selectPart("footer"))}
+        {menuItem("signatures", EDITOR_TEXTS.insertSignatures, null, () => {
+          showTab("panel");
+          window.setTimeout(() => signaturesBox.current?.querySelector<HTMLElement>("[role=textbox], button")?.focus(), 0);
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null;
@@ -1124,9 +1120,11 @@ export function DocumentWorkbench({
       <h2 id={`${id}-page`} className="sr-only">
         {EDITOR_TEXTS.region}
       </h2>
-      <div className="sticky top-0 z-10 flex flex-col gap-2 bg-background">
-        {formatting}
-        {printing ? <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.editFirst}</p> : null}
+      <div className="flex flex-col gap-2 bg-background max-lg:contents lg:sticky lg:top-0 lg:z-10">
+        <div className="flex flex-col gap-2 bg-background max-lg:sticky max-lg:top-(--header-height,3.5rem) max-lg:z-10">
+          {formatting}
+          {printing ? <p className="text-sm text-muted-foreground">{EDITOR_TEXTS.editFirst}</p> : null}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
           <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-pressed={printing} aria-label={printing ? EDITOR_TEXTS.backToEdit : EDITOR_TEXTS.seePrint} onClick={() => showPrint(!printing)}>
             {printing ? <Pencil aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}
@@ -1274,13 +1272,20 @@ export function DocumentWorkbench({
       {designed ? (
         <PageHeader
           title={name}
-          badges={badges}
+          badges={
+            <>
+              {badges}
+              {phone ? actionsMenu : null}
+            </>
+          }
           description={!closed && template.published_version !== null ? EDITOR_TEXTS.stillValid(template.published_version) : undefined}
           actions={
-            <>
-              {phone ? null : saveStatus}
-              {actionsMenu}
-            </>
+            phone ? undefined : (
+              <>
+                {saveStatus}
+                {actionsMenu}
+              </>
+            )
           }
           primaryAction={phone ? undefined : publishButton}
           className="pb-0"

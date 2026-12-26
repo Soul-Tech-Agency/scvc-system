@@ -151,6 +151,7 @@ Autosave, `SaveStatus` and leaving stay as `document-editor.md`.
 ```
 
 - The sheet fits the width by default. "100%" scrolls both ways and is the way to write comfortably; the line "Toque em 100% para escrever." shows once per visit.
+- "Mais ações do modelo" is beside the badges. While the page scrolls, the toolbar stays under the app's header and the row with "Ajustar" goes with the page.
 - The tools take three rows. The short labels "Variável" and "Ver" have the full names "Inserir variável" and "Ver como imprime". "Tabela" shows only while the cursor is in a table.
 - "Ajustes" opens a bottom `Sheet` with the selected item's card and the two tabs.
 - The app's bottom bar is hidden on this screen; the editor's bar takes its place and "< Modelos" leads out.

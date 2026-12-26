@@ -222,12 +222,15 @@ test.describe("The designed editor", () => {
       .locator("main section")
       .first()
       .evaluate((section) => {
-        const tops = [...(section.querySelector(".sticky")?.querySelectorAll("button") ?? [])]
-          .filter((button) => button.checkVisibility())
+        const tops = [...section.querySelectorAll("button")]
+          .filter((button) => button.checkVisibility() && !button.closest("[data-sheet]"))
           .map((button) => button.getBoundingClientRect().top)
           .sort((a, b) => a - b);
         return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 20).length;
       });
     expect(rows).toBe(3);
+    await page.locator("[data-sheet]").evaluate((sheet) => window.scrollTo(0, sheet.getBoundingClientRect().top + 200));
+    const header = await page.getByRole("banner").evaluate((node) => node.getBoundingClientRect().bottom);
+    await expect.poll(() => page.getByRole("toolbar", { name: "Formatação do texto" }).evaluate((node) => Math.round(node.getBoundingClientRect().top))).toBe(Math.round(header));
   });
 });
