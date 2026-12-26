@@ -32,7 +32,7 @@ The release is decoupled (ADR 0020 Delta 5): R1 ships the expand step, the write
 
 1. **Backfill**: `app backfill-installment-companies [--batch 5000..10000] [--pause-ms 500]` (keyset by `(title_id, number)`, one transaction per batch, idempotent; exits with an error while rows are left). The WAL/replica-lag pauses are DevOps's, with the DBA's threshold. Gate: `SELECT count(*) FROM finance.installments WHERE company_id IS NULL` is 0. Counting production needs the user's authorization.
 2. **Contract** (only when no old instance is running): `CHECK (company_id IS NOT NULL) NOT VALID`, `VALIDATE`, `SET NOT NULL`, drop the check; `VALIDATE` the foreign key; `CREATE INDEX CONCURRENTLY installments_company_due_idx (company_id, due_on)` with the invalid-index gate. Timestamps reserved by the DBA: 20261107140000 to 20261107140300.
-3. **Switch** the installments statement to `i.company_id = $1`, with the DBA's new measurement.
+3. **Switch** the installments statement, and the `due` part of the two totals by category (`category_repository.rs` `report` and `queries.rs` `find_category_expenses`, which read each source once), to `i.company_id = $1`, with the DBA's new measurement.
 4. `installments_due_idx` stays until the category report (`category_repository.rs`), `queries.rs` and `title_repository.rs` also filter by `company_id`.
 
 ## Errors

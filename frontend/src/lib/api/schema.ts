@@ -768,7 +768,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Reverses a charge, a refund, or the rest of a bill with all its parts. A purchase is reversed by `DELETE /settlements/{id}`. */
+        /** @description Reverses a charge, a refund, a lançamento on the card, or the rest of a bill with all its parts. What pays or receives a title is reversed by `DELETE /settlements/{id}`. */
         delete: operations["finance_card_entry_remove"];
         options?: never;
         head?: never;
@@ -13570,6 +13570,17 @@ export interface components {
             /** Format: uuid */
             account_id: string;
             /**
+             * Format: uuid
+             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             */
+            card_id?: string | null;
+            /**
+             * Format: int32
+             * @description On a credit card only: in how many bills it falls, one when absent
+             * @example 3
+             */
+            installments?: number | null;
+            /**
              * Format: date
              * @example 2026-03-10
              */
@@ -16550,7 +16561,7 @@ export interface components {
             installment_number: number;
             /**
              * Format: int32
-             * @description On a credit card only: in how many bills the payment falls, one when absent
+             * @description On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
              * @example 3
              */
             installments?: number | null;
@@ -16738,12 +16749,23 @@ export interface components {
              * @example 32000
              */
             amount: number;
+            /**
+             * Format: uuid
+             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             */
+            card_id?: string | null;
             /** Format: uuid */
             category_id: string;
             /** @example Conta de luz de março */
             description: string;
             /** @example out */
             direction: string;
+            /**
+             * Format: int32
+             * @description On a credit card only: in how many bills it falls, one when absent
+             * @example 3
+             */
+            installments?: number | null;
             /**
              * Format: date
              * @example 2026-03-10
@@ -26899,7 +26921,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An empty or too long name, or one with a card number (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body, or the label changed since and the caller lacks `account:read` (`idempotency_key_reused`); the label was removed since (`idempotency_record_removed`) */
+            /** @description Credit cards are not offered yet (`credit_cards_not_offered`); an empty or too long name, or one with a card number (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body, or the label changed since and the caller lacks `account:read` (`idempotency_key_reused`); the label was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27769,7 +27791,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:create` (`forbidden`) */
+            /** @description Missing the permission to record a payment, a lançamento, an input purchase or an employee payment (`settlement:create`, `transaction:create`, `input_purchase:create`, `employee_payment:create`) (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -34976,7 +34998,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee, the category, or the account doesn't exist in the company (`not_found`) */
+            /** @description The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -34985,7 +35007,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -34994,7 +35016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41375,7 +41397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The card, or: The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -41384,7 +41406,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -41393,7 +41415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -65401,7 +65423,7 @@ export interface operations {
                     "application/json": components["schemas"]["SettlementBody"];
                 };
             };
-            /** @description The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it */
+            /** @description The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it. On a credit card a payment is a purchase in its bills, and a receipt is a credit on the bill of the date */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -65455,7 +65477,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`) */
+            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73056,7 +73078,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`) */
+            /** @description The card, or: The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -73065,7 +73087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account or the category was removed at the same time (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The account or the category was removed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -73074,7 +73096,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); `card_id` on an `in` (`invalid`, with `field`); An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

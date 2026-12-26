@@ -283,21 +283,28 @@ pub async fn find_category_expenses(
         expense_refunds!(),
         ", ",
         refunded_by_category!("$3", "$4"),
-        "
+        ", due AS MATERIALIZED (
+           SELECT t.category_id, SUM(i.amount) AS amount
+           FROM finance.titles t
+           JOIN finance.installments i ON i.title_id = t.id
+           WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
+             AND i.due_on BETWEEN $3 AND $4
+           GROUP BY t.category_id
+         ), manual AS MATERIALIZED (
+           SELECT x.category_id, SUM(x.amount) AS amount
+           FROM finance.transactions x
+           WHERE x.company_id = $1 AND x.category_id = ANY($2) AND x.deleted_at IS NULL
+             AND x.origin = 'manual' AND x.direction = 'out'
+             AND x.occurred_on BETWEEN $3 AND $4
+           GROUP BY x.category_id
+         )
          SELECT c.id,
-                (COALESCE((
-                  SELECT SUM(i.amount) FROM finance.titles t
-                  JOIN finance.installments i ON i.title_id = t.id
-                  WHERE t.company_id = $1 AND t.category_id = c.id AND t.deleted_at IS NULL
-                    AND i.due_on BETWEEN $3 AND $4), 0)
-                 + COALESCE((
-                  SELECT SUM(x.amount) FROM finance.transactions x
-                  WHERE x.company_id = $1 AND x.category_id = c.id AND x.deleted_at IS NULL
-                    AND x.origin = 'manual' AND x.direction = 'out'
-                    AND x.occurred_on BETWEEN $3 AND $4), 0)
-                 - COALESCE((
-                  SELECT r.amount FROM refunded r WHERE r.category_id = c.id), 0))::bigint
+                (COALESCE(due.amount, 0) + COALESCE(manual.amount, 0)
+                 - COALESCE(refunded.amount, 0))::bigint
          FROM finance.categories c
+         LEFT JOIN due ON due.category_id = c.id
+         LEFT JOIN manual ON manual.category_id = c.id
+         LEFT JOIN refunded ON refunded.category_id = c.id
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
          ORDER BY c.id"
     ))
@@ -887,6 +894,7 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
+    use crate::infra::database::repositories;
     use crate::infra::database::testing::migrate;
 
     fn date(text: &str) -> NaiveDate {
@@ -1188,7 +1196,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_category_expenses_ignores_titles_and_transactions_of_another_company_in_the_category(
+    async fn category_figures_ignore_titles_and_transactions_of_another_company_in_the_category(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -1225,6 +1233,12 @@ mod tests {
         .unwrap();
 
         assert_eq!(found[0].amount, 0);
+        let totals = repositories(&pool)
+            .categories
+            .report(company_id, date("2026-03-10"), date("2026-03-10"))
+            .await
+            .unwrap();
+        assert_eq!((totals.len(), totals[0].due, totals[0].done), (1, 0, 0));
     }
 
     #[sqlx::test(migrations = false)]

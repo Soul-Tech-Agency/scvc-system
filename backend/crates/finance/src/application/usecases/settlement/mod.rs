@@ -33,7 +33,7 @@ pub fn settlement_json(settlement: &Settlement) -> serde_json::Value {
     })
 }
 
-fn account_changed() -> UseCaseError {
+pub fn account_changed() -> UseCaseError {
     conflict(
         "card_account_changed",
         "Este cartão debita de outra conta agora. Escolha o cartão de novo.",
@@ -41,7 +41,7 @@ fn account_changed() -> UseCaseError {
 }
 
 /// ADR 0053 D3: a payment with a debit card leaves the bank account the card debits now.
-pub(super) async fn check_card(
+pub async fn check_card(
     repositories: &Repositories,
     company_id: Uuid,
     card_id: Uuid,
@@ -71,7 +71,7 @@ pub(super) async fn check_card(
 }
 
 /// The same refusals when the card changed between the check and the commit.
-pub(super) fn card_race(error: UseCaseError) -> UseCaseError {
+pub fn card_race(error: UseCaseError) -> UseCaseError {
     match &error {
         UseCaseError::Repository(RepositoryError::Conflict(code)) if code == CARD_GONE => {
             UseCaseError::NotFound("card")

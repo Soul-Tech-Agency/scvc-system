@@ -1455,3 +1455,6 @@ async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill
 
 #[path = "paid_by_other_tests.rs"]
 mod paid_by_other_tests;
+
+#[path = "card_everywhere_tests.rs"]
+mod card_everywhere_tests;

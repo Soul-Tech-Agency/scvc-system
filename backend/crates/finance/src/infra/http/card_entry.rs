@@ -273,7 +273,7 @@ pub async fn move_entry(
     path = "/card-entries/{id}",
     operation_id = "finance_card_entry_remove",
     tag = "finance",
-    description = "Reverses a charge, a refund, or the rest of a bill with all its parts. A purchase is reversed by `DELETE /settlements/{id}`.",
+    description = "Reverses a charge, a refund, a lançamento on the card, or the rest of a bill with all its parts. What pays or receives a title is reversed by `DELETE /settlements/{id}`.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The entry's id, as in the bill's lines")),
     responses(

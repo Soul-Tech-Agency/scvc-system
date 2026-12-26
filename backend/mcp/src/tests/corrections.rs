@@ -27,6 +27,7 @@ const OFFSET_ONE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000074";
 const BIDI: &str = "0190a8a8-7b1c-7c3e-8f00-000000000083";
 const CARD: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
 const OTHER_CARD: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
+const CREDIT_CARD: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c3";
 const WITH_CARD: &str = "0190a8a8-7b1c-7c3e-8f00-000000000075";
 const PLANTING: &str = "0190a8a8-7b1c-7c3e-8f00-000000000092";
 const TITLE_LINE: &str = "  Id da conta a pagar/receber: 0190a8a8-7b1c-7c3e-8f00-000000000012";
@@ -67,9 +68,11 @@ async fn server() -> (super::Server, Shared, Sent) {
                     let name = match id.as_str() {
                         CARD => "Cartão da oficina",
                         OTHER_CARD => "Cartão do posto",
+                        CREDIT_CARD => "Cartão de crédito",
                         _ => return Err(StatusCode::NOT_FOUND),
                     };
-                    Ok(Json(json!({ "data": { "id": id, "kind": "debit", "name": name } })))
+                    let kind = if id == CREDIT_CARD { "credit" } else { "debit" };
+                    Ok(Json(json!({ "data": { "id": id, "kind": kind, "name": name } })))
                 }),
             )
             .route(
@@ -379,6 +382,83 @@ async fn a_register_names_the_card_it_is_paid_with() {
             "Cartão: Cartão da oficina",
         ]
     );
+}
+
+#[tokio::test]
+async fn what_was_already_paid_with_a_card_names_it_and_its_installments() {
+    let (server, _, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([
+            {
+                "operation_id": "finance_transaction_register",
+                "body": {
+                    "account_id": SICREDI, "card_id": CARD, "installments": 3,
+                    "direction": "out", "amount": 300, "occurred_on": "2026-11-09",
+                    "description": "Peça", "category_id": CAIXA,
+                },
+            },
+            {
+                "operation_id": "finance_input_purchase_register",
+                "body": {
+                    "supplier_id": TITLE, "purchased_on": "2026-11-09", "category_id": CAIXA,
+                    "items": [{ "product_id": TITLE, "quantity": 1_000, "cost": 300 }],
+                    "paid_from": { "account_id": SICREDI, "card_id": CARD, "settled_on": "2026-11-09" },
+                },
+            },
+        ]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert!(
+        lines(&answer["items"][0]).contains(&"Cartão: Cartão da oficina · 3 parcelas".to_owned())
+    );
+    assert!(lines(&answer["items"][1]).contains(&"Cartão: Cartão da oficina".to_owned()));
+}
+
+#[tokio::test]
+async fn no_money_goes_on_a_credit_card_while_the_screens_hide_it() {
+    let (server, ledger, _) = server().await;
+    let paid = json!({ "account_id": SICREDI, "card_id": CREDIT_CARD, "settled_on": "2026-11-09" });
+    for item in [
+        json!({
+            "operation_id": "finance_settlement_register",
+            "body": {
+                "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
+                "amount": 100, "settled_on": "2026-11-09", "card_id": CREDIT_CARD,
+            },
+        }),
+        json!({
+            "operation_id": "finance_settlement_update",
+            "path_params": { "id": FIRST },
+            "body": { "card_id": CREDIT_CARD },
+        }),
+        json!({
+            "operation_id": "finance_transaction_register",
+            "body": {
+                "account_id": SICREDI, "card_id": CREDIT_CARD, "direction": "out", "amount": 300,
+                "occurred_on": "2026-11-09", "description": "Peça", "category_id": CAIXA,
+            },
+        }),
+        json!({
+            "operation_id": "finance_input_purchase_register",
+            "body": {
+                "supplier_id": TITLE, "purchased_on": "2026-11-09", "category_id": CAIXA,
+                "items": [{ "product_id": TITLE, "quantity": 1_000, "cost": 300 }],
+                "paid_from": paid,
+            },
+        }),
+    ] {
+        let (error, answer) = preview(&server, json!([item])).await;
+        assert!(error, "{answer}");
+        assert!(
+            answer
+                .to_string()
+                .contains(crate::enrichers::CREDIT_CARD_UNAVAILABLE),
+            "{answer}"
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
 #[tokio::test]

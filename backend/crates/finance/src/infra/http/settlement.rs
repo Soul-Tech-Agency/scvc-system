@@ -37,7 +37,7 @@ pub struct RegisterSettlementBody {
     account_id: Uuid,
     /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
     card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills the payment falls, one when absent
+    /// On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
     #[schema(minimum = 1, maximum = 99, example = 3)]
     installments: Option<i16>,
     #[schema(example = 1_098_000)]
@@ -281,13 +281,13 @@ pub struct SettlementListQuery {
     request_body = RegisterSettlementBody,
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the settlement the first request saved, as it is now with `settlement:read`, and as it was registered without it; nothing is saved", body = SettlementBody),
-        (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it", body = SettlementBody),
+        (status = 201, description = "The settlement; its transaction (amount + interest − discount, `in` for a receivable, `out` for a payable) is created with it. On a credit card a payment is a purchase in its bills, and a receipt is a credit on the bill of the date", body = SettlementBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)", body = ErrorBody),
-        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

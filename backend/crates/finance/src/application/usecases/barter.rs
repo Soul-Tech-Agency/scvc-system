@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::json;
@@ -260,6 +261,26 @@ pub async fn offset_sale(
     Ok(())
 }
 
+/// The title already read for these changes, or a first read of it.
+async fn title_in<'a>(
+    repositories: &Repositories,
+    company_id: Uuid,
+    id: Uuid,
+    titles: &'a mut BTreeMap<Uuid, Title>,
+) -> Result<&'a mut Title, UseCaseError> {
+    match titles.entry(id) {
+        Entry::Occupied(title) => Ok(title.into_mut()),
+        Entry::Vacant(place) => {
+            let title = repositories
+                .titles
+                .find_any(company_id, id)
+                .await?
+                .ok_or(UseCaseError::NotFound("title"))?;
+            Ok(place.insert(title))
+        }
+    }
+}
+
 async fn reverse(
     repositories: &Repositories,
     ports: Option<&Ports>,
@@ -277,17 +298,7 @@ async fn reverse(
     let mut removed = Vec::with_capacity(settlements.len());
     let mut partner_ids = Vec::new();
     for mut settlement in settlements {
-        let title = match titles.get_mut(&settlement.title_id()) {
-            Some(title) => title,
-            None => {
-                let title = repositories
-                    .titles
-                    .find_any(company_id, settlement.title_id())
-                    .await?
-                    .ok_or(UseCaseError::NotFound("title"))?;
-                titles.entry(title.id()).or_insert(title)
-            }
-        };
+        let title = title_in(repositories, company_id, settlement.title_id(), titles).await?;
         if let Some(ports) = ports {
             check_reversal(repositories, ports, actor, title, &settlement).await?;
         }
@@ -347,11 +358,13 @@ pub async fn reverse_offset(
     Ok(titles.into_values().collect())
 }
 
-/// Whether an offset paid an installment that was then marked to be paid back.
+/// Whether an offset paid an installment that was then marked to be paid back. The titles it reads
+/// stay in `titles`, the same ones the reversal writes, so their version catches a mark made since.
 async fn paid_a_marked_installment(
     repositories: &Repositories,
     company_id: Uuid,
     offsets: &[Offset],
+    titles: &mut BTreeMap<Uuid, Title>,
 ) -> Result<bool, UseCaseError> {
     for offset in offsets {
         for settlement in repositories
@@ -359,15 +372,11 @@ async fn paid_a_marked_installment(
             .of_offset(company_id, offset.id())
             .await?
         {
-            let title = repositories
-                .titles
-                .find_any(company_id, settlement.title_id())
-                .await?;
-            if title.is_some_and(|title| {
-                title
-                    .owed_after(settlement.installment_number(), settlement.created_at())
-                    .is_some()
-            }) {
+            let title = title_in(repositories, company_id, settlement.title_id(), titles).await?;
+            if title
+                .owed_after(settlement.installment_number(), settlement.created_at())
+                .is_some()
+            {
                 return Ok(true);
             }
         }
@@ -388,8 +397,10 @@ pub async fn undo_offsets(
         .settlements
         .offsets_of_sale(actor.company_id(), sale.id())
         .await?;
+    let mut titles = BTreeMap::from([(receivable.id(), receivable.clone())]);
     if offsets.is_empty()
-        || paid_a_marked_installment(repositories, actor.company_id(), &offsets).await?
+        || paid_a_marked_installment(repositories, actor.company_id(), &offsets, &mut titles)
+            .await?
     {
         return Ok(false);
     }
@@ -405,7 +416,6 @@ pub async fn undo_offsets(
             .await?;
         changes.touched_contracts.extend(contract);
     }
-    let mut titles = BTreeMap::from([(receivable.id(), receivable.clone())]);
     for offset in offsets {
         reverse(repositories, None, actor, offset, &mut titles, changes).await?;
     }
