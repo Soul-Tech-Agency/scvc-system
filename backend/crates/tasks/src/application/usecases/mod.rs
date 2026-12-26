@@ -14,6 +14,9 @@ pub mod sector;
 #[cfg(test)]
 mod sector_caretakers_tests;
 pub mod task;
+pub mod task_comment;
+pub mod task_file;
+pub mod task_step;
 
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;

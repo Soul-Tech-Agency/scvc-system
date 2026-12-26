@@ -13,6 +13,7 @@ import { aCompany, aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { expectTrailWithoutLink } from "@/test/register-retries";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { titleKeys } from "../api/keys";
@@ -292,6 +293,29 @@ describe("TitleCreatePage: sending again", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(ALREADY_SAVED));
     expect(screen.getByRole("button", { name: "Registrar outro" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Ver contas a pagar/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["after a success", "c1"],
+    ["after a success when another tab changed the company", "c2"],
+  ])("takes who can't read the list to the start page %s", async (_, company) => {
+    serveTitles();
+    const success = vi.spyOn(notify, "success");
+    open("payable", restrictedTo("title:create", "partner:read", "category:read"));
+    await fill();
+    act(() => setActiveCompanyId(company));
+    await press(SUBMIT);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith("Conta a pagar registrada.");
+  });
+
+  it("takes who can't read the list to the start page from Cancelar", async () => {
+    serveTitles();
+    open("payable", restrictedTo("title:create", "partner:read", "category:read"));
+    await press("Cancelar");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+    expectTrailWithoutLink("Contas a pagar");
   });
 
   it("keeps 'cadastrar outra' when registering as new", async () => {

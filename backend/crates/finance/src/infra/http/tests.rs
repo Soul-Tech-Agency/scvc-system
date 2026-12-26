@@ -2091,6 +2091,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
                     || path == "/cards/{id}"
+                    || path == "/card-bill-payments/{id}"
                     || path.starts_with("/sharing-links/")
                     || path == "/intercompany-payments/{id}")
             {
@@ -2164,6 +2165,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
+                    "/cards",
+                    "/card-bills/{id}/payments",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -2190,7 +2193,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 173);
+    assert_eq!(total, 180);
 }
 
 impl Api {
@@ -4840,7 +4843,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
 ) {
     let api = api(&pool).await;
     let broker = Uuid::now_v7();
-    api.partners.set(api.company_id, broker, "Vinicius");
+    api.partners.set(api.company_id, broker, "Valdemar");
     api.stock.set(
         api.company_id,
         api.soybean,
@@ -4900,7 +4903,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
         )
         .await;
 
-    assert_eq!(contract["brokerage"]["broker_name"], "Vinicius");
+    assert_eq!(contract["brokerage"]["broker_name"], "Valdemar");
     assert_eq!(
         contract["brokerage"]["rate"],
         json!({ "kind": "per_sack", "value": 10 })
@@ -4933,7 +4936,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
     assert_eq!(commission["contract_partner_name"], "João da Silva");
     assert_eq!(commission["product_name"], "Soja");
     assert_eq!(commission["harvest_name"], "Soja 2025/26");
-    assert_eq!(commission["broker_name"], "Vinicius");
+    assert_eq!(commission["broker_name"], "Valdemar");
     assert_eq!(commission["origin"], "purchase");
     assert_eq!(commission["origin_id"], purchase["id"]);
     assert_eq!(commission["earned_on"], "2026-03-10");
@@ -4963,7 +4966,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
 async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(pool: PgPool) {
     let api = api(&pool).await;
     let broker = Uuid::now_v7();
-    api.partners.set(api.company_id, broker, "Vinicius");
+    api.partners.set(api.company_id, broker, "Valdemar");
     api.stock.set(
         api.company_id,
         api.soybean,
@@ -8117,7 +8120,7 @@ struct ShareholderCase {
 
 async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
     let api = api(pool).await;
-    api.members.set(api.company_id, api.user_id, "Luan");
+    api.members.set(api.company_id, api.user_id, "Lauro");
     api.ok(
         Method::PATCH,
         "/finance/settings",
@@ -8214,9 +8217,9 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     let title_after = api.ok(Method::GET, &format!("/titles/{title}"), None).await;
 
     assert_eq!(price["price_per_sack"], 6_000);
-    assert_eq!(price["set_by_name"], "Luan");
+    assert_eq!(price["set_by_name"], "Lauro");
     assert_eq!(mark["partner_name"], "João da Silva");
-    assert_eq!(mark["marked_by_name"], "Luan");
+    assert_eq!(mark["marked_by_name"], "Lauro");
     assert_eq!(mark["unmarked_at"], Value::Null);
     assert_eq!(
         again,
@@ -8956,6 +8959,9 @@ async fn changing_the_kind_answers_the_statement_mode_of_the_new_kind(pool: PgPo
     );
 }
 
+#[path = "card_bill_tests.rs"]
+mod card_bill_tests;
+
 #[sqlx::test(migrations = false)]
 async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_never_takes_it(
     pool: PgPool,
@@ -8977,6 +8983,7 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
                 number: number.to_string(),
                 status: status.to_string(),
                 item: "Cimento".to_string(),
+                version: 3,
             },
         );
         id
@@ -9026,6 +9033,10 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
 
     let income = api.category("Outras receitas").await;
     let receivable = title("receivable", &income, requests[0]);
+    let stale = |mut body: serde_json::Value| {
+        body["purchase_request_version"] = json!(2);
+        body
+    };
     for (path, body, status, code) in [
         ("/titles", receivable, 422, "invalid"),
         (
@@ -9051,6 +9062,18 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
             supplies(requests[2]),
             422,
             "purchase_request_not_bought",
+        ),
+        (
+            "/titles",
+            stale(title("payable", &energy, requests[0])),
+            422,
+            "purchase_request_changed",
+        ),
+        (
+            "/input-purchases",
+            stale(supplies(requests[1])),
+            422,
+            "purchase_request_changed",
         ),
         (
             "/titles",
@@ -9096,6 +9119,7 @@ async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_cate
             number: "012/2026".to_string(),
             status: "bought".to_string(),
             item: "Cimento".to_string(),
+            version: 3,
         },
     );
     let energy = api.category("Energia").await;

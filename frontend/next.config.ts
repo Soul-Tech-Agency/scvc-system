@@ -88,6 +88,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   agentRules: false,
   poweredByHeader: false,
+  ...(process.env.E2E_CREDIT_CARDS === "on" ? { env: { E2E_CREDIT_CARDS: "on" } } : {}),
   turbopack: {
     rules: {
       "*.css": {

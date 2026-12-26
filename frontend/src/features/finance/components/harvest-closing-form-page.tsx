@@ -721,7 +721,7 @@ function ClosingForm({
           </div>
         ))}
         <FormTotal preview={preview} control={form.control} />
-        <div className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
+        <div className="flex flex-wrap gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
           <Button
             type="button"
             variant="outline"

@@ -230,7 +230,7 @@ test.describe("What a tab keeps after the member signs out", () => {
   const signOut = async (page: Page) => {
     await page.evaluate((name) => window.sessionStorage.setItem(name, "{}"), DRAFT);
     expect(await keptInTab(page)).toHaveLength(2);
-    await page.getByRole("button", { name: "Luan" }).click();
+    await page.getByRole("button", { name: "Lauro" }).click();
     await page.getByRole("menuitem", { name: "Sair", exact: true }).click();
     await expect(page).toHaveURL(/\/entrar$/);
   };

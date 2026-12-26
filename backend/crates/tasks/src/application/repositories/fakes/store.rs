@@ -17,12 +17,14 @@ use crate::application::repositories::traits::observation_repository::{
 };
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::entities::task_step::{MAX_STEPS, StepMove, TaskStep, moved};
 use crate::enterprise::value_objects::brasilia::brasilia_date;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::person_ref::Me;
@@ -38,6 +40,7 @@ pub struct FakeStore {
     tasks: Mutex<Vec<Task>>,
     observations: Mutex<Vec<Observation>>,
     attachments: Mutex<Vec<Attachment>>,
+    steps: Mutex<Vec<TaskStep>>,
     sequences: Mutex<HashMap<Uuid, i64>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -83,6 +86,14 @@ impl FakeStore {
 
     pub fn attachments(&self) -> Vec<Attachment> {
         self.attachments.lock().unwrap().clone()
+    }
+
+    pub fn add_step(&self, step: TaskStep) {
+        self.steps.lock().unwrap().push(step);
+    }
+
+    pub fn steps(&self) -> Vec<TaskStep> {
+        self.steps.lock().unwrap().clone()
     }
 
     pub fn area(&self, id: Uuid) -> Option<Area> {
@@ -713,6 +724,75 @@ impl AttachmentRepository for FakeStore {
 }
 
 #[async_trait]
+impl TaskStepRepository for FakeStore {
+    async fn of_task(
+        &self,
+        company_id: Uuid,
+        task_id: Uuid,
+    ) -> Result<Vec<TaskStep>, RepositoryError> {
+        Ok(self
+            .steps()
+            .into_iter()
+            .filter(|step| step.company_id() == company_id && step.task_id() == task_id)
+            .collect())
+    }
+
+    async fn add(&self, step: &TaskStep, action: ActionPerformed) -> Result<bool, RepositoryError> {
+        let taken = self.of_task(step.company_id(), step.task_id()).await?.len();
+        if taken >= MAX_STEPS {
+            return Ok(false);
+        }
+        self.add_step(step.clone());
+        self.actions.lock().unwrap().push(action);
+        Ok(true)
+    }
+
+    async fn update(
+        &self,
+        step: &TaskStep,
+        step_move: Option<StepMove>,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut steps = self.steps.lock().unwrap();
+        let ids: Vec<Uuid> = steps
+            .iter()
+            .filter(|other| other.task_id() == step.task_id())
+            .map(TaskStep::id)
+            .collect();
+        if step_move.is_some_and(|step_move| !step_move.still_holds(&ids, step.id())) {
+            return Err(conflict("task_steps"));
+        }
+        let stored = steps
+            .iter_mut()
+            .find(|stored| stored.id() == step.id() && stored.version() == step.version())
+            .ok_or_else(|| conflict("task_steps"))?;
+        *stored = step.clone();
+        stored.bump_version();
+        if let Some(step_move) = step_move {
+            let order = moved(&ids, step.id(), step_move.place);
+            steps.sort_by_key(|step| order.iter().position(|id| *id == step.id()));
+        }
+        self.actions.lock().unwrap().push(action);
+        Ok(())
+    }
+
+    async fn remove(
+        &self,
+        step: &TaskStep,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut steps = self.steps.lock().unwrap();
+        let index = steps
+            .iter()
+            .position(|stored| stored.id() == step.id() && stored.version() == step.version())
+            .ok_or_else(|| conflict("task_steps"))?;
+        steps.remove(index);
+        self.actions.lock().unwrap().push(action);
+        Ok(())
+    }
+}
+
+#[async_trait]
 impl ObservationRepository for FakeStore {
     async fn find(
         &self,
@@ -841,6 +921,16 @@ impl CompanyDataRepository for FakeStore {
                     .filter(|attachment| attachment.company_id() == company_id)
                     .count(),
             ),
+            steps: count(
+                self.steps()
+                    .iter()
+                    .filter(|step| step.company_id() == company_id)
+                    .count(),
+            ),
+            comments: 0,
+            task_events: 0,
+            files: 0,
+            write_idempotency: 0,
         })
     }
 
@@ -878,6 +968,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|attachment| attachment.company_id() != company_id);
+        self.steps
+            .lock()
+            .unwrap()
+            .retain(|step| step.company_id() != company_id);
         self.sequences.lock().unwrap().remove(&company_id);
         self.actions.lock().unwrap().push(action.clone());
         Ok(true)

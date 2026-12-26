@@ -41,7 +41,7 @@ fn system_change(entity_id: Uuid) -> Changes {
 /// written live first, then removed, as the use cases do), so both answer from the same rows.
 /// Offsets are written directly, without their barter contract: the test database drops the
 /// offset foreign key, which the report never reads.
-async fn mirror(pool: &PgPool, repositories: &Repositories, kit: &Kit) {
+pub(super) async fn mirror(pool: &PgPool, repositories: &Repositories, kit: &Kit) {
     let (accounts, categories, titles, settlements, transactions) = {
         let state = kit.store.state();
         (
@@ -130,7 +130,7 @@ async fn mirror(pool: &PgPool, repositories: &Repositories, kit: &Kit) {
 /// Every shape the report classifies: visible and removed categories, payroll by origin and by
 /// category (also removed), outside categories (one renamed), a look-alike, offsets, removed
 /// rows, several payees and manual lançamentos.
-fn rich(kit: &Kit) {
+pub(super) fn rich(kit: &Kit) {
     let books = Books::new(kit);
     let energy = books.system("Energia");
     let fuel = books.system("Combustível");
@@ -213,7 +213,7 @@ fn range(from: &str, to: &str) -> ExpenseRange {
     }
 }
 
-async fn answer(
+pub(super) async fn answer(
     repositories: &Repositories,
     kit: &Kit,
     actor: &Actor,

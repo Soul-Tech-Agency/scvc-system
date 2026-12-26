@@ -106,8 +106,8 @@ export function settlementActionName(
   return sameDate ? `${base}, parcela ${settlement.installment_number}` : base;
 }
 
-export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset">): boolean {
-  return settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
+export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset" | "card">): boolean {
+  return settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
 }
 
 
@@ -211,7 +211,7 @@ function EditForm({
   const cards = useCards({ enabled: canReadAccounts && !removed });
   const cardOf = (choice: string | null | undefined) =>
     (cards.data?.data ?? []).find((card) => card.id === choice) ?? null;
-  const withCards = (cards.data?.data.length ?? 0) > 0;
+  const withCards = (cards.data?.data ?? []).some((card) => card.credit === null);
   const [picked, setPicked] = useState(false);
   const savedCard = settlement.card;
   const currentCard = cardOf(savedCard?.id);

@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { CardFormat, FigureUnit, Formula } from "../api/types";
-import { aCatalog, aCard, aValue, BALANCE, IDS } from "../test/dashboard-factories";
+import { aCatalog, aCard, aValue, BALANCE, cardId, IDS } from "../test/dashboard-factories";
 import { formatFigure, mixedUnitsText, productUnitOf } from "./figure";
 import { filterWords, needsCatalog } from "./filter-words";
-import { formulaToRows } from "./rows";
 import { suggestedTitle } from "./title";
 
 const catalog = aCatalog();
@@ -30,6 +29,22 @@ describe("formatFigure", () => {
     expect(plain(formatFigure(value, unit, format, "L").text)).toBe(text);
   });
 
+  it.each<[string, FigureUnit | null, CardFormat, string]>([
+    ["1234567890123.45", "brl", "auto", "R$ 1,2 trilhão"],
+    ["2000000000000.00", "brl", "auto", "R$ 2 trilhões"],
+    ["10000000000000.00", "brl", "auto", "R$ 10 trilhões"],
+    ["-9876543210.99", "brl", "auto", "−R$ 9,9 bi"],
+    ["2000000.00", "sc", "auto", "2 mi sc"],
+    ["999949.00", "brl", "number", "999,9 mil"],
+    ["999950.00", "brl", "auto", "R$ 1 mi"],
+    ["1250", "brl_per_sc", "auto", "R$ 1,3 mil/sc"],
+    ["123456.78", "none", "percent", "123,5 mil %"],
+    ["999.99", "brl", "auto", "R$ 999,99"],
+    ["0.2534", "none", "auto", "0,2534"],
+  ])("shortens %s %s as %s to %s", (value, unit, format, text) => {
+    expect(plain(formatFigure(value, unit, format, "L").short)).toBe(text);
+  });
+
   it("marks only a number the browser does not keep exact", () => {
     expect(formatFigure("90071992547409.91", "brl", "auto").isTooLarge).toBe(false);
     expect(formatFigure("90071992547409.92", "brl", "auto").isTooLarge).toBe(true);
@@ -40,6 +55,11 @@ describe("the units", () => {
   it("names the product's own unit", () => {
     expect(productUnitOf({ formula: stock({ product_id: IDS.diesel }) }, catalog)).toBe("L");
     expect(productUnitOf({ formula: BALANCE }, catalog)).toBeNull();
+  });
+
+  it("finds the unit of a product through the cards used", () => {
+    const cards = [aCard(1, { formula: stock({ product_id: IDS.diesel }) }), aCard(2, { formula: { card: cardId(1) } })];
+    expect(productUnitOf({ formula: { card: cardId(2) } }, catalog, cards)).toBe("L");
   });
 
   it("lists the units that were mixed", () => {
@@ -111,7 +131,7 @@ describe("the filters in words", () => {
 
 describe("suggestedTitle", () => {
   it("follows the measure, the product and a fixed harvest", () => {
-    const title = (formula: Formula) => suggestedTitle(formulaToRows(formula), catalog);
+    const title = (formula: Formula) => suggestedTitle(formula, catalog);
     expect(title(BALANCE)).toBe("Saldo das contas");
     expect(title(stock({ product_id: IDS.soy, harvest: "current" }))).toBe("Estoque · Soja");
     expect(title(stock({ product_id: IDS.soy, harvest: IDS.soyPast }))).toBe("Estoque · Soja · Soja 2025/26");
@@ -122,7 +142,7 @@ describe("suggestedTitle", () => {
     const long = aCatalog({
       products: [{ id: IDS.soy, name: "ç".repeat(80), grain: true, crop: "soja", unit_label: "sc" }],
     });
-    const title = suggestedTitle(formulaToRows(stock({ product_id: IDS.soy })), long);
+    const title = suggestedTitle(stock({ product_id: IDS.soy }), long);
     expect([...title]).toHaveLength(60);
     expect(title.endsWith("…")).toBe(true);
   });

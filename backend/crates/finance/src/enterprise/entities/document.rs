@@ -47,6 +47,16 @@ pub fn settlement_reversed() -> DomainError {
     )
 }
 
+pub fn target_reversed(target: LinkTarget) -> DomainError {
+    match target {
+        LinkTarget::CardBillPayment(_) => rule(
+            "card_bill_payment_reversed",
+            "Este pagamento de fatura foi estornado: não recebe novos documentos.",
+        ),
+        LinkTarget::Title(_) | LinkTarget::Settlement(_) => settlement_reversed(),
+    }
+}
+
 pub fn offset_has_no_payment() -> DomainError {
     rule(
         "offset_has_no_payment",
@@ -66,6 +76,7 @@ pub fn field_read_from_file() -> DomainError {
 pub enum LinkTarget {
     Title(Uuid),
     Settlement(Uuid),
+    CardBillPayment(Uuid),
 }
 
 impl LinkTarget {
@@ -73,6 +84,7 @@ impl LinkTarget {
         match kind {
             TargetKind::Title => Self::Title(id),
             TargetKind::Settlement => Self::Settlement(id),
+            TargetKind::CardBillPayment => Self::CardBillPayment(id),
         }
     }
 
@@ -80,26 +92,34 @@ impl LinkTarget {
         match self {
             Self::Title(_) => TargetKind::Title,
             Self::Settlement(_) => TargetKind::Settlement,
+            Self::CardBillPayment(_) => TargetKind::CardBillPayment,
         }
     }
 
     pub fn id(self) -> Uuid {
         match self {
-            Self::Title(id) | Self::Settlement(id) => id,
+            Self::Title(id) | Self::Settlement(id) | Self::CardBillPayment(id) => id,
         }
     }
 
     pub fn title_id(self) -> Option<Uuid> {
         match self {
             Self::Title(id) => Some(id),
-            Self::Settlement(_) => None,
+            Self::Settlement(_) | Self::CardBillPayment(_) => None,
         }
     }
 
     pub fn settlement_id(self) -> Option<Uuid> {
         match self {
             Self::Settlement(id) => Some(id),
-            Self::Title(_) => None,
+            Self::Title(_) | Self::CardBillPayment(_) => None,
+        }
+    }
+
+    pub fn card_bill_payment_id(self) -> Option<Uuid> {
+        match self {
+            Self::CardBillPayment(id) => Some(id),
+            Self::Title(_) | Self::Settlement(_) => None,
         }
     }
 }

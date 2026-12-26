@@ -244,6 +244,7 @@ export type InstallmentsFieldProps = {
   defaultDueOn: string;
   initialAutomatic?: boolean;
   legend?: string;
+  showMismatch?: boolean;
 };
 
 export function InstallmentsField({
@@ -251,6 +252,7 @@ export function InstallmentsField({
   defaultDueOn,
   initialAutomatic = true,
   legend = INSTALLMENTS_TEXTS.legend,
+  showMismatch = false,
 }: InstallmentsFieldProps) {
   const form = useFormContext<InstallmentsHost>();
   const { control, getValues, setValue, setFocus } = form;
@@ -266,7 +268,7 @@ export function InstallmentsField({
   const wrongSum = state.kind === "missing" || state.kind === "over";
   const apiMessage = errors.root?.installments?.message ?? null;
   const invalidMessage =
-    apiMessage ?? (submitCount > 0 && wrongSum && expectedTotal !== null ? INSTALLMENT_MESSAGES.sum(expectedTotal) : null);
+    apiMessage ?? ((showMismatch || submitCount > 0) && wrongSum && expectedTotal !== null ? INSTALLMENT_MESSAGES.sum(expectedTotal) : null);
 
   useEffect(() => {
     if (!automatic) return;

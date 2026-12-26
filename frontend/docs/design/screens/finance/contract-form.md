@@ -75,12 +75,12 @@ A new contract of sale a fixar, desktop:
 | Corretor                                                         |
 | v Corretor (opcional)                                            |
 |   Corretor                         Como a comissão é calculada   |
-|   [ Vinicius                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
+|   [ Valdemar                v ]    (•) Por saca ( ) Percentual ( ) Valor fixo |
 |   Comissão por saca                                              |
 |   [ R$ 0,10 ] por saca                                           |
 |   Data de pagamento ao corretor (opcional)                       |
 |   [ 30/06/2026 ] [cal]                                           |
-|   O corretor Vinicius ganha R$ 0,10 por saca de cada venda. A    |
+|   O corretor Valdemar ganha R$ 0,10 por saca de cada venda. A    |
 |   companhia paga em 30/06/2026.                                  |
 |                                                                  |
 | Padrão de classificação          (only a sale contract)          |
@@ -239,7 +239,7 @@ A closed contract opens read-only with an `Alert` (info): "Este contrato foi enc
 | Cadastrar contrato (submit; Enter) | on 201: toast "Contrato {número} cadastrado." with the number the API gave it ("Contrato cadastrado." if the response has none), goes to the contract's page | `POST /contracts` (`finance_contract_register`) |
 | (the field "Número do contrato", on the form) | asks the suggestion when a kind is chosen | `GET /contracts/next-number?kind=purchase\|sale` (`finance_contract_next_number`; needs `contract:create`) |
 | Salvar (edit) | sends only what changed; toast "Alterações salvas."; back to the contract's page | `PATCH /contracts/{id}` (`finance_contract_update`) |
-| Cancelar | back to `/comercial/contratos` (new) or to the contract (edit); with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/comercial/contratos` (new) or to the contract (edit); with unsaved changes, asks "Descartar as alterações?"; a new one without `contract:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 The register body is `kind` (`purchase`, `sale`), `number` (only when the person typed one; the update takes it too, never `null`), `partner_id`, `product_id`, `harvest_id` (optional in the schema, required by the rules: a missing one is a 422 `invalid`), `quantity` (grams), `pricing` (`fixed`, `to_be_fixed`), `price_per_sack` (only for `fixed`), `premium` (only for a compra a fixar), `payment_modality`, `payment_term_days` or `payment_due_on` (exactly one for `term`; `payment_term_days` alone for `on_fixation`; neither for `on_delivery`), `delivery_from` and `delivery_until` (`yyyy-MM-dd`), `notes`, and, when the person chose a broker, `brokerage: { broker_id, rate: { kind, value }, due_on }` (`kind` is `per_sack`, `percentage`, or `fixed`; `value` is cents, or a decimal string for `percentage`; `due_on` is left out when empty), and `quality_items` (only for a sale contract, and only when the person touched the list). The update body carries only what changes, and `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, or `brokerage` (taking the broker off), and `brokerage.due_on` (clearing the date); `quality_items` replaces the whole list; the form sends `null` for the days when the person switches "A prazo" from days to a date (and the other way), and for the notes when the field is emptied. An unknown field is a 400.
 
@@ -323,7 +323,7 @@ From `docs/product/features/contract-broker.md`:
 
 | AC | Where |
 |---|---|
-| AC-1 (a sale contract registered with the broker Vinicius at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
+| AC-1 (a sale contract registered with the broker Valdemar at R$ 0,10 per saca and the date 30/06/2026 shows its brokerage) | the broker group, the commission's sentence, and the contract's page |
 | AC-3 (a purchase contract takes a broker too, and the company pays him) | the group is the same on both kinds, and the sentence says "compra" or "venda" |
 | AC-4 (a broker with no date: commissions with no payable, "a pagar, sem data"; setting the date generates one payable) | the date is optional, with its helper; `broker-due-date-dialog.md` sets it later |
 | AC-5 (a contract without a broker earns nothing; the contracts in production have none) | the group starts closed and empty, and an untouched contract sends no `brokerage` |

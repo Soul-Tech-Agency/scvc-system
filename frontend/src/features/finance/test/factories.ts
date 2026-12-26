@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/schema";
+import { pageOf } from "@/test/factories";
 
 import type { AccountDetailData, VersionedTransaction } from "../api/correction-contract";
 
@@ -34,7 +35,7 @@ export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): Cont
   return {
     id: BROKERAGE_ID,
     broker_id: BROKER_ID,
-    broker_name: "Vinicius",
+    broker_name: "Valdemar",
     rate: { kind: "per_sack", value: 10 },
     due_on: "2026-06-30",
     commissions_total: 9_575,
@@ -66,7 +67,7 @@ export function aCommission(overrides: Partial<CommissionData> = {}): Commission
     product_name: "Soja",
     harvest_name: "Soja 2025/26",
     broker_id: BROKER_ID,
-    broker_name: "Vinicius",
+    broker_name: "Valdemar",
     origin: "sale",
     origin_id: "01960000-0000-7000-8000-0000000002f1",
     earned_on: "2026-03-12",
@@ -85,6 +86,8 @@ export const CASH_ID = "01960000-0000-7000-8000-0000000000f2";
 export const EXPENSE_ID = "01960000-0000-7000-8000-0000000000e1";
 export const INCOME_ID = "01960000-0000-7000-8000-0000000000e2";
 
+export const ACCOUNT_TOTALS = { balance: 0, cards_owed: 0 };
+
 export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
   return {
     id: ACCOUNT_ID,
@@ -95,6 +98,7 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
     opening_on: "2026-10-01",
     balance: 12_000_000,
     has_transactions: true,
+    has_bills: false,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
     statement_mode: "with_statement",
@@ -152,8 +156,83 @@ export function aDebitCard(overrides: Partial<CardData> = {}): CardData {
     bank_account_id: ACCOUNT_ID,
     bank_account_name: "Sicredi Principal",
     version: 0,
+    credit: null,
     ...overrides,
   };
+}
+
+export const CREDIT_CARD_ID = "01960000-0000-7000-8000-0000000000c6";
+export const CARD_BILL_ID = "01960000-0000-7000-8000-0000000000c7";
+
+export function aCardBill(overrides: Partial<components["schemas"]["CardBillData"]> = {}) {
+  return {
+    id: CARD_BILL_ID,
+    card_id: CREDIT_CARD_ID,
+    card_name: "Cartão Exemplo",
+    closes_on: "2026-10-25",
+    due_on: "2026-11-05",
+    state: "open",
+    total: 100_000,
+    credit_in: 0,
+    paid: 0,
+    taken: 0,
+    open_amount: 100_000,
+    ...overrides,
+  };
+}
+
+export function aCardBillLine(overrides: Partial<components["schemas"]["CardBillLineData"]> = {}) {
+  return {
+    entry_id: "01960000-0000-7000-8000-0000000000c9",
+    kind: "purchase",
+    description: "Energia",
+    amount: 100_000,
+    installment: 1,
+    installments: 1,
+    occurred_on: "2026-10-10",
+    reversed: false,
+    settlement_id: null,
+    title_id: null,
+    ...overrides,
+  };
+}
+
+export function aCardBillPayment(overrides: Partial<components["schemas"]["CardBillPaymentData"]> = {}) {
+  return {
+    id: "01960000-0000-7000-8000-0000000000ca",
+    account_id: ACCOUNT_ID,
+    account_name: "Sicredi Principal",
+    amount: 40_000,
+    interest: 0,
+    paid_on: "2026-11-04",
+    missing_receipt: false,
+    documents_restricted: false,
+    reversed: false,
+    ...overrides,
+  };
+}
+
+export function aCreditCard(
+  overrides: Partial<CardData> = {},
+  credit: Partial<components["schemas"]["CreditData"]> = {},
+): CardData {
+  return aDebitCard({
+    id: CREDIT_CARD_ID,
+    kind: "credit",
+    name: "Cartão Exemplo",
+    credit: {
+      account_id: CARD_ID,
+      closing_day: 25,
+      due_day: 5,
+      limit: 500_000,
+      available: 350_000,
+      owed: 150_000,
+      credit: 0,
+      current_bill: aCardBill(),
+      ...credit,
+    },
+    ...overrides,
+  });
 }
 
 export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
@@ -284,6 +363,7 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     account_id: ACCOUNT_ID,
     account_name: "Sicredi Principal",
     card: null,
+    bills: [],
     amount: 1_098_000,
     interest: 0,
     discount: 0,
@@ -777,4 +857,17 @@ export function aPlanting(overrides: Partial<PlantingData> = {}): PlantingData {
     deleted_at: null,
     ...overrides,
   };
+}
+
+export function accountTotals(rows: AccountData[]) {
+  const sum = (accounts: AccountData[]) => accounts.reduce((value, account) => value + account.balance, 0);
+  return {
+    balance: sum(rows.filter((row) => !row.has_bills)),
+    cards_owed: Math.abs(sum(rows.filter((row) => row.has_bills && row.balance < 0))),
+  };
+}
+
+export function accountPageOf(rows: AccountData[]) {
+  const page = pageOf(rows);
+  return { ...page, meta: { ...page.meta, totals: accountTotals(rows) } };
 }

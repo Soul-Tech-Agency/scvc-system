@@ -23,7 +23,7 @@ const filial = aScale({
   id: "s2",
   name: "Balança da filial",
   responsible_user_id: ME_ID,
-  responsible_name: "Luan Dias",
+  responsible_name: "Lauro Tavares",
   last_ticket_at: null,
 });
 const porto = aScale({ id: "s3", name: "Balança do porto", responsible_name: null });

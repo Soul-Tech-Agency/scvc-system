@@ -3,6 +3,7 @@
 import { Info } from "lucide-react";
 import { useId } from "react";
 
+import { useCompanyWhileOpen } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -53,7 +54,7 @@ export function ReopenAccountDialog({
   onRefresh,
   onCloseAutoFocus,
 }: ReopenAccountDialogProps) {
-  const reopen = useReopenAccount();
+  const reopen = useReopenAccount(useCompanyWhileOpen(open) ?? undefined);
   const headingId = useId();
   const items = alsoReopens({ accountName, month, preview, withFunrural });
 
@@ -124,7 +125,7 @@ export function ReopenMonthDialog({
   onRefresh,
   onCloseAutoFocus,
 }: ReopenMonthDialogProps) {
-  const reopen = useReopenMonth();
+  const reopen = useReopenMonth(useCompanyWhileOpen(open) ?? undefined);
   return (
     <ReasonDialog
       open={open}

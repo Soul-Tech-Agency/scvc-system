@@ -40,7 +40,8 @@ type RegisterPath =
   | "/partner-contracts"
   | "/service-contracts"
   | "/shareholder-reference-prices"
-  | "/partners";
+  | "/partners"
+  | "/employees/{id}/time-punches";
 type Confirmation = { flag: string; code: string; button: string };
 
 export function serveRegister(path: RegisterPath, data: Body, confirmation?: Confirmation) {
@@ -109,6 +110,7 @@ export type RegisterCase = {
   done: string;
   link: { name: string; href: string } | null;
   withoutList?: readonly string[];
+  trail?: string;
   detail: string | null;
   repeated?: string;
   cached?: readonly unknown[];
@@ -135,6 +137,12 @@ export function open(ui: ReactElement, membership?: ActiveCompany["membership"])
     userId: "u1",
     ...(membership ? { membership } : {}),
   });
+}
+
+export function expectTrailWithoutLink(label: string) {
+  const trail = within(screen.getByRole("navigation", { name: "Trilha de navegação" }));
+  expect(trail.getByText(label)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
 }
 
 export async function lose(world: World, submit: string) {
@@ -299,6 +307,41 @@ export function describeRegisterRetries(cases: readonly RegisterCase[]) {
       release();
       await waitFor(() => expect(success).toHaveBeenCalledWith(form.done));
       expect(router.push).not.toHaveBeenCalled();
+    });
+  });
+
+  const withoutList = cases.filter((form) => form.withoutList).map((form) => [form.path, form] as const);
+
+  describe.each(withoutList)("%s for who can't read the list", (_path, form) => {
+    const start = () => {
+      form.serve();
+      const world = serveRegister(form.path, form.data);
+      open(form.page, restrictedTo(...(form.withoutList ?? [])));
+      return world;
+    };
+
+    it.each([
+      ["after a success", "c1"],
+      ["after a success when another tab changed the company", "c2"],
+    ])("goes to the start page %s", async (_, company) => {
+      const world = start();
+      const success = vi.spyOn(notify, "success");
+      await form.fill();
+      act(() => setActiveCompanyId(company));
+      await press(form.submit);
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(success).toHaveBeenCalledWith(form.done);
+      expect(world.saved.size).toBe(1);
+    });
+
+    it("goes to the start page from Cancelar", async () => {
+      start();
+      await press("Cancelar");
+      const discard = screen.queryByRole("button", { name: "Descartar" });
+      if (discard) await userEvent.click(discard);
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/"));
+      if (form.trail) expectTrailWithoutLink(form.trail);
     });
   });
 

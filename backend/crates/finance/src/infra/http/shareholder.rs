@@ -144,7 +144,7 @@ pub struct PaidBillLineData {
     last_settled_on: Option<NaiveDate>,
     #[schema(example = 4_000_000)]
     paid_amount: i64,
-    #[schema(required = true, example = "Luan")]
+    #[schema(required = true, example = "Lauro")]
     marked_by_name: Option<String>,
     marked_at: DateTime<Utc>,
 }
@@ -427,7 +427,7 @@ pub struct BillMarkData {
     partner_id: Uuid,
     #[schema(required = true, example = "Marco Antônio Martins Ramos")]
     partner_name: Option<String>,
-    #[schema(required = true, example = "Luan")]
+    #[schema(required = true, example = "Lauro")]
     marked_by_name: Option<String>,
     marked_at: DateTime<Utc>,
     #[schema(required = true)]

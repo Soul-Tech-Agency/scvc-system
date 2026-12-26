@@ -34,6 +34,9 @@ export type DocumentPaths = {
   "/titles/{id}/documents": {
     get: Operation<IdPath, never, never, Data<TitleDocuments>>;
   };
+  "/documents": {
+    get: Operation<never, { card_bill_payment_id: string; per_page: number }, never, Data<FinanceDocument[]>>;
+  };
   "/documents/duplicates": {
     get: Operation<never, { sha256?: string; access_key?: string; transaction_id?: string }, never, DuplicateCheck>;
   };

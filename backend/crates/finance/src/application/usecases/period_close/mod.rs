@@ -85,6 +85,17 @@ pub(crate) fn counted_differs(counted: i64, system: i64) -> UseCaseError {
     )
 }
 
+pub(crate) fn bill_differs(typed: i64, printed: i64) -> UseCaseError {
+    refused(
+        "counted_balance_differs",
+        format!(
+            "O total da fatura ({}) difere do sistema ({}). Acerte a fatura antes de fechar.",
+            brl(typed),
+            brl(printed)
+        ),
+    )
+}
+
 pub(crate) fn refusal(block: CloseBlock, month: NaiveDate) -> UseCaseError {
     match block {
         CloseBlock::PeriodAlreadyClosed => already_closed(month),

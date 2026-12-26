@@ -18,6 +18,7 @@ import {
   choose,
   describeConfirmedRetries,
   describeRegisterRetries,
+  expectTrailWithoutLink,
   finished,
   formAlert,
   lose,
@@ -63,6 +64,7 @@ import {
   sacks,
 } from "../test/factories";
 import {
+  renderPage,
   serveAccounts,
   serveBoardPrices,
   serveCategories,
@@ -107,6 +109,7 @@ const purchase: RegisterCase = {
   done: "Compra registrada.",
   link: { name: "Ver compras de grão (abre em outra aba)", href: "/comercial/compras" },
   withoutList: ["purchase:create", "partner:read", "product:read", "harvest:read", "board_price:read", "stock_balance:read"],
+  trail: "Compras de grão",
   detail: `/comercial/compras/${PURCHASE_ID}`,
   cached: purchaseKeys.detail(PURCHASE_ID),
   list: "/comercial/compras",
@@ -148,6 +151,7 @@ const inputPurchase: RegisterCase = {
   done: "Compra de insumos registrada.",
   link: { name: "Ver compras de insumos (abre em outra aba)", href: "/financeiro/compras-de-insumos" },
   withoutList: ["input_purchase:create", "partner:read", "product:read", "category:read", "account:read"],
+  trail: "Compras de insumos",
   detail: `/financeiro/compras-de-insumos/${INPUT_PURCHASE_ID}`,
   cached: inputPurchaseKeys.detail(INPUT_PURCHASE_ID),
   list: "/financeiro/compras-de-insumos",
@@ -177,6 +181,7 @@ const freight: RegisterCase = {
   done: "Frete registrado.",
   link: { name: "Ver fretes (abre em outra aba)", href: "/financeiro/fretes" },
   withoutList: ["freight:create", "partner:read", "ticket:read"],
+  trail: "Fretes",
   detail: "/financeiro/fretes",
   list: "/financeiro/fretes",
   another: null,
@@ -202,6 +207,7 @@ const employeePayment: RegisterCase = {
   done: "Pagamento registrado.",
   link: { name: "Ver pagamentos a funcionários (abre em outra aba)", href: "/financeiro/pagamentos-a-funcionarios" },
   withoutList: ["employee_payment:create", "partner:read", "category:read", "account:read", "employee:read"],
+  trail: "Pagamentos a funcionários",
   detail: `/financeiro/pagamentos-a-funcionarios/${EMPLOYEE_PAYMENT_ID}`,
   repeated: "/financeiro/pagamentos-a-funcionarios",
   cached: employeePaymentKeys.detail(EMPLOYEE_PAYMENT_ID),
@@ -258,6 +264,18 @@ afterEach(() => vi.restoreAllMocks());
 
 describeRegisterRetries(CASES);
 describeConfirmedRetries(purchase);
+
+describe("the purchase while its contract loads", () => {
+  it("shows the list as text to who can't open it", async () => {
+    server.use(http.get("/contracts/{id}", () => new Promise<never>(() => undefined)));
+    renderPage(<PurchaseFormPage />, {
+      membership: restrictedTo("purchase:create", "contract:read"),
+      searchParams: `?contrato=${SALE_CONTRACT_ID}`,
+    });
+    expect(await screen.findByText("Carregando…")).toBeInTheDocument();
+    expectTrailWithoutLink("Compras de grão");
+  });
+});
 
 describe("values read again after a lost answer", () => {
   it("keeps the suggested harvest of the purchase when the balances change", async () => {

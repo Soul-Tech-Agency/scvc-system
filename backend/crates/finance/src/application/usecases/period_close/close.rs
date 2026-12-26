@@ -9,7 +9,9 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::months::checked_month;
-use super::{already_closed, counted_differs, month_text, refusal, require_owner_user};
+use super::{
+    already_closed, bill_differs, counted_differs, month_text, refusal, require_owner_user,
+};
 use crate::application::repositories::traits::bank_statement_repository::CloseRecord;
 use crate::application::repositories::traits::period_close_repository::{
     CloseSnapshot, CloseWrite, MonthCloseIntent, NewAccountClose, PeriodCloseRepository,
@@ -119,6 +121,10 @@ impl CloseAccountPeriodUseCase {
             .facts(mode, month, system)
             .check()
             .map_err(|block| refusal(block, month))?;
+        let printed = self
+            .closes
+            .bill_figure(company_id, request.account_id, month)
+            .await?;
         let (compared_balance, compared_source) = match mode {
             StatementMode::WithStatement => loaded
                 .statement
@@ -127,12 +133,23 @@ impl CloseAccountPeriodUseCase {
                 .map(|(amount, source)| (amount, ComparedSource::from(source)))
                 .ok_or_else(|| refusal(CloseBlock::StatementBalanceMissing, month))?,
             StatementMode::WithoutStatement => {
-                let counted = counted
-                    .ok_or_else(|| invalid("counted_balance_cents", "Informe o saldo contado."))?;
-                if counted != system {
-                    return Err(counted_differs(counted, system));
+                let counted = counted.ok_or_else(|| {
+                    invalid(
+                        "counted_balance_cents",
+                        match printed {
+                            Some(_) => "Informe o total da fatura.",
+                            None => "Informe o saldo contado.",
+                        },
+                    )
+                })?;
+                match printed {
+                    Some(printed) if counted != printed => {
+                        return Err(bill_differs(counted, printed));
+                    }
+                    Some(_) => (counted, ComparedSource::Bill),
+                    None if counted != system => return Err(counted_differs(counted, system)),
+                    None => (counted, ComparedSource::Counted),
                 }
-                (counted, ComparedSource::Counted)
             }
         };
         let statement = loaded
@@ -146,7 +163,7 @@ impl CloseAccountPeriodUseCase {
             month,
             closed_by: user_id,
             closed_at: shared_kernel::now(),
-            system_balance: system,
+            system_balance: printed.unwrap_or(system),
             compared_balance,
             compared_source,
             statement_id: statement.map(|statement| statement.id()),

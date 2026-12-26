@@ -35,7 +35,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { plantingKeys } from "@/lib/records/plantings";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { useAccounts, useTransfer, type Account } from "../api/accounts";
+import { payableFrom, useAccounts, useTransfer, type Account } from "../api/accounts";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import { REGISTER_TRANSACTION_PATH, useRegisterTransaction } from "../api/transactions";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
@@ -226,13 +226,10 @@ function TransactionForm() {
   const kind = values.kind ?? null;
   const accountId = values.account ?? null;
   const amount = typeof values.amount === "number" ? values.amount : null;
-  const list = accounts.data?.data ?? [];
-  const accountCount = accounts.data ? accounts.data.meta.total : null;
+  const { rows: list, count: accountCount, only: onlyAccount } = payableFrom(accounts.data);
   const account = accountId ? list.find((each) => each.id === accountId) : undefined;
   const transferring = kind === "transferencia";
   const { isSubmitting } = form.formState;
-
-  const onlyAccount = accountCount === 1 ? (accounts.data?.data[0]?.id ?? null) : null;
 
   useEffect(() => {
     if (accountTouched.current || onlyAccount === null) return;
@@ -335,7 +332,7 @@ function TransactionForm() {
     if (outcome.hasLeft()) return;
     if (!again) {
       const period = monthPeriodQuery(valid.date, today);
-      router.push(`${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}`);
+      router.push(canReadTransactions ? `${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}` : "/");
       return;
     }
     form.reset({
@@ -418,7 +415,7 @@ function TransactionForm() {
     <div className="mx-auto w-full max-w-2xl" onClickCapture={resetIntent}>
       <PageHeader
         title={TITLE}
-        breadcrumb={<PageBreadcrumb trail={TRAIL} current={TITLE} />}
+        breadcrumb={<PageBreadcrumb trail={canReadTransactions ? TRAIL : [{ label: TRAIL[0].label }]} current={TITLE} />}
         actions={
           kind ? (
             <Button
@@ -552,7 +549,7 @@ function TransactionForm() {
             <FormActions
               submitLabel={KIND_TEXT[kind].submit}
               pendingLabel="Registrando…"
-              onCancel={() => router.push(LIST_PATH)}
+              onCancel={() => router.push(canReadTransactions ? LIST_PATH : "/")}
               submitDisabled={blockers.length > 0}
               secondaryAction={
                 <Button

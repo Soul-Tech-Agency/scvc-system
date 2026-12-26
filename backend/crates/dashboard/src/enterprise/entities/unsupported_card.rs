@@ -1,9 +1,10 @@
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::card_title::CardTitle;
+use crate::enterprise::value_objects::presentation::{GRID, GRID_BOUNDS, Grid, PHONE, phone_order};
 
-/// A stored card this build cannot read, kept exactly as it was stored.
+/// A stored card this build cannot read, kept as it was stored. Only its place changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedCard {
     id: Uuid,
@@ -21,6 +22,18 @@ impl UnsupportedCard {
 
     pub fn stored(&self) -> &Value {
         &self.stored
+    }
+
+    pub(super) fn stored_mut(&mut self) -> Option<&mut Map<String, Value>> {
+        self.stored.as_object_mut()
+    }
+
+    pub fn grid(&self) -> Option<Grid> {
+        Grid::read(self.stored.get(GRID)?, GRID_BOUNDS)
+    }
+
+    pub fn phone(&self) -> Option<u16> {
+        phone_order(self.stored.get(PHONE)?.as_i64()?)
     }
 
     pub fn title(&self) -> Option<String> {

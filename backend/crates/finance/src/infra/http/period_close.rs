@@ -189,7 +189,7 @@ pub async fn update_settings(
         (status = 403, description = "Not an owner; an integration key; the assistant (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such live account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`period_already_closed`; `conflict` (the checked data changed before the lock, a lock timeout or a deadlock: nothing written, try again)", body = ErrorBody),
-        (status = 422, description = "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)", body = ErrorBody),
+        (status = 422, description = "`period_not_reconciled`; `counted_balance_differs` (a credit card with bills compares the printed total, `counted_balance_cents`, with the bill's); `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 503, description = "Two reconciliation reads of this company already running for 5 s (`timeout`)", body = ErrorBody),
     )

@@ -480,7 +480,7 @@ describe("RemovedCompanyPurgePage, the whole request", { timeout: 30_000 }, () =
     const heading = await screen.findByRole("heading", { level: 2, name: "Pedido registrado" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText(`A companhia será apagada em ${SCHEDULED_AT_TEXT}.`)).toBeInTheDocument();
-    expect(screen.getByText("Pedido por Luan Dias.")).toBeInTheDocument();
+    expect(screen.getByText("Pedido por Lauro Tavares.")).toBeInTheDocument();
     expect(success).toHaveBeenCalledWith(`Pedido registrado. A companhia será apagada em ${SCHEDULED_AT_TEXT}.`);
     expect(state.requests).toEqual([{ target: { kind: "removed", id: "c9" }, body: { channel: "whatsapp" } }]);
     expect(state.confirmations).toEqual([{ purge_request_id: "p1", code: "012345" }]);

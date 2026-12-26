@@ -4,6 +4,9 @@ mod daily_report;
 mod observation;
 mod sector;
 mod task;
+mod task_comment;
+mod task_file;
+mod task_step;
 #[cfg(test)]
 mod tests;
 
@@ -14,12 +17,12 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use chrono::NaiveDate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::error_response;
-use shared_kernel::storage::FileStorage;
+use shared_kernel::storage::{FileStorage, StagedUploads};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi, ToSchema};
@@ -58,15 +61,32 @@ use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
 use crate::application::usecases::task::register::RegisterTaskUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
+use crate::application::usecases::task_comment::get::GetTaskCommentUseCase;
+use crate::application::usecases::task_comment::register::RegisterTaskCommentUseCase;
+use crate::application::usecases::task_comment::timeline::GetTaskTimelineUseCase;
+use crate::application::usecases::task_comment::update::UpdateTaskCommentUseCase;
+use crate::application::usecases::task_file::attach::AttachTaskFileUseCase;
+use crate::application::usecases::task_file::get_file::GetTaskFileUseCase;
+use crate::application::usecases::task_file::list::ListTaskFilesUseCase;
+use crate::application::usecases::task_file::remove::RemoveTaskFileUseCase;
+use crate::application::usecases::task_step::list::ListTaskStepsUseCase;
+use crate::application::usecases::task_step::register::RegisterTaskStepUseCase;
+use crate::application::usecases::task_step::remove::RemoveTaskStepUseCase;
+use crate::application::usecases::task_step::update::UpdateTaskStepUseCase;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
+use crate::enterprise::value_objects::task_file_kind::TaskFileKind;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
+use crate::enterprise::value_objects::timeline_kind::TimelineKind;
 use crate::infra::database::area_repository::PgAreaRepository;
 use crate::infra::database::observation_repository::PgObservationRepository;
+use crate::infra::database::task_comment_repository::PgTaskCommentRepository;
+use crate::infra::database::task_file_repository::PgTaskFileRepository;
+use crate::infra::database::task_timeline_repository::PgTaskTimelineRepository;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 use crate::infra::lookups;
 
@@ -102,6 +122,8 @@ data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, On
 data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
 data_enum!(RecordKindData, RecordKind, { Inspection, Task });
 data_enum!(AttachmentKindData, AttachmentKind, { Photo, Video });
+data_enum!(TaskFileKindData, TaskFileKind, { Excel, Pdf, Photo, Word });
+data_enum!(TimelineKindData, TimelineKind, { Comment, Concluded, Created, FileAdded, FileRemoved, Observation, Status });
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RefData {
@@ -295,6 +317,18 @@ struct UseCases {
     get_task: GetTaskUseCase,
     update_task: UpdateTaskUseCase,
     change_task_status: ChangeTaskStatusUseCase,
+    get_task_timeline: GetTaskTimelineUseCase,
+    get_task_comment: GetTaskCommentUseCase,
+    register_task_comment: RegisterTaskCommentUseCase,
+    update_task_comment: UpdateTaskCommentUseCase,
+    list_task_steps: ListTaskStepsUseCase,
+    register_task_step: RegisterTaskStepUseCase,
+    update_task_step: UpdateTaskStepUseCase,
+    remove_task_step: RemoveTaskStepUseCase,
+    list_task_files: ListTaskFilesUseCase,
+    attach_task_file: AttachTaskFileUseCase,
+    get_task_file: GetTaskFileUseCase,
+    remove_task_file: RemoveTaskFileUseCase,
     register_observation: RegisterObservationUseCase,
     list_observations: ListObservationsUseCase,
     get_observation: GetObservationUseCase,
@@ -312,11 +346,15 @@ pub fn router(
     file_storage: Arc<dyn FileStorage>,
     members: Arc<dyn MemberDirectory>,
     employees: Arc<dyn EmployeeDirectory>,
+    uploads: Arc<dyn StagedUploads>,
 ) -> Router {
     let lookups = lookups(&pool, members, employees);
     let areas = Arc::new(PgAreaRepository::new(pool.clone()));
     let observations: Arc<dyn ObservationRepository> =
         Arc::new(PgObservationRepository::new(pool.clone()));
+    let comments = Arc::new(PgTaskCommentRepository::new(pool.clone()));
+    let timeline = Arc::new(PgTaskTimelineRepository::new(pool.clone()));
+    let files = Arc::new(PgTaskFileRepository::new(pool.clone()));
     let unit_of_work: Arc<dyn UnitOfWork> = Arc::new(PgUnitOfWork::new(pool));
 
     let usecases = UseCases {
@@ -338,6 +376,27 @@ pub fn router(
         get_task: GetTaskUseCase::new(lookups.clone()),
         update_task: UpdateTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         change_task_status: ChangeTaskStatusUseCase::new(lookups.clone(), unit_of_work.clone()),
+        get_task_timeline: GetTaskTimelineUseCase::new(lookups.clone(), timeline),
+        get_task_comment: GetTaskCommentUseCase::new(lookups.clone(), comments.clone()),
+        register_task_comment: RegisterTaskCommentUseCase::new(lookups.clone(), comments.clone()),
+        update_task_comment: UpdateTaskCommentUseCase::new(lookups.clone(), comments),
+        list_task_steps: ListTaskStepsUseCase::new(lookups.clone()),
+        register_task_step: RegisterTaskStepUseCase::new(lookups.clone()),
+        update_task_step: UpdateTaskStepUseCase::new(lookups.clone()),
+        remove_task_step: RemoveTaskStepUseCase::new(lookups.clone()),
+        list_task_files: ListTaskFilesUseCase::new(lookups.clone(), files.clone()),
+        attach_task_file: AttachTaskFileUseCase::new(
+            lookups.clone(),
+            files.clone(),
+            file_storage.clone(),
+            uploads,
+        ),
+        get_task_file: GetTaskFileUseCase::new(
+            lookups.clone(),
+            files.clone(),
+            file_storage.clone(),
+        ),
+        remove_task_file: RemoveTaskFileUseCase::new(lookups.clone(), files, file_storage.clone()),
         register_observation: RegisterObservationUseCase::new(
             lookups.clone(),
             unit_of_work.clone(),
@@ -382,6 +441,32 @@ pub fn router(
         .route("/tasks/people", get(task::people))
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
+        .route("/tasks/{id}/timeline", get(task_comment::timeline))
+        .route("/tasks/{id}/comments", post(task_comment::register))
+        .route(
+            "/tasks/{id}/comments/{comment_id}",
+            get(task_comment::get).patch(task_comment::update),
+        )
+        .route(
+            "/tasks/{id}/steps",
+            get(task_step::list).post(task_step::register),
+        )
+        .route(
+            "/tasks/{id}/steps/{step_id}",
+            patch(task_step::update).delete(task_step::remove),
+        )
+        .route(
+            "/tasks/{id}/files",
+            get(task_file::list).post(task_file::send),
+        )
+        .route(
+            "/tasks/{id}/files/{file_id}",
+            get(task_file::file).delete(task_file::remove),
+        )
+        .route(
+            "/tasks/{id}/files/{file_id}/preview",
+            get(task_file::preview),
+        )
         .route(
             "/observations",
             post(observation::register).get(observation::list),
@@ -427,6 +512,19 @@ pub fn router(
         task::get,
         task::update,
         task::change_status,
+        task_comment::timeline,
+        task_comment::get,
+        task_comment::register,
+        task_comment::update,
+        task_step::list,
+        task_step::register,
+        task_step::update,
+        task_step::remove,
+        task_file::list,
+        task_file::send,
+        task_file::file,
+        task_file::preview,
+        task_file::remove,
         observation::register,
         observation::list,
         observation::get,
@@ -474,6 +572,28 @@ pub fn router(
         task::AreaFiguresData,
         task::TaskSummaryData,
         task::TaskSummaryBody,
+        task_comment::RegisterTaskCommentBody,
+        task_comment::UpdateTaskCommentBody,
+        TimelineKindData,
+        task_comment::TimelineCommentData,
+        task_comment::TimelineAttachmentData,
+        task_comment::TimelineOpenedTaskData,
+        task_comment::TimelineObservationData,
+        task_comment::TimelineStatusData,
+        task_comment::TimelineFileData,
+        task_comment::TimelineEntryData,
+        task_comment::TaskCommentData,
+        task_comment::TaskCommentBody,
+        task_comment::TaskTimelineBody,
+        TaskFileKindData,
+        task_file::AttachTaskFileBody,
+        task_file::TaskFileData,
+        task_file::TaskFileBody,
+        task_file::TaskFileListBody,
+        task_step::RegisterTaskStepBody,
+        task_step::UpdateTaskStepBody,
+        task_step::TaskStepData,
+        task_step::TaskStepListBody,
         observation::ActionBody,
         observation::RegisterObservationBody,
         observation::UpdateObservationBody,

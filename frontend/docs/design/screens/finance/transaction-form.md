@@ -82,7 +82,7 @@ The transfer, desktop:
 |---|---|---|
 | Registrar entrada, Registrar saída, Transferir (submit; Enter) | the button is named for the kind. On 201: toast "Entrada registrada." ("Saída registrada.", "Transferência registrada."), back to `/financeiro/lancamentos` with the account and the month of the lançamento | `POST /transactions` with `account_id`, `direction` (`in` or `out`), `amount`, `occurred_on` (`yyyy-MM-dd`), `description`, `category_id` (`finance_transaction_register`); a transfer is `POST /accounts/{origin id}/transfer` with `to_account_id`, `amount`, `occurred_on`, `description` (`finance_account_transfer`; 201 with the two sides, `outgoing` and `incoming`) |
 | Registrar e adicionar outro | registers, shows the toast, keeps the kind, the account, and the date, clears the value, the description, and the category, and puts the focus on "Valor" | same call |
-| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?" | none |
+| Cancelar | back to `/financeiro/lancamentos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `transaction:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
 ## States and texts
 
@@ -101,7 +101,7 @@ The transfer, desktop:
 | 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver lançamentos", in another tab (only with `transaction:read`), and the button "Registrar outro" |
 | A picker without permission | "Você não tem permissão para ver as contas." (or "as categorias"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
-| Success | the toasts above |
+| Success | the toasts above; a member without `transaction:read` goes to `/`, which opens the first page he can read |
 
 ## Sending again
 

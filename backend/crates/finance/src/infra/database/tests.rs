@@ -22,17 +22,19 @@ use crate::application::usecases::settlement::register::{
 };
 use crate::application::usecases::title::InstallmentInput;
 use crate::application::usecases::title::register::{RegisterTitleRequest, RegisterTitleUseCase};
-use crate::application::usecases::{Ports, Repositories};
+use crate::application::usecases::{Ports, Repositories, system_category_of};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
@@ -189,6 +191,7 @@ fn is_conflict(result: &Result<impl Sized, UseCaseError>) -> bool {
 fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettlementRequest {
     RegisterSettlementRequest {
         card_id: None,
+        installments: None,
         retry: None,
         title_id,
         version: None,
@@ -432,6 +435,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                     planting_id: None,
                     retry: None,
                     purchase_request_id: None,
+                    purchase_request_version: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -6627,6 +6631,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
         planting_id,
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let spraying = register
         .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
@@ -6857,6 +6862,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         planting_id: Some(talhao),
         retry: None,
         purchase_request_id: None,
+        purchase_request_version: None,
     };
     let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
         .handle(
@@ -7906,6 +7912,7 @@ mod barter {
             planting_id: None,
             retry: None,
             purchase_request_id: None,
+            purchase_request_version: None,
         };
         let bare = register
             .handle(&pg.owner(), request("Energia 10/2026", None))
@@ -8708,4 +8715,131 @@ mod contracts_totals {
         assert_eq!(new_sale, sacks(3_200));
         assert_eq!(new_purchase, sacks(2_750));
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_first_uses_at_once_share_the_one_system_category(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let key = SystemCategory::IntercompanyPayable;
+    let companies: Vec<Uuid> = (0..500).map(|_| Uuid::now_v7()).collect();
+
+    for company_id in &companies {
+        let actor = Actor::system(None, *company_id);
+        let (first, second) = tokio::join!(
+            system_category_of(&pg.repositories, &actor, *company_id, key),
+            system_category_of(&pg.repositories, &actor, *company_id, key),
+        );
+        let (first, second) = (first.unwrap(), second.unwrap());
+
+        assert_eq!(first.id(), second.id());
+        assert_eq!(first.name(), key.name());
+    }
+
+    let saved: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.categories WHERE company_id = ANY($1)")
+            .bind(&companies)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events
+         WHERE payload->'payload'->>'action' = 'finance.category.register_system'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((saved, audited), (500, 500));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_system_category_never_takes_the_one_a_person_named_the_same(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let key = SystemCategory::IntercompanyPayable;
+    let company_id = pg.company_id();
+    let actor = Actor::system(None, company_id);
+    let named = |name: &str| Category::new(company_id, name, CategoryKind::Expense).unwrap();
+    let own = named(key.name());
+    let insert = "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+                  VALUES ($1, $2, $3, 'expense', now())";
+    let mut person = pool.begin().await.unwrap();
+    sqlx::query(insert)
+        .bind(own.id())
+        .bind(company_id)
+        .bind(own.name())
+        .execute(&mut *person)
+        .await
+        .unwrap();
+
+    let (at_once, ()) = tokio::join!(
+        system_category_of(&pg.repositories, &actor, company_id, key),
+        async {
+            let waiting = async {
+                while sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                    == 0
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+                .await
+                .unwrap();
+            person.commit().await.unwrap();
+        }
+    );
+    assert!(
+        matches!(
+            at_once,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ),
+        "{at_once:?}"
+    );
+
+    let system = system_category_of(&pg.repositories, &actor, company_id, key)
+        .await
+        .unwrap();
+    assert_eq!(system.name(), format!("{} (sistema)", key.name()));
+    assert_eq!(system.system_key(), Some(key));
+
+    let kept = pg
+        .repositories
+        .categories
+        .find(company_id, own.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((kept.name(), kept.system_key()), (key.name(), None));
+
+    let other = Uuid::now_v7();
+    for name in [key.name().to_string(), format!("{} (sistema)", key.name())] {
+        sqlx::query(insert)
+            .bind(Uuid::now_v7())
+            .bind(other)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let both_taken =
+        system_category_of(&pg.repositories, &Actor::system(None, other), other, key).await;
+    assert!(
+        matches!(
+            both_taken,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ),
+        "{both_taken:?}"
+    );
+    let theirs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.categories WHERE company_id = $1 AND system_key IS NULL",
+    )
+    .bind(other)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(theirs, 2);
 }

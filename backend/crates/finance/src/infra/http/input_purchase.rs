@@ -51,6 +51,8 @@ pub struct RegisterInputPurchaseBody {
     paid_from: Option<PaidFromBody>,
     /// The bought purchase request this input purchase is the expense of
     purchase_request_id: Option<Uuid>,
+    /// The version of that purchase request the caller saw; when sent, another one refuses the register
+    purchase_request_version: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -187,7 +189,7 @@ pub struct InputPurchaseListQuery {
         (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -221,6 +223,7 @@ pub async fn register(
                         settled_on: paid.settled_on,
                     }),
                     purchase_request_id: body.purchase_request_id,
+                    purchase_request_version: body.purchase_request_version,
                 },
             )
             .await?;

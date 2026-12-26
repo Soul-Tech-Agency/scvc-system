@@ -11,17 +11,19 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 
 import { useCatalog, useDashboard } from "../api/dashboard";
 import type { Catalog, Dashboard } from "../api/types";
 import { cardDraft } from "../lib/card-draft";
 import { cardToForm, newCardForm } from "../lib/form-values";
-import { cardTitle, isKnownCard } from "../lib/known-card";
+import { availableCharts, NEW_CHOICE, withFirstChoices } from "../lib/chart-choice";
+import { cardTitle } from "../lib/known-card";
+import { isEditableCard } from "../lib/known-chart";
 import { DASHBOARD_PATH } from "../lib/paths";
 import { BACK_TO_PANEL, CARD, CATALOG_FAILED, EDITOR, LAYOUT_FAILED, NOTHING_TO_READ, PANEL } from "../lib/texts";
-import type { Readable } from "../lib/validation";
+import { useReadable } from "../lib/use-readable";
 import { CardEditorForm, type CardFormStart } from "./card-form";
 
 function BackToPanel() {
@@ -72,29 +74,25 @@ function OpenedEditor({
   onForbidden: () => void;
 }) {
   const active = useActiveCompany();
-  const accounts = useCan("account:read");
-  const products = useCan("product:read");
-  const harvests = useCan("harvest:read");
-  const readable = useMemo<Readable>(
-    () => ({ accounts, products, harvests }),
-    [accounts, products, harvests],
-  );
+  const readable = useReadable();
   const userId = active?.userId;
   const companyId = active?.company.id;
   const draft = useMemo(() => cardDraft(userId, companyId, cardId), [userId, companyId, cardId]);
   const [start] = useState<CardFormStart | null>(() => {
     if (cardId === null) {
-      return { cardId: crypto.randomUUID(), isNew: true, saved: newCardForm(), draft: draft.read() };
+      const choice = withFirstChoices({ ...NEW_CHOICE, chart: availableCharts(catalog).at(0) ?? null }, catalog);
+      const saved = newCardForm(catalog.metrics.length > 0 ? "number" : "chart", choice);
+      return { cardId: crypto.randomUUID(), isNew: true, saved, draft: draft.read() };
     }
     const stored = layout.cards.find((card) => card.id === cardId);
     const typed = draft.read();
-    if (stored && isKnownCard(stored)) {
+    if (stored && isEditableCard(stored)) {
       return { cardId, isNew: false, saved: cardToForm(stored), draft: typed };
     }
     return null;
   });
   const current = layout.cards.find((card) => card.id === cardId);
-  if (current && !isKnownCard(current)) {
+  if (current && !isEditableCard(current)) {
     return <UnsupportedEditor title={cardTitle(current, layout.cards)} wasOpen={start !== null} />;
   }
 
@@ -145,7 +143,9 @@ function CompanyCardEditor({ cardId }: { cardId: string | null }) {
       return <ErrorAlert message={LAYOUT_FAILED} onRetry={() => void layout.refetch()} />;
     }
     if (!catalog.data || !layout.data || !(opened || isRead)) return <EditorSkeleton />;
-    if (catalog.data.metrics.length === 0) {
+    const isChart = layout.data.cards.some(({ id, kind }) => id === cardId && kind === "chart");
+    const hasCharts = isNew && availableCharts(catalog.data).length > 0;
+    if (catalog.data.metrics.length === 0 && !isChart && !hasCharts) {
       return (
         <EmptyState
           icon={Lock}

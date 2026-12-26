@@ -25,7 +25,7 @@ A company usually has one to three scales, so the list is short: no filters, no 
 | | Nome                 Responsável            Último ticket                  [..] | |
 | |--------------------------------------------------------------------------------| |
 | | Balança da matriz    Ana Souza              14/10/2026 09:12                [..] | |
-| | Balança da filial    Luan Dias (Você)       Nenhum ticket ainda             [..] | |
+| | Balança da filial    Lauro Tavares (Você)   Nenhum ticket ainda             [..] | |
 | | Balança do porto     (!) Ex-membro          13/10/2026 17:05                [..] | |
 | |                      Os avisos vão para os donos.                                | |
 | +--------------------------------------------------------------------------------+ |

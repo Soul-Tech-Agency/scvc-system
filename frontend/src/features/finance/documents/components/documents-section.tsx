@@ -103,8 +103,6 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
     const settlementId = entry.settlementId;
     const date = settlementId ? dateOf(settlementId) : "";
     return {
-      titleId: title.id,
-      titleKind: title.kind,
       attachTarget: settlementId
         ? { kind: "settlement", id: settlementId, label: `Baixa de ${date}`, dateLabel: date }
         : { kind: "title", id: title.id, label: title.description },

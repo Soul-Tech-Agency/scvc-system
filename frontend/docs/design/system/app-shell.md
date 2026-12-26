@@ -17,7 +17,7 @@ The shell decides which one to render from `GET /me` and the active company: no 
 
 ```
 +-----------------------------------------------------------------------------+
-| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LD) Luan v   |  header, h-14
+| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LT) Lauro v  |  header, h-14
 +------------------+----------------------------------------------------------+
 |[S] SCVC Sistemas | (banner slot: company-wide notices; empty when none)     |
 |                  |                                                          |
@@ -43,7 +43,7 @@ Below 768 px:
 
 ```
 +--------------------------------+
-| [=] [Cerealista Boa Safra v] (LD)|  header, h-14
+| [=] [Cerealista Boa Safra v] (LT)|  header, h-14
 +--------------------------------+
 | Parceiros        [ + Novo ]    |  PageHeader (primary full width if it does not fit)
 | 134 parceiros                  |

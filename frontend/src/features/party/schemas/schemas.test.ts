@@ -137,13 +137,13 @@ describe("partnerSchema", () => {
 
 describe("contact change schemas", () => {
   it("asks for a new e-mail different from the current one", () => {
-    const schema = contactRequestSchema("email", "luan@fazenda.com.br");
+    const schema = contactRequestSchema("email", "lauro@fazenda.com.br");
 
     expect(messages(schema.safeParse({ contact: "" }))).toEqual(["Informe o novo e-mail."]);
-    expect(messages(schema.safeParse({ contact: "luan@" }))).toEqual([
+    expect(messages(schema.safeParse({ contact: "lauro@" }))).toEqual([
       "Confira o e-mail. Exemplo: nome@empresa.com.br.",
     ]);
-    expect(messages(schema.safeParse({ contact: " LUAN@fazenda.com.br" }))).toEqual([
+    expect(messages(schema.safeParse({ contact: " LAURO@fazenda.com.br" }))).toEqual([
       SAME_CONTACT_MESSAGE,
     ]);
     expect(schema.parse({ contact: "Nova@Fazenda.com.br" })).toEqual({
@@ -164,10 +164,10 @@ describe("contact change schemas", () => {
 
   it("asks for the six digits of the code, and the contact only when the person has a code", () => {
     expect(
-      messages(contactConfirmSchema("email", "luan@fazenda.com.br", false).safeParse({ contact: "", code: "123" })),
+      messages(contactConfirmSchema("email", "lauro@fazenda.com.br", false).safeParse({ contact: "", code: "123" })),
     ).toEqual(["Digite os 6 números do código."]);
     expect(
-      messages(contactConfirmSchema("email", "luan@fazenda.com.br", true).safeParse({ contact: "", code: "123456" })),
+      messages(contactConfirmSchema("email", "lauro@fazenda.com.br", true).safeParse({ contact: "", code: "123456" })),
     ).toEqual(["Informe o novo e-mail."]);
   });
 });

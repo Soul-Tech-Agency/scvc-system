@@ -17,6 +17,7 @@ use crate::application::ports::finance_figures::Traded;
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::{Product, ProductMeasure};
 use crate::enterprise::entities::card::Card;
+use crate::enterprise::entities::references::{Board, References};
 use crate::enterprise::value_objects::amount::{Amount, ArithmeticError};
 use crate::enterprise::value_objects::formula::{
     HarvestChoice, MetricLeaf, QuantityUnit, SeasonChoice, StockOwner,
@@ -26,7 +27,7 @@ use crate::enterprise::value_objects::unit::{ResultUnit, Unit};
 
 const CENTS: i128 = 100;
 const GRAMS_PER_KILOGRAM: i128 = 1_000;
-const GRAMS_PER_SACK: i128 = 60_000;
+pub const GRAMS_PER_SACK: i128 = 60_000;
 const GRAMS_PER_TON: i128 = 1_000_000;
 const MILLILITERS_PER_LITER: i128 = 1_000;
 
@@ -45,7 +46,7 @@ enum Reading {
     Lines(Vec<HarvestReading>),
 }
 
-enum Selection {
+pub(super) enum Selection {
     NoHarvest,
     Fixed(Uuid),
     Current(Harvest),
@@ -58,22 +59,49 @@ impl From<Failure> for CardState {
     }
 }
 
+/// The values of the cards `ids` of the board, each with the formulas of the cards it uses in its
+/// own.
 pub async fn evaluate(
     reader: &mut SourceReader,
     actor: &Actor,
     kind: CompanyKind,
-    cards: &[Card],
+    ids: &[Uuid],
+    board: &Board,
 ) -> Vec<CardValue> {
+    let structure = References::new(board, &|_| false);
+    let product_ids: BTreeSet<Uuid> = ids
+        .iter()
+        .filter(|id| without_permission(actor, &structure, **id).is_none())
+        .filter_map(|id| structure.resolve(*id).ok())
+        .flat_map(|card| card.formula().metrics())
+        .filter(|leaf| leaf.metric().served_to(kind))
+        .filter_map(|leaf| leaf.params().product_id)
+        .collect();
+    reader
+        .load_products(product_ids.into_iter().collect())
+        .await;
+    let cards: Vec<Result<Card, CardValue>> = {
+        let references = References::new(board, &|card| {
+            reader
+                .products()
+                .is_ok_and(|products| has_several_values(card, products))
+        });
+        ids.iter()
+            .map(|id| match without_permission(actor, &references, *id) {
+                Some(hidden) => Err(hidden),
+                None => references.resolve(*id).map_err(|problem| CardValue {
+                    id: *id,
+                    state: problem.into(),
+                    harvests: Vec::new(),
+                }),
+            })
+            .collect()
+    };
     let leaves: Vec<MetricLeaf> = cards
         .iter()
-        .map(|card| card.formula().metrics())
-        .filter(|leaves| readable(leaves, actor))
         .flatten()
+        .flat_map(|card| card.formula().metrics())
         .filter(|leaf| leaf.metric().served_to(kind))
-        .collect();
-    let product_ids: BTreeSet<Uuid> = leaves
-        .iter()
-        .filter_map(|leaf| leaf.params().product_id)
         .collect();
     let harvest_ids: BTreeSet<Uuid> = leaves
         .iter()
@@ -82,9 +110,6 @@ pub async fn evaluate(
             _ => None,
         })
         .collect();
-    reader
-        .load_products(product_ids.into_iter().collect())
-        .await;
     reader
         .load_harvests(harvest_ids.into_iter().collect())
         .await;
@@ -98,20 +123,36 @@ pub async fn evaluate(
 
     let mut values = Vec::with_capacity(cards.len());
     for card in cards {
-        values.push(card_value(reader, actor, kind, card).await);
+        values.push(match card {
+            Ok(card) => card_value(reader, kind, &card).await,
+            Err(answered) => answered,
+        });
     }
     values
 }
 
-fn readable(leaves: &[MetricLeaf], actor: &Actor) -> bool {
-    leaves.iter().all(|leaf| leaf.metric().readable_by(actor))
+/// The answer to a card that needs, by itself or through the cards it uses, a figure the member
+/// cannot read.
+pub fn without_permission(actor: &Actor, references: &References, id: Uuid) -> Option<CardValue> {
+    let is_hidden = |leaf: &MetricLeaf| !leaf.metric().readable_by(actor);
+    references
+        .metrics(id)
+        .iter()
+        .any(is_hidden)
+        .then(|| CardValue {
+            id,
+            state: CardState::NoPermission,
+            harvests: Vec::new(),
+        })
 }
 
-pub fn without_permission(actor: &Actor, card: &Card) -> Option<CardValue> {
-    (!readable(&card.formula().metrics(), actor)).then(|| CardValue {
-        id: card.id(),
-        state: CardState::NoPermission,
-        harvests: Vec::new(),
+/// Whether the card answers a line per harvest in progress, and not one value.
+pub fn has_several_values(card: &Card, products: &HashMap<Uuid, Product>) -> bool {
+    card.formula().single_metric().is_some_and(|leaf| {
+        let product = leaf.params().product_id.and_then(|id| products.get(&id));
+        leaf.reads_current_harvest()
+            && leaf.params().season.is_none()
+            && product.is_some_and(|product| product.crop.is_some())
     })
 }
 
@@ -143,20 +184,12 @@ pub fn leaf_unit(leaf: &MetricLeaf, products: &HashMap<Uuid, Product>) -> Option
     })
 }
 
-async fn card_value(
-    reader: &mut SourceReader,
-    actor: &Actor,
-    kind: CompanyKind,
-    card: &Card,
-) -> CardValue {
+async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -> CardValue {
     let answer = |state, harvests| CardValue {
         id: card.id(),
         state,
         harvests,
     };
-    if let Some(hidden) = without_permission(actor, card) {
-        return hidden;
-    }
     let leaves = card.formula().metrics();
 
     let single = card.formula().single_metric().is_some();
@@ -306,7 +339,7 @@ fn nothing_priced(metric: Metric) -> CardState {
     })
 }
 
-async fn select_harvest(
+pub(super) async fn select_harvest(
     reader: &mut SourceReader,
     leaf: &MetricLeaf,
     product: Option<&Product>,
@@ -344,7 +377,7 @@ async fn select_harvest(
         .ok_or(CardState::NoCurrentHarvest)
 }
 
-async fn figure(
+pub(super) async fn figure(
     reader: &mut SourceReader,
     leaf: &MetricLeaf,
     product: Option<&Product>,
@@ -470,7 +503,7 @@ async fn traded(
     Ok(if sold { position.sold } else { position.bought })
 }
 
-fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
+pub(super) fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
     match product {
         Some(product) if product.crop.is_none() => match product.measure {
             ProductMeasure::Kilogram => GRAMS_PER_KILOGRAM,
@@ -485,15 +518,15 @@ fn stock_divisor(leaf: &MetricLeaf, product: Option<&Product>) -> i128 {
     }
 }
 
-fn money(cents: i128) -> Result<Amount, ArithmeticError> {
+pub fn money(cents: i128) -> Result<Amount, ArithmeticError> {
     Amount::fraction(cents, CENTS)
 }
 
-fn sacks(grams: i128) -> Result<Amount, ArithmeticError> {
+pub fn sacks(grams: i128) -> Result<Amount, ArithmeticError> {
     Amount::fraction(grams, GRAMS_PER_SACK)
 }
 
-fn average(traded: Traded) -> Result<Option<Amount>, ArithmeticError> {
+pub fn average(traded: Traded) -> Result<Option<Amount>, ArithmeticError> {
     if traded.priced_quantity == 0 {
         return Ok(None);
     }

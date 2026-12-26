@@ -24,10 +24,10 @@ const CATALOG = [
   "ticket:read",
 ];
 
-const luan = aMember({
+const lauro = aMember({
   id: "01960000-0000-7000-8000-0000000000a1",
-  name: "Luan Dias",
-  email: "luan@fazenda.com.br",
+  name: "Lauro Tavares",
+  email: "lauro@fazenda.com.br",
   phone: "+5514999991111",
   role: "owner",
   permissions: [],
@@ -72,7 +72,7 @@ function record(member: typeof ana, deleted = false) {
 }
 
 function membersApi(overrides: Handlers = {}, companies = [owner]): Handlers {
-  let members = [luan, ana];
+  let members = [lauro, ana];
   return {
     ...signedIn({ companies }),
     "GET /permissions": () => ({ status: 200, body: { data: CATALOG } }),
@@ -128,7 +128,7 @@ test.describe("Membros: states", () => {
           attempts += 1;
           return attempts <= 3
             ? { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }
-            : { status: 200, body: pageOf([luan, ana], 20) };
+            : { status: 200, body: pageOf([lauro, ana], 20) };
         },
       }),
     );
@@ -147,10 +147,10 @@ test.describe("Membros: states", () => {
     await mockApi(page, membersApi({}, [reader]));
     await page.goto("/membros");
 
-    await expect(page.getByText("Luan Dias").first()).toBeVisible();
+    await expect(page.getByText("Lauro Tavares").first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Ana Pereira" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Adicionar membro" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Ações de Luan Dias" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ações de Lauro Tavares" })).toHaveCount(0);
     await page.getByRole("button", { name: "Ações de Ana Pereira" }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Deixar a companhia"]);
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
@@ -161,9 +161,9 @@ test.describe("Membros: states", () => {
     await mockApi(page, membersApi({}, [manager]));
     await page.goto("/membros");
 
-    await expect(page.getByText("Luan Dias").first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Luan Dias" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Ações de Luan Dias" })).toHaveCount(0);
+    await expect(page.getByText("Lauro Tavares").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Lauro Tavares" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ações de Lauro Tavares" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Ações de Ana Pereira" })).toBeVisible();
   });
 
@@ -188,7 +188,7 @@ test.describe("Membros: states", () => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
-      membersApi({ "GET /members": () => ({ status: 200, body: pageOf([luan, long], 20) }) }),
+      membersApi({ "GET /members": () => ({ status: 200, body: pageOf([lauro, long], 20) }) }),
     );
     await page.goto("/membros");
 
@@ -433,9 +433,9 @@ test.describe("Membros: removing and editing", () => {
     );
     await page.goto("/membros");
     await waitForHydration(page);
-    await expect(page.getByText("Luan Dias").first()).toBeVisible();
+    await expect(page.getByText("Lauro Tavares").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Ações de Luan Dias" }).click();
+    await page.getByRole("button", { name: "Ações de Lauro Tavares" }).click();
     await page.getByRole("menuitem", { name: "Deixar a companhia" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Deixar a companhia Cerealista Boa Safra?" });
     await dialog.getByRole("button", { name: "Deixar a companhia" }).click();

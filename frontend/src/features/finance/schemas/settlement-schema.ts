@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/formatters";
 export const SETTLEMENT_MESSAGES = {
   installment: "Escolha a parcela.",
   account: "Escolha a conta.",
+  cardInstallments: "Informe de 1 a 99 parcelas.",
   accountOrCard: "Escolha a conta ou o cartão.",
   amount: "Informe o valor.",
   date: "Informe a data da baixa.",
@@ -26,6 +27,7 @@ export type SettlementFormInput = {
   date: string;
   interest: NumberFieldValue;
   discount: NumberFieldValue;
+  cardInstallments?: string;
 };
 
 export type SettlementFormValues = {
@@ -35,9 +37,17 @@ export type SettlementFormValues = {
   date: string;
   interest: number;
   discount: number;
+  cardInstallments?: number;
 };
 
 const amountSchema = moneySchema({ requiredMessage: SETTLEMENT_MESSAGES.amount });
+const MAX_CARD_INSTALLMENTS = 99;
+
+export function cardInstallmentsOf(text: string | undefined): number | null {
+  const count = /^\d{1,2}$/.test((text ?? "").trim()) ? Number(text) : 0;
+  return count >= 1 && count <= MAX_CARD_INSTALLMENTS ? count : null;
+}
+
 const extraSchema = optionalMoneySchema({ positive: false });
 const dateOfSettlement = dateSchema({ requiredMessage: SETTLEMENT_MESSAGES.date });
 
@@ -50,11 +60,13 @@ export function settlementFormSchema({
   direction,
   fixedNet = null,
   withCards = false,
+  isCreditCard = () => false,
 }: {
   owedOf: (installment: number) => number | null;
   direction: "in" | "out";
   fixedNet?: { net: number; message: string } | null;
   withCards?: boolean;
+  isCreditCard?: (choice: string) => boolean;
 }) {
   return z
     .object({
@@ -64,6 +76,7 @@ export function settlementFormSchema({
       date: z.string(),
       interest: z.custom<NumberFieldValue>(),
       discount: z.custom<NumberFieldValue>(),
+      cardInstallments: z.string().optional(),
     })
     .transform((values, context): SettlementFormValues => {
       let failed = false;
@@ -97,6 +110,9 @@ export function settlementFormSchema({
           add("amount", direction === "in" ? SETTLEMENT_MESSAGES.netIn : SETTLEMENT_MESSAGES.netOut);
         }
       }
+      const onCredit = values.account !== null && isCreditCard(values.account);
+      const cardInstallments = onCredit ? cardInstallmentsOf(values.cardInstallments) : null;
+      if (onCredit && cardInstallments === null) add("cardInstallments", SETTLEMENT_MESSAGES.cardInstallments);
       const date = dateOfSettlement.safeParse(values.date);
       if (!date.success) add("date", date.error.issues[0]?.message ?? SETTLEMENT_MESSAGES.date);
       if (failed || installment === null || !amount.success || !date.success) return z.NEVER;
@@ -107,6 +123,7 @@ export function settlementFormSchema({
         date: date.data,
         interest: interest.success ? (interest.data ?? 0) : 0,
         discount: discount.success ? (discount.data ?? 0) : 0,
+        ...(cardInstallments !== null ? { cardInstallments } : {}),
       };
     });
 }

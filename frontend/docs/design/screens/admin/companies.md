@@ -19,8 +19,8 @@ Know who uses the system and reach an owner at once: every company with its kind
 | +-----------------------------------------------------------------------------------------------+ |
 | | Companhia              Tipo        Situação            Donos                        Membros  Criada em   Última atividade |
 | |-----------------------------------------------------------------------------------------------| |
-| | Cerealista Boa Safra   [Cerealista] [Ativa]            Luan Prado                         4  03/02/2026  04/11/2026 |
-| | 12.345.678/0001-90                                     luan@boasafra.com.br (mail)                                  |
+| | Cerealista Boa Safra   [Cerealista] [Ativa]            Lauro Prado                        4  03/02/2026  04/11/2026 |
+| | 12.345.678/0001-90                                     lauro@boasafra.com.br (mail)                                 |
 | |                                                        (14) 99999-9999 (WhatsApp)                                   |
 | |                                                        Marta Prado                                                  |
 | |                                                        Sem e-mail · (14) 98888-7777 (WhatsApp)                      |
@@ -43,8 +43,8 @@ Phone (< 768 px), one row per company (`mobileRow`):
 | | Cerealista Boa Safra       | |
 | | 12.345.678/0001-90         | |
 | | [Cerealista] [Ativa]       | |
-| | Luan Prado                 | |
-| |  luan@boasafra.com.br      | |
+| | Lauro Prado                | |
+| |  lauro@boasafra.com.br     | |
 | |  (14) 99999-9999 [WhatsApp]| |
 | | 4 membros · criada em      | |
 | | 03/02/2026 · última        | |

@@ -538,7 +538,7 @@
             }
           },
           "422": {
-            "description": "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`)",
+            "description": "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -663,7 +663,7 @@
             }
           },
           "422": {
-            "description": "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or invalid data (`invalid`, with `field`)",
+            "description": "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or the kind changes while a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -692,6 +692,119 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/accounts/{id}/bill-to-close/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_bill_to_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The credit card's own account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the owner compares with the printed bill before closing the month. Without a bill in the month, `total` is 0 and `credit_in` is what the last bill before it passes on. Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBillToCloseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an owner; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account in the company, or one without bills (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`month` malformed or outside 2000 to 2100 (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -912,7 +1025,7 @@
             }
           },
           "422": {
-            "description": "`period_not_reconciled`; `counted_balance_differs`; `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)",
+            "description": "`period_not_reconciled`; `counted_balance_differs` (a credit card with bills compares the printed total, `counted_balance_cents`, with the bill's); `period_close_order`; `first_close_month_missing`; `period_not_ended`; `invalid` (`counted_balance_cents` missing, refused or above the cap; `month` outside 2000 to 2100)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1165,7 +1278,7 @@
             }
           },
           "422": {
-            "description": "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`)",
+            "description": "The account has transactions, even removed ones (`account_has_transactions`), or a card, even removed, debits it (`account_has_card`), or it is a credit card's own account (`card_has_bills`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6092,6 +6205,361 @@
         ]
       }
     },
+    "/card-bill-payments/{id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_bill_payment_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reversed, with its interest: the bill owes the amount again"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company, or already reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The payment or the card changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The paying account's month is closed (`period_closed`), a bill already checked would lose the credit this payment passed on (`card_credit_in_closed_bill`), or the card was removed (`card_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/card-bills/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_bill_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bill, its lines and its payments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBillDetailBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bill in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/card-bills/{id}/payments": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Pays all or part of a credit card's bill from a bank or cash account. It is no expense: the purchases already are; only `interest` is one.",
+        "operationId": "finance_card_bill_pay",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayCardBillBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the payment the first request saved, whatever the bill has open now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBillPaymentBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The payment only, never the bill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBillPaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The bill, the account or the category doesn't exist in the company, or was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`expected_open_amount` is no longer what is open, or the card changed at the same time (`conflict`). Nothing written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than what is open (`card_bill_overpaid`); a date before the card started (`card_before_start`) or in a closed month of the paying account (`period_closed`); an income category for the interest (`category_kind_mismatch`); or `invalid`, with `field`: `account_id` of a card, `interest` without `interest_category_id`, or a date before the account's opening; the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was undone since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/cards": {
       "get": {
         "tags": [
@@ -6209,6 +6677,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -6222,6 +6703,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the card the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The card",
             "content": {
@@ -6233,7 +6724,7 @@
             }
           },
           "400": {
-            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6283,7 +6774,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, or an account that is not of kind `bank`",
+            "description": "Invalid data (`invalid`, with `field`): a kind other than `debit`, `last_digits` other than 4 digits, a full card number in `name` or `brand`, an account that is not of kind `bank`, or `credit` with a debit card; the `Idempotency-Key` already saved a record with another body, or the card changed since and the caller lacks `account:read` (`idempotency_key_reused`); the card was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6485,6 +6976,16 @@
               }
             }
           },
+          "422": {
+            "description": "A credit card with something owed or in credit (`card_has_balance`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -6512,7 +7013,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only.",
+        "description": "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
         "operationId": "finance_card_update",
         "parameters": [
           {
@@ -6601,7 +7102,277 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`), as in `POST /cards`",
+            "description": "Invalid data (`invalid`, with `field`), as in `POST /cards`; the days or the limit of a debit card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/cards/{id}/bills": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_card_bill_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The credit card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The credit card's bills, latest first. A bill is what the card charges in a month; it is no expense",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardBillListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such credit card in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/cards/{id}/purchase-bills": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "description": "The bills a purchase would enter, by the rule `POST /settlements` uses, before it is saved. Nothing is written, and nothing is held: the register checks again.",
+        "operationId": "finance_card_purchase_bills",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The credit card's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "description": "What the card would pay, in cents: amount + interest − discount",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 120000
+          },
+          {
+            "name": "settled_on",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-01-20"
+          },
+          {
+            "name": "installments",
+            "in": "query",
+            "description": "1 when absent",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 99,
+              "minimum": 1
+            },
+            "example": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One bill per installment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardPurchaseBillsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such card in the company, or a debit card (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A date before the card started (`card_before_start`), or `invalid`, with `field`: `amount`, or `installments` outside 1 to 99 or making one of less than R$ 0.01",
             "content": {
               "application/json": {
                 "schema": {
@@ -11452,7 +12223,7 @@
         },
         "responses": {
           "200": {
-            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`",
+            "description": "The layout replaced, with its new version. A metric the member cannot read, and a product or harvest that does not exist in the company, are accepted. An `unsupported` card keeps the stored one unchanged except for the `grid` and `phone` sent, in the position sent; a stored one left out goes back after the card it followed, unless it is in `remove_unsupported`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11502,7 +12273,7 @@
             }
           },
           "422": {
-            "description": "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), or one that needs more than 48 source calls (`field` `cards`)",
+            "description": "An invalid layout (`invalid`, with `field` as the path, such as `cards/3/formula`), one that needs more than 48 source calls (`field` `cards`), or a `grid` out of the grid, out of the card's sizes or over another one sent (`field` such as `cards/3/grid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11643,7 +12414,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The metrics the member may read and the company's kind has, and the accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty",
+            "description": "The metrics the member may read and the company's kind has, the ready-made charts the member may read, and the categories (`category:read`; payroll ones only with a payroll permission), accounts (`account:read`), products (`product:read`) and harvests (`harvest:read`) to choose from; a list the member may not read is empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -11694,6 +12465,116 @@
           },
           "503": {
             "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/dashboard/charts/preview": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "operationId": "dashboard_chart_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardChartPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One chart, or the past months of one number card whose figures are all `finance.account_balance`, `finance.board_price` or the `company`'s `inventory.stock` of one harvest or none, unsaved (`card`) or stored (`card_id`); nothing is stored. Without a permission it needs (`transaction:read` too for the past months of a balance), `no_permission` and no chart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardChartValueBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, an unknown field or chart id, or a body above 36 KB (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A `card_id` not in the member's layout, or of an `unsupported` card (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of `card` and `card_id`, a number card with a figure that has no past months, with none or with a value for each harvest (`card/formula` or `card_id`), `uses` with a chart or a `card_id`, or an invalid card (`invalid`, with `field`, such as `card/ready/options/months`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many charts at once (`busy`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11776,7 +12657,7 @@
             }
           },
           "422": {
-            "description": "Both or neither of `card` and `card_id`, or an invalid card (`invalid`, with `field`, such as `card/formula`)",
+            "description": "Both or neither of `card` and `card_id`, `uses` with a `card_id`, a chart, or an invalid card (`invalid`, with `field`, such as `card/formula`, or `uses` for one of them)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11926,7 +12807,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every stored card evaluated live, except the `unsupported` ones, which have no value here. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
+            "description": "Every stored number card evaluated live. Charts have their own route, and `unsupported` cards no value. A card with a metric the member cannot read is `no_permission` and carries no value; a source that fails, or is not reached within 20 s, makes only its cards `failed`",
             "content": {
               "application/json": {
                 "schema": {
@@ -12414,6 +13295,16 @@
           {
             "name": "settlement_id",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "card_bill_payment_id",
+            "in": "query",
+            "description": "Documents of this payment of a credit card's bill",
             "required": false,
             "schema": {
               "type": "string",
@@ -25100,7 +25991,7 @@
             }
           },
           "422": {
-            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
+            "description": "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37425,6 +38316,247 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/payables": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Contas a pagar: what the company owes, the payable titles and the credit cards' bills together. A bill is no expense: the purchases in it already are.",
+        "operationId": "finance_payable_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "open"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "purchase"
+          },
+          {
+            "name": "origin_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "planting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "receipt",
+            "in": "query",
+            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "invoice",
+            "in": "query",
+            "description": "`with` or `without` a nota fiscal (attached, issued for the sale, or imported)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "mismatch",
+            "in": "query",
+            "description": "`true`: a receipt's amount differs from its active payments",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "payroll",
+            "in": "query",
+            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Searches the description, case-insensitively",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "energia"
+          },
+          {
+            "name": "not_charged",
+            "in": "query",
+            "description": "`true`: only the titles with a live \"Não cobrado\" or \"Perdoado pelo credor\" (#140)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, document, payroll or \"Não cobrar\" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayableListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, status, origin, or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -57559,7 +58691,7 @@
             }
           },
           "404": {
-            "description": "The title, the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)",
+            "description": "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57569,7 +58701,7 @@
             }
           },
           "409": {
-            "description": "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id` (`card_account_changed`)",
+            "description": "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57579,7 +58711,7 @@
             }
           },
           "422": {
-            "description": "More than the installment still owes (`settlement_exceeds_installment`), a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)",
+            "description": "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), a receivable, or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57789,7 +58921,7 @@
             }
           },
           "422": {
-            "description": "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`",
+            "description": "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`), or in a closed month (`period_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57914,7 +59046,7 @@
             }
           },
           "422": {
-            "description": "A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)",
+            "description": "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -60809,6 +61941,935 @@
         ]
       }
     },
+    "/tasks/{id}/comments": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per comment, sent again with every retry of the same request. For 7 days, the same key and body answer the comment the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The comment, up to 2,000 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterTaskCommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key`, task and body again: the comment the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text (`invalid`, with `field`), or the `Idempotency-Key` already saved a comment with another body (`idempotency_key_reused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/comments/{comment_id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "description": "The comment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such comment in the task, or, with `task:read`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_comment_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "description": "The comment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The corrected text; only its author sends it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskCommentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCommentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Someone else's comment, or a task he can no longer open (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such comment in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The comment was changed at the same time, or isn't what `seen_text` says (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task's files not removed, in the order they were sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The upload of a photo (JPG, PNG or WEBP, up to 10 MB), a PDF, a Word (DOCX) or an Excel (XLSX) file (up to 20 MB), told by their content",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachTaskFileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The task already has the same bytes: the file already there, nothing stored again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The file, on the task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskFileBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company, or no such upload of the caller (`not_found`, field `upload_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The upload has parts missing (`upload_incomplete`) or is being attached (`upload_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The upload expired or ended (`upload_expired`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another type, one with macros, or a photo that can't be read (`invalid` on `file`); an upload of another record (`invalid` on `upload_id`); bytes that don't match (`upload_corrupt`); 20 files already (`task_file_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files/{file_id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with its `Content-Type`, `Content-Disposition` `inline` for a photo and `attachment` for the others (with `Content-Security-Policy: sandbox`), each with `filename=\"tarefa-<number>.<ext>\"`, and `Cache-Control: no-store`",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: the file and its preview are deleted"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a file someone else sent, or a task he can no longer open (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, or it was already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/files/{file_id}/preview": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_file_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `Cache-Control: no-store`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file on the task, removed, or not a photo (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/tasks/{id}/status": {
       "post": {
         "tags": [
@@ -60932,6 +62993,569 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/steps": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_step_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every step of the task, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStepListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read` or `task:update`: a task he isn't responsible for or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_step_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The new step, which goes last",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterTaskStepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Every step of the task, in order, with the new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStepListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he isn't responsible for (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text (`invalid`, with `field`) or the task already has 50 steps (`task_step_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/steps/{step_id}": {
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_step_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "description": "The step's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The steps that stay, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStepListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: a task he didn't request (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The step was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_step_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "description": "The step's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change: a responsible sends `done`; `text` and `position` need `task:update` or being the requester",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskStepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every step of the task, in order, with the changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskStepListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:update`: `done` on a task he isn't responsible for, or `text` or `position` on one he didn't request (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such step in the task, or, with `task:read` or `task:update`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The step was changed at the same time, or isn't what the `seen_` fields say (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid text or position (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/timeline": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_timeline_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next_cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 30
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task's comments, observations, files sent and removed, and changes of status, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskTimelineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, `after` or `limit` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read`: a task he isn't responsible for or one that doesn't exist (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -64995,6 +67619,7 @@
         "tags": [
           "finance"
         ],
+        "description": "The titles only. What the company owes, credit cards' bills included, is `GET /payables` (`finance_payable_list`).",
         "operationId": "finance_title_list",
         "parameters": [
           {
@@ -65343,7 +67968,7 @@
             }
           },
           "422": {
-            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`) or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`)",
+            "description": "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66136,7 +68761,7 @@
             }
           },
           "422": {
-            "description": "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), or one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)",
+            "description": "A generated title (`title_generated`), one with settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), one with a shareholder mark (`title_has_shareholder_mark`), one with a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`), or a payroll one ever paid with a credit card (`title_has_card_history`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69332,6 +71957,7 @@
           "opening_on",
           "balance",
           "has_transactions",
+          "has_bills",
           "created_at",
           "deleted_at",
           "statement_mode",
@@ -69378,6 +72004,10 @@
             ],
             "description": "The first month to close, `yyyy-MM`; null while not chosen",
             "example": "2026-10"
+          },
+          "has_bills": {
+            "type": "boolean",
+            "description": "The account of a credit card with bills, which changes only through its card (ADR 0053)"
           },
           "has_transactions": {
             "type": "boolean"
@@ -69465,7 +72095,36 @@
             }
           },
           "meta": {
-            "$ref": "#/components/schemas/PageMeta"
+            "$ref": "#/components/schemas/AccountListMeta"
+          }
+        }
+      },
+      "AccountListMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AccountTotalsData",
+            "description": "Of the whole company, not of the page"
           }
         }
       },
@@ -69514,7 +72173,7 @@
           },
           "compared_source": {
             "type": "string",
-            "description": "`ledger`, `typed` or `counted`"
+            "description": "`ledger`, `typed`, `counted` or `bill` (the printed total of a credit card's bill)"
           },
           "id": {
             "type": "string",
@@ -69531,6 +72190,27 @@
           "system_balance_cents": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "AccountTotalsData": {
+        "type": "object",
+        "required": [
+          "balance",
+          "cards_owed"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every account's balance added up, without the credit cards with bills",
+            "example": 35000000
+          },
+          "cards_owed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What each credit card with bills owes, added up; a card in credit doesn't lower it",
+            "example": 120000
           }
         }
       },
@@ -70736,6 +73416,28 @@
           }
         }
       },
+      "AttachTaskFileBody": {
+        "type": "object",
+        "required": [
+          "upload_id"
+        ],
+        "properties": {
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the file had; kept only as `name`.",
+            "example": "orcamento.pdf"
+          },
+          "upload_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The file sent in parts with the purpose `tasks_task_file`."
+          }
+        },
+        "additionalProperties": false
+      },
       "AttachmentBody": {
         "type": "object",
         "required": [
@@ -71339,7 +74041,7 @@
               "string",
               "null"
             ],
-            "example": "Luan"
+            "example": "Lauro"
           },
           "partner_id": {
             "type": "string",
@@ -71828,6 +74530,337 @@
           }
         }
       },
+      "CardBillData": {
+        "type": "object",
+        "description": "A credit card's bill. The printed total is `total - credit_in`",
+        "required": [
+          "id",
+          "card_id",
+          "card_name",
+          "closes_on",
+          "due_on",
+          "state",
+          "total",
+          "paid",
+          "taken",
+          "credit_in",
+          "open_amount"
+        ],
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "card_name": {
+            "type": "string",
+            "example": "Cartão Exemplo"
+          },
+          "closes_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "credit_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The credit received from the bill before"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `closed`, `paid`, `partially_paid` or `overdue`",
+            "example": "open"
+          },
+          "taken": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taken to the next bills"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CardBillDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardBillDetailData"
+          }
+        }
+      },
+      "CardBillDetailData": {
+        "type": "object",
+        "required": [
+          "bill",
+          "lines",
+          "lines_restricted",
+          "payments"
+        ],
+        "properties": {
+          "bill": {
+            "$ref": "#/components/schemas/CardBillData"
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CardBillLineData"
+            },
+            "description": "The purchases and the other entries, reversed ones included; `null` only for the\nassistant, on a bill with a payroll line"
+          },
+          "lines_restricted": {
+            "type": "boolean",
+            "description": "`true` only for the assistant, on a bill with a payroll line"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardBillPaymentData"
+            },
+            "description": "Reversed ones included"
+          }
+        }
+      },
+      "CardBillLineData": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "kind",
+          "description",
+          "occurred_on",
+          "installment",
+          "installments",
+          "amount",
+          "title_id",
+          "settlement_id",
+          "reversed"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "description": {
+            "type": "string",
+            "example": "Energia"
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "installment": {
+            "type": "integer",
+            "format": "int32",
+            "example": 2
+          },
+          "installments": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          },
+          "kind": {
+            "type": "string",
+            "description": "`opening` (already owed when the card started), `purchase`, `charge`, `credit` or `carry`",
+            "example": "purchase"
+          },
+          "occurred_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`null` for what was already owed when the card started"
+          },
+          "reversed": {
+            "type": "boolean"
+          },
+          "settlement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CardBillListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardBillData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "CardBillPaymentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardBillPaymentData"
+          }
+        }
+      },
+      "CardBillPaymentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "interest",
+          "paid_on",
+          "account_id",
+          "account_name",
+          "reversed",
+          "missing_receipt",
+          "documents_restricted"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Banco Exemplo"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Without the interest"
+          },
+          "documents_restricted": {
+            "type": "boolean",
+            "description": "Documents exist that this member may not see, or a new one would be restricted for them (no Folha), as in the title"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interest": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The expense paid with it, 0 without one"
+          },
+          "missing_receipt": {
+            "type": "boolean",
+            "description": "\"Sem comprovante\": a standing payment without a comprovante or recibo"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reversed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CardBillToCloseBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardBillToCloseData"
+          }
+        }
+      },
+      "CardBillToCloseData": {
+        "type": "object",
+        "required": [
+          "month",
+          "closes_on",
+          "total",
+          "credit_in",
+          "figure",
+          "not_printed",
+          "not_printed_total",
+          "not_printed_due_on"
+        ],
+        "properties": {
+          "closes_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "credit_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The credit received from the bill before"
+          },
+          "figure": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the printed bill must show: `total - credit_in`; it may be negative"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-01"
+          },
+          "not_printed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardBillLineData"
+            },
+            "description": "The entries dated from `closes_on` to the month's end: they are on a later bill"
+          },
+          "not_printed_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The due date of the bill they are on"
+          },
+          "not_printed_total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "CardBody": {
         "type": "object",
         "required": [
@@ -71849,6 +74882,7 @@
           "last_digits",
           "bank_account_id",
           "bank_account_name",
+          "credit",
           "version"
         ],
         "properties": {
@@ -71863,6 +74897,17 @@
           "brand": {
             "type": "string",
             "example": "Bandeira Exemplo"
+          },
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditData",
+                "description": "`null` for a debit card"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",
@@ -71903,6 +74948,92 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "CardPurchaseBillData": {
+        "type": "object",
+        "description": "One installment and the bill it would enter",
+        "required": [
+          "installment",
+          "month",
+          "closes_on",
+          "due_on",
+          "amount",
+          "open_amount",
+          "paid",
+          "closed"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "The month was already checked against the printed bill: the purchase is refused"
+          },
+          "closes_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "installment": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-01"
+          },
+          "open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What the whole bill has open after the purchase, less the credit it receives; `null` without `title:read`",
+            "example": 40000
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The bill holds something and nothing of it is open before the purchase"
+          }
+        }
+      },
+      "CardPurchaseBillsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CardPurchaseBillsData"
+          }
+        }
+      },
+      "CardPurchaseBillsData": {
+        "type": "object",
+        "required": [
+          "bills",
+          "refused"
+        ],
+        "properties": {
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CardPurchaseBillData"
+            },
+            "description": "In installment order"
+          },
+          "refused": {
+            "type": "boolean",
+            "description": "`POST /settlements` would answer `period_closed`: a bill here is closed, or the month of\n`settled_on` is"
           }
         }
       },
@@ -73536,7 +76667,7 @@
               "string",
               "null"
             ],
-            "example": "Vinicius"
+            "example": "Valdemar"
           },
           "brokerage_id": {
             "type": "string",
@@ -74825,7 +77956,7 @@
               "string",
               "null"
             ],
-            "example": "Vinicius"
+            "example": "Valdemar"
           },
           "commissions_total": {
             "type": [
@@ -76000,7 +79131,7 @@
           },
           "links": {
             "type": "string",
-            "description": "JSON `[ { \"target\": \"title\" | \"settlement\", \"id\" } ]`, 1 to 50",
+            "description": "JSON `[ { \"target\": \"title\" | \"settlement\" | \"card_bill_payment\", \"id\" } ]`, 1 to 50",
             "example": "[{\"target\":\"settlement\",\"id\":\"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5\"}]"
           },
           "type": {
@@ -76069,6 +79200,72 @@
         },
         "additionalProperties": false
       },
+      "CreditData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "closing_day",
+          "due_day",
+          "owed",
+          "credit",
+          "limit",
+          "available",
+          "current_bill"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The limit less everything owed; negative above the limit"
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The latest days; after a change they hold from the bill after the current one",
+            "example": 25
+          },
+          "credit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the card has in credit, zero when it owes: `owed - credit` is minus the account's balance"
+          },
+          "current_bill": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardBillData",
+                "description": "The bill of today; `null` while nothing entered it"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "owed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What is owed, never below zero"
+          }
+        }
+      },
       "DailyReportBody": {
         "type": "object",
         "required": [
@@ -76130,6 +79327,95 @@
           }
         }
       },
+      "DashboardBarsChartData": {
+        "type": "object",
+        "required": [
+          "shape",
+          "empty",
+          "notes",
+          "chosen",
+          "period",
+          "bars",
+          "rest",
+          "total",
+          "left_out",
+          "without_price"
+        ],
+        "properties": {
+          "bars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartBarData"
+            },
+            "description": "In drawing order.",
+            "maxItems": 8
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/DashboardChartChosenData"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "left_out": {
+            "type": "integer",
+            "description": "Bars not drawn where they do not add up.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNoteData"
+            }
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartDatesData",
+                "description": "The dates read; `null` where the chart is about now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartRestData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardBarsShapeData"
+          },
+          "total": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartTotalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "without_price": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNameData"
+            },
+            "description": "The products with stock and no price on the lousa, in no bar and not in the total. They\ncome also with `empty`, and are still to be listed."
+          }
+        }
+      },
+      "DashboardBarsShapeData": {
+        "type": "string",
+        "enum": [
+          "bars"
+        ]
+      },
       "DashboardBody": {
         "type": "object",
         "required": [
@@ -76158,12 +79444,25 @@
           "formula": {
             "$ref": "#/components/schemas/DashboardFormulaData"
           },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -76177,8 +79476,23 @@
           }
         }
       },
+      "DashboardCardFormulaData": {
+        "type": "object",
+        "required": [
+          "card"
+        ],
+        "properties": {
+          "card": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Another number card of the same dashboard, by its id: its exact value, before rounding and\nbefore its `format`, with its filters, its unit and its state."
+          }
+        },
+        "additionalProperties": false
+      },
       "DashboardCardInput": {
         "type": "object",
+        "description": "`grid`, `model` and `phone` stay as they are stored when absent. With a `grid`, sent or stored,\n`width` is derived from it and the one sent is ignored. A preview ignores the three.",
         "required": [
           "id",
           "kind",
@@ -76194,12 +79508,30 @@
           "formula": {
             "$ref": "#/components/schemas/DashboardFormulaData"
           },
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardCardKindData"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the card is drawn; the names are the screen's. `null` goes back to automatic.",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The order on the phone.",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -76328,10 +79660,38 @@
           }
         }
       },
+      "DashboardCatalogChartData": {
+        "type": "object",
+        "required": [
+          "id",
+          "shape",
+          "options",
+          "customizable"
+        ],
+        "properties": {
+          "customizable": {
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartOptionData"
+            }
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardChartShapeData"
+          }
+        }
+      },
       "DashboardCatalogData": {
         "type": "object",
         "required": [
           "metrics",
+          "charts",
+          "categories",
           "accounts",
           "products",
           "harvests"
@@ -76341,6 +79701,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DashboardAccountOptionData"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCategoryOptionData"
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCatalogChartData"
             }
           },
           "harvests": {
@@ -76372,6 +79744,753 @@
           "brl_per_sc",
           "brl_or_quantity"
         ]
+      },
+      "DashboardCategoryKindData": {
+        "type": "string",
+        "enum": [
+          "income",
+          "expense"
+        ]
+      },
+      "DashboardCategoryOptionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardCategoryKindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Combustível"
+          }
+        }
+      },
+      "DashboardChartBarData": {
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The id, `personnel`, `no_partner`, or `no_harvest`."
+          },
+          "name": {
+            "$ref": "#/components/schemas/DashboardChartNameData"
+          },
+          "value": {
+            "type": "string",
+            "example": "45000.00"
+          }
+        }
+      },
+      "DashboardChartCardData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "ready"
+        ],
+        "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartKindData"
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
+          },
+          "ready": {
+            "$ref": "#/components/schemas/DashboardReadyChartData"
+          },
+          "title": {
+            "type": "string",
+            "example": "Entradas e saídas por mês"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 1
+          }
+        }
+      },
+      "DashboardChartCardInput": {
+        "type": "object",
+        "description": "`grid`, `model`, `phone` and `width` as in a number card.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "width",
+          "ready"
+        ],
+        "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartKindData"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the chart is drawn; the names are the screen's. `null` goes back to automatic.",
+            "pattern": "^[a-z_]{1,40}$"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The order on the phone.",
+            "maximum": 999,
+            "minimum": 0
+          },
+          "ready": {
+            "$ref": "#/components/schemas/DashboardReadyChartInput"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 3,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartChosenData": {
+        "type": "object",
+        "description": "What the chart was saved with; `null` when not chosen.",
+        "required": [
+          "product",
+          "harvest"
+        ],
+        "properties": {
+          "harvest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartNameData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartNameData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DashboardChartColumnData": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "days": {
+            "$ref": "#/components/schemas/DashboardChartDelayData",
+            "description": "Only with `late`."
+          },
+          "in_progress": {
+            "type": "boolean",
+            "description": "Only with `month`; `false` in `open_by_due_month` and `expected_cash`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartColumnKindData"
+          },
+          "month": {
+            "type": "string",
+            "description": "Only with `month`.",
+            "example": "2026-11",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          }
+        }
+      },
+      "DashboardChartColumnKindData": {
+        "type": "string",
+        "enum": [
+          "month",
+          "overdue",
+          "later",
+          "late"
+        ]
+      },
+      "DashboardChartData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardColumnsChartData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardBarsChartData"
+          }
+        ]
+      },
+      "DashboardChartDatesData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "DashboardChartDelayData": {
+        "type": "string",
+        "enum": [
+          "30",
+          "60",
+          "90",
+          "over_90"
+        ]
+      },
+      "DashboardChartIdData": {
+        "type": "string",
+        "description": "Permanent ids.",
+        "enum": [
+          "money_in_and_out",
+          "account_balance_by_month",
+          "open_by_due_month",
+          "expenses_by_category",
+          "money_left_by_month",
+          "expected_cash",
+          "balance_by_account",
+          "overdue_by_delay",
+          "income_by_category",
+          "expenses_by_month",
+          "category_by_month",
+          "paid_by_supplier",
+          "receivable_by_client",
+          "payable_by_supplier",
+          "payable_by_category",
+          "grain_trades_by_month",
+          "own_stock_by_month",
+          "stock_by_product",
+          "grain_trade_values_by_month",
+          "grain_average_prices_by_month",
+          "board_price_by_month",
+          "third_party_stock_by_month",
+          "stock_by_harvest",
+          "stock_at_board_price",
+          "farm_sales_by_month",
+          "purchases_by_producer",
+          "sales_by_buyer",
+          "scale_movement_by_month",
+          "grain_losses_by_month",
+          "input_purchases_by_month",
+          "harvested_by_month",
+          "field_cost_per_hectare",
+          "withdrawals_by_month",
+          "field_yield_per_hectare"
+        ]
+      },
+      "DashboardChartKindData": {
+        "type": "string",
+        "enum": [
+          "chart"
+        ]
+      },
+      "DashboardChartMeta": {
+        "type": "object",
+        "required": [
+          "version",
+          "evaluated_at"
+        ],
+        "properties": {
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The layout's version when the chart was read.",
+            "minimum": 0
+          }
+        }
+      },
+      "DashboardChartMissingData": {
+        "type": "string",
+        "enum": [
+          "no_account",
+          "no_priced_purchase",
+          "no_priced_sale",
+          "no_board_price",
+          "division_by_zero",
+          "too_large"
+        ]
+      },
+      "DashboardChartNameByCodeData": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/DashboardChartNameCodeData"
+          }
+        }
+      },
+      "DashboardChartNameCodeData": {
+        "type": "string",
+        "enum": [
+          "personnel",
+          "no_partner",
+          "removed_partner",
+          "no_harvest",
+          "hidden"
+        ]
+      },
+      "DashboardChartNameData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardChartNameTextData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardChartNameByCodeData"
+          }
+        ]
+      },
+      "DashboardChartNameTextData": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartNoteData": {
+        "type": "string",
+        "enum": [
+          "transfers_left_out",
+          "one_account",
+          "not_profit",
+          "expected_cash",
+          "payroll_hidden",
+          "payroll_left_out",
+          "grain_and_withheld_left_out",
+          "money_dated_ahead",
+          "offsets_included",
+          "only_priced",
+          "todays_shareholders",
+          "farm_own_stock",
+          "company_stock"
+        ]
+      },
+      "DashboardChartOptionData": {
+        "type": "object",
+        "required": [
+          "name",
+          "required"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DashboardChartOptionNameData"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DashboardChartOptionNameData": {
+        "type": "string",
+        "enum": [
+          "months",
+          "period",
+          "account_id",
+          "category_id",
+          "product_id",
+          "harvest",
+          "crop"
+        ]
+      },
+      "DashboardChartOptionsData": {
+        "type": "object",
+        "description": "Only what the chart takes. The catalog says which are required; without `account_id` the chart is\nof every account, and without an optional `harvest` of every harvest and of none.",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "crop": {
+            "type": "string",
+            "description": "A crop, as in the catalog's products and harvests."
+          },
+          "harvest": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A harvest id; `current` is refused."
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "6 or 12.",
+            "multipleOf": 6,
+            "maximum": 12,
+            "minimum": 6
+          },
+          "period": {
+            "$ref": "#/components/schemas/DashboardChartPeriodData"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartPeriodData": {
+        "type": "string",
+        "enum": [
+          "this_month",
+          "last_month",
+          "this_year"
+        ]
+      },
+      "DashboardChartPointData": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/DashboardChartMissingData"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string, rounded once. Zero is a value; `null` comes with `reason`.",
+            "example": "120000.00"
+          }
+        }
+      },
+      "DashboardChartPreviewCardInput": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardChartCardInput"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardCardInput"
+          }
+        ]
+      },
+      "DashboardChartPreviewInput": {
+        "type": "object",
+        "description": "Exactly one of the two.",
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/DashboardChartPreviewCardInput",
+            "description": "An unsaved chart, or a number card for its past months."
+          },
+          "card_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A stored chart or number card of the member's layout."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardInput"
+            },
+            "description": "The unsaved cards a number card uses. A chart uses none: with one, it is refused.",
+            "maxItems": 23
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardChartRestData": {
+        "type": "object",
+        "required": [
+          "count",
+          "value"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartSeriesData": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "points"
+        ],
+        "properties": {
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DashboardChartSeriesKeyData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's own name; `null` in a ready-made chart."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartPointData"
+            },
+            "description": "One per column, in order."
+          }
+        }
+      },
+      "DashboardChartSeriesKeyData": {
+        "type": "string",
+        "enum": [
+          "money_in",
+          "money_out",
+          "balance",
+          "to_receive",
+          "to_pay",
+          "left",
+          "expected",
+          "expenses",
+          "category",
+          "value",
+          "bought",
+          "sold",
+          "stock",
+          "price",
+          "weighed_in",
+          "weighed_out",
+          "lost",
+          "inputs",
+          "harvested",
+          "withdrawn"
+        ]
+      },
+      "DashboardChartShapeData": {
+        "type": "string",
+        "enum": [
+          "columns",
+          "bars"
+        ]
+      },
+      "DashboardChartTotalData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DashboardChartTotalKindData"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DashboardChartTotalKindData": {
+        "type": "string",
+        "enum": [
+          "all",
+          "without_personnel"
+        ]
+      },
+      "DashboardChartValueBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DashboardChartValueData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/DashboardChartMeta"
+          }
+        }
+      },
+      "DashboardChartValueData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DashboardCardValueData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "chart",
+              "comparison"
+            ],
+            "properties": {
+              "chart": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardChartData",
+                    "description": "`null` in any state but `ok`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comparison": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DashboardLastMonthData",
+                    "description": "Only of a number card; `null` when the end of last month has no value."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "DashboardColumnsChartData": {
+        "type": "object",
+        "required": [
+          "shape",
+          "empty",
+          "notes",
+          "chosen",
+          "columns",
+          "series"
+        ],
+        "properties": {
+          "chosen": {
+            "$ref": "#/components/schemas/DashboardChartChosenData"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartColumnData"
+            }
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartNoteData"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardChartSeriesData"
+            },
+            "maxItems": 3,
+            "minItems": 1
+          },
+          "shape": {
+            "$ref": "#/components/schemas/DashboardColumnsShapeData"
+          }
+        }
+      },
+      "DashboardColumnsShapeData": {
+        "type": "string",
+        "enum": [
+          "columns"
+        ]
+      },
+      "DashboardComparatorData": {
+        "type": "string",
+        "enum": [
+          "eq",
+          "ne",
+          "lt",
+          "le",
+          "gt",
+          "ge"
+        ]
+      },
+      "DashboardComparisonData": {
+        "type": "object",
+        "required": [
+          "cmp",
+          "args"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardFormulaData"
+            },
+            "maxItems": 2,
+            "minItems": 2
+          },
+          "cmp": {
+            "$ref": "#/components/schemas/DashboardComparatorData"
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardConstantFormulaData": {
         "type": "object",
@@ -76426,9 +80545,98 @@
           },
           {
             "$ref": "#/components/schemas/DashboardOperationFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardFunctionFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardCardFormulaData"
           }
         ],
-        "description": "A leaf (`metric` or `const`) or an operation; at most 12 leaves and a depth of at most 12,\ncounting the leaf."
+        "description": "A leaf (`metric`, `const` or `card`), an operation or a function; at most 12 leaves, every\nconstant and those of the cards used included, and a depth of at most 24, counting the leaf."
+      },
+      "DashboardFunctionArgData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DashboardFormulaData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardComparisonData"
+          }
+        ],
+        "description": "A formula, or the comparison that is the first argument of `if`, and only there."
+      },
+      "DashboardFunctionData": {
+        "type": "string",
+        "enum": [
+          "sum",
+          "avg",
+          "min",
+          "max",
+          "if",
+          "if_error",
+          "abs",
+          "round"
+        ]
+      },
+      "DashboardFunctionFormulaData": {
+        "type": "object",
+        "required": [
+          "fn",
+          "args"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardFunctionArgData"
+            },
+            "description": "2 to 12 for `sum`, `avg`, `min` and `max`; for `if`, a comparison and the two sides; 2 for\n`if_error`, the second used only when the first is a division by zero; 1 for `abs`; for\n`round`, the value and a `const` from 0 to 6, the decimal places.",
+            "maxItems": 12,
+            "minItems": 1
+          },
+          "fn": {
+            "$ref": "#/components/schemas/DashboardFunctionData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardGridData": {
+        "type": "object",
+        "description": "A card's place, in whole cells of 12 columns: `x + w` is at most 12. A `number` card has `w`\nfrom 3 to 12 and `h` from 2 to 6; a `chart`, `w` from 4 to 12 and `h` from 3 to 8.",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 1
+          },
+          "w": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 12,
+            "minimum": 1
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 11,
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "DashboardHarvestOptionData": {
         "type": "object",
@@ -76529,10 +80737,38 @@
         },
         "additionalProperties": false
       },
+      "DashboardLastMonthData": {
+        "type": "object",
+        "description": "The end of last month, in the card's format.",
+        "required": [
+          "month",
+          "value",
+          "difference"
+        ],
+        "properties": {
+          "difference": {
+            "type": "string",
+            "description": "Today's value less this one, subtracted exactly and rounded once.",
+            "example": "10000.00"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          },
+          "value": {
+            "type": "string",
+            "example": "110000.00"
+          }
+        }
+      },
       "DashboardLayoutCardData": {
         "oneOf": [
           {
             "$ref": "#/components/schemas/DashboardCardData"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardChartCardData"
           },
           {
             "$ref": "#/components/schemas/DashboardUnsupportedCardData"
@@ -76543,6 +80779,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/DashboardCardInput"
+          },
+          {
+            "$ref": "#/components/schemas/DashboardChartCardInput"
           },
           {
             "$ref": "#/components/schemas/DashboardUnsupportedCardInput"
@@ -76575,7 +80814,8 @@
           "id",
           "name",
           "unit",
-          "params"
+          "params",
+          "reads"
         ],
         "properties": {
           "id": {
@@ -76591,6 +80831,13 @@
             "items": {
               "$ref": "#/components/schemas/DashboardParamData"
             }
+          },
+          "reads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardMetricReadData"
+            },
+            "description": "What it has a value of: `now`, and `month_end` when the member may read its past months."
           },
           "unit": {
             "$ref": "#/components/schemas/DashboardCatalogUnitData"
@@ -76648,6 +80895,13 @@
         },
         "additionalProperties": false
       },
+      "DashboardMetricReadData": {
+        "type": "string",
+        "enum": [
+          "now",
+          "month_end"
+        ]
+      },
       "DashboardOperationFormulaData": {
         "type": "object",
         "required": [
@@ -76693,7 +80947,7 @@
       },
       "DashboardPreviewInput": {
         "type": "object",
-        "description": "Exactly one of the two.",
+        "description": "Exactly one of `card` and `card_id`.",
         "properties": {
           "card": {
             "$ref": "#/components/schemas/DashboardCardInput",
@@ -76703,6 +80957,14 @@
             "type": "string",
             "format": "uuid",
             "description": "A stored card of the member's layout."
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCardInput"
+            },
+            "description": "The unsaved cards the formula of `card` uses, directly or not. They win over the stored\nones. Only with `card`.",
+            "maxItems": 23
           }
         },
         "additionalProperties": false
@@ -76750,6 +81012,37 @@
           "t"
         ]
       },
+      "DashboardReadyChartData": {
+        "type": "object",
+        "required": [
+          "chart",
+          "options"
+        ],
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DashboardChartOptionsData"
+          }
+        }
+      },
+      "DashboardReadyChartInput": {
+        "type": "object",
+        "required": [
+          "chart",
+          "options"
+        ],
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/DashboardChartIdData"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DashboardChartOptionsData"
+          }
+        },
+        "additionalProperties": false
+      },
       "DashboardReasonCodeData": {
         "type": "string",
         "enum": [
@@ -76758,6 +81051,8 @@
           "no_priced_purchase",
           "no_priced_sale",
           "not_served",
+          "card_removed",
+          "card_not_usable",
           "source_failed",
           "deadline"
         ]
@@ -76851,6 +81146,8 @@
           "brl_per_sc",
           "brl_per_kg",
           "brl_per_t",
+          "brl_per_ha",
+          "sc_per_ha",
           "none"
         ]
       },
@@ -76862,12 +81159,21 @@
           "kind"
         ],
         "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -76882,18 +81188,27 @@
       },
       "DashboardUnsupportedCardInput": {
         "type": "object",
-        "description": "A stored card this version cannot read. `title` and `width` are ignored.",
+        "description": "A stored card this version cannot read. `title` and `width` are ignored; `grid` and `phone`\nmove it, and stay as they are stored when absent.",
         "required": [
           "id",
           "kind"
         ],
         "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/DashboardGridData"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
           "kind": {
             "$ref": "#/components/schemas/DashboardUnsupportedKindData"
+          },
+          "phone": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 999,
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -77490,6 +81805,45 @@
           }
         }
       },
+      "DocumentCardBillPaymentData": {
+        "type": "object",
+        "description": "A link to the payment of a credit card's bill",
+        "required": [
+          "id",
+          "card_bill_payment_id",
+          "reversed",
+          "label",
+          "linked_by",
+          "linked_at"
+        ],
+        "properties": {
+          "card_bill_payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The link's id"
+          },
+          "label": {
+            "type": "string",
+            "description": "Names the payment",
+            "example": "Pagamento da fatura Cartão Exemplo, vencimento 05/02/2026"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "linked_by": {
+            "$ref": "#/components/schemas/DocumentMemberData"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "The payment was undone: the receipt stays"
+          }
+        }
+      },
       "DocumentData": {
         "type": "object",
         "required": [
@@ -77505,6 +81859,7 @@
           "fields_source",
           "locked_fields",
           "links",
+          "card_bill_payments",
           "links_count",
           "warnings",
           "fiscal_invoice_id",
@@ -77518,6 +81873,13 @@
             ],
             "format": "date-time",
             "description": "\"Foto tirada em\", sent by the device"
+          },
+          "card_bill_payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentCardBillPaymentData"
+            },
+            "description": "The payments of credit cards' bills it is linked to, apart from `links`"
           },
           "current_version": {
             "$ref": "#/components/schemas/DocumentVersionData"
@@ -86276,6 +90638,28 @@
           }
         }
       },
+      "OpeningDebtBody": {
+        "type": "object",
+        "description": "What was already owed on a bill when the card started; not an expense",
+        "required": [
+          "month",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000
+          },
+          "month": {
+            "type": "string",
+            "description": "The calendar month the bill closes in, `yyyy-MM`",
+            "example": "2026-01",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
       "OpeningListBody": {
         "type": "object",
         "required": [
@@ -86509,7 +90893,7 @@
               "string",
               "null"
             ],
-            "example": "Luan"
+            "example": "Lauro"
           },
           "paid_amount": {
             "type": "integer",
@@ -88205,6 +92589,91 @@
           }
         }
       },
+      "PayCardBillBody": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "amount",
+          "expected_open_amount",
+          "paid_on"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The bank or cash account that pays"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Without the interest",
+            "example": 100000
+          },
+          "expected_open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the screen showed as open: another value now answers 409, so nothing is paid twice",
+            "example": 100000
+          },
+          "interest": {
+            "type": "integer",
+            "format": "int64",
+            "description": "An expense of its own, beside the payment",
+            "example": 0
+          },
+          "interest_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required with `interest`: an expense category"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money left the account",
+            "example": "2026-02-05"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayableData": {
+        "type": "object",
+        "description": "Exactly one of `title` and `bill` is not `null`, as `type` says",
+        "required": [
+          "type",
+          "title",
+          "bill"
+        ],
+        "properties": {
+          "bill": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CardBillData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "description": "`title` or `card_bill`",
+            "example": "card_bill"
+          }
+        }
+      },
       "PayableLine": {
         "allOf": [
           {
@@ -88229,6 +92698,24 @@
             }
           }
         ]
+      },
+      "PayableListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayableData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/TitleListMeta"
+          }
+        }
       },
       "PayablePurchaseData": {
         "type": "object",
@@ -91688,6 +96175,8 @@
         "required": [
           "accounts",
           "cash",
+          "cash_in_accounts",
+          "cash_on_cards",
           "receivable_titles",
           "contracts_to_deliver",
           "receivable",
@@ -91722,6 +96211,22 @@
             "type": "integer",
             "format": "int64",
             "example": 50000000
+          },
+          "cash_in_accounts": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "With `cash_on_cards`, the two parts of `cash`: the first less the second. Both `null`\nwithout `account:read`"
+          },
+          "cash_on_cards": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What the cards owe, card by card, never below zero"
           },
           "contracts_to_deliver": {
             "type": "integer",
@@ -92798,11 +97303,22 @@
           "bank_account_id": {
             "type": "string",
             "format": "uuid",
-            "description": "The account of kind `bank` the card debits"
+            "description": "The account of kind `bank` the card debits, or that pays its bills"
           },
           "brand": {
             "type": "string",
             "example": "Bandeira Exemplo"
+          },
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RegisterCreditBody",
+                "description": "Required for `credit`, refused for `debit`"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "type": "string",
@@ -93065,6 +97581,52 @@
             "example": "Silo 3"
           }
         }
+      },
+      "RegisterCreditBody": {
+        "type": "object",
+        "required": [
+          "closing_day",
+          "due_day",
+          "controlled_from"
+        ],
+        "properties": {
+          "closing_day": {
+            "type": "integer",
+            "format": "int32",
+            "example": 25,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "controlled_from": {
+            "type": "string",
+            "format": "date",
+            "description": "No purchase is dated before it"
+          },
+          "due_day": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Up to the closing day, it is a day of the next month",
+            "example": 5,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 500000
+          },
+          "opening": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningDebtBody"
+            },
+            "maxItems": 99
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterDryerBody": {
         "type": "object",
@@ -93474,6 +98036,14 @@
             ],
             "format": "uuid",
             "description": "The bought purchase request this input purchase is the expense of"
+          },
+          "purchase_request_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
           },
           "purchased_on": {
             "type": "string",
@@ -94746,7 +99316,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this debit card (ADR 0053 D3): `account_id` must be the bank account it debits now"
+            "description": "Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account"
           },
           "discount": {
             "type": "integer",
@@ -94757,6 +99327,17 @@
             "type": "integer",
             "format": "int32",
             "example": 1
+          },
+          "installments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "On a credit card only: in how many bills the payment falls, one when absent",
+            "example": 3,
+            "maximum": 99,
+            "minimum": 1
           },
           "interest": {
             "type": "integer",
@@ -94942,6 +99523,26 @@
             "example": "Trocar lâmpada da moega"
           }
         }
+      },
+      "RegisterTaskCommentBody": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterTaskStepBody": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "Pedir cotação em três lojas"
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterTaxRuleBody": {
         "type": "object",
@@ -95203,6 +99804,14 @@
             ],
             "format": "uuid",
             "description": "Only on a payable: the bought purchase request it is the expense of"
+          },
+          "purchase_request_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
           }
         }
       },
@@ -99711,6 +104320,35 @@
           }
         }
       },
+      "SettlementBillData": {
+        "type": "object",
+        "required": [
+          "bill_id",
+          "installment",
+          "amount",
+          "due_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "bill_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "installment": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
       "SettlementBody": {
         "type": "object",
         "required": [
@@ -99732,6 +104370,7 @@
           "account_id",
           "account_name",
           "card",
+          "bills",
           "offset",
           "offset_id",
           "offset_purpose",
@@ -99764,6 +104403,13 @@
           "amount": {
             "type": "integer",
             "format": "int64"
+          },
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementBillData"
+            },
+            "description": "Where each installment fell on a credit card's bills; empty without one"
           },
           "card": {
             "oneOf": [
@@ -101883,7 +106529,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "`manual`, `settlement`, `transfer` or `intercompany`",
+            "description": "`manual`, `settlement`, `transfer`, `intercompany` or `card_bill` (the payment of a credit card's bill)",
             "example": "settlement"
           },
           "partner_name": {
@@ -101913,6 +106559,64 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/TaskData"
+          }
+        }
+      },
+      "TaskCommentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskCommentData"
+          }
+        }
+      },
+      "TaskCommentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "author",
+          "text",
+          "edited_at",
+          "editable"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether the caller is its author and may correct it."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
           }
         }
       },
@@ -102041,6 +106745,88 @@
           }
         }
       },
+      "TaskFileBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskFileData"
+          }
+        }
+      },
+      "TaskFileData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "content_type",
+          "size_bytes",
+          "uploaded_by",
+          "uploaded_at",
+          "removable"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TaskFileKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "orcamento.pdf"
+          },
+          "removable": {
+            "type": "boolean",
+            "description": "Whether the caller may remove it."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "$ref": "#/components/schemas/ResponsibleData"
+          }
+        }
+      },
+      "TaskFileKindData": {
+        "type": "string",
+        "enum": [
+          "excel",
+          "pdf",
+          "photo",
+          "word"
+        ]
+      },
+      "TaskFileListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskFileData"
+            }
+          }
+        }
+      },
       "TaskListBody": {
         "type": "object",
         "required": [
@@ -102124,6 +106910,72 @@
           "canceled"
         ]
       },
+      "TaskStepData": {
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "position",
+          "done",
+          "done_by",
+          "done_at",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "done_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "integer",
+            "description": "The place in the list, from 1.",
+            "example": 1,
+            "minimum": 0
+          },
+          "text": {
+            "type": "string",
+            "example": "Pedir cotação em três lojas"
+          }
+        }
+      },
+      "TaskStepListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskStepData"
+            }
+          }
+        }
+      },
       "TaskSummaryBody": {
         "type": "object",
         "required": [
@@ -102162,6 +107014,28 @@
           },
           "total": {
             "$ref": "#/components/schemas/FiguresData"
+          }
+        }
+      },
+      "TaskTimelineBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntryData"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to send in `after` for the entries before these; `null` on the last page."
           }
         }
       },
@@ -103883,6 +108757,262 @@
           }
         }
       },
+      "TimelineAttachmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AttachmentKindData"
+          }
+        }
+      },
+      "TimelineCommentData": {
+        "type": "object",
+        "required": [
+          "text",
+          "edited_at",
+          "editable"
+        ],
+        "properties": {
+          "editable": {
+            "type": "boolean",
+            "description": "Whether the caller is its author and may correct it."
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na terça"
+          }
+        }
+      },
+      "TimelineEntryData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "at",
+          "author",
+          "integration",
+          "comment",
+          "observation",
+          "status",
+          "file",
+          "concluded_on"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it entered; the end of the day on `concluded`."
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResponsibleData",
+                "description": "Who did it; `null` for an integration, and for what was made before the history existed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineCommentData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concluded_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date of a conclusion made before the history existed."
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineFileData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The comment's, the observation's, the change's or the file's id; the task's on `created` and\n`concluded`."
+          },
+          "integration": {
+            "type": "boolean",
+            "description": "Whether an integration key did it."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TimelineKindData",
+            "description": "`comment`, `observation`, `status` and `concluded` come with the field of their name;\n`file_added` and `file_removed` with `file`; `created` with none."
+          },
+          "observation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineObservationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineStatusData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TimelineFileData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TaskFileKindData"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` once the file was removed, and always for the assistant.",
+            "example": "orcamento.pdf"
+          }
+        }
+      },
+      "TimelineKindData": {
+        "type": "string",
+        "enum": [
+          "comment",
+          "concluded",
+          "created",
+          "file_added",
+          "file_removed",
+          "observation",
+          "status"
+        ]
+      },
+      "TimelineObservationData": {
+        "type": "object",
+        "required": [
+          "date",
+          "sector",
+          "point",
+          "text",
+          "situation",
+          "attachments",
+          "opened_task"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineAttachmentData"
+            },
+            "description": "The photos and videos not removed."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "opened_task": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineOpenedTaskData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "point": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sector": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ObservationSectorData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situation": {
+            "$ref": "#/components/schemas/ObservationSituationData"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "TimelineOpenedTaskData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TimelineStatusData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/TaskStatusData"
+          },
+          "to": {
+            "$ref": "#/components/schemas/TaskStatusData"
+          }
+        }
+      },
       "TitleBody": {
         "type": "object",
         "required": [
@@ -105183,7 +110313,7 @@
               "string",
               "null"
             ],
-            "description": "The other side's account name on a transfer side, also when that account was removed"
+            "description": "The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed"
           },
           "created_at": {
             "type": "string",
@@ -105224,7 +110354,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "`manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)",
+            "description": "`manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025) or `card_bill` (the payment of a credit card's bill, ADR 0053)",
             "example": "manual"
           },
           "origin_id": {
@@ -105581,6 +110711,28 @@
               "null"
             ]
           },
+          "closing_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Credit card: from the bill after the current one",
+            "example": 25,
+            "maximum": 31,
+            "minimum": 1
+          },
+          "due_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Credit card: from the bill after the current one",
+            "example": 5,
+            "maximum": 31,
+            "minimum": 1
+          },
           "last_digits": {
             "type": [
               "string",
@@ -105589,6 +110741,14 @@
             "description": "The last 4 digits only",
             "example": "0000",
             "pattern": "^[0-9]{4}$"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Credit card: `null` clears it"
           },
           "name": {
             "type": [
@@ -107652,6 +112812,74 @@
         },
         "additionalProperties": false
       },
+      "UpdateTaskCommentBody": {
+        "type": "object",
+        "properties": {
+          "seen_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The text the screen showed; another one now answers `conflict`."
+          },
+          "text": {
+            "type": "string",
+            "example": "A loja entrega na quarta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateTaskStepBody": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The place in the list, from 1; past the end is the last one.",
+            "example": 1
+          },
+          "seen_neighbour_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "With `position`: the step the screen showed in that place; another one there now answers\n`conflict`."
+          },
+          "seen_position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "With `position`: the step's own place the screen showed; another one now answers `conflict`."
+          },
+          "seen_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `text`: the text the screen showed; another one now answers `conflict`."
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Pedir cotação em três lojas"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateTaxProfileBody": {
         "type": "object",
         "properties": {
@@ -108144,7 +113372,7 @@
           },
           "target": {
             "type": "object",
-            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\", id }],\ntype }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, and `{ run_id }` for `payroll_run_document`"
+            "description": "The record the file is for, by purpose: `{ links: [{ target: \"title\" | \"settlement\" |\n\"card_bill_payment\", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,\n`{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'\nattachments, `{ run_id }` for `payroll_run_document`, and `{ task_id }` for\n`tasks_task_file`"
           }
         },
         "additionalProperties": false
@@ -108195,7 +113423,8 @@
           "finance_contract_attachment",
           "finance_partner_contract_attachment",
           "finance_service_contract_attachment",
-          "payroll_run_document"
+          "payroll_run_document",
+          "tasks_task_file"
         ]
       },
       "UploadSessionBody": {

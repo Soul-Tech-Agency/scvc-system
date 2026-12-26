@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,19 +10,25 @@ use uuid::Uuid;
 use super::card_value::Failure;
 use super::needs::MAX_SOURCE_CALLS;
 use crate::application::ports::evaluation_sources::{EvaluationSession, SourceCall};
+use crate::application::ports::field_figures::{PlantingCost, PlantingYield};
 use crate::application::ports::finance_figures::{
-    ByHarvest, OpenContracts, Position, ReceivingCapacity, TitlesTotals,
+    AccountBalance, AccountMonths, ByHarvest, CategoryKind, CategoryMonths, CategoryOpen,
+    MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount, Position, ReceivingCapacity,
+    TitlesTotals, TradesOfMonth, WithdrawnMonth,
 };
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::Product;
-use crate::application::ports::stock_figures::ThirdPartyGrain;
+use crate::application::ports::stock_figures::{GrainStock, ThirdPartyGrain};
+use crate::application::ports::weighing_figures::WeighedMonth;
 use crate::enterprise::value_objects::formula::StockOwner;
+use crate::enterprise::value_objects::month_window::MonthWindow;
 
 pub const EVALUATION_LIMIT: Duration = Duration::from_secs(20);
 pub const CALL_LIMIT: Duration = Duration::from_secs(8);
 
 type Memo<K, V> = HashMap<K, Result<V, Failure>>;
 type ByProduct<V> = Arc<HashMap<Uuid, V>>;
+type StockMonthsKey = (StockOwner, Uuid, Option<Uuid>, MonthWindow);
 
 pub struct SourceReader {
     session: Box<dyn EvaluationSession>,
@@ -46,6 +52,8 @@ pub struct SourceReader {
     receiving_capacity: Memo<(), Arc<ReceivingCapacity>>,
     board_prices: Memo<(), ByProduct<i64>>,
     stock: Memo<(Option<Uuid>, StockOwner), ByProduct<i128>>,
+    stock_months: Memo<StockMonthsKey, Vec<i128>>,
+    board_months: Memo<(Uuid, MonthWindow), Vec<Option<i64>>>,
     negative_balances: Memo<(), i64>,
 }
 
@@ -103,8 +111,14 @@ impl SourceReader {
             receiving_capacity: HashMap::new(),
             board_prices: HashMap::new(),
             stock: HashMap::new(),
+            stock_months: HashMap::new(),
+            board_months: HashMap::new(),
             negative_balances: HashMap::new(),
         }
+    }
+
+    pub fn today(&self) -> NaiveDate {
+        self.today
     }
 
     pub fn calls_left(&self) -> usize {
@@ -318,6 +332,239 @@ impl SourceReader {
             self.negative_balances[()],
             read!(self, "negative balances", negative_balances())
         )
+    }
+
+    pub async fn account_months(
+        &mut self,
+        account_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Option<AccountMonths>, Failure> {
+        read!(self, "account months", account_months(account_id, window))
+    }
+
+    pub async fn account_balances(&mut self) -> Result<Vec<AccountBalance>, Failure> {
+        read!(self, "account balances", account_balances())
+    }
+
+    pub async fn open_by_due(&mut self, until: NaiveDate) -> Result<OpenByDue, Failure> {
+        read!(self, "open by due", open_by_due(self.today, until))
+    }
+
+    pub async fn categories_by_month(
+        &mut self,
+        kind: CategoryKind,
+        window: MonthWindow,
+    ) -> Result<Vec<CategoryMonths>, Failure> {
+        read!(
+            self,
+            "categories by month",
+            categories_by_month(kind, window)
+        )
+    }
+
+    pub async fn category_by_month(
+        &mut self,
+        category_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Option<CategoryMonths>, Failure> {
+        read!(
+            self,
+            "category by month",
+            category_by_month(category_id, window)
+        )
+    }
+
+    pub async fn paid_by_partner(
+        &mut self,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "paid by partner", paid_by_partner(window))
+    }
+
+    pub async fn open_by_partner(&mut self, side: OpenSide) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "open by partner", open_by_partner(side))
+    }
+
+    pub async fn payable_by_category(&mut self) -> Result<Vec<CategoryOpen>, Failure> {
+        read!(self, "payable by category", payable_by_category())
+    }
+
+    pub async fn partner_names(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, Failure> {
+        read!(self, "partner names", partner_names(ids))
+    }
+
+    pub async fn trades_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<TradesOfMonth>, Failure> {
+        read!(
+            self,
+            "trades by month",
+            trades_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn board_prices_by_month(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<Option<i64>>, Failure> {
+        remembered!(
+            self.board_months[(product_id, window)],
+            read!(
+                self,
+                "board prices by month",
+                board_prices_by_month(product_id, &window.ends())
+            )
+        )
+    }
+
+    pub async fn board_prices_of(&mut self, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>, Failure> {
+        read!(self, "board prices", board_prices(ids))
+    }
+
+    pub async fn stock_by_month(
+        &mut self,
+        owner: StockOwner,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<i128>, Failure> {
+        let ends = window.ends();
+        remembered!(
+            self.stock_months[(owner, product_id, harvest_id, window)],
+            match owner {
+                StockOwner::Company => read!(
+                    self,
+                    "own stock by month",
+                    own_stock_by_month(product_id, harvest_id, &ends)
+                ),
+                StockOwner::ThirdParties => {
+                    let left_out = self.shareholder_ids().await?;
+                    read!(
+                        self,
+                        "third-party stock by month",
+                        third_party_stock_by_month(product_id, harvest_id, &ends, &left_out)
+                    )
+                }
+            }
+        )
+    }
+
+    pub async fn grain_stock(&mut self) -> Result<Vec<GrainStock>, Failure> {
+        read!(self, "grain stock", grain_stock())
+    }
+
+    pub async fn bought_by_producer(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(
+            self,
+            "bought by producer",
+            bought_by_producer(product_id, window)
+        )
+    }
+
+    pub async fn sold_by_buyer(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<PartnerAmount>, Failure> {
+        read!(self, "sold by buyer", sold_by_buyer(product_id, window))
+    }
+
+    pub async fn input_purchases_by_month(
+        &mut self,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "input purchases by month",
+            input_purchases_by_month(window)
+        )
+    }
+
+    pub async fn losses_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "losses by month",
+            losses_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn weighed_by_month(
+        &mut self,
+        product_id: Uuid,
+        window: MonthWindow,
+    ) -> Result<Vec<WeighedMonth>, Failure> {
+        read!(
+            self,
+            "weighed by month",
+            weighed_by_month(product_id, window)
+        )
+    }
+
+    pub async fn harvests_of_crop(&mut self, crop: &str) -> Result<Vec<Uuid>, Failure> {
+        read!(self, "harvests of a crop", harvests_of_crop(crop))
+    }
+
+    pub async fn harvested_by_month(
+        &mut self,
+        harvest_ids: &[Uuid],
+        window: MonthWindow,
+    ) -> Result<Vec<MonthAmount>, Failure> {
+        read!(
+            self,
+            "harvested by month",
+            harvested_by_month(harvest_ids, window)
+        )
+    }
+
+    pub async fn planting_costs(&mut self, harvest_id: Uuid) -> Result<Vec<PlantingCost>, Failure> {
+        read!(self, "planting costs", planting_costs(harvest_id))
+    }
+
+    pub async fn planting_expenses(
+        &mut self,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i128>, Failure> {
+        read!(self, "planting expenses", planting_expenses(planting_ids))
+    }
+
+    pub async fn planting_yields(
+        &mut self,
+        harvest_id: Uuid,
+    ) -> Result<Vec<PlantingYield>, Failure> {
+        read!(self, "planting yields", planting_yields(harvest_id))
+    }
+
+    pub async fn withdrawn_by_month(
+        &mut self,
+        product_id: Uuid,
+        harvest_id: Option<Uuid>,
+        window: MonthWindow,
+    ) -> Result<Vec<WithdrawnMonth>, Failure> {
+        read!(
+            self,
+            "withdrawn by month",
+            withdrawn_by_month(product_id, harvest_id, window)
+        )
+    }
+
+    pub async fn reversed_movements(
+        &mut self,
+        movement_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, Failure> {
+        read!(self, "reversed movements", reversed_movements(movement_ids))
     }
 
     fn next_call(&mut self) -> Result<SourceCall, Failure> {

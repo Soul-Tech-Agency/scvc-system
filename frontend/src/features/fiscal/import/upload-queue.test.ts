@@ -8,7 +8,7 @@ import { server } from "@/test/msw/server";
 
 import { uploadFile, type UploadResult } from "./import-api";
 import { aRow } from "./test-fixtures";
-import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, splitByCapacity } from "./upload-queue";
+import { FILE_LIMITS, QUEUE_TEXTS, createUploadQueue, deviceCheck, queueFor, splitByCapacity } from "./upload-queue";
 
 type Send = Parameters<typeof createUploadQueue>[1];
 
@@ -154,6 +154,18 @@ describe("upload queue", () => {
   });
 });
 
+describe("queueFor", () => {
+  it("keeps the queue of a batch in the session, and starts another after Sair", () => {
+    const first = queueFor("b1");
+    expect(queueFor("b1")).toBe(first);
+
+    endSharedSession();
+
+    expect(queueFor("b1")).not.toBe(first);
+    expect(queueFor("b1").getSnapshot()).toMatchObject({ items: [], running: false });
+  });
+});
+
 describe("upload errors", () => {
   const failWith = async (error: unknown) => {
     const queue = createUploadQueue("b1", (async () => {
@@ -166,9 +178,8 @@ describe("upload errors", () => {
     return { item: queue.getSnapshot().items[0], snapshot: queue.getSnapshot(), events };
   };
 
-  it("401 ends the session: no retry, the shell is told, the queue stops", async () => {
+  it("401 ends the session: the shell is told, the queue stops", async () => {
     const { item, snapshot, events } = await failWith(new ApiError({ status: 401, code: "unauthenticated", message: "Sua sessão terminou.", field: null }));
-    expect(item?.retryable).toBe(false);
     expect(item?.message).toBe("Sua sessão terminou.");
     expect(snapshot.blocked).toBe("Sua sessão terminou.");
     expect(events.onSessionEnded).toHaveBeenCalledTimes(1);
@@ -250,7 +261,7 @@ describe("upload errors", () => {
     const stopped = queue.getSnapshot();
     expect(stopped.blocked).toBe(error.message);
     expect(stopped.items).toHaveLength(4);
-    expect(stopped.items.every((item) => item.status !== "queued" && !item.retryable)).toBe(true);
+    expect(stopped.items.every((item) => item.status !== "queued" && item.retryable === (error.status === 401))).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
 
     queue.add([file("e.xml")]);
@@ -258,6 +269,20 @@ describe("upload errors", () => {
     await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
     expect(queue.getSnapshot().blocked).toBeNull();
     expect(queue.getSnapshot().items.some((item) => item.file.name === "e.xml")).toBe(false);
+  });
+
+  it("401 with several files: after the same person signs in, each one is sent again with its key", async () => {
+    const ended = new ApiError({ status: 401, code: "unauthenticated", message: "Sua sessão terminou.", field: null });
+    const send = vi.fn().mockRejectedValueOnce(ended).mockRejectedValueOnce(ended).mockResolvedValue(ok);
+    const queue = createUploadQueue("b1", send as unknown as Send);
+    queue.add([file("a.xml"), file("b.xml"), file("c.xml")]);
+    await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
+    const stopped = queue.getSnapshot().items;
+    expect(stopped.map((item) => [item.status, item.retryable])).toEqual([["failed", true], ["failed", true], ["failed", true]]);
+
+    for (const item of stopped) queue.retry(item.localId);
+    await vi.waitFor(() => expect(queue.getSnapshot()).toMatchObject({ items: [], blocked: null }));
+    expect(send.mock.calls.slice(2).map((call) => call[2])).toEqual(stopped.map((item) => item.idempotencyKey));
   });
 
   it("422 limit with several files: queued ones are released as retryable, retry sends again", async () => {

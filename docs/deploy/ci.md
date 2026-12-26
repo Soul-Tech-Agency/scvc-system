@@ -6,10 +6,10 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 
 | Workflow | Triggers | Jobs |
 |---|---|---|
-| `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test`, `migration-gate` |
+| `backend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `fmt`, `clippy`, `test-part` (4 parts), `test`, `migration-gate` |
 | `frontend.yml` | push to `build/first-round` and `main`, `workflow_call`, `workflow_dispatch` | `lint-typecheck`, `vitest-select`, `vitest` (the tests related to the change; 8 shards on a fallback), `e2e-smoke` |
-| `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test` (whole workspace) |
-| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit` |
+| `tests-nightly.yml` | **schedule, every day 05:00 UTC (02:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `vitest` (full, 8 shards), `backend-test-part` (whole workspace, 4 parts), `backend-test` |
+| `e2e-nightly.yml` | **schedule, every day 06:00 UTC (03:00 Brasília)**, `workflow_call`, `workflow_dispatch` | `playwright` (8 shards), `webkit`, `credit-cards` |
 | `deploy.yml` | `workflow_dispatch` only, on `build/first-round`; environment `production` | `deploy`: the green checks below, then the EasyPanel deploy webhook |
 | `scale-app.yml` | unchanged (desktop scale app) | |
 | `license-gate.yml` | arrives with the cameras branch (push to `build/first-round` and `main`, `workflow_call`); not duplicated here | |
@@ -20,10 +20,27 @@ Workflows in `.github/workflows/`. All run on GitHub-hosted `ubuntu-24.04` runne
 |---|---|---|
 | `fmt` | `cargo fmt --all --check` | |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` with `SQLX_OFFLINE=true` and no `DATABASE_URL` | This is the "sqlx offline check" (below). |
-| `test` | On push, `cargo test -p <crate>... --locked --no-fail-fast` for the crates the push changed and the crates that depend on them, or `--workspace` on a fallback (see "Per-commit test selection"), against Postgres 16.16 (`postgres:16-bookworm`, the production image, pinned by digest in `backend.yml`; `DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
+| `test-part` | In 4 parts that start together (see "Backend test parts"). On push, `cargo test -p <crate>... --locked --no-fail-fast` for the crates the push changed and the crates that depend on them, or `--workspace` on a fallback (see "Per-commit test selection"), against Postgres 16.16 (`postgres:16-bookworm`, the production image, pinned by digest in `backend.yml`; `DATABASE_URL`, each `#[sqlx::test]` creates its own database) | Postgres runs with `fsync=off` (data lives only for the job). |
+| `test` | Nothing of its own | Green only when the 4 parts are. |
 | `migration-gate` | `.github/scripts/migration-gate.sh` | Below. |
 
 Rust toolchain: `1.99.1`, what the production image's `rust:1.99-bookworm` (`backend/Dockerfile`) resolves to. The agents' server has 1.100, whose clippy and rustfmt can differ: until the user decides the toolchain (moving `backend/Dockerfile` and CI to 1.100 together is the user's decision), run `cargo +1.99.1 fmt --all` and `cargo +1.99.1 clippy --workspace --all-targets -- -D warnings` before pushing. Debug info is reduced to line tables in CI (`CARGO_PROFILE_*_DEBUG`) to keep the target folder within the runner's disk.
+
+### Backend test parts
+
+`backend.yml` (`test-part`) and `tests-nightly.yml` (`backend-test-part`) run the backend tests in 4 jobs, each with its own build and Postgres. The step "Choose this part's crates and test names" is written in both files: change them together.
+
+| Part | Runs |
+|---|---|
+| `app-1` | the tests of `app` whose names contain one of `split_names` |
+| `app-2` | the other tests of `app` (`--skip` with the same `split_names`) |
+| `finance` | `finance` and `party` |
+| `others` | every other crate, so a new crate is tested without a change here |
+
+- Each test runs in exactly one part, and doc tests run with their crate.
+- The step fails when the crate list is empty (in the nightly, when the part has no crate). On a partial selection, a part without a selected crate passes without running tests.
+- The disk is cleaned only when less than 40 GB is free.
+- Only `app-1` saves the Cargo cache.
 
 ### sqlx offline check
 
@@ -47,7 +64,7 @@ The job uploads `migration-gate-out/` (seed reports for both schemas, findings, 
 
 The script was exercised locally against Postgres 16 with a psql stand-in for sqlx-cli (upgrade from `1dcb6a30^`, 14 new migrations: passed; a migration dropping a column and rewriting a value: failed with both findings; an edited and a deleted migration, a stray file, an old version, a missing down and a folder outside `migrate()`: each failed; the seed-coverage step passed with 149 of 188 tables). Its first run with the real sqlx-cli is the first CI run.
 
-**The seed** (`.github/migration-gate/autoseed.sql`) is generated from the catalog of the base schema, so it follows the schema without upkeep. Each application table gets up to two rows: row 1 fills every column without a default (nullable ones too), row 2 only the `NOT NULL` ones (nullables stay `NULL`). All `company_id` columns hold one company. Values come from the column types, the literals in the table's `CHECK` constraints (filtered through the single-column checks), and common Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). Foreign keys take a row of the parent table, so children are seeded after their parents. Range-partitioned tables get an October 2026 partition named like the app's (`<table>_2026_10`). On the schema of 2026-11-27 it seeds 149 of 188 tables with 281 rows.
+**The seed** (`.github/migration-gate/autoseed.sql`) is generated from the catalog of the base schema, so it follows the schema without upkeep. Each application table gets up to two rows: row 1 fills every column without a default (nullable ones too), row 2 only the `NOT NULL` ones (nullables stay `NULL`). All `company_id` columns hold one company. Values come from the column types, the literals in the table's `CHECK` constraints (filtered through the single-column checks), and common Brazilian formats (CPF, CNPJ, UF, CEP, NCM, CFOP, e-mail, phone). Foreign keys take a row of the parent table, so children are seeded after their parents; a nullable key to a table that can't be seeded stays `NULL`. Range-partitioned tables get an October 2026 partition named like the app's (`<table>_2026_10`). On the schema of 2026-11-27 it seeds 149 of 188 tables with 281 rows.
 
 **Gaps** (known, not hidden):
 
@@ -72,6 +89,8 @@ Vitest in CI:
 - **Caches.** The pnpm store (`actions/setup-node`, keyed by `pnpm-lock.yaml`), and per shard the Vitest transform cache (`node_modules/.vitest-cache`, the `fsModuleCache`) and results cache (`node_modules/.vite`). The Vitest key is `pnpm-lock.yaml` hash + shard + SHA, restored from the newest entry with the same lockfile hash and shard (then any shard), so each run saves a fresh cache and a lockfile change starts cold. Most of a cold file's 20 to 45 s is transform; a warm cache skips it.
 - **Timeout.** `testTimeout` is 30 s in CI and 15 s locally. The 30 s is a safety net for slow, shared runners, not a fix: a test that needs more than 15 s locally is a defect to fix in the test.
 
+The credit card specs (`finance-credit-cards.spec.ts`, and the credit card test of `real-backend-cards.spec.ts`) skip themselves while `CREDIT_CARDS_OFFERED` is false. `pnpm exec playwright test --config playwright.credit-cards.config.ts` builds the app with it on (`E2E_CREDIT_CARDS=on`, read by `next.config.ts`; never set in a deploy) and runs them at 360 px and on a computer. The job `credit-cards` of `e2e-nightly.yml` runs it, without the shared build cache. `finance-screens.spec.ts` checks, in the normal production build, that they are off.
+
 The e2e specs mock the API in the browser (`e2e/support/mock-api.ts`), so no backend runs.
 
 ## Per-commit test selection
@@ -85,7 +104,7 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
   - `changed` when module files under `frontend/src/`, files under `frontend/public/`, or `frontend/next.config.*` changed: one job runs `vitest related --run` on the added or modified module files plus every test file that reads from disk (found at run time with `git grep -l -E` over `frontend/src/**/*.test.ts(x)` for `node:fs`, `readFileSync`, `readdirSync`, an import from `fs`, `node:fs`, `fs/promises` or `node:fs/promises`, `import.meta.glob`, a `?raw` import, or `new URL(..., import.meta.url)`; 6 files today, among them `conventions.test.ts` and the theme tests). `vitest related` runs every test file that imports one of these files, directly or not, and each test file is a match for itself. The job log lists the files passed and every test run (`--reporter=verbose`, plus `github-actions` for annotations).
   - `none` when nothing under `frontend/src/`, `frontend/public/` or `frontend/next.config.*` changed (a backend-only or e2e-only push): the `vitest` job is skipped and `vitest-select` says why.
   - **No count limit.** Counting the selected tests before choosing one job or 8 shards means loading the module graph (`vitest list`, about 3 min locally) plus an install in the selection job on every push. Instead, the widely imported folders (`src/lib`, `src/components`, `src/test`) fall back to the full 8 shards, and a feature-level change selects far fewer files. If a selection still outgrows one job, the 45 min job timeout fails it visibly; nothing is skipped.
-- **Backend tests** (`.github/scripts/select-crates.sh`, a step of the `test` job):
+- **Backend tests** (`.github/scripts/select-crates.sh`, a step of each `test-part` job):
   - `full` (`cargo test --workspace`) when there is no base, the backend workflow or its scripts changed, or a change touches `backend/Cargo.toml`, `backend/Cargo.lock`, `backend/crates/shared_kernel/**`, `backend/app/**`, or any other file under `backend/` outside a crate (`.cargo/`, `rust-toolchain.toml`, `clippy.toml`, `.sqlx/`, `assistant-operations.txt`, ...).
   - `crates` when only crates changed (`backend/crates/<crate>/**`, `backend/mcp/**`; `backend/openapi.json` counts as `app`): the changed crates plus every workspace crate that depends on them, directly or not, read from `cargo metadata`. Today `app` depends on every crate, so a change to one crate tests that crate and `app`.
   - `none` when the only backend changes are `backend/docs/**`, `backend/*.md`, `backend/Dockerfile`, `backend/.dockerignore` or `backend/deny.toml`, or nothing under `backend/` changed: Postgres, the build and the tests are skipped, and the selection step says why.
@@ -94,7 +113,7 @@ On push, `frontend.yml` and `backend.yml` run only the tests the change can affe
 
 ## Nightly, full suites (`tests-nightly.yml`)
 
-- **The full Vitest suite** in 8 shards and **the whole backend workspace** (`cargo test --workspace --locked --no-fail-fast`, Postgres 16), every day at 05:00 UTC. The backend job then runs the worst cases of the printed documents in release (`cargo test -p printable_forms --lib --release worst_case`), because their 3 s limit holds only in release builds. A scheduled run tests the production lineage, `build/first-round`, like `e2e-nightly.yml`: the `dedupe` job reads the branch's current SHA from the API and every job checks out that SHA. `workflow_dispatch` (any branch) and `workflow_call` test their own SHA. GitHub starts `schedule` only from the default branch, so the schedule works once this file is on `main`.
+- **The full Vitest suite** in 8 shards and **the whole backend workspace** (every crate, in the 4 parts of "Backend test parts", Postgres 16), every day at 05:00 UTC. The part `others` then runs the worst cases of the printed documents in release (`cargo test -p printable_forms --lib --release worst_case`), because their 3 s limit holds only in release builds. A scheduled run tests the production lineage, `build/first-round`, like `e2e-nightly.yml`: the `dedupe` job reads the branch's current SHA from the API and every job checks out that SHA. `workflow_dispatch` (any branch) and `workflow_call` test their own SHA. GitHub starts `schedule` only from the default branch, so the schedule works once this file is on `main`.
 - A scheduled run is skipped when that `build/first-round` SHA already went green: the last job, `Full suites green at <sha>`, runs only when every shard and the backend tests passed, and `dedupe` (`actions: read`) looks for a job with that name and conclusion `success` in the last 30 successful runs of `tests-nightly.yml`. It skips with a notice when one exists. A failed, cancelled or missing run, or an API error, does not count: the suites run. `workflow_dispatch` always runs.
 - Directive row 1.3 ("do not skip the full suites silently") is met by this nightly run plus the selection logs above.
 

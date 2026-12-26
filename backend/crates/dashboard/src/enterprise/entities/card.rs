@@ -1,20 +1,26 @@
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use super::chart_card::ChartCard;
+use super::references::Board;
 use super::unsupported_card::UnsupportedCard;
 use crate::enterprise::value_objects::card_field::{CARDS, CardField, MAX_CARDS};
 use crate::enterprise::value_objects::card_format::CardFormat;
 use crate::enterprise::value_objects::card_title::CardTitle;
 use crate::enterprise::value_objects::formula::{Formula, invalid};
+use crate::enterprise::value_objects::presentation::{
+    Bounds, CHART_BOUNDS, GRID, GRID_BOUNDS, Grid, MODEL, NUMBER_BOUNDS, PHONE, SentPresentation,
+    stored_grid, stored_model, stored_phone, unaccepted,
+};
 
 pub const NUMBER: &str = "number";
 
-/// What a later version writes in a card. This one keeps each as it is stored, whatever its
-/// value, and never uses, answers or accepts it.
-pub const LATER_FIELDS: [&str; 3] = ["grid", "model", "phone"];
+/// How a card is shown. One stored with a value this build does not accept is kept as it is, and
+/// never makes the card unreadable.
+pub const PRESENTATION: [&str; 3] = [GRID, MODEL, PHONE];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -23,7 +29,7 @@ pub struct Card {
     width: u8,
     format: CardFormat,
     formula: Formula,
-    later_fields: Map<String, Value>,
+    presentation: Map<String, Value>,
 }
 
 impl Card {
@@ -45,7 +51,7 @@ impl Card {
             width,
             format,
             formula: formula.within_limits(field.formula)?,
-            later_fields: Map::new(),
+            presentation: Map::new(),
         })
     }
 
@@ -56,13 +62,25 @@ impl Card {
             width: 1,
             format: CardFormat::Auto,
             formula,
-            later_fields: Map::new(),
+            presentation: Map::new(),
         }
     }
 
-    pub fn with_later_fields(self, later_fields: Map<String, Value>) -> Self {
+    pub fn with_formula(&self, formula: Formula) -> Self {
         Self {
-            later_fields,
+            formula,
+            ..self.clone()
+        }
+    }
+
+    /// Whether its formula uses another card.
+    pub fn uses_cards(&self) -> bool {
+        !self.formula.cards().is_empty()
+    }
+
+    pub fn with_presentation(self, presentation: Map<String, Value>) -> Self {
+        Self {
+            presentation,
             ..self
         }
     }
@@ -75,8 +93,9 @@ impl Card {
         self.title.as_str()
     }
 
+    /// With a place, the width that versions without the grid read for it.
     pub fn width(&self) -> u8 {
-        self.width
+        self.grid().map_or(self.width, Grid::card_width)
     }
 
     pub fn format(&self) -> CardFormat {
@@ -87,14 +106,32 @@ impl Card {
         &self.formula
     }
 
-    pub fn later_fields(&self) -> &Map<String, Value> {
-        &self.later_fields
+    pub fn presentation(&self) -> &Map<String, Value> {
+        &self.presentation
+    }
+
+    pub fn grid(&self) -> Option<Grid> {
+        stored_grid(&self.presentation, NUMBER_BOUNDS)
+    }
+
+    pub fn model(&self) -> Option<&str> {
+        stored_model(&self.presentation)
+    }
+
+    pub fn phone(&self) -> Option<u16> {
+        stored_phone(&self.presentation)
+    }
+
+    /// The stored fields of the presentation that this build does not accept.
+    pub fn unaccepted(&self) -> impl Iterator<Item = &str> {
+        unaccepted(&self.presentation, NUMBER_BOUNDS)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slot {
     Readable(Card),
+    Chart(ChartCard),
     Unsupported(UnsupportedCard),
 }
 
@@ -102,7 +139,97 @@ impl Slot {
     pub fn id(&self) -> Uuid {
         match self {
             Self::Readable(card) => card.id(),
+            Self::Chart(card) => card.id(),
             Self::Unsupported(card) => card.id(),
+        }
+    }
+
+    pub fn grid(&self) -> Option<Grid> {
+        match self {
+            Self::Readable(card) => card.grid(),
+            Self::Chart(card) => card.grid(),
+            Self::Unsupported(card) => card.grid(),
+        }
+    }
+
+    pub fn title(&self) -> Option<String> {
+        match self {
+            Self::Readable(card) => Some(card.title().to_string()),
+            Self::Chart(card) => Some(card.title().to_string()),
+            Self::Unsupported(card) => card.title(),
+        }
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        match self {
+            Self::Readable(_) => NUMBER_BOUNDS,
+            Self::Chart(_) => CHART_BOUNDS,
+            Self::Unsupported(_) => GRID_BOUNDS,
+        }
+    }
+
+    /// How a card this build reads is shown, as it is stored.
+    pub fn presentation(&self) -> Option<&Map<String, Value>> {
+        match self {
+            Self::Readable(card) => Some(card.presentation()),
+            Self::Chart(card) => Some(card.presentation()),
+            Self::Unsupported(_) => None,
+        }
+    }
+
+    fn fields(&mut self) -> Option<&mut Map<String, Value>> {
+        match self {
+            Self::Readable(card) => Some(&mut card.presentation),
+            Self::Chart(card) => Some(card.presentation_mut()),
+            Self::Unsupported(card) => card.stored_mut(),
+        }
+    }
+
+    pub fn place(&mut self, grid: Grid) {
+        let is_unsupported = matches!(self, Self::Unsupported(_));
+        if let Some(fields) = self.fields() {
+            fields.insert(GRID.to_string(), grid.state());
+            if is_unsupported {
+                fields.insert("width".to_string(), json!(grid.card_width()));
+            }
+        }
+    }
+
+    pub fn present(&mut self, sent: SentPresentation) {
+        let Some(fields) = self.fields() else {
+            return;
+        };
+        match sent.model {
+            Some(Some(model)) => {
+                fields.insert(MODEL.to_string(), json!(model));
+            }
+            Some(None) => {
+                fields.remove(MODEL);
+            }
+            None => {}
+        }
+        if let Some(phone) = sent.phone {
+            fields.insert(PHONE.to_string(), json!(phone));
+        }
+    }
+}
+
+/// Takes the place away from each card whose place is taken: by one in `sent`, or by a card
+/// before it.
+pub fn drop_taken_places(slots: &mut [Slot], sent: &HashSet<Uuid>) {
+    let mut taken: Vec<Grid> = slots
+        .iter()
+        .filter(|slot| sent.contains(&slot.id()))
+        .filter_map(Slot::grid)
+        .collect();
+    for slot in slots.iter_mut().filter(|slot| !sent.contains(&slot.id())) {
+        let Some(grid) = slot.grid() else {
+            continue;
+        };
+        if !taken.iter().any(|other| other.overlaps(grid)) {
+            taken.push(grid);
+        } else if let Some(fields) = slot.fields() {
+            fields.remove(GRID);
         }
     }
 }
@@ -131,13 +258,31 @@ impl Layout {
         &self.0
     }
 
-    /// The cards this build can read, without the unsupported ones.
+    pub fn board(&self) -> Board {
+        self.0
+            .iter()
+            .map(|slot| (slot.id(), slot.clone()))
+            .collect()
+    }
+
+    /// The cards as they are answered: two never have places that overlap.
+    pub fn shown(&self) -> Vec<Slot> {
+        let mut slots = self.0.clone();
+        drop_taken_places(&mut slots, &HashSet::new());
+        slots
+    }
+
+    pub fn slot(&self, id: Uuid) -> Option<&Slot> {
+        self.0.iter().find(|slot| slot.id() == id)
+    }
+
+    /// The number cards, without the charts and the unsupported ones.
     pub fn cards(&self) -> Vec<Card> {
         self.0
             .iter()
             .filter_map(|slot| match slot {
                 Slot::Readable(card) => Some(card.clone()),
-                Slot::Unsupported(_) => None,
+                Slot::Chart(_) | Slot::Unsupported(_) => None,
             })
             .collect()
     }
