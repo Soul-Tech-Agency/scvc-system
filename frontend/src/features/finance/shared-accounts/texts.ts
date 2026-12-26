@@ -1,3 +1,5 @@
+import { formatMoney } from "@/lib/formatters";
+
 export const SHARED_ACCOUNTS_PATH = "/financeiro/contas/entre-companhias";
 
 export const SHARED_ACCOUNTS_TEXTS = {
@@ -156,6 +158,88 @@ export function otherOwnerHint(company: string): string {
 
 export function paidTo(company: string): string {
   return `Pago para a ${company} · cria uma conta a receber`;
+}
+
+export const REFUND_TEXTS = {
+  register: "Registrar reembolso",
+  registering: "Registrando…",
+  amount: "Valor do reembolso",
+  date: "Data do reembolso",
+  amountRequired: "Informe o valor.",
+  dateRequired: "Informe a data do reembolso.",
+  overLimit: "O reembolso passa do que ainda pode ser reembolsado.",
+  beforePayment: "A data não pode ser anterior ao pagamento.",
+  nothingLeft: "Esta compra já foi toda reembolsada.",
+  loading: "Carregando o pagamento",
+  paymentError: "Não foi possível carregar o pagamento.",
+  done: "Reembolso registrado.",
+  gone: "Isso já foi estornado.",
+  list: "Reembolsos",
+  listError: "Não foi possível carregar os reembolsos.",
+  reverse: "Estornar reembolso",
+  reversing: "Estornando…",
+  reversed: "Reembolso estornado.",
+  seeReceivable: "Ver a conta a receber",
+  seePayable: "Ver a conta a pagar",
+  offsetBy: "Abatida por um reembolso",
+  offsetHelp: "Para desfazer, estorne o reembolso.",
+  removeHintOwner: (company: string) => `Vem de um reembolso da ${company}: use Estornar reembolso.`,
+} as const;
+
+export function refundOfPaymentText(expense: boolean, description: string, account: string, company: string): string {
+  return expense ? `Compra «${description}», paga com ${account}` : `Compra «${description}», para a ${company}`;
+}
+
+export function refundLimitText(left: number): string {
+  return `Pode reembolsar até ${formatMoney(left)}.`;
+}
+
+export function refundEffectText(expense: boolean, company: string): string {
+  const rest = expense ? `a ${company} fica devendo a esta companhia` : `esta companhia fica devendo à ${company}`;
+  return `O reembolso diminui o que se deve entre as duas companhias. O que passar disso, ${rest}.`;
+}
+
+export function owedByRefundText(expense: boolean, company: string, owed: number): string {
+  return expense
+    ? `A ${company} passa a dever ${formatMoney(owed)} a esta companhia.`
+    : `Esta companhia passa a dever ${formatMoney(owed)} à ${company}.`;
+}
+
+export function refundReducedText(amount: number): string {
+  return `${formatMoney(amount)} abatidos da dívida`;
+}
+
+export function refundOwedText(amount: number, company: string): string {
+  return `${formatMoney(amount)} a receber da ${company}`;
+}
+
+export function refundReverseName(date: string): string {
+  return `Estornar o reembolso de ${date}`;
+}
+
+export function refundReverseTitle(date: string): string {
+  return `${refundReverseName(date)}?`;
+}
+
+export function refundReverseDescription(expense: boolean, amount: string, company: string, owes: boolean): string {
+  if (expense) {
+    const created = owes ? ` O que ele criou a receber da ${company} é removido.` : "";
+    return `${amount} voltam a contar como despesa e o que ele abateu volta a ser devido.${created}`;
+  }
+  const created = owes ? ` A conta a pagar à ${company} que ele criou é removida.` : "";
+  return `O crédito sai da fatura e continua nela como estornado. O que ele abateu volta a ser devido.${created}`;
+}
+
+export function otherOwnerRefundHint(company: string): string {
+  return `Um dono da ${company} ainda pode fazer isto pela ${company}.`;
+}
+
+export function refundOf(company: string): string {
+  return `Reembolso de uma compra da ${company}`;
+}
+
+export function refundOriginLine(date: string, description: string): string {
+  return `Reembolso de ${date} do pagamento de «${description}»`;
 }
 
 export const TITLE_TEXTS = {

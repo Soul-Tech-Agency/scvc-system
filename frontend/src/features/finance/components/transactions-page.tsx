@@ -55,13 +55,17 @@ import {
   intercompanyTransactionOf,
   receivableSettlementHref,
   transactionDescription,
+  type RefundRef,
 } from "../shared-accounts/intercompany";
+import { ReverseIntercompanyRefundDialog } from "../shared-accounts/components/intercompany-refund-dialogs";
 import {
+  REFUND_TEXTS,
   REVERSE_TEXTS,
   accountCardReverseDescription,
   accountReverseDescription,
   accountReverseTitle,
   paidTo,
+  refundOf,
 } from "../shared-accounts/texts";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
@@ -129,6 +133,19 @@ export function transferText(transaction: Transaction): string {
     : `Transferência de ${name}`;
 }
 
+function refundRefOf(transaction: Transaction): RefundRef | null {
+  const label = intercompanyTransactionOf(transaction);
+  return label?.refund_id
+    ? {
+        id: label.refund_id,
+        paymentId: label.payment_id,
+        date: transaction.occurred_on,
+        amount: transaction.amount,
+        company: label.company_name,
+      }
+    : null;
+}
+
 function OriginLine({
   transaction,
   period,
@@ -138,6 +155,7 @@ function OriginLine({
 }) {
   const canSeeTitles = useCan("title:read");
   const intercompany = intercompanyTransactionOf(transaction);
+  if (intercompany && directionOf(transaction) === "in") return <>{refundOf(intercompany.company_name)}</>;
   if (intercompany) {
     return (
       <>
@@ -288,7 +306,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
               onSelect: onRemove,
               disabledHint: intercompany
                 ? isOwner
-                  ? REVERSE_TEXTS.removeHintOwner(intercompany.company_name)
+                  ? (directionOf(transaction) === "in" ? REFUND_TEXTS : REVERSE_TEXTS).removeHintOwner(intercompany.company_name)
                   : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
                 : transaction.origin === "settlement"
                   ? TRANSACTIONS_TEXTS.fromSettlement
@@ -298,8 +316,11 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(intercompany && isOwner
+      ...(intercompany && isOwner && directionOf(transaction) === "out"
         ? [{ kind: "destructive" as const, label: REVERSE_TEXTS.reverseItem, onSelect: onReverse }]
+        : []),
+      ...(intercompany?.refund_id && isOwner && CREDIT_CARDS_OFFERED
+        ? [{ kind: "destructive" as const, label: REFUND_TEXTS.reverse, onSelect: onReverse }]
         : []),
     ];
   };
@@ -339,6 +360,7 @@ function TransactionsList() {
   const [reversing, setReversing] = useState<Transaction | null>(null);
   const reversingIn = useCompanyWhileOpen(reversing !== null) ?? undefined;
   const reversingCompany = reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "";
+  const reversingRefund = reversing ? refundRefOf(reversing) : null;
   const creditCards = useCards({ enabled: canReadAccounts && CREDIT_CARDS_OFFERED }).data?.data ?? [];
   const reversingCard = creditCards.find((card) => card.credit?.account_id === reversing?.account_id);
   const [reversed, setReversed] = useState(false);
@@ -387,7 +409,11 @@ function TransactionsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col">
-          <span>{transactionDescription(info.row.original.description, intercompanyTransactionOf(info.row.original))}</span>
+          <span>{transactionDescription(
+            info.row.original.description,
+            intercompanyTransactionOf(info.row.original),
+            directionOf(info.row.original),
+          )}</span>
           <span className="text-sm text-muted-foreground">
             <OriginLine transaction={info.row.original} period={period.value} />
           </span>
@@ -602,7 +628,11 @@ function TransactionsList() {
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-3">
               <span className="min-w-0 pt-2.5 font-medium wrap-anywhere">
-                {transactionDescription(transaction.description, intercompanyTransactionOf(transaction))}
+                {transactionDescription(
+                  transaction.description,
+                  intercompanyTransactionOf(transaction),
+                  directionOf(transaction),
+                )}
               </span>
               <div className="flex shrink-0 items-start gap-1">
                 <span className="pt-2.5">
@@ -641,12 +671,28 @@ function TransactionsList() {
             ? accountCardReverseDescription(reversingCard.name, reversingCompany)
             : accountReverseDescription(formatMoney(reversing?.amount ?? 0), reversingCompany)
         }
-        open={reversing !== null}
+        open={reversing !== null && reversingRefund === null}
         onOpenChange={(open) => {
           if (!open) setReversing(null);
         }}
         onReversed={() => setReversed(true)}
         onRefresh={() => setReversing(null)}
+        onCloseAutoFocus={(event) => {
+          if (!reversed) return;
+          setReversed(false);
+          event.preventDefault();
+          focusPageHeading();
+        }}
+      />
+      <ReverseIntercompanyRefundDialog
+        side="account"
+        refund={reversingRefund}
+        companyId={reversingIn}
+        open={reversingRefund !== null}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        onDone={() => setReversed(true)}
         onCloseAutoFocus={(event) => {
           if (!reversed) return;
           setReversed(false);

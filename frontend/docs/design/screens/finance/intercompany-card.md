@@ -66,7 +66,7 @@ Menu "Ações de {descrição}", for an owner of A, except "Mover" (see below):
 
 | Line | Items |
 |---|---|
-| purchase | "Mover", "Registrar reembolso" (while something is left to refund), "Estornar pagamento" (`text-destructive`) |
+| purchase | "Mover", "Registrar reembolso" (always; the dialog reads what is left), "Estornar pagamento" (`text-destructive`) |
 | refund (`refund_id` not null) | "Mover", "Estornar reembolso" |
 | undone, or a credit with `refund_id` null | no menu |
 
@@ -93,7 +93,9 @@ Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 | Valor do reembolso | `MoneyInput` | yes | empty | "Informe o valor." · "O reembolso passa do que ainda pode ser reembolsado." (also 422 `card_refund_over_purchase`, API's message) | `amount` |
 | Data do reembolso | `DateInput` | yes | today | "Informe a data do reembolso." · "A data não pode ser anterior ao pagamento." (also 422 `invalid` on `refunded_on`) | `refunded_on` |
 
-- "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."
+- "Pode reembolsar até" is `net` minus the sum of `refunds[].amount` (`GET /intercompany-payments/{id}`). While it loads: `Skeleton` and the submit disabled. Error: "Não foi possível carregar o pagamento." with "Tentar de novo". Nothing left: in B the menu item is `aria-disabled` with "Esta compra já foi toda reembolsada."; on A's bill, which doesn't read each payment, the dialog says it and has no submit.
+- When A withdrew its offer, B's screen can't know it: a member who isn't an owner still sees the actions, and the server refuses with `account_not_offered`.
+- After a lost answer the limit stays as it was when the dialog opened, so the same body and key go again.
 - The dialog never previews how the value splits and never shows a bill or a date of A to B.
 - Submit: `POST /intercompany-payments/{id}/refunds` with a required `Idempotency-Key`, kept until there is an answer. 201 or 200 are success. Pending "Registrando…".
 - Toast: "Reembolso registrado." When `owed_amount` in the answer is above zero, add, with it as {resto}: B "A {A} passa a dever {resto} a esta companhia."; A "Esta companhia passa a dever {resto} à {B}."
@@ -122,6 +124,8 @@ Parts that are zero are left out. The last part links "Ver a conta a receber" (w
 
 Title page "Origem": "Reembolso de {data} do pagamento de «{descrição}»", read with `intercompany_payment_id` (not `origin_id`, which is the refund's). "Remover" is not offered; neither is "marcar para reembolso de sócio" on the payable, nor "Não cobrado" on either.
 
+The two origins are in the filters only while `CREDIT_CARDS_OFFERED` is on.
+
 Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABLE_ORIGINS`, `allowOffered` (`settlement-dialog.tsx`), `EXCLUDED_ORIGINS` (`not-charged.ts`), and `TITLE_ORIGINS`, `TITLE_ORIGIN_LABELS`, `isIntercompanyOrigin` (`lib/labels.ts`).
 
 ## 5. Extrato of A (`transactions.md`)
@@ -132,7 +136,7 @@ Files to change for the two origins: `ORIGINS` (`titles-page.tsx`), `NOT_MARKABL
 | `in`, `refund_id` set | `description` alone | "Reembolso de uma compra da {B}" | "Estornar reembolso" |
 | `in`, `refund_id` null (undone) | `description` alone | the same | none |
 
-"Remover" and "Corrigir" stay unavailable with the hints of `intercompany-payment.md`; on a refund the hint says "use Estornar reembolso". B's extrato gets no line: no account of B moves.
+"Remover" and "Corrigir" stay unavailable with the hints of `intercompany-payment.md`; on a refund the hint says "Vem de um reembolso da {B}: use Estornar reembolso.". B's extrato gets no line: no account of B moves.
 
 ## 6. Undoing
 

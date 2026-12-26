@@ -82,6 +82,7 @@ export const PLANTING_PAGE_TEXTS = {
     "Nenhuma despesa ligada a este talhão. Ao registrar uma conta a pagar ou um lançamento de saída, escolha o talhão para ela aparecer aqui.",
   payable: "Conta a pagar",
   outgoing: "Lançamento de saída",
+  refund: "Reembolso",
   noCostPermission: "Você pode ver o plantio, mas não os custos.",
   seeApplications: "Ver a lista de aplicações",
   harvest: "A colheita",
@@ -486,7 +487,11 @@ function ExpenseDescription({ expense }: { expense: PlantingExpense }) {
         <span>{expense.description}</span>
       )}
       <span className="text-sm text-muted-foreground">
-        {isTitle ? PLANTING_PAGE_TEXTS.payable : PLANTING_PAGE_TEXTS.outgoing}
+        {isTitle
+          ? PLANTING_PAGE_TEXTS.payable
+          : expense.amount < 0
+            ? PLANTING_PAGE_TEXTS.refund
+            : PLANTING_PAGE_TEXTS.outgoing}
       </span>
     </span>
   );

@@ -37,13 +37,18 @@ import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, titlePath } from "../lib/paths";
 import { CardBillPaymentReceipts } from "../documents/components/card-bill-payment-receipts";
+import {
+  IntercompanyRefundDialog,
+  ReverseIntercompanyRefundDialog,
+} from "../shared-accounts/components/intercompany-refund-dialogs";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
 import {
   receivableSettlementHref,
   transactionDescription,
   type IntercompanyTransactionLabel,
+  type RefundRef,
 } from "../shared-accounts/intercompany";
-import { REVERSE_TEXTS, accountCardReverseDescription, accountReverseTitle } from "../shared-accounts/texts";
+import { REFUND_TEXTS, REVERSE_TEXTS, accountCardReverseDescription, accountReverseTitle } from "../shared-accounts/texts";
 import { AddCardEntry } from "./add-card-entry";
 import { CardBillStateBadge } from "./card-bill-parts";
 import { CardBillPaymentDialog, UndoCardBillPaymentDialog } from "./card-bill-payment-dialog";
@@ -406,6 +411,10 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
   const [carryOpen, setCarryOpen] = useState(false);
   const [paymentToReverse, setPaymentToReverse] = useState<IntercompanyTransactionLabel | null>(null);
   const [reversePaymentOpen, setReversePaymentOpen] = useState(false);
+  const [sharedRefund, setSharedRefund] = useState<{ payment: IntercompanyTransactionLabel; description: string } | null>(null);
+  const [sharedRefundOpen, setSharedRefundOpen] = useState(false);
+  const [refundToReverse, setRefundToReverse] = useState<RefundRef | null>(null);
+  const [reverseRefundOpen, setReverseRefundOpen] = useState(false);
   const aboutHeading = useRef<HTMLHeadingElement>(null);
   const linesHeading = useRef<HTMLHeadingElement>(null);
   const [paying, setPaying] = useState(false);
@@ -462,6 +471,39 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
               kind: "destructive" as const,
               label: CARD_ENTRY_TEXTS.reverse,
               onSelect: () => reverse({ entryId: line.entry_id, kind: line.kind, title: line.description }),
+            },
+          ]
+        : []),
+      ...(intercompany && line.kind === "purchase" && isOwner && CREDIT_CARDS_OFFERED
+        ? [
+            {
+              kind: "select" as const,
+              label: REFUND_TEXTS.register,
+              onSelect: () => {
+                setSharedRefund({
+                  payment: intercompany,
+                  description: detail.lines?.find((each) => each.entry_id === line.entry_id)?.description ?? "",
+                });
+                setSharedRefundOpen(true);
+              },
+            },
+          ]
+        : []),
+      ...(intercompany?.refund_id && isOwner && CREDIT_CARDS_OFFERED
+        ? [
+            {
+              kind: "destructive" as const,
+              label: REFUND_TEXTS.reverse,
+              onSelect: () => {
+                setRefundToReverse({
+                  id: intercompany.refund_id ?? "",
+                  paymentId: intercompany.payment_id,
+                  date: line.occurred_on ?? "",
+                  amount: line.amount,
+                  company: intercompany.company_name,
+                });
+                setReverseRefundOpen(true);
+              },
             },
           ]
         : []),
@@ -594,6 +636,27 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
         companyId={companyId}
         open={reverseOpen}
         onOpenChange={setReverseOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <IntercompanyRefundDialog
+        side="account"
+        paymentId={sharedRefund?.payment.payment_id ?? null}
+        description={sharedRefund?.description ?? ""}
+        account={bill.card_name}
+        company={sharedRefund?.payment.company_name ?? ""}
+        companyId={companyId}
+        open={sharedRefundOpen}
+        onOpenChange={setSharedRefundOpen}
+        onDone={markChanged}
+        onCloseAutoFocus={focusLines}
+      />
+      <ReverseIntercompanyRefundDialog
+        side="account"
+        refund={refundToReverse}
+        companyId={companyId}
+        open={reverseRefundOpen}
+        onOpenChange={setReverseRefundOpen}
         onDone={markChanged}
         onCloseAutoFocus={focusLines}
       />

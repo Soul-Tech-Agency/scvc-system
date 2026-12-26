@@ -21,7 +21,7 @@ export const TITLE_MARK_TEXTS = {
   seePosition: "Ver a posição",
 };
 
-const NOT_MARKABLE_ORIGINS = ["employee_payment", "monthly_withholding", "intercompany_payable"];
+const NOT_MARKABLE_ORIGINS = ["employee_payment", "monthly_withholding", "intercompany_payable", "intercompany_refund_payable"];
 
 export function useTitleShareholderMark(title: TitleWithPaymentAccount): {
   action: RowAction | null;

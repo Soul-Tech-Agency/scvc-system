@@ -63,6 +63,7 @@ import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
   TITLE_KIND_TEXTS,
+  isIntercompanyOrigin,
   isTitleKind,
   type TitleKind,
 } from "../lib/labels";
@@ -262,7 +263,7 @@ function SettlementForm({
   const sentPayment = useSentPayment();
   const sentCard = sentPayment.card;
   const kind = kindOf(title);
-  const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
+  const allowOffered = kind === "payable" && !isIntercompanyOrigin(title.origin);
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts, companyId: upload.companyId });
