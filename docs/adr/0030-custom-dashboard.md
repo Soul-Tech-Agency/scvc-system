@@ -291,6 +291,8 @@ CREATE TABLE dashboard.inbox (
 
 ## D11. The frontend
 
+**Replaced on 2026-12-26 by the user:** the home has no "Avisos", only the cards. A member with a card or with `contract:read` lands on it.
+
 **Delta 6:** the empty start, the name "Resumo", who sees the menu entry, the order and width of the cards and the editor page are replaced by the new model's file and D14. The explicit save and the card states stay.
 
 - The home becomes: **"Avisos"** on top (today's `ContractsSummaryHome` cards as they are, Q-2; "Precisa de atenção" renamed "Avisos"; #72's "Saldos negativos" alert card is never added there, decided 2026-11-26), then **"Meu painel"** with the member's cards (`GET /dashboard` + `GET /dashboard/values`).
@@ -730,7 +732,7 @@ Offered only when **every** figure has a past value and there is at least one fi
 
 G3 must write the rule of the grid as a pure function, `arrange(start, id, place)`, before any dragging exists. The library would then bring only the pointer handling, and would have to be kept from applying its own rule. If G4 doesn't fit in its day, it takes the library with that function as its compactor and our own handle, loaded only in "Editar". **The license gate runs in the slice that adds it.**
 
-**D-1 (waiting):** (a), "Avisos" stays a fixed strip, outside the grid and the stored layout. Option (b) would add a kind of card, after G2.
+**D-1 (replaced on 2026-12-26 by the user: the page has no "Avisos"):** until then, (a), "Avisos" stays a fixed strip, outside the grid and the stored layout. Option (b) would add a kind of card, after G2.
 
 ### D14.7 Slices, owners and order
 

@@ -265,32 +265,35 @@ test.describe("the dashboard's grid (G3a)", () => {
     });
   }
 
-  test("never paints a number cut while the page gets narrower", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const value = aValue({ id: cardId(1), value: "-123456789.10" });
-    await open(page, [aCard(1, { title: "Saldo", grid: { x: 0, y: 0, w: 4, h: 2 } })], undefined, [value]);
-    const number = page.locator("section[data-narrow] [data-card-needs]");
-    await expect(number).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const painted = await number.evaluateHandle((element) => {
-      const seen = { excess: 0, widths: [] as number[] };
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = ({ data }) => {
-        if (data !== innerWidth) return;
-        seen.excess = Math.max(seen.excess, element.scrollWidth - element.clientWidth);
-        if (seen.widths.at(-1) !== element.clientWidth) seen.widths.push(element.clientWidth);
-      };
-      const look = () => {
-        port2.postMessage(innerWidth);
-        requestAnimationFrame(look);
-      };
-      look();
-      return seen;
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`never paints a number cut while the page gets narrower, with motion: ${reducedMotion}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const value = aValue({ id: cardId(1), value: "-123456789.10" });
+      await open(page, [aCard(1, { title: "Saldo", grid: { x: 0, y: 0, w: 4, h: 2 } })], undefined, [value]);
+      const number = page.locator("section[data-narrow] [data-card-needs]");
+      await expect(number).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const painted = await number.evaluateHandle((element) => {
+        const seen = { excess: 0, widths: [] as number[] };
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => {
+          if (data !== innerWidth) return;
+          seen.excess = Math.max(seen.excess, element.scrollWidth - element.clientWidth);
+          if (seen.widths.at(-1) !== element.clientWidth) seen.widths.push(element.clientWidth);
+        };
+        const look = () => {
+          port2.postMessage(innerWidth);
+          requestAnimationFrame(look);
+        };
+        look();
+        return seen;
+      });
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await expect.poll(async () => (await painted.jsonValue()).widths.length).toBeGreaterThan(1);
+      expect((await painted.jsonValue()).excess).toBeLessThanOrEqual(0);
     });
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await expect.poll(async () => (await painted.jsonValue()).widths.length).toBeGreaterThan(1);
-    expect((await painted.jsonValue()).excess).toBeLessThanOrEqual(0);
-  });
+  }
 });
 
 async function edit(page: Page, cards = PLACED, values = VALUES) {
@@ -631,6 +634,117 @@ test.describe("dragging on the dashboard's grid (G4)", () => {
   });
 });
 
+test.describe("the motion of a drag", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
+
+  const PAIR = [
+    aCard(1, { title: "Saldo das contas", grid: { x: 0, y: 0, w: 4, h: 2 } }),
+    aCard(2, { title: "A receber", grid: { x: 4, y: 0, w: 4, h: 2 } }),
+  ];
+
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`moves the neighbour to its cell with motion set to ${reducedMotion}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await edit(page, PAIR, [aValue({ id: cardId(1) }), aValue({ id: cardId(2) })]);
+      const neighbour = page.getByRole("region", { name: "A receber", exact: true });
+      const before = (await neighbour.boundingBox())!;
+      await neighbour.evaluate((card) => {
+        const animate = card.animate.bind(card);
+        card.animate = (frames, timing) => {
+          card.setAttribute("data-glided", "");
+          return animate(frames, timing);
+        };
+      });
+      const from = await cornersOf(page, "Saldo das contas");
+      await page.mouse.move(from.x + 60, from.y + 90);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60 + from.width + 16, from.y + 90, { steps: 8 });
+      await expect.poll(async () => (await neighbour.boundingBox())!.y).toBeCloseTo(before.y + 192, 0);
+      await expect(neighbour).toHaveCSS("grid-row", "3 / span 2");
+      await expect(page.locator("section[data-glided]")).toHaveCount(reducedMotion === "reduce" ? 0 : 1);
+      await page.mouse.up();
+      await expect(page.locator("[data-landing]")).toHaveCount(0);
+    });
+  }
+
+  const ENDS: [string, (page: Page) => Promise<unknown>][] = [
+    ["the drop", (page) => page.mouse.up()],
+    ["Esc", (page) => page.keyboard.press("Escape")],
+    [
+      "a cancelled pointer",
+      (page) =>
+        page
+          .locator("[data-grid]")
+          .evaluate((grid) => grid.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1 }))),
+    ],
+    [
+      "another tab in front",
+      (page) =>
+        page.evaluate(() => {
+          Object.defineProperty(document, "hidden", { configurable: true, value: true });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }),
+    ],
+  ];
+  for (const [name, end] of ENDS) {
+    for (const mode of ["move", "resize"] as const) {
+      test(`leaves nothing on the cards after ${name}, in a ${mode}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await edit(page, PAIR, [aValue({ id: cardId(1) }), aValue({ id: cardId(2) })]);
+        const from = await cornersOf(page, "Saldo das contas");
+        const start = mode === "move" ? { x: from.x + 60, y: from.y + 90 } : { x: from.right - 8, y: from.bottom - 8 };
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(start.x + 300, start.y + 60, { steps: 8 });
+        await expect(page.locator("[data-dragged]")).toHaveCount(1);
+        await end(page);
+        await expect
+          .poll(() =>
+            page.locator("[data-grid]").evaluate((grid) => ({
+              children: grid.children.length,
+              animations: grid.getAnimations({ subtree: true }).length,
+              left: [...grid.children].filter((child) => {
+                const { translate, zIndex, width, height } = (child as HTMLElement).style;
+                const [own, box] = [getComputedStyle(child), getComputedStyle(child.firstElementChild ?? child)];
+                const isStill = own.transform === "none" && own.willChange === "auto" && box.scale === "none";
+                return translate || zIndex || width || height || child.hasAttribute("data-dragged") || !isStill;
+              }).length,
+            })),
+          )
+          .toEqual({ children: 4, animations: 0, left: 0 });
+        await page.mouse.up();
+      });
+    }
+  }
+});
+
+test.describe("the values that arrive", () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
+
+  for (const width of [390, 768]) {
+    test(`make a card taller at ${width} px without any card sliding`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...how) {
+          this.closest("[data-grid]")?.setAttribute("data-glided", "");
+          return animate.apply(this, how);
+        };
+      });
+      let release = () => {};
+      await open(page, CARDS, new Promise((resolve) => (release = resolve)));
+      const stock = page.getByRole("region", { name: "Estoque · Milho", exact: true });
+      await expect(stock).toBeVisible();
+      const before = (await stock.boundingBox())!.height;
+      release();
+      await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
+      await expect.poll(async () => (await stock.boundingBox())!.height).toBeGreaterThan(before);
+      await expect(page.locator("[data-grid][data-glided]")).toHaveCount(0);
+    });
+  }
+});
+
 test.describe("the gallery of Editar (G5)", () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width and colors");
 
@@ -798,6 +912,37 @@ test.describe("Editar on the phone (G6)", () => {
     }
   }
 
+  test("slides the cards that change places, and the ones around a card that leaves or comes back", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, how) {
+        const [from] = Array.isArray(frames) ? frames : [];
+        if (this.matches("section[data-card-id]") && from?.transform) this.setAttribute("data-glided", String(from.transform));
+        return animate.call(this, frames, how);
+      };
+    });
+    await edit(page);
+    const glided = () => page.locator("section[data-glided] h3").allTextContents();
+    const expectGlides = async (act: () => Promise<void>, names: string[]) => {
+      await page.evaluate(() => document.querySelectorAll("[data-glided]").forEach((card) => card.removeAttribute("data-glided")));
+      await act();
+      await expect.poll(glided).toEqual(expect.arrayContaining(names));
+    };
+    const [first, second, third] = await titles(page);
+    const press = (name: string) => () => page.getByRole("button", { name, exact: true }).click();
+
+    await expectGlides(press(`Descer o card ${first}`), [first, second]);
+    expect((await titles(page)).slice(0, 2)).toEqual([second, first]);
+    await expectGlides(press(`Subir o card ${first}`), [first, second]);
+    await press(`Ações do card ${first}`)();
+    const menu = page.getByRole("dialog", { name: `Ações do card ${first}` });
+    await expectGlides(() => menu.getByRole("button", { name: "Remover" }).click(), [second, third]);
+    await expect(page.getByRole("region", { name: first, exact: true })).toHaveCount(0);
+    await expectGlides(press("Desfazer"), [second, third]);
+    await expect(page.getByRole("region", { name: first, exact: true })).toBeVisible();
+  });
+
   test("keeps the buttons of each card inside it with the text at 200%", async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 900 });
     await edit(page);
@@ -815,47 +960,6 @@ test.describe("Editar on the phone (G6)", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ fullPage: true, path: info.outputPath("360-text-200-phone.png") });
   });
-});
-
-test.describe("the notices above the grid", () => {
-  test.skip(({ viewport }) => viewport?.width !== 1280, "each test sets its own width");
-
-  for (const width of [360, 768, 1440]) {
-    test(`shows a notice that failed whole at ${width} px with the text at 200%`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await open(page, PLACED);
-      const notice = page.getByRole("status").filter({ hasText: "Não foi possível contar os contratos." });
-      await expect(notice).toBeVisible();
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-      const cut = () =>
-        notice.evaluate((alert) => {
-          const card = alert.closest("[data-slot=card]")!.getBoundingClientRect();
-          return [alert, ...alert.querySelectorAll("p, button")].filter((item) => {
-            const { left, right, bottom } = item.getBoundingClientRect();
-            const isOutside = left < card.left || right > card.right + 1 || bottom > card.bottom + 1;
-            return isOutside || item.scrollWidth > item.clientWidth + 1 || item.scrollHeight > item.clientHeight + 1;
-          }).length;
-        });
-      await expect.poll(cut).toBe(0);
-      const brokenWords = await notice.evaluate((alert) =>
-        [...alert.querySelectorAll("p, button")].flatMap((item) => {
-          const text = item.firstChild as Text;
-          return [...text.data.matchAll(/\S+/g)]
-            .filter((word) => {
-              const range = document.createRange();
-              range.setStart(text, word.index);
-              range.setEnd(text, word.index + word[0].length);
-              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
-            })
-            .map((word) => word[0]);
-        }),
-      );
-      expect(brokenWords).toEqual([]);
-      await notice.screenshot({ path: info.outputPath(`${width}-notice-200.png`) });
-    });
-  }
 });
 
 test.describe("dragging with a finger (G4)", () => {

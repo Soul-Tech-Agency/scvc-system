@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -11,12 +11,12 @@ import { useDashboard } from "../api/dashboard";
 import { PANEL } from "../lib/texts";
 import { DashboardSection } from "./dashboard-section";
 
-export function DashboardPage({ notices }: { notices?: ReactNode }) {
+export function DashboardPage() {
   const companyId = useActiveCompany()?.company.id;
-  return <CompanyDashboard key={companyId} notices={notices} />;
+  return <CompanyDashboard key={companyId} />;
 }
 
-function CompanyDashboard({ notices }: { notices?: ReactNode }) {
+function CompanyDashboard() {
   const layout = useDashboard();
   const [forbidden, setForbidden] = useState(false);
 
@@ -24,10 +24,7 @@ function CompanyDashboard({ notices }: { notices?: ReactNode }) {
   return (
     <div className="flex flex-col">
       <PageHeader title={PANEL.page} />
-      <div className="flex flex-col gap-8">
-        {notices}
-        <DashboardSection onForbidden={() => setForbidden(true)} />
-      </div>
+      <DashboardSection onForbidden={() => setForbidden(true)} />
     </div>
   );
 }

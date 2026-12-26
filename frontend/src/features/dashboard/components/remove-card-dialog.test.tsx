@@ -37,6 +37,6 @@ describe("RemoveCardDialog", () => {
   });
 
   it("keeps the usual text when nothing uses the card", () => {
-    expect(open([aCard(1), aCard(2)]).dialog).toHaveAccessibleDescription(/^Ele sai do seu dashboard\. Os outros cards e os avisos não mudam\./);
+    expect(open([aCard(1), aCard(2)]).dialog).toHaveAccessibleDescription(/^Ele sai do seu dashboard\. Os outros cards não mudam\./);
   });
 });

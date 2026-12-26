@@ -24,7 +24,7 @@ const CARDS = (): LayoutCard[] => [
 const button = (name: string) => screen.getByRole("button", { name });
 const card = (title: string) => screen.getByRole("region", { name: title });
 const grid = () => card("Saldo").parentElement!;
-const cells = (element: HTMLElement) => [element.style.getPropertyValue("--col"), element.style.getPropertyValue("--row")];
+const cells = (element: HTMLElement) => [element.style.gridColumn, element.style.gridRow];
 const status = (text: string) => screen.queryByText(text);
 const landing = () => document.querySelector<HTMLElement>("[data-landing]");
 const resizer = (title: string, side: string) =>
@@ -122,6 +122,13 @@ describe("dragging on the grid", () => {
     ["Esc", () => void fireEvent.keyDown(document.body, { key: "Escape" })],
     ["a cancelled pointer", () => void fireEvent.pointerCancel(grid(), at(420, 20))],
     ["a lost pointer", () => void fireEvent.lostPointerCapture(grid().parentElement!.parentElement!, at(420, 20))],
+    [
+      "another tab in front",
+      () => {
+        vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+        fireEvent(document, new Event("visibilitychange"));
+      },
+    ],
     ["a button released out of sight", () => void fireEvent.pointerMove(grid(), at(500, 20, { buttons: 0 }))],
   ])("puts the card back with %s", async (_, lose) => {
     await edit();

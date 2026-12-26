@@ -1,18 +1,6 @@
 "use client";
 
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ChevronDown,
-  ChevronUp,
-  CircleAlert,
-  GripVertical,
-  MoreHorizontal,
-  Plus,
-  Undo2,
-} from "lucide-react";
+import { CircleAlert, Plus, Undo2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -20,29 +8,30 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import { useCatalog } from "../api/dashboard";
 import type { ChartCard } from "../api/chart-types";
 import type { Card, CardValue, Catalog, DashboardValues, LayoutCard, LayoutInput } from "../api/types";
-import { chartModel, chartModelSizes } from "../lib/chart-model";
 import { cardTitleId } from "../lib/focus-card";
 import { chartProblem, filterProblem, galleryGroups, titleProblem } from "../lib/gallery";
-import { COLUMNS, readingOrder, resizeStep, type Direction, type PlacedCard, type Size } from "../lib/grid/geometry";
+import { COLUMNS, readingOrder, resizeStep, type Direction } from "../lib/grid/geometry";
 import { cardsInPlace, firstSize, inPhoneOrder, kindOf, type CardInPlace } from "../lib/grid/placed-cards";
 import { cardsOf, changeDraft, isSameCards, isSamePlaces, placesOf, useDraft } from "../lib/grid/use-draft";
 import { cardName, isKnownCard } from "../lib/known-card";
 import { isEditableCard, isKnownChartCard, isSameChart } from "../lib/known-chart";
 import { MAX_CARDS } from "../lib/limits";
-import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
+import { scrollToCard } from "../lib/motion";
 import { cardsUsing } from "../lib/references";
-import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
+import { CATALOG_FAILED, EDIT_GRID, EDITOR, ORDER, PANEL } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
 import { useDraftValues } from "../lib/use-draft-values";
 import { useLeaveGuard } from "../lib/use-leave-guard";
 import { focusElement, useNextFocus } from "../lib/use-next-focus";
 import { useReadable } from "../lib/use-readable";
+import { useSameList } from "../lib/use-same-list";
+import { useStableActions } from "../lib/use-stable-actions";
 import { useWideGrid } from "../lib/use-wide-grid";
+import { CardControls, detailsOf, handleId, menuId } from "./card-controls";
 import { placeStyle } from "./card-frame";
 import { CardPanel } from "./card-panel";
 import { DashboardGrid } from "./dashboard-grid";
@@ -50,41 +39,16 @@ import { Gallery } from "./gallery";
 import { RemoveCardDialog } from "./remove-card-dialog";
 import { useDrag } from "./use-drag";
 
-const ARROWS = [
-  { direction: "left", Icon: ArrowLeft },
-  { direction: "up", Icon: ArrowUp },
-  { direction: "down", Icon: ArrowDown },
-  { direction: "right", Icon: ArrowRight },
-] as const;
-const ORDER_BUTTONS = [
-  { direction: "up", Icon: ChevronUp },
-  { direction: "down", Icon: ChevronDown },
-] as const;
 type Removal = { card: LayoutCard; cards: readonly LayoutCard[]; open: boolean; focusId: string | null; askedFrom: string };
-const SIZE_STEPS = ["left", "right", "up", "down"] as const;
 const KEYS: Partial<Record<string, Direction>> = {
   ArrowLeft: "left",
   ArrowUp: "up",
   ArrowDown: "down",
   ArrowRight: "right",
 };
-const SIZE_COLUMNS = COLUMNS / SIZES.length;
-
 export const SAVE_EDIT_ID = "salvar-dashboard";
 const ADD_ID = "adicionar-elemento";
 const ASIDE_ID = "painel-de-edicao";
-
-function handleId(cardId: string): string {
-  return `card-${cardId}-mover`;
-}
-
-function menuId(cardId: string): string {
-  return `card-${cardId}-acoes`;
-}
-
-function detailsOf({ kind }: Card | ChartCard): string {
-  return kind === "chart" ? EDIT_GRID.chartDetails : EDIT_GRID.details;
-}
 
 export function EditGrid({
   cards,
@@ -95,7 +59,6 @@ export function EditGrid({
   fetching,
   failed,
   saving,
-  refills,
   error,
   onSave,
   onLeave,
@@ -108,7 +71,6 @@ export function EditGrid({
   fetching: boolean;
   failed: boolean;
   saving: boolean;
-  refills: boolean;
   error: { message: string; canRetry: boolean } | null;
   onSave: (cards: LayoutInput["cards"], values: ReadonlyMap<string, CardValue | null>) => void;
   onLeave: () => void;
@@ -119,7 +81,7 @@ export function EditGrid({
     start.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })),
     stored,
   );
-  const ordered = cardsOf(draft);
+  const ordered = useSameList(cardsOf(draft));
   const [hasGallery, setHasGallery] = useState(false);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [isChecked, setIsChecked] = useState(false);
@@ -133,7 +95,6 @@ export function EditGrid({
   const [panel, setPanel] = useState<string | null>(null);
   const [announced, setAnnounced] = useState<{ id: string; name: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   const focusNext = useNextFocus();
   const helpId = useId();
 
@@ -248,17 +209,18 @@ export function EditGrid({
     return card && place ? [{ ...place, card }] : [];
   });
   const placed = isWide ? onGrid : inPhoneOrder(onGrid);
+  const resizable = moving ? placed.filter(({ id }) => id === moving.id) : placed;
   const landing = moving?.mode === "move" ? places.find(({ id }) => id === moving.id) : undefined;
 
   const takenId = gesture?.id;
   useEffect(() => {
     if (!takenId || moving) return;
-    document.getElementById(cardTitleId(takenId))?.closest("section")?.scrollIntoView({ block: "nearest" });
+    scrollToCard(document.getElementById(cardTitleId(takenId))?.closest("section"));
   }, [takenId, places, moving]);
 
   useEffect(() => {
     if (!addedId) return;
-    document.getElementById(cardTitleId(addedId))?.closest("section")?.scrollIntoView({ block: "nearest" });
+    scrollToCard(document.getElementById(cardTitleId(addedId))?.closest("section"));
   }, [addedId]);
 
   const { dropped, cards: keptCards } = draft;
@@ -298,7 +260,7 @@ export function EditGrid({
     const pressed = isAtEnd ? (direction === "up" ? "down" : "up") : direction;
     focusNext(() => {
       const button = document.querySelector<HTMLElement>(`[data-card-order="${card.id}:${pressed}"]`);
-      button?.closest("section")?.scrollIntoView({ block: "nearest" });
+      scrollToCard(button?.closest("section"));
       return button;
     });
   };
@@ -312,7 +274,7 @@ export function EditGrid({
   };
 
   const asksBeforeRemoving = (card: LayoutCard, askedFrom = ASIDE_ID) => {
-    if (!(refills && ordered.length === 1) && cardsUsing(card.id, ordered).length === 0) return false;
+    if (cardsUsing(card.id, ordered).length === 0) return false;
     setRemoving({ card, cards: ordered, open: true, focusId: card.id, askedFrom });
     return true;
   };
@@ -382,14 +344,6 @@ export function EditGrid({
     event.preventDefault();
   };
 
-  const modelsOf = (card: LayoutCard, place: Size) => {
-    if (isKnownChartCard(card)) return { sizes: chartModelSizes(card.ready), shown: chartModel(place, card.ready, card.model) };
-    if (!isKnownCard(card) || kindOf(card) === "harvests") return null;
-    if (!catalog && readsOnlyPastFigures(card, ordered)) return null;
-    const hasHistory = hasPastValues(card, catalog, ordered);
-    return { sizes: numberModelSizes(hasHistory), shown: numberModel(place, hasHistory, card.model) };
-  };
-
   const chooseModel = (card: Card | ChartCard, model: string | undefined) => {
     change({ type: "edit", card: { ...card, model } });
     take(card.id);
@@ -409,186 +363,53 @@ export function EditGrid({
     change({ type: "edit", card: { ...card, model: left?.model } });
   };
 
-  const modelField = (card: Card | ChartCard, place: Size) => {
-    const models = modelsOf(card, place);
-    if (!models) return null;
-    const fits = (least: Size) => place.w >= least.w && place.h >= least.h;
-    const fitting = models.sizes.filter(fits);
-    const automatic = fitting.length > 1 ? fitting[0].model : null;
-    return (
-      <fieldset className="flex flex-col gap-2 max-lg:hidden">
-        <legend className="mb-2 font-medium">{EDIT_GRID.model}</legend>
-        {models.sizes.map(({ model, ...least }) => (
-          <Button
-            key={model}
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-pressed={model === models.shown}
-            aria-disabled={!fits(least) || undefined}
-            className="h-auto min-h-8 flex-wrap justify-start whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:text-muted-foreground aria-pressed:bg-secondary"
-            onClick={() => {
-              if (fits(least)) chooseModel(card, model === automatic ? undefined : model);
-            }}
-          >
-            {MODELS[model]} {fits(least) ? null : <span className="font-normal">{EDIT_GRID.needs(least.w, least.h)}</span>}
-          </Button>
-        ))}
-      </fieldset>
-    );
-  };
+  const on = useStableActions({
+    order: orderCard,
+    take,
+    drop: () => change({ type: "drop" }),
+    leaveHandle: (cardId: string) => {
+      if (takenId === cardId && panel !== cardId && !moving) change({ type: "drop" });
+    },
+    pressKey: onHandleKey,
+    setOpen: (cardId: string, open: boolean) => {
+      setPanel(open ? cardId : null);
+      if (open) take(cardId);
+      else change({ type: "drop" });
+    },
+    move: (direction: Direction) => change({ type: "move", direction }),
+    resize,
+    resizeTo,
+    chooseModel,
+    openDetails: (cardId: string) => {
+      movesFocus.current = true;
+      setPanel(null);
+      change({ type: "drop" });
+      openPanel(cardId);
+    },
+    remove: askToRemove,
+    closeFocus: (event: Event) => {
+      if (movesFocus.current) event.preventDefault();
+      movesFocus.current = false;
+    },
+  });
 
-  const controls = ({ card, w, h }: PlacedCard & { card: LayoutCard }) => {
-    const name = cardName(card, ordered);
-    const isOpen = panel === card.id;
-    const isTaken = takenId === card.id;
-    return (
-      <div className="flex flex-wrap" data-card-taken={isTaken}>
-        {isWide
-          ? null
-          : ORDER_BUTTONS.map(({ direction, Icon }) => (
-              <Button
-                key={direction}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="max-lg:size-11"
-                data-card-order={`${card.id}:${direction}`}
-                aria-label={direction === "up" ? ORDER.upName(name) : ORDER.downName(name)}
-                disabled={saving || placed.at(direction === "up" ? 0 : -1)?.id === card.id}
-                onClick={() => orderCard(card, direction)}
-              >
-                <Icon aria-hidden="true" />
-              </Button>
-            ))}
-        <Button
-          type="button"
-          id={handleId(card.id)}
-          data-card-handle=""
-          variant="ghost"
-          size="icon-sm"
-          className="cursor-grab touch-none max-lg:hidden"
-          aria-label={EDIT_GRID.handle(name)}
-          aria-pressed={isTaken && !isOpen}
-          aria-describedby={helpId}
-          disabled={saving}
-          onClick={() => (isTaken ? change({ type: "drop" }) : take(card.id))}
-          onKeyDown={(event) => onHandleKey(event, card)}
-          onBlur={() => {
-            if (isTaken && !isOpen && !moving) change({ type: "drop" });
-          }}
-        >
-          <GripVertical aria-hidden="true" />
-        </Button>
-        <Popover
-          open={isOpen}
-          onOpenChange={(open) => {
-            setPanel(open ? card.id : null);
-            if (open) take(card.id);
-            else change({ type: "drop" });
-          }}
-        >
-          <PopoverAnchor virtualRef={anchor} />
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              id={menuId(card.id)}
-              variant="ghost"
-              size="icon-sm"
-              className="max-lg:size-11"
-              aria-label={CARD_MENU.name(name)}
-              disabled={saving}
-              onClick={(event) => {
-                const place = event.currentTarget.getBoundingClientRect();
-                anchor.current = { getBoundingClientRect: () => place };
-              }}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            onCloseAutoFocus={(event) => {
-              if (movesFocus.current) event.preventDefault();
-              movesFocus.current = false;
-            }}
-            align="end"
-            aria-label={CARD_MENU.name(name)}
-            className="max-h-(--radix-popover-content-available-height) overflow-y-auto"
-          >
-            <fieldset className="flex flex-col gap-2 max-lg:hidden">
-              <legend className="mb-2 font-medium">{EDIT_GRID.move}</legend>
-              <div className="flex flex-wrap gap-2">
-                {ARROWS.map(({ direction, Icon }) => (
-                  <Button
-                    key={direction}
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    aria-label={EDIT_GRID.moves[direction]}
-                    onClick={() => change({ type: "move", direction })}
-                  >
-                    <Icon aria-hidden="true" />
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset className="flex flex-col gap-2 max-lg:hidden">
-              <legend className="mb-2 font-medium">{EDIT_GRID.size}</legend>
-              <div className="flex flex-wrap gap-2">
-                {SIZES.map(({ value, label }) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-pressed={w === Number(value) * SIZE_COLUMNS}
-                    className="aria-pressed:bg-secondary"
-                    onClick={() => resizeTo(card, Number(value) * SIZE_COLUMNS)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {SIZE_STEPS.map((direction) => (
-                  <Button
-                    key={direction}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-auto min-h-8 whitespace-normal"
-                    onClick={() => resize(card, direction)}
-                  >
-                    {EDIT_GRID.resizes[direction]}
-                  </Button>
-                ))}
-              </div>
-            </fieldset>
-            {isEditableCard(card) ? modelField(card, { w, h }) : null}
-            {isEditableCard(card) ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="max-md:h-11"
-                onClick={() => {
-                  movesFocus.current = true;
-                  setPanel(null);
-                  change({ type: "drop" });
-                  openPanel(card.id);
-                }}
-              >
-                {detailsOf(card)}
-              </Button>
-            ) : null}
-            <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => askToRemove(card)}>
-              {CARD_MENU.remove}
-            </Button>
-          </PopoverContent>
-        </Popover>
-      </div>
-    );
-  };
+  const controls = ({ card, w, h }: CardInPlace) => (
+    <CardControls
+      card={card}
+      cards={ordered}
+      catalog={catalog}
+      w={w}
+      h={h}
+      isWide={isWide}
+      isFirst={placed.at(0)?.id === card.id}
+      isLast={placed.at(-1)?.id === card.id}
+      isOpen={panel === card.id}
+      isTaken={takenId === card.id}
+      disabled={saving}
+      helpId={helpId}
+      on={on}
+    />
+  );
 
   const chartOf = (cardId: string) => {
     if (asked.has(cardId)) return undefined;
@@ -750,6 +571,7 @@ export function EditGrid({
               failed={failed}
               controls={controls}
               asked={asked}
+              isMoving={moving !== null}
               chartOf={chartOf}
             >
               {landing ? (
@@ -757,16 +579,16 @@ export function EditGrid({
                   aria-hidden="true"
                   data-landing=""
                   style={placeStyle(landing)}
-                  className="rounded-xl border-2 border-dashed border-ring bg-secondary max-lg:hidden lg:col-(--col) lg:row-(--row)"
+                  className="rounded-xl border border-primary/30 bg-primary/10 animate-in fade-in-0 duration-200 motion-reduce:animate-none max-lg:hidden"
                 />
               ) : null}
-              {placed.map(({ id, x, y, w, h }) => (
+              {resizable.map(({ id, x, y, w, h }) => (
                 <div
                   key={id}
                   aria-hidden="true"
                   data-card-id={id}
                   style={placeStyle({ x, y, w, h })}
-                  className="pointer-events-none relative max-lg:hidden lg:col-(--col) lg:row-(--row) *:pointer-events-auto *:absolute"
+                  className="pointer-events-none relative rounded-xl max-lg:hidden data-dragged:outline-2 data-dragged:outline-primary/40 *:pointer-events-auto *:absolute"
                 >
                   <span data-resize="right" className="inset-y-4 -right-1 w-2 cursor-ew-resize" />
                   <span data-resize="bottom" className="inset-x-4 -bottom-1 h-2 cursor-ns-resize" />
@@ -789,7 +611,6 @@ export function EditGrid({
           onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
           card={removing.card}
           cards={removing.cards}
-          description={REMOVE.lastDescription(true)}
           canUndo
           onConfirm={() => setRemoving({ ...removing, focusId: removeCard(removing.card) })}
           onCloseAutoFocus={(event) => {

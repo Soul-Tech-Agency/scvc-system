@@ -27,7 +27,7 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | # | Decision | When |
 |---|---|---|
 | Q-1 | **Each member builds their own dashboard**; a company model (one dashboard the owner sets for others) is later (S4) | 2026-11-18 ~16:50 |
-| Q-2 | **Today's home cards stay on top, as "Avisos"**; the member's dashboard comes below | same |
+| Q-2 | **Replaced on 2026-12-26 by the user (AC-68):** the home has no "Avisos". Until then: **Today's home cards stay on top, as "Avisos"**; the member's dashboard comes below | same |
 | Q-3 | **Combining different units is allowed, with a warning** | same |
 | Q-4 | **The first cards are the PO's suggestion list** (AC-2) | 2026-11-19 ~00:57 |
 | Q-5 | **A new member starts empty**, with "Começar com sugestões". **Replaced by the user on 2026-12-25: never an empty screen** ([AC-62](custom-dashboard-grid.md#g1-never-empty)) | 2026-11-18 ~16:50 |
@@ -39,7 +39,7 @@ Today the home `/` ("Resumo") exists only for a member with `contract:read` and 
 | — | **Card titles are personal data in the audit trail**, anonymized on the user's purge and cleared on the company's purge; rejected: titles out of the audit, or kept unprotected | same |
 | — | **The company export includes the dashboards of its current members: layout and titles, never values**; rejected: dashboards out of the export | same |
 | Q-A | The reconstructed suggestion list is approved, **with a change**: the suggestions follow the modules the company uses; a farm (`Farm`) never gets the contracts' to deliver/to receive cards nor the receiving capacity; no suggestion becomes an empty card. "Saldos negativos" is **informational, not an alert**: producers' negative balances are normal | 2026-11-26 |
-| Q-B | The home is for **whoever has a card in "Meu painel" or an "Avisos" card**; everyone else keeps the redirect to their first menu entry | 2026-11-26 |
+| Q-B | **Replaced in part on 2026-12-26 by the user:** a card, or `contract:read`. Until then: the home is for **whoever has a card in "Meu painel" or an "Avisos" card**; everyone else keeps the redirect to their first menu entry | 2026-11-26 |
 | Q-C | Overlapping harvests are normal (soybean and the corn safrinha overlap every year): **the current harvest is resolved per crop (cultura)**, never a single "most recent" harvest; a crop with none shows "Nenhuma safra em andamento" | 2026-11-26 |
 | Q-D | The dashboard is a preference: **deleted when the member is removed from the company** | 2026-11-26 |
 | Q-E | **One line per harvest in progress, by crop and type** (e.g. "Milho verão 2026/27" and "Milho safrinha 2027" on separate lines); a formula's "safra atual" measure names the product and the type | 2026-11-26 |
@@ -105,7 +105,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 ### The home
 
-- **AC-1** **[Replaced in part by AC-61, AC-66 and AC-68:** the names "Resumo" and "Meu painel" and the menu entry for everyone; "Avisos" on top and who lands on the home stay**]** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
+- **AC-1** **[Replaced in part by AC-61, AC-66 and AC-68:** the names "Resumo" and "Meu painel", the menu entry for everyone, and "Avisos" on top (2026-12-26); who lands on the home stays, with `contract:read` in place of an "Avisos" card**]** Given Carla opens the home, then she sees on top a section **"Avisos"** with today's home cards, unchanged (their rules, permissions and empty states, [contract-signed-copies](../../../frontend/docs/design/screens/finance/contract-signed-copies.md), [contracts-totals-home-card](../../../frontend/docs/design/screens/finance/contracts-totals-home-card.md)), and below it **"Meu painel"** with her cards (Q-2). "Precisa de atenção" is renamed "Avisos". **Who lands on the home (Q-B):** a member who has at least one card in "Meu painel" or one "Avisos" card they may see; any other member keeps today's redirect to their first menu entry ([navigation](../../../frontend/docs/design/system/navigation.md), the home redirect), so nobody lands on an empty page; the home stays reachable from "Resumo" in the menu for who may see it [the menu entry's visibility: the designer's].
 - **AC-2** **[Replaced in part by AC-62 to AC-67:** the empty state and its two actions; the list 1 to 9, its order, its conditions and the stop at 24 stay, as the ready-made dashboard**]** Given a member with no card in this company (Q-5), then "Meu painel" is empty with "Monte seu painel com os números que você acompanha." and two actions, **"Começar com sugestões"** and "Adicionar card". "Começar com sugestões" adds, in this order, the suggestions whose source the member may read and whose module the company uses (Q-4, Q-A). A suggestion the company's kind or modules don't have is never added, and **none is added as an empty card**: a suggestion, or a product of it, that would give no value at that moment is skipped. A farm never gets cards 6, 7 and 8 (it may still add "Contratos: a entregar" of its sale contracts by hand from the catalog, as contracts-totals AC-14). Cards 5 to 8 **expand to one card per grain product** (two for card 6), products in name order, each titled "{measure} · {produto}" (ADR 0030 D6):
   1. "Saldo das contas" (R$, every account);
   2. "A receber em aberto" (R$);
@@ -123,7 +123,7 @@ Example: owner Carla of the cerealista "Cerealista Boa Safra"; harvests "Soja 20
 
 - **AC-4** **[Replaced in part by AC-82 to AC-84:** adding is done in the gallery; what a card may show, the suggested title and the limits stay**]** "Adicionar card": the member picks a measure of the catalog (only those they may read and the company's kind has), its filters, and types a title (suggested from the measure, e.g. "Estoque · Soja · Soja 2026/27"); the card shows the value, its unit, and the filters in words [titles of 1 to 60 characters, at most 24 cards: ADR 0030 D2].
 - **AC-5** **[Replaced in part by AC-70 to AC-86:** place and size on the grid, saved once per edit; "for that member in that company only" stays**]** The member reorders the cards, picks each card's size from the designer's sizes, edits a card (measure, filters, formula, title) and removes it, with no confirmation beyond the designer's; every change is saved for that member in that company only (Q-1, Q-8).
-- **AC-6** Values are computed when the home opens and on "Atualizar", each card on its own: a slow or failing source shows the card with "Não foi possível calcular." and "Tentar de novo", and never blocks the other cards or the "Avisos"; the page shows "Atualizado às 14:32".
+- **AC-6** Values are computed when the home opens and on "Atualizar", each card on its own: a slow or failing source shows the card with "Não foi possível calcular." and "Tentar de novo", and never blocks the other cards; the page shows "Atualizado às 14:32".
 - **AC-7** Numbers in pt-BR: R$ with two decimals ("R$ 1.234.567,89"), sacas with two decimals ("3.000,00 sc"), counts without decimals, R$/sc with two decimals ("R$ 128,50/sc").
 
 ### Current harvest (Q-6, Q-C)
@@ -171,7 +171,7 @@ The new model has D-1 to D-4, in [custom-dashboard-grid](custom-dashboard-grid.m
 
 ## Notes for the team
 
-- The home's "Avisos" cards keep their own components and rules; they are not catalog cards and can't be removed by the member.
+- **Replaced on 2026-12-26 by the user (AC-68):** the home has no "Avisos". Until then, the home's "Avisos" cards keep their own components and rules; they are not catalog cards and can't be removed by the member.
 - Values are always computed from the modules' reads at view time; the `dashboard` module stores only the member's layout, titles, measures, filters and formulas.
 - Additive only: a new module and its tables; no other module's table changes. `finance` and `inventory` gain read-only total queries; `party` gains the event `MemberRemoved` (ADR 0030 D8), which ADR 0029 D9 also uses.
 - AC-22 covers every path that ends a membership (ADR 0030 D8): member remove or leave, member purge, user remove, user purge; staff's `remove_employee_access` is bound by the same rule when it is built.

@@ -170,26 +170,6 @@ test.describe("Vias assinadas do contrato", () => {
 });
 
 test.describe("Dashboard e filtro 'Via assinada'", () => {
-  test("shows the count with the link to the filtered list, accessible", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/", SHORT, {
-      "GET /contracts": () => ({ status: 200, body: { ...pageOf([], 1), meta: { page: 1, per_page: 1, total: 12 } } }),
-    });
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Contratos sem via assinada" })).toBeVisible();
-    await expect(page.getByText("12 contratos abertos sem via assinada")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Ver contratos" })).toHaveAttribute("href", /assinado=nao/);
-    await expectAccessible(page);
-  });
-
-  test("shows the zero state in words with no link", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/", SHORT, {
-      "GET /contracts": () => ({ status: 200, body: { ...pageOf([], 1), meta: { page: 1, per_page: 1, total: 0 } } }),
-    });
-    await expect(page.getByText("Todos os contratos abertos têm via assinada.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Ver contratos" })).toHaveCount(0);
-    await expectAccessible(page);
-  });
-
   test("keeps the redirect for a member without contract:read and with no card", async ({ page }) => {
     await open(page, "/", SHORT, {}, { company: memberWith("scale:read") });
     await expect(page).not.toHaveURL(/\/$/);

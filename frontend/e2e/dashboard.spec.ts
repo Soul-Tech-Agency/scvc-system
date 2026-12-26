@@ -134,7 +134,6 @@ test.describe("#80 the custom dashboard", () => {
     await page.setViewportSize({ width: 360, height: 400 });
     await open(page, "/painel", CHART_CARDS, owner, chartHandlers(asked));
     const last = page.getByRole("region", { name: "Fora da tela" });
-    await page.getByRole("region", { name: "Entradas e saídas por mês" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("region", { name: "Entradas e saídas por mês" }).getByText("dez/26").first()).toBeVisible();
     expect(asked).not.toContain(cardId(4));
     await last.scrollIntoViewIfNeeded();
@@ -223,13 +222,16 @@ test.describe("#80 the custom dashboard", () => {
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Cards"]);
   });
 
-  test("fills the empty dashboard by itself", { tag: "@visual" }, async ({ page }) => {
+  test("opens empty, and fills by the button", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/painel", [], owner, {
       "POST /dashboard/suggestions": () => ({
         status: 200,
         body: { data: { version: 1, cards: CARDS }, meta: { truncated: false } },
       }),
     });
+    await expect(page.getByRole("heading", { name: "Seu dashboard está vazio." })).toBeVisible();
+    await expectClean(page);
+    await page.getByRole("button", { name: "Usar cards prontos" }).click();
     await expect(page.getByText("Atualizado às 14:32", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Saldo das contas" })).toBeVisible();
     await expectClean(page);
@@ -245,6 +247,7 @@ test.describe("#80 the custom dashboard", () => {
           : { status: 200, body: { data: { version: 0, cards: [] }, meta: { truncated: false } } };
       },
     });
+    await page.getByRole("button", { name: "Usar cards prontos" }).click();
     await expect(page.getByText("Não foi possível montar o seu dashboard.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Adicionar card" })).toBeVisible();
     await expectClean(page);

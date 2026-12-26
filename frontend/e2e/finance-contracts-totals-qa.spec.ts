@@ -56,7 +56,6 @@ async function open(page: Page, path: string, answer: (query: URLSearchParams) =
   await waitForHydration(page);
 }
 
-const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 async function clean(page: Page) {
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -230,74 +229,6 @@ test.describe("Contracts totals (QA)", () => {
     await page.keyboard.press("Space");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(trigger).toBeFocused();
-    await clean(page);
-  });
-
-  test("home card: open only, skips zero products, 6-row cap, per-row links, axe", { tag: "@visual" }, async ({ page }) => {
-    const names = ["Arroz", "Feijão", "Milho", "Soja", "Sorgo", "Trigo", "Cevada"];
-    const products = names.map((name, index) =>
-      aTotalsProduct({ product_id: `00000000-0000-4000-8000-00000000020${index}`, product_name: name }),
-    );
-    products.splice(
-      2,
-      0,
-      aTotalsProduct({
-        product_id: "00000000-0000-4000-8000-0000000003ff",
-        product_name: "Zerado",
-        open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
-      }),
-    );
-    await open(page, "/", () => ({ groups: [aTotalsGroup({ products })] }));
-    const card = page.getByRole("region", { name: "Contratos: compra e venda" });
-    await expect(card).toBeVisible();
-    await expect(card.getByRole("listitem")).toHaveCount(6);
-    await expect(card.getByText("Zerado")).toHaveCount(0);
-    await expect(card.getByText("Mostrando as 6 safras e produtos mais recentes.")).toBeVisible();
-    await expect(card.getByText(/R\$|parcial/)).toHaveCount(0);
-    expect(queries.at(-1)?.get("status")).toBe("open");
-    const links = card.getByRole("link", { name: /^Ver contratos de / });
-    await expect(links).toHaveCount(6);
-    await expect(links.first()).toHaveAttribute("href", /\/comercial\/contratos\?safra=[^&]+&produto=[^&]+/);
-    await expect(card.getByRole("link", { name: "Ver todos os contratos" })).toHaveAttribute("href", "/comercial/contratos");
-    if (isPhone(page)) {
-      const box = await links.first().boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.99);
-    }
-    await clean(page);
-  });
-
-  test("home card: nothing open says so, with the way to the list", { tag: "@visual" }, async ({ page }) => {
-    await open(page, "/", () => ({ groups: [] }));
-    const card = page.getByRole("region", { name: "Contratos: compra e venda" });
-    await expect(card.getByText("Nenhum contrato aberto.")).toBeVisible();
-    await expect(card.getByRole("link", { name: "Ver contratos" })).toBeVisible();
-    await clean(page);
-  });
-
-  test("home card: farm shows sale wording only", { tag: "@visual" }, async ({ page }) => {
-    await open(
-      page,
-      "/",
-      () => ({
-        kind: "farm",
-        groups: [
-          aTotalsGroup({
-            products: [
-              aTotalsProduct({
-                open: { sale: aSide(aFigure(10, 1_000_00), aFigure(5, 500_00)), purchase: null },
-                situation: null,
-                situation_unavailable: "farm",
-                closed: { sale: null, purchase: null },
-              }),
-            ],
-          }),
-        ],
-      }),
-      farmOwner,
-    );
-    const card = page.getByRole("region", { name: "Contratos de venda" });
-    await expect(card.getByText("A entregar nas vendas")).toBeVisible();
-    await expect(card.getByText(/A receber|Mais venda|Mais compra/)).toHaveCount(0);
     await clean(page);
   });
 

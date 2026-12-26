@@ -16,7 +16,7 @@ Still valid (2026-12-24): as many charts as possible, with calculations in them;
 
 ## User stories
 
-- **US-14** As a new member, I want the dashboard to open with my company's figures already on it, so that I never see an empty screen.
+- **US-14** As a new member, I want the dashboard to open empty and to add cards myself or take the ready-made ones with one click, so that what is on it is what I chose. (Replaces "opens already filled": user, 2026-12-26, "não, pode manter vazio".)
 - **US-15** As an owner, I want to take an element and drop it where I want, with the size I want, so that the screen is arranged my way.
 - **US-16** As an owner, I want a bigger card to tell me more and a smaller one only the number, so that what matters most takes more room.
 - **US-17** As an owner used to spreadsheets, I want to type "=" and my calculation, so that I don't assemble it piece by piece.
@@ -30,7 +30,7 @@ Each is at most one day of work, plus its review. **No slice drops, rewrites or 
 
 | # | The user gets | Side | Database | Stored layout |
 |---|---|---|---|---|
-| **G1** | "Resumo" is gone; "Dashboard" opens already filled (AC-61 to AC-68) | frontend; uses the suggestions route that exists | none | no new form; a dashboard **without cards** is filled as by "Começar com sugestões" |
+| **G1** | "Resumo" is gone; "Dashboard" (AC-61 to AC-68) | frontend; uses the suggestions route that exists | none | no new form; a dashboard **without cards** opens empty (2026-12-26) |
 | **G2** | nothing visible: a card this version doesn't know no longer breaks the page (AC-69) | server and screen: S2-0 of ADR 0030 D13.2, plus reading and keeping the new fields below | none | **read only:** nothing writes them yet |
 | **G3a** | the grid, with the old cards already placed (AC-70, the opening in AC-71, the models of G3 by size); published only together with G3b | server (accept position, phone's order and model, for every later slice), screen | none | none |
 | **G3b** | "Editar": place and size with buttons and keyboard, "Salvar" and "Cancelar" (the save in AC-71, AC-72 to AC-78) | screen | none | adds a position, only when the member saves |
@@ -60,15 +60,15 @@ Then S2b (grain charts, and the comparison and chart of a number for the stock a
 Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the ready-made dashboard. It follows the company's kind, the member's permissions and what has a value today, so a farm gets no contract, lousa or capacity card, and nobody gets a card without a value.
 
 - **AC-61** **"Resumo" ends.** The menu entry, the page title, and the breadcrumbs say "Dashboard". The headings "Meu painel" and the state "Seu painel está vazio" no longer exist. The address `/painel` stays, so saved links work. "Resumo por categoria" and the "Resumo" of "Pagamentos a funcionários" are other pages and don't change.
-- **AC-62** **It opens filled.** Given Carla, owner of the cerealista "Cerealista Boa Safra", has no card there, when she opens "Dashboard", then she sees "Montando seu dashboard…" and then the ready-made cards, with no click. They are saved as her own ordinary cards: from then on nothing is added or changed by itself. The same happens to whoever emptied their panel in release 1.
+- **AC-62** **It opens empty** (user, 2026-12-26, asked whether who opens it for the first time should get ready-made cards: "não, pode manter vazio"). Given Carla has no card there, when she opens "Dashboard", then she sees "Seu dashboard está vazio." and "Adicione cards e arrume do seu jeito.", with "Adicionar card" (main) and "Usar cards prontos". Opening writes nothing, for a new member and for who removed the last card. "Usar cards prontos" shows "Montando seu dashboard…" and saves the ready-made cards as her own ordinary cards.
 - **AC-63** **Nothing of who has cards changes.** Given a member with one card or more, then G1 shows the same cards, order, sizes, titles and values, and writes nothing.
-- **AC-64** **Two tabs.** Given two tabs open the empty dashboard at once, then only one fills it, the other shows the same cards, and no card is repeated.
-- **AC-65** **It failed.** Given the cards can't be prepared, then the page shows "Não foi possível montar o seu dashboard." with "Tentar de novo". "Avisos" and "Adicionar card" keep working, nothing is half saved, and the page doesn't repeat the attempt by itself.
-- **AC-66** **No permission to any figure.** A member who may read none of the catalog's figures and no notice doesn't see "Dashboard" in the menu, and lands where they land today. By the address, they see "Você ainda não pode ver dados no dashboard." and "Peça a um dono da companhia para liberar o acesso.", with no button. If they had cards, the cards stay stored and the address shows them with "Sem permissão para ver este dado." (AC-16). When a permission arrives, the menu entry comes back. This replaces "visible to every member".
-- **AC-67** **May read, but nothing has a value yet.** Given a new company where no suggestion applies to the member, then the page shows "Ainda não há números para mostrar. Eles aparecem quando a companhia tiver registros." and "Adicionar card"; the next opening tries again.
-- **AC-68** **Avisos and starting over.** "Avisos" stays on top with its cards, rules and permissions unchanged (Q-2; see question D-1). "Limpar painel" becomes "Voltar ao dashboard pronto", with a confirmation that says every card is replaced. Removing the last card says that the ready-made dashboard comes back at the next opening. No action leaves an empty screen.
+- **AC-64** **Two tabs.** Given two tabs ask for the ready-made cards at once, then only one fills the dashboard, the other shows the same cards, and no card is repeated.
+- **AC-65** **It failed.** Given the cards can't be prepared, then the page shows "Não foi possível montar o seu dashboard." with "Tentar de novo". "Adicionar card" keeps working, nothing is half saved, and the page doesn't repeat the attempt by itself.
+- **AC-66** **No permission to any figure.** A member who may read none of the catalog's figures doesn't see "Dashboard" in the menu, and lands where they land today. By the address, they see "Você ainda não pode ver dados no dashboard." and "Peça a um dono da companhia para liberar o acesso.", with no button. If they had cards, the cards stay stored and the address shows them with "Sem permissão para ver este dado." (AC-16). When a permission arrives, the menu entry comes back. This replaces "visible to every member".
+- **AC-67** **May read, but nothing has a value yet.** Given a new company where no suggestion applies to the member, when she asks for the ready-made cards, then the page shows "Ainda não há números para mostrar. Eles aparecem quando a companhia tiver registros.", with "Adicionar card" and "Usar cards prontos".
+- **AC-68** **Only the cards, and starting over.** The page shows no "Avisos" (D-1, replaced by the user on 2026-12-26) and no visible heading "Cards". "Limpar painel" becomes "Voltar ao dashboard pronto", with a confirmation that says every card is replaced. Removing the last card leaves the dashboard empty (AC-62).
 
-**Who lands on it (Q-B stays):** `/` shows the dashboard to who has a card or may see the contracts' notices; anyone else goes to their first menu entry. Consequence of AC-62: a scale operator who may read the stock and opens "Dashboard" once has cards from then on, so the system starts opening there for them.
+**Who lands on it (Q-B stays):** `/` shows the dashboard to who has a card or has `contract:read`; anyone else goes to their first menu entry. Since AC-62 (2026-12-26) opening it gives no card, so a member without `contract:read` starts landing there only after adding one.
 
 **A permission given later** adds no card by itself, because the dashboard is already the member's: the gallery offers the new figures.
 
@@ -97,7 +97,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 
 ### "Editar" mode
 
-- **AC-72** Given Carla taps "Editar", then the grid lines, the handles, "Salvar" and "Cancelar" appear, the values already read stay on screen, and links and menus of the cards don't act. Outside the mode nothing can be moved by accident.
+- **AC-72** Given Carla taps "Editar", then the dots that mark the cells, the handles, "Salvar" and "Cancelar" appear, the values already read stay on screen, and links and menus of the cards don't act. Outside the mode nothing can be moved by accident.
 - **AC-73** **Nothing is saved until "Salvar".** Saving writes the whole dashboard once, with one change record (AC-19). "Cancelar" returns to what was stored; with changes, it asks "Descartar as alterações?" first, and so does leaving the page. Closing "Editar" with no change writes nothing.
 - **AC-74** **Buttons and keyboard.** Each element has "Mover" and "Tamanho". "Mover" gives four arrows, one cell each. "Tamanho" gives its sizes in words and one-cell steps. By keyboard: focus the element, Enter or Space takes it, the arrows move it, Shift with the arrows resizes, Enter drops it, Esc puts it back. Every step is announced ("Saldo das contas, coluna 5, linha 1, 4 por 2"). Focus stays on the element. No gesture is the only way (design system 6.21).
 - **AC-75** **The others make room.** Given an element is moved or enlarged over others, then those go down only as much as needed, with whatever they push, and the empty rows close. Moving it back before dropping returns everybody to their place. At the edges it stops: an element never leaves the 12 columns nor gets narrower than its minimum.
@@ -109,7 +109,7 @@ Today's list, order and rules of the suggestions (AC-2, items 1 to 9) are the re
 
 - **AC-79** Given "Editar" with a mouse, when Carla drags an element by its body, then a mark shows the cells where it will land and the others make room while she drags (AC-75); Esc while dragging puts it back. Dragging the corner or a side resizes it cell by cell, and the content changes model as it passes each size.
 - **AC-80** On a touch screen of 1024 px or more, dragging starts on the handle, so a finger on the card still scrolls the page. Near the top or bottom edge the page scrolls by itself.
-- **AC-81** With "reduce motion" on, elements change place without animation.
+- **AC-81** With "reduce motion" on, elements change place without animation. Otherwise (user, 2026-12-26: "eu achei que ficou muito \"duro\", quero algo mais suave ao arrastar os cards"): the elements that change cell glide (200 ms, ease-out, by transform, from wherever they are), the dragged one lifts a little and glides into its cell, an outline follows the pointer while resizing and settles on the cells, the mark does not flicker at the border between two cells, and the page scrolls faster the closer to the edge and beyond. A chart is not drawn again at every frame.
 
 ### Models by size
 
@@ -278,7 +278,7 @@ The user chose **(a) in all four** on 2026-12-25.
 
 | # | Question | Options | Recommendation | Blocks |
 |---|---|---|---|---|
-| D-1 | Today's "Avisos" (contracts without a signed copy, purchase and sale contracts, incomplete partners) | (a) a fixed strip on top, as today: nobody hides a warning by accident, but it takes space; (b) elements the member moves and removes: more freedom, and a warning may be missed | (a) | no slice; G1 keeps (a) |
+| D-1 | Today's "Avisos" (contracts without a signed copy, purchase and sale contracts, incomplete partners) | **Replaced by the user on 2026-12-26:** "ainda está aparecendo o dashbaord acima, eu quero que você remova isso, deixe apenas os cards". The page has no "Avisos"; the figures of contracts stay in the list of elements | decided | (a), the fixed strip, held until then |
 | D-2 | Editing on the phone | (a) add, change, remove and order, with an order only for the phone; size only on the computer; (b) only look: simpler, but who has no computer couldn't change anything, and would lose the reordering of today | (a) | G6 |
 | D-3 | Empty spaces on the grid | (a) empty rows close by themselves: always tidy; (b) each card stays exactly where it was dropped, with holes: total freedom, and removing a card leaves a hole | (a) | G3b |
 | D-4 | What comes after the grid and the gallery | (a) typed formulas, then the money charts; (b) the charts first, and formulas stay with today's page for some more days | (a): the formula is what the user complained about | the order of G7 to G9 |

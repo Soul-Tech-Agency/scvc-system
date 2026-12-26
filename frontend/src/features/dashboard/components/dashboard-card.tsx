@@ -11,7 +11,7 @@ import type { NumberHistory } from "../api/chart-types";
 import type { Card, CardValue, Catalog, LayoutCard } from "../api/types";
 import { mixedUnitsText, productUnitOf } from "../lib/figure";
 import { filterWords } from "../lib/filter-words";
-import type { Place } from "../lib/grid/geometry";
+import type { Size } from "../lib/grid/geometry";
 import { mayHaveLines } from "../lib/grid/placed-cards";
 import { isKnownHistory } from "../lib/known-chart";
 import { isKnownValue } from "../lib/known-value";
@@ -148,7 +148,7 @@ export type DashboardCardProps = {
   onRetry?: () => void;
   retrying?: boolean;
   canEdit?: boolean;
-  place?: Place;
+  place?: Size;
   history?: { answer?: NumberHistory; failed?: boolean; staleSince?: string | null; retrying?: boolean; onRetry?: () => void };
 };
 

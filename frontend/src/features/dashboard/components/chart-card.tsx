@@ -20,7 +20,7 @@ import {
   unavailableText,
 } from "../lib/chart-text";
 import { formatFigure } from "../lib/figure";
-import type { Place } from "../lib/grid/geometry";
+import type { Size } from "../lib/grid/geometry";
 import { isKnownChartValue } from "../lib/known-chart";
 import { BUSY, CARD, CHART } from "../lib/texts";
 import { useWidth } from "../lib/use-overflow";
@@ -202,7 +202,7 @@ function LoadingChart({ model }: { model: ChartModel | null }) {
 
 export type ChartCardProps = {
   card: Card;
-  place?: Place;
+  place?: Size;
   value?: ChartValue;
   problem?: "failed" | "busy" | null;
   names?: ChartNames;

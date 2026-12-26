@@ -61,6 +61,7 @@ describe("another tab changes the active company", () => {
     const api = twoDashboards([], CARDS_OF_B);
     const release = api.holdFills();
     renderInTheShell(<DashboardPage />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Usar cards prontos" }));
     await waitFor(() => expect(api.fills).toEqual([COMPANY_A.id]));
 
     switchToB();

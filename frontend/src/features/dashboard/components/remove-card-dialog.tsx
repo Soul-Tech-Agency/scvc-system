@@ -12,7 +12,6 @@ export function RemoveCardDialog({
   onOpenChange,
   card,
   cards,
-  description = REMOVE.description,
   canUndo = false,
   onConfirm,
   onCloseAutoFocus,
@@ -21,7 +20,6 @@ export function RemoveCardDialog({
   onOpenChange: (open: boolean) => void;
   card: LayoutCard;
   cards: readonly LayoutCard[];
-  description?: string;
   canUndo?: boolean;
   onConfirm: () => unknown;
   onCloseAutoFocus?: (event: Event) => void;
@@ -33,7 +31,7 @@ export function RemoveCardDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={REMOVE.title(nameOf(card.id))}
-      description={users.length > 0 ? REMOVE.inUse(users, canUndo) : description}
+      description={users.length > 0 ? REMOVE.inUse(users, canUndo) : REMOVE.description}
       confirmLabel={REMOVE.confirm}
       pendingLabel={REMOVE.pending}
       onConfirm={onConfirm}

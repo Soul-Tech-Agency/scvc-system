@@ -8,7 +8,6 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 |---|---|---|
 | Menu entry | Dashboard | approve |
 | `h1` | Dashboard | approve |
-| Section | Avisos | spec (rename of "Precisa de atenção") |
 | Section | Cards | approve |
 | Loading · loading again | Carregando o dashboard… · Recarregando… | user, 2026-12-24 |
 | Count | 5 de 24 cards | approve |
@@ -18,8 +17,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | ⋯ menu name | Mais ações do dashboard | approve |
 | Menu items | Voltar ao dashboard pronto | approve |
 | At the limit | O dashboard tem o máximo de 24 cards. Remova um para adicionar outro. | approve |
-| After the last card left | Na próxima vez que você abrir, o dashboard pronto volta. · Se preferir, volte a ele agora ou adicione um card. | approve |
-| Buttons there | Voltar ao dashboard pronto · Adicionar card | approve |
+| Empty dashboard | Seu dashboard está vazio. · Adicione cards e arrume do seu jeito. · Usar cards prontos | approved (user, 2026-12-26) |
+| Buttons there | Adicionar card · Usar cards prontos | approved (user, 2026-12-26) |
 | No data to read: title | Você ainda não pode ver dados no dashboard. | approve |
 | No data to read: text | Peça a um dono da companhia para liberar o acesso. | system (6.7) |
 | Layout failed | Não foi possível carregar o seu dashboard. | approve |
@@ -32,9 +31,8 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Card menu name | Ações do card {título} | approve |
 | Card menu items | Editar · Remover | approve |
 | Remove dialog title | Remover o card {título}? | system pattern |
-| Remove dialog body | Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita. | approve |
+| Remove dialog body | Ele sai do seu dashboard. Os outros cards não mudam. Esta ação não pode ser desfeita. | approve |
 | Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
-| Remove dialog body, last card | Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita. (without the last sentence in "Editar", where "Desfazer" brings it back) | approve |
 | Remove dialog body, used by others | Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita. · {n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}. | approve |
 | Remove toast | Card removido. | system pattern |
 | Start over: dialog title | Voltar ao dashboard pronto? | approve |
@@ -122,7 +120,6 @@ One table of the texts the member reads on the home, the cards, the editor, and 
 | Discard dialog | Descartar as alterações? · O que você mudou neste card não será salvo. · Continuar editando · Descartar | approve |
 | Invalid fields (status) | Corrija os campos marcados. | system |
 | Save failed (toast) | Não foi possível salvar o card. Tente de novo. | approve |
-| Remove dialog, last card | O card sai do seu dashboard. Os avisos de cima não mudam. Esta ação não pode ser desfeita. | user, 2026-12-24 |
 | Not found | Card não encontrado · Ele pode ter sido removido. Volte ao dashboard e tente de novo. · Voltar ao dashboard | system pattern (6.7) |
 | Editor conflict | O dashboard mudou em outra tela. O que você digitou foi mantido: confira e salve de novo. | approve |
 | Card removed elsewhere | Este card foi removido em outra tela. Ao salvar, ele volta ao fim do dashboard. | approve |
@@ -185,4 +182,4 @@ The others are in `charts.md`.
 
 ## Texts the user gave (do not change)
 
-"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · "Avisos" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).
+"Nenhuma safra em andamento" · "Escolha o tipo de safra para {produto}." · "O dashboard tem dados demais para calcular de uma vez. Remova alguns cards." · "{medida} · {produto}" · "Sem tipo" · the card states' base texts above (AC-11, AC-12, AC-14, AC-16, AC-6).

@@ -2,7 +2,7 @@ import { CircleHelp } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { LayoutCard } from "../api/types";
-import type { Place } from "../lib/grid/geometry";
+import type { Size } from "../lib/grid/geometry";
 import { CARD } from "../lib/texts";
 import { CardFrame } from "./card-frame";
 
@@ -30,7 +30,7 @@ export function UnsupportedCard({
   card: LayoutCard;
   title: string;
   menu: ReactNode;
-  place: Place;
+  place: Size;
 }) {
   return (
     <CardFrame id={card.id} title={title} menu={menu} place={place}>

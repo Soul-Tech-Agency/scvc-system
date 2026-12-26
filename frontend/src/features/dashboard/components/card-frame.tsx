@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, use, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card as CardBox, CardAction, CardContent, CardHeader } from "@/components/ui/card";
@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { cn } from "@/lib/utils";
 
 import { cardTitleId } from "../lib/focus-card";
-import type { Place } from "../lib/grid/geometry";
+import type { Place, Size } from "../lib/grid/geometry";
 import { CARD } from "../lib/texts";
 import { useOverflow } from "../lib/use-overflow";
 
@@ -21,12 +21,18 @@ function linesFor(h: number): number {
 }
 
 export function placeStyle({ x, y, w, h }: Place): CSSProperties {
-  return {
-    "--col": `${x + 1} / span ${w}`,
-    "--row": `${y + 1} / span ${h}`,
-    "--lines": linesFor(h),
-    "--state-lines": linesFor(h) + 2,
-  } as CSSProperties;
+  return { gridColumn: `${x + 1} / span ${w}`, gridRow: `${y + 1} / span ${h}` };
+}
+
+export const CardSlot = createContext<{ place: Place; menu: ReactNode } | null>(null);
+
+export function SlotMenu() {
+  return use(CardSlot)?.menu;
+}
+
+function PlacedSection({ style, ...props }: ComponentProps<"section">) {
+  const slot = use(CardSlot);
+  return <section {...props} style={slot ? { ...style, ...placeStyle(slot.place) } : style} />;
 }
 
 export function CardFrame({
@@ -45,7 +51,7 @@ export function CardFrame({
   menu?: ReactNode;
   busy?: boolean;
   dimmed?: boolean;
-  place?: Place;
+  place?: Size;
   action?: ReactNode;
   details?: { content: ReactNode; always: boolean };
   children: ReactNode;
@@ -55,17 +61,17 @@ export function CardFrame({
   const { ref, overflows } = useOverflow(place !== undefined);
   const offersAll = overflows || details?.always === true;
   return (
-    <section
+    <PlacedSection
       ref={ref}
       data-card-id={id}
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
       data-narrow={place ? place.w < NARROW_WIDTH : undefined}
-      style={place ? placeStyle(place) : undefined}
+      style={place && ({ "--lines": linesFor(place.h), "--state-lines": linesFor(place.h) + 2 } as CSSProperties)}
       className={cn(
         "group/place min-w-0",
-        place && "max-lg:min-h-36 lg:col-(--col) lg:row-(--row) lg:min-h-0",
-        place && place.w > HALF_WIDTH && "sm:max-lg:col-span-2",
+        place && "max-lg:row-auto! max-lg:min-h-36 lg:min-h-0",
+        place && (place.w > HALF_WIDTH ? "max-sm:col-auto! sm:max-lg:col-span-2!" : "max-lg:col-auto!"),
       )}
     >
       <CardBox size="sm" className="h-full gap-2 has-data-[card-taken=true]:ring-2 has-data-[card-taken=true]:ring-ring">
@@ -138,6 +144,6 @@ export function CardFrame({
           </Dialog>
         </CardContent>
       </CardBox>
-    </section>
+    </PlacedSection>
   );
 }

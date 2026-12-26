@@ -263,14 +263,12 @@ describe("Editar on the phone", () => {
     await waitFor(() => expect(fake.callsTo("values")).toHaveLength(2));
   });
 
-  it("says that the ready-made dashboard comes back before the last card is removed", async () => {
+  it("removes the last card with no question, and saves an empty dashboard", async () => {
     const { fake, user } = await edit([aCard(1, { title: "Saldo" })]);
     await remove(user, "Saldo");
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Saldo?" });
-    expect(dialog).toHaveTextContent("Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.");
-    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await user.click(button("Salvar"));
-    const empty = await screen.findByRole("heading", { name: "Na próxima vez que você abrir, o dashboard pronto volta." });
+    const empty = await screen.findByRole("heading", { name: "Seu dashboard está vazio." });
     await waitFor(() => expect(empty).toHaveFocus());
     expect((saved(fake).cards as Card[]).length).toBe(0);
     expect(fake.callsTo("suggest")).toHaveLength(0);

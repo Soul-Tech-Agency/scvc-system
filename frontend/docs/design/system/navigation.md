@@ -186,7 +186,7 @@ The two pages about a company that is gone (`/companhias/removidas`, `/companhia
 
 Icon suggestions for the groups, so later specs stay consistent: Balança `Scale`, Estoque `Warehouse` (the group's own icon, when the rail needs one), Comercial `Wheat`, Financeiro `Wallet`, Fiscal `FileText`, Auditoria `ScrollText`, Tarefas `ListTodo`, Lavoura `Tractor`. Meu trabalho and Equipe have none: their entries carry the icons.
 
-**The home (`/`)** shows the "Dashboard" page, the same as `/painel`, to a member with `contract:read` (the "Avisos") or with at least one card (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Dashboard" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
+**The home (`/`)** shows the "Dashboard" page, the same as `/painel`, to a member with `contract:read` or with at least one card (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Dashboard" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
 
 **Before the rule:** a member **without any permission** goes to **Início** (`/inicio`), linked to an employee or not: it has the punch, or says what is missing (`screens/staff/employee-home.md`). A member without any permission also has a short menu: only Início, Minhas tarefas, and, once his account is linked to a current employee, Meu ponto. With one permission or more, the menu is the full one of the tables above (time-clock-invite AC-7, AC-8).
 

@@ -15,6 +15,7 @@ import {
   readingOrder,
   resizeCard,
   resizeStep,
+  scrollStep,
   sizeAt,
   type CardKind,
   type Direction,
@@ -398,5 +399,21 @@ describe("random layouts", () => {
       expect(arrange(moved, "new", free)).toEqual(added);
       start = random(0, 1) === 0 ? moved : resized;
     }
+  });
+});
+
+describe("softer dragging", () => {
+  const measures = { width: 1184, rowHeight: 80, gap: 16 };
+
+  it("keeps the last cell near the border between two cells", () => {
+    expect(cellAt({ x: 260, y: 0 }, measures, { x: 2, y: 0 }).x).toBe(2);
+    expect(cellAt({ x: 240, y: 0 }, measures, { x: 3, y: 0 }).x).toBe(3);
+    expect(cellAt({ x: 270, y: 0 }, measures, { x: 2, y: 0 }).x).toBe(3);
+    expect(cellAt({ x: 260, y: 0 }, measures).x).toBe(3);
+    expect(sizeAt({ x: 444, y: 160 }, { x: 0, y: 0 }, measures, { w: 4, h: 2 })).toEqual({ w: 4, h: 2 });
+  });
+
+  it("scrolls faster the deeper the pointer is in the edge, up to a limit", () => {
+    expect([scrollStep(-1), scrollStep(0), scrollStep(1), scrollStep(43), scrollStep(400)]).toEqual([0, 0, 2, 12, 24]);
   });
 });

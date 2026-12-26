@@ -115,6 +115,8 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ## The counter on the home
 
+**Replaced on 2026-12-26 by the user:** the home shows only the cards of the dashboard, so this counter is not drawn; "Contratos sem via assinada" is an element that each member may add. The rest of this section is the record of the counter as it was. See `screens/dashboard/home.md`.
+
 **Before this slice the home had no screen: `/` redirected to the first visible entry (`navigation.md`, Q144, Q9).** Now `/` is "Dashboard" ("Resumo" until #80 G1) for a member with `contract:read` and, since #80, for a member with a card (`screens/dashboard/home.md`); it still redirects for anyone else. A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
 
 - **A minimal page at `/`** (not "Início", which is the employee's punch at `/inicio`). The page title is **"Dashboard"**, `h1`, with one section "Avisos" (named "Precisa de atenção" until #80) and a grid of `Card`s (one so far: more cards may come, each only for who may read what it counts).
@@ -127,7 +129,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ### Menu entry "Dashboard"
 
-Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Dashboard"**, route `/painel`, icon `LayoutDashboard`, visible to who may read some figure or notice (`screens/dashboard/home.md`). Decided by the designer (the Maestro's task of bccbb13): "Geral" says "not tied to one module" and leaves "Meu trabalho" for the employee's own screens; `LayoutDashboard` is not `House` (Início) nor a module icon. The entry is not counted by the home redirect (`navigation.md`), so a member who lands on the first menu entry keeps landing where they did. While the count loads, "Avisos" shows a neutral skeleton (`role="status"`, "Carregando"), never the card; on a 403 the section is not drawn, and `/` redirects a member with no card.
+Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Dashboard"**, route `/painel`, icon `LayoutDashboard`, visible to who may read some figure (`screens/dashboard/home.md`). Decided by the designer (the Maestro's task of bccbb13): "Geral" says "not tied to one module" and leaves "Meu trabalho" for the employee's own screens; `LayoutDashboard` is not `House` (Início) nor a module icon. The entry is not counted by the home redirect (`navigation.md`), so a member who lands on the first menu entry keeps landing where they did.
 
 ## Closed and removed contracts
 

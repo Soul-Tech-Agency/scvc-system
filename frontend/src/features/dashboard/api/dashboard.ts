@@ -250,33 +250,25 @@ export function useRestoreDashboard() {
   });
 }
 
-export function useReadyDashboard(version: number | null) {
+export function useReadyDashboard() {
   const companyId = useCompanyId();
   const cache = useDashboardCache();
-  return useQuery({
-    queryKey: dashboardKeys.ready(companyId, version),
-    queryFn:
-      version === null
-        ? skipToken
-        : async () => {
-            try {
-              const { data, meta } = dataOf(
-                await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) }),
-              );
-              cache.storeLayout(data);
-              return { filled: data.cards.length > 0, truncated: meta.truncated };
-            } catch (error) {
-              if (!isNotEmpty(error) && !isConflict(error)) throw error;
-              const current = await cache.reloadLayout();
-              if (current.cards.length === 0) throw error;
-              return { filled: true, truncated: false };
-            }
-          },
-    retry: false,
+  return useMutation({
+    mutationFn: async (version: number) => {
+      try {
+        const { data, meta } = dataOf(
+          await api.POST("/dashboard/suggestions", { body: { version }, headers: companyHeaders(companyId) }),
+        );
+        cache.storeLayout(data);
+        return { filled: data.cards.length > 0, truncated: meta.truncated };
+      } catch (error) {
+        if (!isNotEmpty(error) && !isConflict(error)) throw error;
+        const current = await cache.reloadLayout();
+        if (current.cards.length === 0) throw error;
+        return { filled: true, truncated: false };
+      }
+    },
     networkMode: "always",
-    staleTime: 0,
-    gcTime: 0,
-    ...readOnce,
   });
 }
 
