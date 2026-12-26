@@ -2172,6 +2172,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-bills/{id}/carry",
                     "/cards/{id}/charges",
                     "/cards/{id}/refunds",
+                    "/card-labels",
+                    "/titles/{id}/paid-by-other",
                 ]
                 .contains(&path.as_str())
                     && method == "post"

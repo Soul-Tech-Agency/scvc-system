@@ -236,14 +236,14 @@ async fn a_closed_month_refuses_both_and_their_undoing() {
 
     refused(
         register(&kit, &owner, with_label(&open, label_id)).await,
-        "period_closed",
+        "PeriodClosed",
     );
     refused(
         register(&kit, &owner, to_pay_back(&open, kit.producer)).await,
-        "period_closed",
+        "PeriodClosed",
     );
-    refused(undo(&kit, &owner, &paid).await, "period_closed");
-    refused(undo(&kit, &owner, &owed).await, "period_closed");
+    refused(undo(&kit, &owner, &paid).await, "PeriodClosed");
+    refused(undo(&kit, &owner, &owed).await, "PeriodClosed");
 }
 
 #[tokio::test]

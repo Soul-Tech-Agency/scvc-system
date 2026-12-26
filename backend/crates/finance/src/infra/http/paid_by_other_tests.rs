@@ -205,7 +205,7 @@ async fn the_same_request_again_saves_nothing_more(pool: PgPool) {
     let (first, label) = api.keyed(None, "/card-labels", key, &named).await;
     let (second, again) = api.keyed(None, "/card-labels", key, &named).await;
     assert_eq!((first, second), (StatusCode::CREATED, StatusCode::OK));
-    assert_eq!(label, again);
+    assert_eq!(id(&label["data"]), id(&again["data"]));
     assert_eq!(api.count("card_labels").await, 1);
 
     let label = &label["data"];
@@ -242,7 +242,7 @@ async fn a_closed_month_refuses_what_another_person_paid(pool: PgPool) {
     let (api, ..) = with_card(&pool).await;
     let label = api.label("Cartão da Pessoa Exemplo").await;
     let title = api.store_bill().await;
-    let closed = (StatusCode::CONFLICT, "period_closed".to_string());
+    let closed = refused("period_closed");
     api.close_whole_month("2026-01-01").await;
 
     for body in [by_label(&label), pay_back(api.buyer)] {

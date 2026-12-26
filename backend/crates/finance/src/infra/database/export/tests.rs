@@ -1769,6 +1769,10 @@ const CARD_TERMS_HEADER: &str = "Id do cartão;A partir do mês;Dia do fechament
 const CARD_BILLS_HEADER: &str = "Id;Id do cartão;Mês;Fechamento;Vencimento;Total;Pago;Passado para outra fatura;Crédito da fatura anterior;Em aberto;Criada em";
 const CARD_ENTRIES_HEADER: &str = "Id;Id do cartão;Tipo;Id do lançamento;Número da parcela;Id da fatura;Valor;Criado em;Estornado em";
 const CARD_PAYMENTS_HEADER: &str = "Id;Id da fatura;Data do pagamento;Valor;Id do lançamento da conta;Id do lançamento do cartão;Id do lançamento dos juros;Criado em;Estornado em";
+const CARD_LABELS_HEADER: &str = "Id;Nome;Criado em;Removido em";
+const CARD_LABEL_USES_HEADER: &str = "Id da compensação;Id do cartão de outra pessoa";
+const REIMBURSEMENTS_HEADER: &str =
+    "Id;Id do título;Número da parcela;Id do parceiro a reembolsar;Pago em;Criado em;Desfeito em";
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
 const CARD_CARRIES_HEADER: &str = "Id do lançamento da fatura;Id da fatura de origem;Valor";
@@ -2035,6 +2039,15 @@ fn headers() -> [(&'static str, &'static str); 65] {
             CARD_CARRIES_HEADER,
         ),
         ("financeiro/reembolsos.csv", REFUNDS_HEADER),
+        (
+            "financeiro/cartoes_de_outras_pessoas.csv",
+            CARD_LABELS_HEADER,
+        ),
+        (
+            "financeiro/pagos_com_cartao_de_outra_pessoa.csv",
+            CARD_LABEL_USES_HEADER,
+        ),
+        ("financeiro/contas_a_reembolsar.csv", REIMBURSEMENTS_HEADER),
         (
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,

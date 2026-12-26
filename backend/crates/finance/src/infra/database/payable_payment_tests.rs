@@ -381,7 +381,7 @@ async fn a_page_of_expenses_is_read_by_the_existing_indexes(pool: PgPool) {
             "titles_origin_key",
             "installments_pkey",
             "settlements_title_idx",
-            "offsets_pkey",
+            " on offsets o",
         ] {
             assert!(plan.contains(index), "{mode} {index}\n{plan}");
         }

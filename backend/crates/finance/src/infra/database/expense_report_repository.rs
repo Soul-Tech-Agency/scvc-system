@@ -27,7 +27,7 @@ const SETTLEMENTS: &str = concat!(
     "), 0)::bigint,
             COALESCE(SUM(",
     settled_amount!(),
-    ") FILTER (WHERE s.kind = 'offset' AND o.purpose <> 'paid_by_other' AND ",
+    ") FILTER (WHERE s.kind = 'offset' AND o.purpose IS DISTINCT FROM 'paid_by_other' AND ",
     is_charged!(),
     "), 0)::bigint,
             COALESCE(SUM(",

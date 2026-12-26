@@ -76,8 +76,8 @@ pub struct PaidByOtherBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or an integration key with `reimburse: false` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the label or the partner doesn't exist in the company, or was removed; or a payroll title and the caller has no `payroll:read` (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); the month of `paid_on` is closed (`period_closed`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The month of `paid_on` is closed (`period_closed`); invalid data (`invalid`, with `field`): a date after today, no such installment, or a `label_id` or `partner_id` that doesn't go with `reimburse`; a receivable or an inter-company title (`paid_by_other_title`); nothing open (`installment_settled`); the installment is already owed to someone (`title_has_settlements`); a payroll or tax payment to be paid back (`reimbursement_origin_excluded`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`); what it saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -146,8 +146,8 @@ pub async fn register(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:delete`, or an integration key and an installment that will not be paid back (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or nothing to undo on the installment; or a payroll title and the caller has no `payroll:read` (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed at the same time (`conflict`); the month of the payment is closed (`period_closed`)", body = ErrorBody),
-        (status = 422, description = "The company already paid something back (`reimbursement_has_payment`)", body = ErrorBody),
+        (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The month of the payment is closed (`period_closed`); the company already paid something back (`reimbursement_has_payment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

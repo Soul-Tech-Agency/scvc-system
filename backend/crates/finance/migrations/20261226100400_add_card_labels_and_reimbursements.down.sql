@@ -23,7 +23,8 @@ BEGIN
   END IF;
   ALTER TABLE finance.offsets RENAME CONSTRAINT offsets_purpose_check TO offsets_purpose_check_old;
   EXECUTE format('ALTER TABLE finance.offsets ADD CONSTRAINT offsets_purpose_check CHECK (purpose IN (%s))',
-    (SELECT string_agg(quote_literal(p), ', ' ORDER BY p)
+    (SELECT string_agg(quote_literal(p), ', ' ORDER BY
+       array_position(ARRAY['barter', 'encontro', 'not_charged', 'creditor_forgave'], p), p)
      FROM unnest(array_remove(purposes, 'paid_by_other')) AS p));
   ALTER TABLE finance.offsets DROP CONSTRAINT offsets_purpose_check_old;
 END $$;
