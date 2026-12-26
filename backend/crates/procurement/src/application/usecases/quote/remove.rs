@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::quote_action;
-use crate::application::usecases::quote_file::{delete_objects, file_state};
+use crate::application::usecases::quote_file::{PRICES, delete_objects, file_state};
 use crate::application::usecases::{Labels, Ports, Repositories, find_for_change, labels};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::entities::quote_file::QuoteFile;
@@ -74,6 +74,7 @@ impl RemoveQuoteUseCase {
                 action
                     .personal_fields
                     .extend((0..files.len()).map(|index| format!("/files/{index}/original_name")));
+                return action.read_permission(PRICES);
             }
             action
         };

@@ -81,7 +81,8 @@ Approved by the user with the design. What is not here already exists in the sys
 | Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX). | Adicionar arquivo | Arquivo recusado |
 | Esta tarefa já tem 20 arquivos. / Esta cotação já tem 5 arquivos. | Adicionar arquivo | Limite |
 | O arquivo passa de 20 MB. | Adicionar arquivo | Arquivo grande demais |
-| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio |
+| Sair sem terminar o envio? · O envio para. Para continuar, abra esta tarefa de novo e escolha o mesmo arquivo. · Voltar · Sair desta tela | Tarefa | Sair ou trocar de companhia durante um envio, ou com um arquivo parado em “Tentar de novo” |
+| Nenhum arquivo. | Cotação | Sem arquivos, para quem não pode enviar |
 | Este arquivo já estava na tarefa. | Adicionar arquivo | A tarefa já tinha o mesmo arquivo; nada foi repetido |
 | Este arquivo já estava na cotação. · O envio para. Para continuar, abra esta cotação de novo e escolha o mesmo arquivo. | Cotação | As mesmas situações, nos arquivos de uma cotação |
 | Remover o arquivo “{nome}”? · Esta ação não pode ser desfeita. · Remover · Arquivo removido. | Tarefa | Confirmação e aviso |

@@ -21,7 +21,7 @@ use crate::enterprise::entities::purchase_request::PurchaseRequest;
 use crate::enterprise::entities::quote_file::QuoteFile;
 
 const PERSONAL_FIELDS: [&str; 1] = ["/original_name"];
-const PRICES: &str = "quote:read";
+pub const PRICES: &str = "quote:read";
 const EDITS: &str = "quote:update";
 /// Who sees the quote's price sees its files.
 const SEES: [&str; 2] = ["purchase_request:read", PRICES];
@@ -81,6 +81,7 @@ impl QuoteFiles {
         files: Vec<QuoteFile>,
     ) -> Result<QuoteFilesResponse, UseCaseError> {
         let works = self.works(actor, request).await?;
+        let assistant = actor.caller().assistant_connection_id().is_some();
         let mut senders: Vec<Uuid> = files.iter().map(|file| file.uploaded_by).collect();
         senders.sort();
         senders.dedup();
@@ -99,7 +100,8 @@ impl QuoteFiles {
             .collect();
         Ok(QuoteFilesResponse {
             data,
-            assistant: actor.caller().assistant_connection_id().is_some(),
+            can_send: works && !assistant && request.check_not_canceled().is_ok(),
+            assistant,
         })
     }
 }
@@ -113,6 +115,8 @@ pub struct QuoteFileView {
 
 pub struct QuoteFilesResponse {
     pub data: Vec<QuoteFileView>,
+    /// Whether the caller may send one, but for the limit.
+    pub can_send: bool,
     /// The assistant gets only each file's name and size.
     pub assistant: bool,
 }

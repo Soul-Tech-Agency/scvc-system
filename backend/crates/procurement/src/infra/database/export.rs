@@ -121,20 +121,22 @@ async fn file_rows(
 }
 
 /// `compras_internas/arquivos/pedido-<number>-<year>/<n>.<ext>`: the name the file had is only in
-/// the CSV.
+/// the CSV. The removed ones keep their numbers, so removing one between two pages moves no other.
 fn paths(rows: &[FileRow]) -> HashMap<Uuid, String> {
     let mut counts: HashMap<Uuid, usize> = HashMap::new();
     rows.iter()
-        .filter(|row| row.removed_at.is_none())
-        .map(|row| {
+        .filter_map(|row| {
             let count = counts.entry(row.request_id).or_default();
             *count += 1;
+            if row.removed_at.is_some() {
+                return None;
+            }
             let folder = row.number.replace('/', "-");
             let path = format!(
                 "{FILES_FOLDER}/pedido-{folder}/{count}.{}",
                 row.file.extension()
             );
-            (row.file.id, path)
+            Some((row.file.id, path))
         })
         .collect()
 }

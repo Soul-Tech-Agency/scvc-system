@@ -14884,6 +14884,11 @@ export interface components {
         QuoteFileKindData: "excel" | "pdf" | "photo" | "word";
         QuoteFileListBody: {
             data: components["schemas"]["QuoteFileData"][];
+            meta: components["schemas"]["QuoteFileListMeta"];
+        };
+        QuoteFileListMeta: {
+            /** @description Whether the caller may send a file to the quote, but for the limit of 5. */
+            can_send: boolean;
         };
         RangeData: {
             /** Format: int32 */
@@ -58882,7 +58887,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The quote's files not removed, in the order they were sent. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null` */
+            /** @description The quote's files not removed, in the order they were sent; `meta.can_send` says whether the caller may send one. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null` */
             200: {
                 headers: {
                     [name: string]: unknown;

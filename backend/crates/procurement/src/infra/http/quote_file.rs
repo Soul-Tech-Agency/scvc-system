@@ -122,8 +122,15 @@ pub struct QuoteFileBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct QuoteFileListMeta {
+    /// Whether the caller may send a file to the quote, but for the limit of 5.
+    can_send: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct QuoteFileListBody {
     data: Vec<QuoteFileData>,
+    meta: QuoteFileListMeta,
 }
 
 fn all(response: QuoteFilesResponse) -> Vec<QuoteFileData> {
@@ -146,7 +153,7 @@ fn all(response: QuoteFilesResponse) -> Vec<QuoteFileData> {
         ("quote_id" = Uuid, Path, description = "The quote's id"),
     ),
     responses(
-        (status = 200, description = "The quote's files not removed, in the order they were sent. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null`", body = QuoteFileListBody),
+        (status = 200, description = "The quote's files not removed, in the order they were sent; `meta.can_send` says whether the caller may send one. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null`", body = QuoteFileListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Without `purchase_request:read` and `quote:read`: a request that isn't of a task he is responsible for, or that doesn't exist (`forbidden`); an integration key", body = ErrorBody),
@@ -169,6 +176,9 @@ pub async fn list(
         )
         .await?;
     Ok(Json(QuoteFileListBody {
+        meta: QuoteFileListMeta {
+            can_send: response.can_send,
+        },
         data: all(response),
     }))
 }

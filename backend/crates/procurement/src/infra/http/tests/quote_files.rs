@@ -3,6 +3,7 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, RgbImage};
 use sha2::{Digest, Sha256};
 use shared_kernel::AssistantReach;
+use shared_kernel::export::ExportEntry;
 use shared_kernel::storage::{MediaType, StagedContent, StagedUploadState, UploadPurpose};
 
 use super::*;
@@ -252,6 +253,9 @@ async fn who_does_not_see_the_price_does_not_see_the_file(pool: PgPool) {
         .as_actor(reader.clone(), Method::GET, &all[0], None)
         .await;
     assert_eq!(seen["data"][0]["details"]["removable"], false);
+    assert_eq!(seen["meta"]["can_send"], false);
+    let (_, seen) = api.as_actor(joao.clone(), Method::GET, &all[0], None).await;
+    assert_eq!(seen["meta"]["can_send"], true);
     assert_eq!(
         api.status(&reader, Method::DELETE, &uri).await,
         StatusCode::FORBIDDEN
@@ -327,6 +331,7 @@ async fn the_assistant_gets_only_the_name_and_the_size(pool: PgPool) {
             "details": null
         }])
     );
+    assert_eq!(seen["meta"]["can_send"], false);
     assert_eq!(blind, StatusCode::FORBIDDEN);
     let file = file_uri(&id, &quote, &file);
     for (method, uri) in [
@@ -501,6 +506,7 @@ async fn removing_a_quote_deletes_its_files_and_the_audit_keeps_what_they_were(p
             .unwrap()
             .contains(&json!("/files/0/original_name"))
     );
+    assert_eq!(removal["read_permission"], "quote:read");
 }
 
 #[sqlx::test(migrations = false)]
@@ -510,6 +516,9 @@ async fn the_files_are_exported_and_the_purge_of_the_company_deletes_them(pool: 
     let (id, [a, ..]) = api.quoted().await;
     let removed = api.sent(&owner, &id, &a, MediaType::Pdf, PDF).await;
     api.sent(&owner, &id, &a, MediaType::Png, &photo()).await;
+    let late = api
+        .sent(&owner, &id, &a, MediaType::Pdf, b"%PDF-1.7 outro")
+        .await;
     api.status(&owner, Method::DELETE, &file_uri(&id, &a, &removed))
         .await;
     let foreign = format!("procurement/{}/{}", Uuid::now_v7(), Uuid::now_v7());
@@ -519,20 +528,42 @@ async fn the_files_are_exported_and_the_purge_of_the_company_deletes_them(pool: 
     let (files, still_more) = export_company_page(&pool, api.company_id, 2).await.unwrap();
 
     assert!(more && !still_more);
-    let path = format!(
-        "compras_internas/arquivos/pedido-{}/1.png",
+    let folder = format!(
+        "compras_internas/arquivos/pedido-{}",
         number(1).replace('/', "-")
     );
-    assert_eq!(files.len(), 1);
-    assert_eq!(files[0].path(), path);
+    let (path, late_path) = (format!("{folder}/2.png"), format!("{folder}/3.pdf"));
+    let paths = |files: &[ExportEntry]| -> Vec<String> {
+        files.iter().map(|file| file.path().to_string()).collect()
+    };
+    assert_eq!(paths(&files), [path.clone(), late_path.clone()]);
     let csv = tables
         .iter()
         .find(|entry| entry.path() == "compras_internas/arquivos.csv")
         .unwrap();
     let text = String::from_utf8_lossy(csv.bytes()).to_string();
-    assert_eq!(text.lines().count(), 3);
+    assert_eq!(text.lines().count(), 4);
     assert!(text.contains(";PDF;;PDF;"), "{text}");
     assert!(text.contains(&path), "{text}");
+
+    let photo_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM procurement.quote_files WHERE kind = 'photo'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    api.status(
+        &owner,
+        Method::DELETE,
+        &file_uri(&id, &a, &json!({ "id": photo_id })),
+    )
+    .await;
+    let (files, _) = export_company_page(&pool, api.company_id, 2).await.unwrap();
+    assert_eq!(paths(&files), [late_path.clone()]);
+    let row = text
+        .lines()
+        .find(|line| line.contains(late["id"].as_str().unwrap()))
+        .unwrap();
+    assert!(row.contains(&late_path), "{row}");
 
     api.deliver(
         "CompanyPurged",

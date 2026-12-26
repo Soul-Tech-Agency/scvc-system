@@ -348,7 +348,6 @@ function ItemCard({
         quote={sheetQuote}
         badges={sheetRow ? <QuoteBadges request={request} compared={sheetRow} /> : null}
         actions={actions}
-        canEditFiles={rights.edit}
         open={shown("sheet")}
       />
       <QuoteDialog

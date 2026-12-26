@@ -57,7 +57,7 @@ type Download = { blob: Blob; fileName: string | null };
 export type RecordFilesSource = {
   purpose: UploadPurpose;
   limit: number;
-  texts: { full: string; alreadyThere: string; leaving: string };
+  texts: { full: string; alreadyThere: string; leaving: string; none?: string };
   files: { data: RecordFile[] | undefined; isPending: boolean; error: unknown; refetch: () => unknown };
   previewKey: (fileId: string) => QueryKey;
   send: (file: File, options: InPartsOptions) => Promise<{ alreadyThere: boolean }>;
@@ -158,7 +158,7 @@ export function RecordFiles({
   const [removing, setRemoving] = useState<RecordFile | null>(null);
   const [removed, setRemoved] = useState(false);
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
-  const [moving, setMoving] = useState(0);
+  const [unfinished, setUnfinished] = useState(0);
   const lastKey = useRef(0);
   const rows = files.data ?? [];
   const photos = rows.filter((file) => file.kind === "photo");
@@ -172,11 +172,11 @@ export function RecordFiles({
     heading.current?.scrollIntoView?.({ block: "nearest" });
   };
   useImperativeHandle(addRef, () => add);
-  const isSending = moving > 0;
-  useImperativeHandle(closeRef, () => (close) => (isSending ? setLeaving({ leave: close }) : close()));
-  useEffect(() => (isSending ? askBeforeLeaving((leave) => setLeaving({ leave })) : undefined), [isSending]);
+  const isUnfinished = unfinished > 0;
+  useImperativeHandle(closeRef, () => (close) => (isUnfinished ? setLeaving({ leave: close }) : close()));
+  useEffect(() => (isUnfinished ? askBeforeLeaving((leave) => setLeaving({ leave })) : undefined), [isUnfinished]);
 
-  if (files.data?.length === 0 && !canWork) return null;
+  if (files.data?.length === 0 && !canWork && !texts.none) return null;
 
   const drop = (key: number) => setSending((old) => old.filter((each) => each.key !== key));
   const showError = (error: unknown) => {
@@ -240,7 +240,7 @@ export function RecordFiles({
         </div>
       ) : files.data ? (
         <>
-          {rows.length === 0 && sending.length === 0 ? <p className="text-muted-foreground">{FILES_TEXTS.empty}</p> : null}
+          {rows.length === 0 && sending.length === 0 ? <p className="text-muted-foreground">{canWork ? FILES_TEXTS.empty : texts.none}</p> : null}
           <ul className="flex flex-col divide-y empty:hidden">
             {rows.map((file) => (
               <FileRow key={file.id} source={source} file={file} onOpen={() => open(file)} entries={entriesOf(file)} />
@@ -259,12 +259,12 @@ export function RecordFiles({
               sendFile={source.send}
               file={file}
               turn={key === next}
-              wasSaved={async (sent) => {
-                const known = new Set(rows.map(({ id }) => id));
+              savedIds={rows.map(({ id }) => id)}
+              wasSaved={async (sent, known) => {
                 const now = await source.reread();
                 return now.some(({ id, name, size_bytes }) => !known.has(id) && name === sent.name && size_bytes === sent.size);
               }}
-              onMoving={(started) => setMoving((count) => count + (started ? 1 : -1))}
+              onUnfinished={(started) => setUnfinished((count) => count + (started ? 1 : -1))}
               onSent={(alreadyThere) => {
                 if (alreadyThere) notify.info(texts.alreadyThere);
                 else notify.success(recordFileKind(file) === "photo" ? FILES_TEXTS.photoSent : FILES_TEXTS.sent);
@@ -272,6 +272,7 @@ export function RecordFiles({
               }}
               onStopped={(error) => {
                 refreshPermissions(error);
+                if (isApiError(error) && error.status === 403) void source.refresh();
                 setSending((old) => old.map((each) => (each.key === key ? { ...each, stopped: true } : each)));
               }}
               onLeft={(mayBeSaved) => {

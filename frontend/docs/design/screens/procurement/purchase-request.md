@@ -291,7 +291,7 @@ Under the table, `text-sm text-muted-foreground`: "Total de cada loja: {quantida
 | Aprovado | "Marcar compra" on the approved store only; the others have none (the API would answer `choice_not_approved`) |
 | Aguardando aprovação, Comprado, Cancelado | none |
 
-**The row menu** ("Ações da cotação {loja}"): "Arquivos", in every status, which opens the quote's sheet with its details and files (the same block as in the task, see `../tasks/task-with-quotes.md`; sending needs `quote:update` and a request that isn't canceled; up to 5 files); "Corrigir cotação" (owner or `quote:update`) and, after a `Separator`, "Remover cotação" (owner or `quote:delete`, `text-destructive`); these two only in Em cotação and Não aprovado. They open `quote-dialog.md` and its removal confirmation.
+**The row menu** ("Ações da cotação {loja}"): "Arquivos", in every status, which opens the quote's sheet with its details and files (the same block as in the task, see `../tasks/task-with-quotes.md`; who may send is what the API answers in `meta.can_send`; without it and without files the block says "Nenhum arquivo."; up to 5 files); "Corrigir cotação" (owner or `quote:update`) and, after a `Separator`, "Remover cotação" (owner or `quote:delete`, `text-destructive`); these two only in Em cotação and Não aprovado. They open `quote-dialog.md` and its removal confirmation.
 
 **When the quotes are locked** a line sits between the heading and the table: Aguardando aprovação and Aprovado, "A loja já foi escolhida. Para mudar uma cotação, desfaça a escolha."; Comprado, "O pedido foi comprado. Para mudar uma cotação, desfaça a compra."; Cancelado, "O pedido está cancelado. As cotações ficam como estavam."
 

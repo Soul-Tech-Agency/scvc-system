@@ -670,7 +670,6 @@ function RequestView({
         quote={opened?.kind === "files" ? opened.quote : null}
         badges={opened?.kind === "files" ? <QuoteMarks request={request} quote={opened.quote} /> : null}
         actions={[]}
-        canEditFiles={can.quoteUpdate}
         open={dialogOpen && opened?.kind === "files"}
         onOpenChange={changeOpen}
         onCloseAutoFocus={onCloseAutoFocus}

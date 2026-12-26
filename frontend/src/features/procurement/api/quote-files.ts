@@ -8,13 +8,14 @@ import { fileNameFromDisposition } from "@/lib/files";
 import { purchaseRequestKeys } from "./keys";
 
 export type QuoteFile = components["schemas"]["QuoteFileData"];
+type QuoteFileList = components["schemas"]["QuoteFileListBody"];
 export type QuotePath = { requestId: string; quoteId: string };
 
 const pathOf = ({ requestId, quoteId }: QuotePath) => ({ id: requestId, quote_id: quoteId });
 
-async function fetchQuoteFiles(quote: QuotePath, signal: AbortSignal): Promise<QuoteFile[]> {
+async function fetchQuoteFiles(quote: QuotePath, signal: AbortSignal): Promise<QuoteFileList> {
   const result = await api.GET("/purchase-requests/{id}/quotes/{quote_id}/files", { params: { path: pathOf(quote) }, signal });
-  return dataOf(result).data;
+  return dataOf(result);
 }
 
 export function sendQuoteFile(quote: QuotePath, file: File, options: InPartsOptions): Promise<{ alreadyThere: boolean }> {
@@ -51,7 +52,7 @@ export function refreshQuoteFiles(queryClient: QueryClient, { requestId, quoteId
 
 export async function rereadQuoteFiles(queryClient: QueryClient, quote: QuotePath): Promise<QuoteFile[]> {
   await refreshQuoteFiles(queryClient, quote);
-  return queryClient.getQueryData<QuoteFile[]>(purchaseRequestKeys.quoteFiles(quote.requestId, quote.quoteId)) ?? [];
+  return queryClient.getQueryData<QuoteFileList>(purchaseRequestKeys.quoteFiles(quote.requestId, quote.quoteId))?.data ?? [];
 }
 
 export function useQuoteFiles(quote: QuotePath) {

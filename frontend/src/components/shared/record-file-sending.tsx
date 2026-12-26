@@ -19,8 +19,9 @@ export function RecordFileSending({
   sendFile,
   file,
   turn,
+  savedIds,
   wasSaved,
-  onMoving,
+  onUnfinished,
   onSent,
   onStopped,
   onLeft,
@@ -29,8 +30,9 @@ export function RecordFileSending({
   sendFile: (file: File, options: InPartsOptions) => Promise<{ alreadyThere: boolean }>;
   file: File;
   turn: boolean;
-  wasSaved: (sent: File) => Promise<boolean>;
-  onMoving: (moving: boolean) => void;
+  savedIds: string[];
+  wasSaved: (sent: File, known: ReadonlySet<string>) => Promise<boolean>;
+  onUnfinished: (unfinished: boolean) => void;
   onSent: (alreadyThere: boolean) => void;
   onStopped: (error: unknown) => void;
   onLeft: (mayBeSaved: boolean) => void;
@@ -42,19 +44,23 @@ export function RecordFileSending({
   const view = stopped ?? upload.view ?? plainView("waiting", file.size);
 
   const moving = isMoving(view);
-  const reportMoving = useRef(onMoving);
+  const isUnfinished = moving || view.action !== null;
+  const reportUnfinished = useRef(onUnfinished);
   useEffect(() => {
-    reportMoving.current = onMoving;
+    reportUnfinished.current = onUnfinished;
   });
   useEffect(() => {
-    if (!moving) return;
-    reportMoving.current(true);
-    return () => reportMoving.current(false);
-  }, [moving]);
+    if (!isUnfinished) return;
+    reportUnfinished.current(true);
+    return () => reportUnfinished.current(false);
+  }, [isUnfinished]);
 
   const unfinished = useRef(false);
+  const known = useRef<ReadonlySet<string> | null>(null);
+  const maybeSaved = useRef(false);
   const send = async () => {
     unfinished.current = true;
+    known.current ??= new Set(savedIds);
     setStopped(null);
     const { signal } = upload.start(file.size);
     const refuse = (error: unknown, next: UploadView) => {
@@ -76,7 +82,8 @@ export function RecordFileSending({
       onSent(alreadyThere);
     } catch (error) {
       if (signal.aborted) return;
-      const saved = (!isUploadError(error) || mayBeStored(viewOfError(error))) && (await wasSaved(prepared.file));
+      maybeSaved.current ||= !isUploadError(error) || mayBeStored(viewOfError(error));
+      const saved = maybeSaved.current && (await wasSaved(prepared.file, known.current));
       if (signal.aborted) return;
       if (saved) {
         unfinished.current = false;

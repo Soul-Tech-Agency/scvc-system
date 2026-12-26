@@ -51382,7 +51382,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The quote's files not removed, in the order they were sent. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null`",
+            "description": "The quote's files not removed, in the order they were sent; `meta.can_send` says whether the caller may send one. The assistant gets only each file's `name` and `size_bytes`: `details` comes `null`",
             "content": {
               "application/json": {
                 "schema": {
@@ -96497,7 +96497,8 @@
       "QuoteFileListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "meta"
         ],
         "properties": {
           "data": {
@@ -96505,6 +96506,21 @@
             "items": {
               "$ref": "#/components/schemas/QuoteFileData"
             }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/QuoteFileListMeta"
+          }
+        }
+      },
+      "QuoteFileListMeta": {
+        "type": "object",
+        "required": [
+          "can_send"
+        ],
+        "properties": {
+          "can_send": {
+            "type": "boolean",
+            "description": "Whether the caller may send a file to the quote, but for the limit of 5."
           }
         }
       },

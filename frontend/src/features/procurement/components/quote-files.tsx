@@ -22,25 +22,26 @@ const TEXTS = {
   full: "Esta cotação já tem 5 arquivos.",
   alreadyThere: "Este arquivo já estava na cotação.",
   leaving: "O envio para. Para continuar, abra esta cotação de novo e escolha o mesmo arquivo.",
+  none: "Nenhum arquivo.",
 };
 
 const NO_NAME = "—";
 
-export function QuoteFiles({ canWork, closeRef, ...quote }: QuotePath & { canWork: boolean; closeRef?: Ref<AskBeforeClosing> }) {
+export function QuoteFiles({ closeRef, ...quote }: QuotePath & { closeRef?: Ref<AskBeforeClosing> }) {
   const queryClient = useQueryClient();
   const { data, isPending, error, refetch } = useQuoteFiles(quote);
   const removal = useRemoveQuoteFile(quote);
   return (
     <RecordFiles
       heading="h3"
-      canWork={canWork}
+      canWork={data?.meta.can_send ?? false}
       closeRef={closeRef}
       source={{
         purpose: "procurement_quote_file",
         limit: QUOTE_FILES_LIMIT,
         texts: TEXTS,
         files: {
-          data: data?.flatMap(({ details, ...file }) =>
+          data: data?.data.flatMap(({ details, ...file }) =>
             details ? [{ ...file, ...details, sentBy: details.uploaded_by_name ?? NO_NAME }] : [],
           ),
           isPending,

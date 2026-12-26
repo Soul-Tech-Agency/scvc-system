@@ -34,10 +34,10 @@ function aFile(id: string, name: string, details: Partial<typeof DETAILS> = {}):
 }
 
 function serveFiles(initial: QuoteFile[]) {
-  const state = { files: initial, sent: [] as unknown[], removed: [] as string[], status: 201 as 200 | 201 };
+  const state = { files: initial, sent: [] as unknown[], removed: [] as string[], status: 201 as 200 | 201, canSend: true };
   const base = "/purchase-requests/{id}/quotes/{quote_id}/files";
   server.use(
-    http.get(base, ({ response }) => response(200).json({ data: state.files })),
+    http.get(base, ({ response }) => response(200).json({ data: state.files, meta: { can_send: state.canSend } })),
     http.post(base, async ({ request, params, response }) => {
       const body = await request.json();
       state.sent.push([params.id, params.quote_id, body.file_name]);
@@ -54,9 +54,10 @@ function serveFiles(initial: QuoteFile[]) {
   return state;
 }
 
-async function openFiles(files: QuoteFile[], { status = "quoting", membership = BUYER }: { status?: "quoting" | "canceled"; membership?: typeof BUYER } = {}) {
-  serveRequest(aRequest({ status, quotes: THREE_QUOTES, lowest_total: 41000 }));
+async function openFiles(files: QuoteFile[], { membership = BUYER, canSend = true }: { membership?: typeof BUYER; canSend?: boolean } = {}) {
+  serveRequest(aRequest({ status: "quoting", quotes: THREE_QUOTES, lowest_total: 41000 }));
   const state = serveFiles(files);
+  state.canSend = canSend;
   const uploads = serveUploads();
   renderPage(<PurchaseRequestPage id="request-12" />, { membership });
   await userEvent.click(await screen.findByRole("button", { name: "Ações da cotação Loja B" }));
@@ -139,16 +140,62 @@ describe("QuoteFiles", () => {
     await waitFor(() => expect(block.queryByText("orcamento.pdf")).not.toBeInTheDocument());
   });
 
-  it("only shows the files to who doesn't edit quotes", async () => {
+  it("asks before the sheet closes with a file that stopped, and closes with one that can't be sent", async () => {
+    const { uploads, block } = await openFiles([]);
+    uploads.failPart = () => "network";
+    await userEvent.upload(await block.findByLabelText("Adicionar arquivo"), fileOf(500, "nota.pdf"));
+    expect(await block.findByRole("button", { name: "Tentar de novo o envio de nota.pdf" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    const question = await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    await userEvent.click(block.getByRole("button", { name: /^(Cancelar envio de|Remover) / }));
+    const cancel = screen.queryByRole("alertdialog");
+    if (cancel) await userEvent.click(within(cancel).getByRole("button", { name: "Cancelar envio" }));
+    await waitFor(() => expect(block.queryByText("nota.pdf")).not.toBeInTheDocument());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Loja B" })).not.toBeInTheDocument());
+  });
+
+  it("reads the list again before refusing a 5th file whose answer was lost", async () => {
+    const four = [1, 2, 3, 4].map((index) => aFile(`f${index}`, `${index}.pdf`));
+    const { state, uploads, block } = await openFiles(four);
+    let listFails = false;
+    server.use(
+      http.get("/purchase-requests/{id}/quotes/{quote_id}/files", ({ response }) =>
+        listFails ? response.untyped(Response.error()) : response(200).json({ data: state.files, meta: { can_send: true } }),
+      ),
+      http.post("/purchase-requests/{id}/quotes/{quote_id}/files", ({ response }) => {
+        state.files = [...four, { ...aFile("f5", "5.pdf"), size_bytes: 500 }];
+        listFails = true;
+        return response.untyped(Response.error());
+      }),
+    );
+    await userEvent.upload(await block.findByLabelText("Adicionar arquivo"), fileOf(500, "5.pdf"));
+    const again = await block.findByRole("button", { name: "Tentar de novo o envio de 5.pdf" });
+    listFails = false;
+    uploads.onOpen = () => ({ status: 422, code: "quote_file_limit", message: "Esta cotação já tem 5 arquivos." });
+    await userEvent.click(again);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Arquivo adicionado."));
+    expect(await block.findByRole("button", { name: "Ver 5.pdf" })).toBeInTheDocument();
+    expect(block.queryByText(/^Não enviado/)).not.toBeInTheDocument();
+  });
+
+  it("offers sending by what the server says, not by the member's permissions", async () => {
     const reader = member(["purchase_request:read", "quote:read"]);
-    const { block } = await openFiles([aFile("f1", "orcamento.pdf", { removable: false })], { membership: reader });
+    const { block } = await openFiles([aFile("f1", "orcamento.pdf")], { membership: reader });
+    expect(await block.findByLabelText("Adicionar arquivo")).toBeInTheDocument();
+  });
+
+  it("only shows the files when nothing can be sent", async () => {
+    const { block } = await openFiles([aFile("f1", "orcamento.pdf", { removable: false })], { canSend: false });
     expect(await block.findByText("orcamento.pdf")).toBeInTheDocument();
     expect(block.queryByLabelText("Adicionar arquivo")).not.toBeInTheDocument();
   });
 
-  it("offers no sending on a canceled request", async () => {
-    const { block } = await openFiles([aFile("f1", "orcamento.pdf", { removable: false })], { status: "canceled" });
-    expect(await block.findByText("orcamento.pdf")).toBeInTheDocument();
+  it("says there is no file when nothing can be sent", async () => {
+    const { block } = await openFiles([], { canSend: false });
+    expect(await block.findByText("Nenhum arquivo.")).toBeInTheDocument();
     expect(block.queryByLabelText("Adicionar arquivo")).not.toBeInTheDocument();
   });
 });

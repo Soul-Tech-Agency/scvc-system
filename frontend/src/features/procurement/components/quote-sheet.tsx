@@ -21,7 +21,6 @@ export function QuoteSheet({
   quote,
   badges,
   actions,
-  canEditFiles,
   open,
   onOpenChange,
   onCloseAutoFocus,
@@ -30,7 +29,6 @@ export function QuoteSheet({
   quote: Quote | null;
   badges: React.ReactNode;
   actions: readonly QuoteAction[];
-  canEditFiles: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -64,13 +62,7 @@ export function QuoteSheet({
               <LabeledValue label="Link" value={quote.link ? <ExternalLink address={quote.link} /> : null} />
               <LabeledValue label="Anotação" value={quote.notes ? <LinkedText text={quote.notes} /> : null} />
             </LabeledValueList>
-            <QuoteFiles
-              key={quote.id}
-              requestId={request.id}
-              quoteId={quote.id}
-              canWork={canEditFiles && request.status !== "canceled"}
-              closeRef={files}
-            />
+            <QuoteFiles key={quote.id} requestId={request.id} quoteId={quote.id} closeRef={files} />
           </div>
         ) : null}
         {actions.length > 0 ? (
