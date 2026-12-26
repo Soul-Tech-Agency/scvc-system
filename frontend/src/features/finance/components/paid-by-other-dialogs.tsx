@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { isFirstAnswerLost, useRegisterKeys } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -32,7 +32,7 @@ import {
   useRegisterPaidByOther,
   useUndoPaidByOther,
 } from "../api/paid-by-other";
-import type { Installment, TitleDetail } from "../api/titles";
+import { titleQueryOptions, type TitleDetail } from "../api/titles";
 import { ACCOUNTS_NO_PERMISSION, payeeLabel } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { NOT_REIMBURSED_ORIGINS, installmentsForOther } from "../lib/paid-by-other";
@@ -66,7 +66,6 @@ const API_ERRORS: ApiErrorOptions<PaidByOtherInput> = {
 
 type FormProps = {
   title: TitleDetail;
-  installments: Installment[];
   companyId: string | undefined;
   register: ReturnType<typeof useRegisterPaidByOther>;
   registerLabel: ReturnType<typeof useRegisterCardLabel>;
@@ -74,8 +73,10 @@ type FormProps = {
   onCancel: () => void;
 };
 
-function PaidByOtherForm({ title, installments, companyId, register, registerLabel, onSaved, onCancel }: FormProps) {
+function PaidByOtherForm({ title: given, companyId, register, registerLabel, onSaved, onCancel }: FormProps) {
   const queryClient = useQueryClient();
+  const [title, setTitle] = useState(given);
+  const installments = installmentsForOther(title);
   const keyOf = useRegisterKeys(PAID_BY_OTHER_PATH);
   const labelKeyOf = useRegisterKeys(CARD_LABELS_PATH);
   const outcome = useRegisterOutcome();
@@ -102,9 +103,27 @@ function PaidByOtherForm({ title, installments, companyId, register, registerLab
   const values = useWatch({ control: form.control });
   const excluded = NOT_REIMBURSED_ORIGINS.includes(title.origin);
 
+  const readAgain = () => queryClient.invalidateQueries({ queryKey: financeKeys.all });
+
   const refresh = async () => {
-    setConflict(false);
-    await queryClient.invalidateQueries({ queryKey: financeKeys.all });
+    try {
+      const fresh = await queryClient.fetchQuery({ ...titleQueryOptions(title.id, companyId), staleTime: 0 });
+      const owed = installmentsForOther(fresh);
+      setConflict(false);
+      if (owed.length === 0) {
+        notify.info(PAID_BY_OTHER_TEXTS.nothingOwed);
+        void readAgain();
+        onCancel();
+        return;
+      }
+      setTitle(fresh);
+      if (!owed.some(({ number }) => String(number) === form.getValues("installment"))) {
+        form.setValue("installment", owed.length === 1 ? String(owed[0].number) : "");
+      }
+      void readAgain();
+    } catch (error) {
+      if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+    }
   };
 
   const labelOf = async (valid: PaidByOtherValues) => {
@@ -146,7 +165,7 @@ function PaidByOtherForm({ title, installments, companyId, register, registerLab
       if (isApiError(error) && error.code === "conflict") setConflict(true);
       if (isNotFound(error)) {
         form.setValue("label", null);
-        void refresh();
+        void readAgain();
       }
       throw error;
     }
@@ -329,7 +348,6 @@ export function PaidByOtherDialog({
     >
       <PaidByOtherForm
         title={title}
-        installments={installmentsForOther(title)}
         companyId={companyId}
         register={register}
         registerLabel={registerLabel}

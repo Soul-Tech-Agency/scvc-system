@@ -28,6 +28,7 @@ export const PAID_BY_OTHER_TEXTS = {
   paid: "Conta paga com cartão de outra pessoa.",
   toReimburse: "Conta marcada para reembolso.",
   conflict: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.",
+  nothingOwed: "Esta conta não tem mais parcela em aberto para marcar.",
   seeTitle: "Ver a conta a pagar",
   undoReimbursement: "Desfazer reembolso a pagar",
   undoReimbursementEffect: "A parcela volta a ser devida a quem estava na conta. O valor e o vencimento não mudam.",
@@ -63,10 +64,6 @@ export function undoPaymentTitle(label: string): string {
 
 export function undoPaymentEffect(amount: number, number: number): string {
   return `${formatMoney(amount)} da parcela ${number} voltam a ficar em aberto. Nenhuma conta muda de saldo.`;
-}
-
-export function undoPaymentName(paidOn: string): string {
-  return `Desfazer pagamento de ${formatCalendarDate(paidOn)}`;
 }
 
 export function undoReimbursementName(number: number): string {

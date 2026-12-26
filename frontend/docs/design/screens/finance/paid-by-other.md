@@ -30,12 +30,12 @@ There is no amount: it is all that is open on the parcela. When the person paid 
 
 On a payment to an employee or a tax guide, "Sim, reembolsar" is disabled with "Folha de pagamento e guia de impostos não podem ser marcadas para reembolso.".
 
-"Salvar" registers the new label first, when there is one, and then the payment. When the payment is refused, the label stays registered and chosen. Both carry the company of the page and an `Idempotency-Key`. Toasts: "Conta paga com cartão de outra pessoa." and "Conta marcada para reembolso.". Refusals show the API's message, on the field they name or above the form; a `conflict` shows "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar". Nothing typed is kept in the browser. After saving, the focus goes to the heading "Parcelas".
+"Salvar" registers the new label first, when there is one, and then the payment. When the payment is refused, the label stays registered and chosen. Both carry the company of the page and an `Idempotency-Key`. Toasts: "Conta paga com cartão de outra pessoa." and "Conta marcada para reembolso.". Refusals show the API's message, on the field they name or above the form; a `conflict` shows "Esta conta foi alterada por outra pessoa. Atualize e tente de novo." with "Atualizar". The `version` sent is the one of the conta the dialog opened with, replaced only by "Atualizar"; when no parcela can be marked any more, the dialog closes with "Esta conta não tem mais parcela em aberto para marcar.". Nothing typed is kept in the browser. After saving, the focus goes to the heading "Parcelas".
 
 ## In the conta
 
 - **Marked to be paid back:** under the parcela's situation, "A reembolsar: {pessoa}", "Pago à {loja} em {dd/mm/aaaa}" ("Pago em {dd/mm/aaaa}" without a payee) and the button "Desfazer reembolso a pagar". "A conta" shows the row "A reembolsar" with the person, after "Pagar a". "Como pagar" is hidden when every open parcela is marked, because it shows the store's account. "Dar baixa" shows "A reembolsar: {pessoa}" under the parcela. The list of contas adds "· A reembolsar: {pessoa}" to the second line. "Dívida perdoada pelo credor" isn't offered. Removing the conta, and reversing or giving another amount to what was paid before the mark, show the API's message (`title_marked_for_reimbursement`, `installment_marked_for_reimbursement`).
-- **Paid under a label:** a baixa with "Pago com cartão de outra pessoa: {rótulo}" in the place of the account, "—" as the money that left an account, no "Editar", no "Comprovante", and "Desfazer pagamento" in the place of "Estornar".
+- **Paid under a label:** a baixa with "Pago com cartão de outra pessoa: {rótulo}" in the place of the account, "—" as the money that left an account, no "Editar", no "Comprovante", and "Desfazer pagamento" in the place of "Estornar", with the date and, when two are of the same day, the parcela in its accessible name.
 
 ## Undoing
 

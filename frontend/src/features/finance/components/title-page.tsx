@@ -36,7 +36,6 @@ import {
   paidToStoreText,
   paidWithLabelText,
   toReimburseText,
-  undoPaymentName,
   undoReimbursementName,
 } from "../lib/paid-by-other-texts";
 import {
@@ -575,13 +574,15 @@ function SettlementsSection({
         variant="outline"
         size={wide ? "default" : "sm"}
         aria-label={
-          settlement.card_label
-            ? undoPaymentName(settlement.settled_on)
-            : settlementActionName(
-                settlement.offset ? "Estornar a compensação" : "Estornar a baixa",
-                settlement,
-                title.settlements,
-              )
+          settlementActionName(
+            settlement.card_label
+              ? PAID_BY_OTHER_TEXTS.undoPayment
+              : settlement.offset
+                ? "Estornar a compensação"
+                : "Estornar a baixa",
+            settlement,
+            title.settlements,
+          )
         }
         onClick={() => onReverse(settlement)}
         className={cn(wide && "h-11 flex-1")}
