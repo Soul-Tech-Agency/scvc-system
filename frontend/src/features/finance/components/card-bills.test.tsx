@@ -43,7 +43,7 @@ function serveBill(detail: Partial<components["schemas"]["CardBillDetailData"]> 
   server.use(
     http.get("/card-bills/{id}", ({ response }) =>
       response(200).json({
-        data: { bill: aCardBill(), lines: [aCardBillLine()], lines_restricted: false, payments: [], ...detail },
+        data: { bill: aCardBill(), lines: [aCardBillLine()], lines_restricted: false, payments: [], carries: [], ...detail },
       }),
     ),
   );

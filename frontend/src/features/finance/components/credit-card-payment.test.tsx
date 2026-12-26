@@ -37,9 +37,9 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const mark = { id: CREDIT_CARD_ID, name: "Cartão Exemplo", kind: "credit" };
 
-type Preview = { refused?: boolean; paid?: number; open?: number };
+type Preview = { refused?: boolean; paid?: number; open?: number; reopened?: { due_on: string; open_amount: number }[] };
 
-function servePreview({ refused = false, paid, open = 12_345 }: Preview = {}) {
+function servePreview({ refused = false, paid, open = 12_345, reopened = [] }: Preview = {}) {
   const asked: { query: Record<string, string>; company: string | null }[] = [];
   server.use(
     http.get("/cards/{id}/purchase-bills", ({ request, response }) => {
@@ -56,7 +56,7 @@ function servePreview({ refused = false, paid, open = 12_345 }: Preview = {}) {
         open_amount: open,
         closed: refused,
       }));
-      return response(200).json({ data: { bills, refused } });
+      return response(200).json({ data: { bills, refused, reopened } });
     }),
   );
   return asked;
