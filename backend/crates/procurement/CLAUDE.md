@@ -85,7 +85,7 @@ purchase_approval:create
 ```
 
 - `purchase_request:delete` is the cancel.
-- `quote:update` covers fixing a quote, marking and unmarking one, choosing the store, undoing the choice, buying (with or without a quote), undoing the purchase, and sending and removing a quote's files.
+- `quote:update` covers fixing a quote, marking and unmarking one, choosing the store, undoing the choice, buying (with or without a quote), undoing the purchase, and sending and removing a quote's files (the member who registered a quote sends to it with `quote:create`: see A quote's files in `docs/requests-and-quotes.md`).
 - `purchase_approval:create` covers approving and rejecting; only a logged user decides (an integration key answers 403 `forbidden`).
 - `Settings`: `get` for any member of the company (no permission checked; a 403 comes only from `app`'s middleware), `update` for the owner only.
 - **The responsible of a request's task** reads and quotes it without these permissions, prices included, and does nothing else: see The task's responsible in `docs/requests-and-quotes.md`.
@@ -117,7 +117,6 @@ Who asked, who bought, and the stores stay typed text, not linked by id (user, 2
 
 ## Pending (do not implement until defined)
 
-Two rules of a quote's files wait for the user; the stricter side is built (see A quote's files in `docs/requests-and-quotes.md`):
+One rule of a quote's files waits for the user; the stricter side is built (see A quote's files in `docs/requests-and-quotes.md`):
 
-- Whether who has `quote:create` and not `quote:update` may send a file to a quote. Today: no.
 - Whether the files of a canceled request may still be added or removed. Today: no.

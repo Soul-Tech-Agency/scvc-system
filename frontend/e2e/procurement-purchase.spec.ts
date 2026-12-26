@@ -4,7 +4,7 @@ import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/te
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aMark, cameras } from "@/features/procurement/test/factories";
 import { aStep, anEntry, aTask } from "@/features/tasks/test/factories";
-import { aPartner, aUser, errorBody, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
@@ -23,12 +23,12 @@ const bought = (overrides: Partial<PurchaseRequest> = {}) =>
     ...overrides,
   });
 
-async function open(page: Page, path: string, request: () => PurchaseRequest, handlers: Handlers = {}) {
+async function open(page: Page, path: string, request: () => PurchaseRequest, handlers: Handlers = {}, company = owner) {
   await page.clock.setFixedTime(new Date("2026-10-14T10:00:00-03:00"));
   await storeActiveCompany(page, owner.id);
   await mockApi(page, {
     ...handlers,
-    ...signedIn({ user: aUser({ name: "Ana Souza" }) }),
+    ...signedIn({ companies: [company], user: aUser({ name: "Ana Souza" }) }),
     "GET /procurement/settings": () => ({ status: 200, body: { data: { approval_required: false, version: 1 } } }),
     "GET /purchase-requests/store-names": () => ({ status: 200, body: { data: ["Loja A"] } }),
     "GET /purchase-requests/person-names": () => ({ status: 200, body: { data: ["Ana"] } }),
@@ -96,6 +96,48 @@ test("shows the quotes of a request and opens its links safely", { tag: "@visual
   await page.getByRole("button", { name: "Adicionar cotação" }).first().click();
   await expect(page.getByRole("dialog", { name: "Adicionar cotação" })).toBeVisible();
   await expectAccessible(page);
+});
+
+test("who registered a quote sends files to it and removes only his own", { tag: "@visual" }, async ({ page }) => {
+  const permissions = ["purchase_request:read", "quote:read", "quote:create"];
+  const quoter = aCompany({
+    id: owner.id,
+    membership: { member_id: "m1", role: "restricted", permissions, effective_permissions: permissions },
+  });
+  const aFile = (id: string, name: string, removable: boolean) => ({
+    id,
+    name,
+    size_bytes: 1_258_291,
+    details: {
+      kind: "pdf",
+      content_type: "application/pdf",
+      uploaded_by: "u1",
+      uploaded_by_name: "Ana Souza",
+      uploaded_at: "2026-10-14T11:32:00Z",
+      removable,
+    },
+  });
+  const files = [aFile("f1", "minha.pdf", true), aFile("f2", "outra.pdf", false)];
+  await open(
+    page,
+    REQUEST,
+    () => cameras(),
+    { "GET /purchase-requests/*/quotes/cam-a/files": () => ({ status: 200, body: { data: files, meta: { can_send: true } } }) },
+    quoter,
+  );
+  await page.getByRole("button", { name: "Ações da cotação Loja A" }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Corrigir cotação" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Arquivos" }).click();
+  const sheet = page.getByRole("dialog", { name: "Loja A", exact: true });
+  await expect(sheet.locator("label", { hasText: "Adicionar arquivo" })).toBeVisible();
+  await expectAccessible(page);
+
+  await sheet.getByRole("button", { name: "Ações do arquivo outra.pdf" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Remover" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: "Ações do arquivo minha.pdf" }).click();
+  await expect(page.getByRole("menuitem", { name: "Remover" })).toBeVisible();
 });
 
 test("launches the expense of a bought request", { tag: "@visual" }, async ({ page }) => {

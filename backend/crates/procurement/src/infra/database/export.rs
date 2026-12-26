@@ -325,6 +325,7 @@ fn quotes_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, RepositoryEr
         "Frete",
         "Link",
         "Anotação",
+        "Registrada por",
     ]);
     for request in requests {
         for (quote, total) in request.quote_totals() {
@@ -343,6 +344,10 @@ fn quotes_file(requests: &[PurchaseRequest]) -> Result<ExportEntry, RepositoryEr
                 CsvField::money(quote.freight()),
                 quote.link().map(CsvField::text).unwrap_or_default(),
                 quote.notes().map(CsvField::text).unwrap_or_default(),
+                quote
+                    .registered_by()
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
             ]);
         }
     }

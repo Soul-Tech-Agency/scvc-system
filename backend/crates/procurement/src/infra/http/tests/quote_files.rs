@@ -13,6 +13,12 @@ use crate::infra::quote_file_precheck;
 
 pub(super) const PDF: &[u8] = b"%PDF-1.7 orcamento";
 const EDITOR: &[&str] = &["purchase_request:read", "quote:read", "quote:update"];
+const QUOTER: &[&str] = &[
+    "purchase_request:read",
+    "purchase_request:create",
+    "quote:read",
+    "quote:create",
+];
 
 fn photo() -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -107,6 +113,32 @@ impl Api {
             text(&body["data"]["id"]),
             text(&body["data"]["quotes"][0]["id"]),
         )
+    }
+
+    async fn quoted_by(&self, actor: &Actor) -> (String, String) {
+        let id = self.register("Areia").await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (status, body) = self
+            .as_actor(
+                actor.clone(),
+                Method::POST,
+                &format!("/purchase-requests/{id}/quotes"),
+                Some(first_quote()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let quote = body["data"]["quotes"][0]["id"].as_str().unwrap();
+        (id, quote.to_string())
+    }
+
+    async fn can_send(&self, actor: &Actor, request: &str, quote: &str) -> Value {
+        let (status, body) = self
+            .as_actor(actor.clone(), Method::GET, &files_uri(request, quote), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["meta"]["can_send"].clone()
     }
 
     async fn file_actions(&self) -> Vec<Value> {
@@ -611,4 +643,218 @@ async fn the_upload_is_checked_when_it_opens_as_when_it_is_attached(pool: PgPool
     assert!(check.check(&joao, &elsewhere, 100).await.is_err());
     let unknown = json!({ "request_id": id, "quote_id": quote, "x": 1 });
     assert!(check.check(&joao, &unknown, 100).await.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_registered_the_quote_sends_to_it_and_removes_only_what_he_sent(pool: PgPool) {
+    use shared_kernel::storage::UploadPrecheck;
+
+    let api = api(&pool).await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let (id, quote) = api.quoted_by(&ana).await;
+    let check = quote_file_precheck(pool.clone(), api.members.clone(), api.tasks.clone());
+    let target = json!({ "request_id": id, "quote_id": quote });
+
+    assert_eq!(api.can_send(&ana, &id, &quote).await, true);
+    assert!(check.check(&ana, &target, 100).await.is_ok());
+    let mine = api.sent(&ana, &id, &quote, MediaType::Pdf, PDF).await;
+    let owners = api
+        .sent(&api.owner(), &id, &quote, MediaType::Pdf, b"%PDF-1.7 outro")
+        .await;
+
+    let (_, seen) = api
+        .as_actor(ana.clone(), Method::GET, &files_uri(&id, &quote), None)
+        .await;
+    assert_eq!(seen["data"][0]["details"]["removable"], true);
+    assert_eq!(seen["data"][1]["details"]["removable"], false);
+    assert_eq!(
+        api.status(&ana, Method::DELETE, &file_uri(&id, &quote, &owners))
+            .await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        api.status(&ana, Method::DELETE, &file_uri(&id, &quote, &mine))
+            .await,
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_first_quote_of_a_new_request_takes_files_from_who_registered_it(pool: PgPool) {
+    let api = api(&pool).await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let (status, body) = api
+        .as_actor(
+            ana.clone(),
+            Method::POST,
+            "/purchase-requests",
+            Some(json!({
+                "item": "Areia",
+                "quantity": "10",
+                "unit": "bag",
+                "requested_by": "Ana",
+                "quote": first_quote(),
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap();
+    let quote = body["data"]["quotes"][0]["id"].as_str().unwrap();
+
+    api.sent(&ana, id, quote, MediaType::Pdf, PDF).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_quote_of_someone_else_or_with_no_author_takes_no_file_by_quote_create(pool: PgPool) {
+    use shared_kernel::storage::UploadPrecheck;
+
+    let api = api(&pool).await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let bia = api.member(Uuid::now_v7(), QUOTER);
+    let (id, quote) = api.quoted_by(&ana).await;
+    let check = quote_file_precheck(pool.clone(), api.members.clone(), api.tasks.clone());
+    let target = json!({ "request_id": id, "quote_id": quote });
+    let (corrected, _) = api
+        .as_actor(
+            api.member(bia.user_id().unwrap(), &[QUOTER, EDITOR].concat()),
+            Method::PATCH,
+            &format!("/purchase-requests/{id}/quotes/{quote}"),
+            Some(json!({ "freight": 0 })),
+        )
+        .await;
+    assert_eq!(corrected, StatusCode::OK);
+
+    assert_eq!(api.can_send(&bia, &id, &quote).await, false);
+    assert_eq!(api.can_send(&ana, &id, &quote).await, true);
+    assert!(check.check(&bia, &target, 100).await.is_err());
+    let (status, _) = api.attach(&bia, &id, &quote, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    sqlx::query("UPDATE procurement.quotes SET registered_by = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(api.can_send(&ana, &id, &quote).await, false);
+    assert!(check.check(&ana, &target, 100).await.is_err());
+    let (status, _) = api.attach(&ana, &id, &quote, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_permission_lost_between_the_upload_and_the_add_refuses_the_file(pool: PgPool) {
+    let api = api(&pool).await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let (id, quote) = api.quoted_by(&ana).await;
+    let upload = api.stage(&ana, &id, &quote, MediaType::Pdf, PDF);
+
+    for missing in ["purchase_request:read", "quote:read", "quote:create"] {
+        let left: Vec<&str> = QUOTER
+            .iter()
+            .copied()
+            .filter(|permission| *permission != missing)
+            .collect();
+        let now = api.member(ana.user_id().unwrap(), &left);
+        let (status, _) = api.attach(&now, &id, &quote, upload).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{missing}");
+    }
+    assert_eq!(api.uploads.state(upload), Some(StagedUploadState::Complete));
+    assert!(api.storage.keys().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_registered_the_quote_does_not_reach_it_from_another_company(pool: PgPool) {
+    let api = api(&pool).await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let (id, quote) = api.quoted_by(&ana).await;
+    let elsewhere = Actor::user(
+        None,
+        ana.user_id().unwrap(),
+        Uuid::now_v7(),
+        false,
+        QUOTER.iter().map(|p| p.to_string()).collect(),
+    );
+
+    let (status, _) = api.attach(&elsewhere, &id, &quote, Uuid::now_v7()).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        api.status(&elsewhere, Method::GET, &files_uri(&id, &quote))
+            .await,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_registered_the_quote_removes_nothing_once_the_store_is_chosen_nor_sends_when_canceled(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    api.require_approval().await;
+    let ana = api.member(Uuid::now_v7(), QUOTER);
+    let (id, quote) = api.quoted_by(&ana).await;
+    let mine = api.sent(&ana, &id, &quote, MediaType::Pdf, PDF).await;
+    api.ok(
+        Method::POST,
+        &format!("/purchase-requests/{id}/choose"),
+        Some(json!({ "quote_id": quote })),
+    )
+    .await;
+
+    let late = api
+        .sent(&ana, &id, &quote, MediaType::Pdf, b"%PDF-1.7 nota")
+        .await;
+    assert_eq!(late["details"]["removable"], false);
+    assert_eq!(
+        api.status(&ana, Method::DELETE, &file_uri(&id, &quote, &mine))
+            .await,
+        StatusCode::FORBIDDEN
+    );
+
+    api.ok(
+        Method::POST,
+        &format!("/purchase-requests/{id}/undo-choice"),
+        None,
+    )
+    .await;
+    api.ok(
+        Method::POST,
+        &format!("/purchase-requests/{id}/cancel"),
+        Some(json!({ "reason": "Não precisa" })),
+    )
+    .await;
+    assert_eq!(api.can_send(&ana, &id, &quote).await, false);
+    let (status, answer) = api.attach(&ana, &id, &quote, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&answer), ("purchase_request_canceled", None));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_assistant_and_a_key_send_nothing_to_a_quote_they_registered(pool: PgPool) {
+    let api = api(&pool).await;
+    let permissions: BTreeSet<String> = QUOTER.iter().map(|p| p.to_string()).collect();
+    let assistant = Actor::assistant(
+        None,
+        Uuid::now_v7(),
+        api.company_id,
+        false,
+        permissions.clone(),
+        AssistantReach::Only(permissions.clone()),
+        Uuid::now_v7(),
+    );
+    let key = Actor::integration(None, Uuid::now_v7(), api.company_id, permissions);
+
+    let (id, quote) = api.quoted_by(&assistant).await;
+    assert_eq!(api.can_send(&assistant, &id, &quote).await, false);
+    let (status, _) = api.attach(&assistant, &id, &quote, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (id, quote) = api.quoted_by(&key).await;
+    let (status, _) = api.attach(&key, &id, &quote, Uuid::now_v7()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let authors: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT registered_by FROM procurement.quotes ORDER BY created_at, id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(authors, [assistant.user_id(), None]);
 }

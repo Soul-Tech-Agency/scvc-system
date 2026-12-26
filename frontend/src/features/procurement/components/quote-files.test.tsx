@@ -199,6 +199,19 @@ describe("QuoteFiles", () => {
     expect(await block.findByLabelText("Adicionar arquivo")).toBeInTheDocument();
   });
 
+  it("lets who registered the quote, without quote:update, send a file and remove only his own", async () => {
+    const quoter = member(["purchase_request:read", "quote:read", "quote:create"]);
+    const files = [aFile("f1", "minha.pdf"), aFile("f2", "outra.pdf", { removable: false })];
+    const { block } = await openFiles(files, { membership: quoter });
+    expect(await block.findByLabelText("Adicionar arquivo")).toBeInTheDocument();
+    await userEvent.click(block.getByRole("button", { name: "Ações do arquivo outra.pdf" }));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await block.findByRole("button", { name: "Ações do arquivo minha.pdf" }));
+    expect(await screen.findByRole("menuitem", { name: "Remover" })).toBeInTheDocument();
+  });
+
   it("only shows the files when nothing can be sent", async () => {
     const { block } = await openFiles([aFile("f1", "orcamento.pdf", { removable: false })], { canSend: false });
     expect(await block.findByText("orcamento.pdf")).toBeInTheDocument();

@@ -60,6 +60,7 @@ impl AttachQuoteFileUseCase {
     ) -> Result<AttachQuoteFileResponse, UseCaseError> {
         let (uploaded_by, purchase_request) =
             sender(&self.quotes, actor, request.request_id, request.quote_id).await?;
+        let quote_id = request.quote_id;
         // A task of its own: a request dropped midway still ends in a file attached and its upload
         // settled, or in nothing stored and its upload given back.
         let (usecase, owner) = (self.clone(), actor.clone());
@@ -70,7 +71,7 @@ impl AttachQuoteFileUseCase {
         Ok(AttachQuoteFileResponse {
             files: self
                 .quotes
-                .respond(actor, &purchase_request, vec![file])
+                .respond(actor, &purchase_request, quote_id, vec![file])
                 .await?,
             already_attached,
         })
