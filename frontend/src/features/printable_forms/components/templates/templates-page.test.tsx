@@ -86,7 +86,7 @@ describe("TemplatesPage", () => {
       await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Ações do modelo Ficha de compra" }));
       await user.click(await screen.findByRole("menuitem", { name: "Renomear modelo…" }));
     }
-    const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Nome do modelo" });
+    const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: kind === "new" ? "Nome do modelo" : "Novo nome" });
     await user.clear(field);
     await user.type(field, "Ficha nova");
     await failTheReread(queryClient, "/printable-forms/templates", 403);
