@@ -1775,6 +1775,7 @@ const REIMBURSEMENTS_HEADER: &str =
     "Id;Id do título;Número da parcela;Id do parceiro a reembolsar;Pago em;Criado em;Desfeito em";
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
+const INTERCOMPANY_REFUNDS_HEADER: &str = "Id;Id do pagamento;Lado;Outra companhia;Data;Valor;Valor abatido da dívida;Id do reembolso da despesa;Id do lançamento do cartão;Id da compensação;Id da conta gerada;Criado em;Estornado em";
 const CARD_CARRIES_HEADER: &str = "Id do lançamento da fatura;Id da fatura de origem;Valor";
 const CONTRACTS_HEADER: &str = "Id;Tipo;Número;Id do parceiro;Id do produto;Id da safra;\
                                 Quantidade (kg);Tipo de preço;Preço por saca;Adicional por saca;\
@@ -2039,6 +2040,10 @@ fn headers() -> [(&'static str, &'static str); 68] {
             CARD_CARRIES_HEADER,
         ),
         ("financeiro/reembolsos.csv", REFUNDS_HEADER),
+        (
+            "financeiro/reembolsos_entre_companhias.csv",
+            INTERCOMPANY_REFUNDS_HEADER,
+        ),
         (
             "financeiro/cartoes_de_outras_pessoas.csv",
             CARD_LABELS_HEADER,

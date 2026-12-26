@@ -166,6 +166,7 @@ async fn tables(
         credit_cards::payments(&mut tx, company_id).await?,
         credit_cards::carries(&mut tx, company_id).await?,
         credit_cards::refunds(&mut tx, company_id).await?,
+        credit_cards::intercompany_refunds(&mut tx, company_id).await?,
         paid_by_other::labels(&mut tx, company_id).await?,
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,

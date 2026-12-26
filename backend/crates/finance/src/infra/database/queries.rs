@@ -6,6 +6,7 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::document_repository::is_payroll_payment;
 use super::expense_refunds::{expense_refunds, refunded_by_category};
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
@@ -580,7 +581,8 @@ pub async fn find_settlement_title_id(
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
 /// category), the input purchases that generated them, their settlements, the entries of a credit
-/// card that paid them and the links of the restricted documents to the bills' payments, removed
+/// card that paid them, both sides of what another company paid or was refunded of one, and the
+/// links of the restricted documents to the bills' payments, removed
 /// ones included, for the assistant (#111, AC-8c; ADR 0053).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
@@ -621,7 +623,37 @@ pub async fn find_payroll_record_ids(
          SELECT unnest(ARRAY[x.id, e.id]) FROM finance.card_entries e
          JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
          JOIN finance.categories c ON c.id = x.category_id
-         WHERE e.company_id = $1 AND c.is_payroll"
+         WHERE e.company_id = $1 AND c.is_payroll
+         UNION ALL
+         SELECT found.id FROM finance.intercompany_payments pay
+         LEFT JOIN LATERAL (
+           SELECT r.* FROM finance.intercompany_refunds r WHERE r.payment_id = pay.id
+         ) r ON true
+         CROSS JOIN LATERAL (
+           SELECT unnest(ARRAY[pay.id, r.id]) AS id
+           UNION ALL
+           SELECT unnest(ARRAY[pay.payable_title_id, r.expense_refund_id, r.expense_receivable_id])
+           WHERE pay.expense_company_id = $1
+           UNION ALL
+           SELECT s.id FROM finance.settlements s
+           WHERE pay.expense_company_id = $1 AND s.company_id = $1
+             AND s.title_id IN (pay.payable_title_id, r.expense_receivable_id)
+           UNION ALL
+           SELECT unnest(ARRAY[pay.transaction_id, pay.receivable_title_id,
+                               r.account_transaction_id, r.account_payable_id])
+           WHERE pay.account_company_id = $1
+           UNION ALL
+           SELECT s.id FROM finance.settlements s
+           WHERE pay.account_company_id = $1 AND s.company_id = $1
+             AND s.title_id IN (pay.receivable_title_id, r.account_payable_id)
+           UNION ALL
+           SELECT e.id FROM finance.card_entries e
+           WHERE pay.account_company_id = $1 AND e.company_id = $1
+             AND e.transaction_id IN (pay.transaction_id, r.account_transaction_id)
+         ) found
+         WHERE (pay.expense_company_id = $1 OR pay.account_company_id = $1)
+           AND found.id IS NOT NULL AND ",
+        is_payroll_payment!()
     ))
     .bind(company_id)
     .fetch_all(pool)

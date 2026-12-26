@@ -955,3 +955,161 @@ async fn a_payroll_refund_names_nothing_and_keeps_its_mark(pool: PgPool) {
     let marked = "SELECT count(*) FROM finance.intercompany_refunds WHERE payroll";
     assert_eq!(api.scalar(marked).await, 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn both_sides_of_a_payroll_payment_and_refund_follow_the_payroll_rule(pool: PgPool) {
+    use crate::infra::database::export::export_company;
+    use crate::infra::database::queries::find_payroll_record_ids;
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let (_, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    api.settle_the_debt(8_000).await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &paid["data"], 3_000, "2026-01-21")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    let ids = async |company_id: Uuid| {
+        let mut ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM finance.titles WHERE company_id = $1
+             UNION ALL SELECT id FROM finance.settlements WHERE company_id = $1
+             UNION ALL SELECT id FROM finance.transactions
+               WHERE company_id = $1 AND origin = 'intercompany'
+             UNION ALL SELECT id FROM finance.card_entries WHERE company_id = $1
+             UNION ALL SELECT id FROM finance.expense_refunds WHERE company_id = $1
+             UNION ALL SELECT id FROM finance.intercompany_payments
+             UNION ALL SELECT id FROM finance.intercompany_refunds",
+        )
+        .bind(company_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        ids.sort();
+        ids
+    };
+    let hidden = async |company_id: Uuid| {
+        let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
+        found.sort();
+        found.dedup();
+        found
+    };
+    let bill: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_bills WHERE card_id = $1")
+        .bind(card.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let lines = async |who: Who<'_>| {
+        let uri = format!("/card-bills/{bill}");
+        let (status, body) = api
+            .send(&api.finance, api.farm, who, Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| (line["payroll"] == true, line["description"].to_string()))
+            .collect::<Vec<_>>()
+    };
+    let reader = Who::Member(&["title:read", "settlement:read"]);
+    for company_id in [api.grain, api.farm] {
+        assert!(hidden(company_id).await.is_empty());
+    }
+    assert!(lines(reader).await.iter().all(|(payroll, _)| !payroll));
+
+    let marked = "UPDATE finance.intercompany_payments SET payroll = ";
+    for change in [
+        format!("{marked} true"),
+        format!("{marked} NULL"),
+        format!(
+            "{marked} false; UPDATE finance.categories SET is_payroll = true
+             WHERE id = (SELECT category_id FROM finance.titles WHERE id = '{title}')"
+        ),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(change))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(hidden(api.farm).await, ids(api.farm).await);
+        let mut of_b = hidden(api.grain).await;
+        of_b.extend([title, id(&paid["data"]["expense"]["settlement_id"])]);
+        of_b.sort();
+        of_b.dedup();
+        assert_eq!(of_b, ids(api.grain).await);
+        for (payroll, description) in lines(reader).await {
+            assert!(
+                payroll && description == "\"Pagamento de pessoal\"",
+                "{description}"
+            );
+        }
+    }
+    assert_eq!(hidden(api.grain).await, ids(api.grain).await);
+    assert!(hidden(api.third).await.is_empty());
+
+    for (company_id, side) in [(api.grain, "Despesa"), (api.farm, "Cartão")] {
+        let file = export_company(&pool, company_id)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|entry| entry.path() == "financeiro/reembolsos_entre_companhias.csv")
+            .unwrap();
+        let text = String::from_utf8(file.bytes().to_vec()).unwrap();
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(text.contains(&format!(";{side};")), "{text}");
+        assert!(text.contains("30,00") && text.contains("10,00"), "{text}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_receipt_of_a_bill_with_b_s_payroll_is_restricted_in_a(pool: PgPool) {
+    use crate::application::usecases::document::read::GetDocumentUseCase;
+    use crate::enterprise::entities::document::LinkTarget;
+    use crate::enterprise::value_objects::doc_type::DocType;
+    use crate::infra::database::document_tests::{Docs, form, pdf};
+    let api = Api::new(&pool).await;
+    let mut docs = Docs::new(&pool).await;
+    docs.kit.company_id = api.farm;
+    let card = api.offered_card().await;
+    api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let bill: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_bills WHERE card_id = $1")
+        .bind(card.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (status, paid) = api
+        .finance(
+            api.farm,
+            Method::POST,
+            &format!("/card-bills/{bill}/payments"),
+            Some(json!({
+                "account_id": card.bank["id"], "amount": 9_000, "expected_open_amount": 9_000,
+                "paid_on": "2026-02-05"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{paid}");
+    let target = LinkTarget::CardBillPayment(id(&paid["data"]["id"]));
+    let receipt = docs
+        .attach(form(DocType::Comprovante, &[target]), pdf("fatura"))
+        .await;
+    let seen = async |actor: Actor| {
+        GetDocumentUseCase::new(docs.documents())
+            .handle(&actor, receipt.view.document.id())
+            .await
+            .is_ok()
+    };
+    assert!(seen(docs.clerk()).await);
+
+    for mark in ["true", "NULL"] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "UPDATE finance.intercompany_payments SET payroll = {mark}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(!seen(docs.clerk()).await, "{mark}");
+        assert!(seen(docs.owner()).await, "{mark}");
+    }
+}

@@ -108,6 +108,8 @@ A payment with a credit card, and its reversal by either side, is refused when B
 - Both: the debt falls by the smaller open amount, by an offset of purpose `intercompany_refund`; what is left becomes a receivable of B and a payable of A (`intercompany_refund_receivable`/`_payable`, `origin_id` the refund's), due on the refund date.
 - Who: B with `settlement:create` (undo: `settlement:delete`) and `shared_account:use` while the offer is live, an owner of B after it, always with a common owner; an owner of A at any time.
 - Refused: more than what is left of the payment (`card_refund_over_purchase`), a date before it, a payment without a credit card (`intercompany_refund_card_only`), B's closed month, then what A's card refuses. While it stands the payment isn't reversed (`card_purchase_has_refund`), and its own reductions leave only with it (`settlement_of_intercompany_refund`). It isn't undone once A paid any of what it owes.
+- Payroll: a payment whose mark is true or absent, or whose title is a payroll one now, and its refunds follow the payroll rule on both sides (`find_payroll_record_ids`, the bill's lines, `restricted_documents`).
+- Export: `financeiro/reembolsos_entre_companhias.csv`, each company with its own ids and the other one by name.
 - Two at once, or a refund and a reversal: the payment's row is locked `FOR UPDATE` first and the sums read after it.
 
 ## Purge (D4.3)

@@ -6,7 +6,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::document_repository::{bill_has_payroll, restricted_in};
+use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -394,7 +394,8 @@ const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::
 
 macro_rules! select_bill_lines {
     () => {
-        "SELECT e.id AS entry_id, e.kind,
+        concat!(
+            "SELECT e.id AS entry_id, e.kind,
                 COALESCE(title.description, t.description) AS description, t.occurred_on,
                 origin.due_on AS carried_from, e.shift,
                 i.number AS installment,
@@ -407,7 +408,10 @@ macro_rules! select_bill_lines {
                  OR EXISTS (SELECT 1 FROM finance.categories c
                             WHERE c.company_id = $1 AND c.is_payroll
                               AND c.id IN (t.category_id, ft.category_id,
-                                           CASE f.origin WHEN 'category' THEN f.origin_id END)))
+                                           CASE f.origin WHEN 'category' THEN f.origin_id END))
+                 OR (pay.id IS NOT NULL AND ",
+            is_payroll_payment!(),
+            "))
                   AS payroll,
                 e.reversed_at IS NOT NULL AS reversed, b.due_on
          FROM finance.card_installments i
@@ -424,6 +428,7 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.card_carries r ON r.entry_id = e.id
          LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
+        )
     };
 }
 
