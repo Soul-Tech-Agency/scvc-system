@@ -30,10 +30,10 @@ export type SurfacePart = "header" | "footer";
 
 const ZOOM_CLASS: Record<SurfaceZoom, string> = { fit: "document-fit", "100": "document-full", "150": "document-large" };
 
-const METRICS: Record<DocumentFont, { cap: number; rise: number }> = {
-  dejavu_sans: { cap: 0.76, rise: 0.692 },
-  liberation_sans: { cap: 0.688, rise: 0.693 },
-  liberation_serif: { cap: 0.655, rise: 0.675 },
+const METRICS: Record<DocumentFont, { cap: number; rise: number; bullet: number }> = {
+  dejavu_sans: { cap: 0.76, rise: 0.692, bullet: 0.59 },
+  liberation_sans: { cap: 0.688, rise: 0.693, bullet: 0.35 },
+  liberation_serif: { cap: 0.655, rise: 0.675, bullet: 0.35 },
 };
 
 const SPACING: Record<Spacing, { leading: number; factor: number }> = {
@@ -128,13 +128,14 @@ export function PageSurface({
   const font = useDocumentFont(style.font);
   const header = design?.header ?? null;
   const footer = design?.footer ?? null;
-  const { cap, rise } = METRICS[style.font];
+  const { cap, rise, bullet } = METRICS[style.font];
   const { leading, factor } = SPACING[style.spacing];
   const variables = {
     "--family": `"${DOCUMENT_FONTS[style.font].family}", ${style.font === "liberation_serif" ? "serif" : "sans-serif"}`,
     "--accent-print": style.accent,
     "--cap": cap,
     "--rise": rise,
+    "--bullet": bullet,
     "--leading": leading,
     "--factor": factor,
   } as CSSProperties;

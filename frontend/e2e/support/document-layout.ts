@@ -5,7 +5,7 @@ import type { Locator } from "@playwright/test";
 
 type Line = { x: number; y: number; text: string };
 type Box = { x: number; top: number; width: number; height: number };
-type PdfPage = { lines: Line[]; images: Box[] };
+type PdfPage = { lines: { y: number; parts: [number, string][] }[]; images: Box[] };
 
 export type Part = { name: string; list: boolean; page: number; endPage: number; lines: Line[]; image: Box | null };
 export type SheetLayout = { parts: Part[]; starts: { page: number; before: string }[] };
@@ -99,7 +99,9 @@ export function pdfPages(file: string): PdfPage[] {
 
 export function pdfParts(pages: PdfPage[], sheet: Part[]): Part[] {
   const letters = pages.flatMap(({ lines }, page) =>
-    lines.filter(({ y }) => y < FOOTER_FROM).flatMap((line) => [...line.text.replace(/[\s\u200b\u2060]/g, "")].map((letter) => ({ letter, page, line }))),
+    lines
+      .filter(({ y }) => y < FOOTER_FROM)
+      .flatMap((line) => line.parts.flatMap(([x, text]) => [...text.replace(/[\s\u200b\u2060]/g, "")].map((letter) => ({ letter, page, line, x })))),
   );
   const images = pages.flatMap((page, index) => page.images.map((image) => ({ ...image, x: image.x - LEFT, page: index })));
   let next = 0;
@@ -110,7 +112,7 @@ export function pdfParts(pages: PdfPage[], sheet: Part[]): Part[] {
       const { page, ...box } = found;
       return { name, list, page, endPage: page, lines: [], image: box };
     }
-    const found: { page: number; line: Line; text: string }[] = [];
+    const found: { page: number; line: PdfPage["lines"][number]; x: number; text: string }[] = [];
     for (const letter of lines.flatMap((line) => [...line.text])) {
       while (list && letters[next] && letters[next].letter !== letter && /[\d.•]/.test(letters[next].letter)) next += 1;
       const drawn = letters[next];
@@ -119,7 +121,7 @@ export function pdfParts(pages: PdfPage[], sheet: Part[]): Part[] {
       }
       const last = found.at(-1);
       if (last?.line === drawn.line) last.text += letter;
-      else found.push({ page: drawn.page, line: drawn.line, text: letter });
+      else found.push({ page: drawn.page, line: drawn.line, x: drawn.x, text: letter });
       next += 1;
     }
     return {
@@ -127,7 +129,7 @@ export function pdfParts(pages: PdfPage[], sheet: Part[]): Part[] {
       list,
       page: found[0]?.page ?? 0,
       endPage: found.at(-1)?.page ?? 0,
-      lines: found.map(({ line, text }) => ({ x: line.x - LEFT, y: line.y, text })),
+      lines: found.map(({ line, x, text }) => ({ x: x - LEFT, y: line.y, text })),
       image: null,
     };
   });
@@ -149,7 +151,7 @@ export function measuresOf(sheet: Part[], print: Part[]): Difference[] {
       compare("height", part.image.height, drawn.image.height);
     } else {
       compare("lines", part.lines.length, drawn.lines.length);
-      if (!part.list) compare("x", part.lines[0].x, drawn.lines[0].x);
+      compare("x", part.lines[0].x, drawn.lines[0].x);
       if (drawn.page === drawn.endPage) compare("first to last line", bottomOf(part) - topOf(part), bottomOf(drawn) - topOf(drawn));
     }
     const before = print[index - 1];

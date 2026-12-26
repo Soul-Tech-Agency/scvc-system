@@ -7,14 +7,15 @@
   --lead: calc(var(--leading) + var(--cap));
   --trim-top: calc((var(--lead) + var(--rise)) / 2 - var(--cap));
   --trim-bottom: calc((var(--lead) - var(--rise)) / 2);
-  --trim: calc((var(--trim-top) + var(--trim-bottom)) * 1em);
   --gap: calc(var(--factor) * var(--page));
+  --section-line: max(1px, calc(0.75 * var(--page)));
   width: var(--sheet);
   min-height: calc(var(--sheet) * 297 / 210);
   padding: calc(70.866 * var(--page) - 1px) calc(70.866 * var(--page) - 1px) calc(28.346 * var(--page));
   font-family: var(--family);
   font-size: calc(10.5 * var(--page));
   line-height: var(--lead);
+  text-rendering: geometricPrecision;
   overflow-wrap: anywhere;
 }
 
@@ -31,8 +32,11 @@
 }
 
 .document-body .ProseMirror > * {
+  --above: 6;
+  --top: var(--trim-top);
+  --bottom: var(--trim-bottom);
   position: relative;
-  margin: calc(6 * var(--gap) - var(--trim)) 0 0;
+  margin: calc(var(--above) * var(--gap) - var(--top) * 1em) 0 calc(var(--bottom) * -1em);
   padding-top: 0;
   padding-bottom: 0;
   font-size: inherit;
@@ -44,25 +48,31 @@
 }
 
 .document-body .ProseMirror > [data-heading="1"] {
-  margin-top: calc(12 * var(--gap) - var(--trim));
+  --above: 12;
   font-size: calc(14 * var(--page));
 }
 
 .document-body .ProseMirror > [data-heading="2"] {
-  margin-top: calc(10 * var(--gap) - var(--trim));
+  --above: 10;
   font-size: calc(11.5 * var(--page));
 }
 
-.document-body .ProseMirror > [data-heading="1"] + :not([data-heading]) {
-  margin-top: calc(8 * var(--gap) - var(--trim));
+.document-body .ProseMirror > :is([data-table], [data-document-image]) {
+  --above: 8;
+  --top: 0;
+  --bottom: 0;
+}
+
+.document-body .ProseMirror > :is([data-heading="1"], [data-table], [data-document-image]) + :not([data-heading]) {
+  --above: 8;
 }
 
 .document-body .ProseMirror > [data-closing] {
-  margin-top: calc(max(12 * var(--page), 6 * var(--gap)) - var(--trim));
+  margin-top: calc(max(12 * var(--page), var(--above) * var(--gap)) - var(--top) * 1em);
 }
 
 .document-boxed .ProseMirror > [data-box] + :not([data-box]) {
-  margin-top: calc(max(12 * var(--page), 12 * var(--gap)) - var(--trim-top) * 1em);
+  margin-top: calc(max(12 * var(--page), 12 * var(--gap)) - var(--top) * 1em - var(--section-line) / 2);
 }
 
 .document-body .ProseMirror [data-chip] {
@@ -100,15 +110,26 @@
 }
 
 .document-body .ProseMirror > :first-child {
-  margin-top: 0;
+  margin-top: calc(var(--top) * -1em);
+}
+
+.document-header-filled + .document-body .ProseMirror > :first-child {
+  margin-top: calc(max(0px, var(--above) * var(--gap) - 14 * var(--page)) - var(--top) * 1em);
 }
 
 .document-body .ProseMirror > [data-list] {
-  padding-left: calc(23 * var(--page));
+  --marker: calc(var(--bullet) * 1em);
+  padding-left: calc(var(--marker) + 17.008 * var(--page));
+}
+
+.document-body .ProseMirror > [data-list="numbered"] {
+  --marker: calc((var(--marker-digits, 1) + 0.5) * 1ch);
 }
 
 .document-body .ProseMirror > [data-list]::before {
   left: 0;
+  width: var(--marker);
+  text-align: right;
 }
 
 .document-body .ProseMirror > [data-page-break] {
@@ -118,104 +139,58 @@
 }
 
 .document-ruled .ProseMirror > [data-heading="1"] {
-  border-bottom: max(1px, calc(0.75 * var(--page))) solid var(--accent-print);
+  margin-bottom: calc(3 * var(--page) - var(--bottom) * 1em);
+}
+
+.document-ruled .ProseMirror > [data-heading="1"]::before {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--bottom) * 1em - 3 * var(--page) - var(--section-line) / 2);
+  border-bottom: var(--section-line) solid var(--accent-print);
+  content: "";
 }
 
 .document-boxed .ProseMirror > [data-box] {
-  --edge: max(1px, calc(0.75 * var(--page))) solid var(--accent-print);
+  --edge: var(--section-line) solid var(--accent-print);
+  --inset: calc(8 * var(--page) - var(--section-line));
   border-inline: var(--edge);
-  padding-inline: calc(8 * var(--page));
+  padding-inline: var(--inset);
 }
 
 .document-boxed .ProseMirror > [data-box][data-list] {
-  padding-left: calc(31 * var(--page));
+  padding-left: calc(var(--inset) + var(--marker) + 17.008 * var(--page));
 }
 
 .document-boxed .ProseMirror > [data-box][data-list]::before {
-  left: calc(8 * var(--page));
+  left: var(--inset);
 }
 
 .document-boxed .ProseMirror > [data-box="middle"],
 .document-boxed .ProseMirror > [data-box="end"] {
-  margin-top: min(0px, calc(6 * var(--gap) - var(--trim)));
-  padding-top: max(0px, calc(6 * var(--gap) - var(--trim)));
-}
-
-.document-boxed .ProseMirror > [data-heading="1"] + [data-box] {
-  margin-top: min(0px, calc(8 * var(--gap) - var(--trim)));
-  padding-top: max(0px, calc(8 * var(--gap) - var(--trim)));
-}
-
-.document-boxed .ProseMirror > [data-heading="2"][data-box="middle"],
-.document-boxed .ProseMirror > [data-heading="2"][data-box="end"] {
   margin-top: 0;
-  padding-top: max(0px, calc(10 * var(--gap) - var(--trim)));
+  padding-top: calc(var(--above) * var(--gap) - var(--top) * 1em);
 }
 
 .document-boxed .ProseMirror > [data-box="start"],
 .document-boxed .ProseMirror > [data-box="only"] {
-  margin-top: calc(12 * var(--gap));
+  margin-top: calc(12 * var(--gap) - var(--section-line) / 2);
   border-top: var(--edge);
-  padding-top: max(0px, calc(8 * var(--page) - var(--trim-top) * 1em));
+  padding-top: calc(8 * var(--page) - var(--top) * 1em - var(--section-line) / 2);
 }
 
-.document-boxed .ProseMirror > [data-box="start"]:first-child,
-.document-boxed .ProseMirror > [data-box="only"]:first-child {
+.document-boxed .ProseMirror > [data-box]:first-child {
   margin-top: 0;
+}
+
+.document-header-filled + .document-boxed .ProseMirror > [data-box]:first-child {
+  margin-top: max(0px, calc(12 * var(--gap) - 14 * var(--page)));
 }
 
 .document-boxed .ProseMirror > [data-box="end"],
 .document-boxed .ProseMirror > [data-box="only"] {
+  margin-bottom: 0;
   border-bottom: var(--edge);
-  padding-bottom: max(0px, calc(8 * var(--page) - var(--trim-bottom) * 1em));
-}
-
-.document-body .ProseMirror > [data-table] {
-  font-size: inherit;
-}
-
-.document-body .ProseMirror > :is([data-table], [data-document-image]):not(:first-child),
-.document-body .ProseMirror > [data-heading="1"] + :is([data-table], [data-document-image]):not(:first-child) {
-  margin-top: calc(8 * var(--gap) - var(--trim-bottom) * 1em);
-}
-
-.document-body .ProseMirror > :is([data-table], [data-document-image]) + * {
-  margin-top: calc(8 * var(--gap) - var(--trim-top) * 1em);
-}
-
-.document-body .ProseMirror > :is([data-table], [data-document-image]) + :is([data-table], [data-document-image]):not(:first-child) {
-  margin-top: calc(8 * var(--gap));
-}
-
-.document-body .ProseMirror > :is([data-table], [data-document-image]) + [data-heading="1"] {
-  margin-top: calc(12 * var(--gap) - var(--trim-top) * 1em);
-}
-
-.document-body .ProseMirror > :is([data-table], [data-document-image]) + [data-heading="2"] {
-  margin-top: calc(10 * var(--gap) - var(--trim-top) * 1em);
-}
-
-.document-boxed .ProseMirror > :is([data-table], [data-document-image]) + [data-heading="1"][data-box] {
-  margin-top: calc(12 * var(--gap));
-}
-
-.document-boxed .ProseMirror > :is([data-table], [data-document-image]) + [data-box="middle"],
-.document-boxed .ProseMirror > :is([data-table], [data-document-image]) + [data-box="end"] {
-  margin-top: 0;
-  padding-top: max(0px, calc(8 * var(--gap) - var(--trim-top) * 1em));
-}
-
-.document-boxed .ProseMirror > :is([data-table], [data-document-image]) + [data-heading="2"][data-box] {
-  padding-top: max(0px, calc(10 * var(--gap) - var(--trim-top) * 1em));
-}
-
-.document-boxed .ProseMirror > :is([data-table], [data-document-image])[data-box]:not(:first-child) {
-  margin-top: 0;
-  padding-top: max(0px, calc(8 * var(--gap) - var(--trim-bottom) * 1em));
-}
-
-.document-boxed .ProseMirror > :is([data-table], [data-document-image])[data-box="end"] {
-  padding-bottom: calc(8 * var(--page));
+  padding-bottom: calc(8 * var(--page) - var(--bottom) * 1em - var(--section-line) / 2);
 }
 
 .document-body [data-table] table {
@@ -225,10 +200,11 @@
 }
 
 .document-body [data-table] td {
-  --hairline: max(1px, calc(0.5 * var(--page))) solid #bbbbbb;
+  --line: max(1px, calc(0.5 * var(--page)));
+  --hairline: var(--line) solid #bbbbbb;
   position: relative;
   border-bottom: var(--hairline);
-  padding: max(0px, calc(4 * var(--gap) - var(--trim-top) * 1em)) calc(4.252 * var(--page)) max(0px, calc(5.5 * var(--gap) - var(--trim-bottom) * 1em));
+  padding: max(0px, calc(4 * var(--gap) - var(--trim-top) * 1em)) calc(4.252 * var(--page)) max(0px, calc(5.5 * var(--gap) - var(--trim-bottom) * 1em - var(--line)));
   vertical-align: top;
 }
 
@@ -276,7 +252,8 @@
 
 .document-body [data-table="lines"] [data-header="true"] tr:first-child td,
 .document-body [data-table="bands"] [data-header="true"] tr:first-child td {
-  border-bottom: max(1px, var(--page)) solid var(--accent-print);
+  --line: max(1px, var(--page));
+  border-bottom: var(--line) solid var(--accent-print);
 }
 
 .document-body [data-table="grid"] [data-header="true"] tr:first-child td,
@@ -327,8 +304,10 @@
   display: flex;
   align-items: center;
   gap: calc(12 * var(--page));
-  border-bottom: max(1px, var(--page)) solid var(--accent-print);
-  padding-bottom: calc(8 * var(--page));
+  --rule: max(1px, var(--page));
+  margin-bottom: calc(14 * var(--page) - var(--rule) / 2);
+  border-bottom: var(--rule) solid var(--accent-print);
+  padding-bottom: calc(8 * var(--page) - var(--rule) / 2);
 }
 
 .document-logo {
@@ -341,9 +320,16 @@
   color: var(--accent-print);
   font-size: calc(16 * var(--page));
   font-weight: 700;
+  margin-top: calc(var(--trim-top) * -1em);
+}
+
+.document-title:last-child,
+.document-subtitle {
+  margin-bottom: calc(var(--trim-bottom) * -1em);
 }
 
 .document-subtitle {
+  color: #555555;
   margin-top: calc((7 - var(--trim-bottom) * 16) * var(--page) - var(--trim-top) * 1em);
   font-size: calc(10 * var(--page));
 }
@@ -356,19 +342,27 @@
 .document-signature {
   border-top: 1px solid currentColor;
   margin-top: calc(28 * var(--page));
+  padding-top: calc(6 * var(--gap) - var(--trim-top) * 1em - 1px);
   font-size: calc(8.5 * var(--page));
 }
 
 .document-caption {
+  margin-top: calc(6 * var(--gap) - var(--trim-bottom) * 8.5 * var(--page) - var(--trim-top) * 1em);
   font-size: calc(7 * var(--page));
 }
 
 .document-footer {
   padding-top: calc(24 * var(--page));
+  color: #555555;
   font-size: calc(8 * var(--page));
 }
 
+.document-footer > button:not(.document-absent) {
+  font-size: calc(7.5 * var(--page));
+}
+
 .document-absent {
+  color: var(--paper-foreground);
   min-height: 1.5rem;
   padding: calc(6 * var(--page));
   font-family: var(--font-sans);

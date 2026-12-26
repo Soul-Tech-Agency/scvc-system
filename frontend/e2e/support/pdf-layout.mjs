@@ -17,7 +17,7 @@ function linesOf(items, height) {
     .sort((one, other) => one.y - other.y)
     .map(({ y, parts }) => {
       parts.sort((one, other) => one[0] - other[0]);
-      return { y, x: parts[0][0], text: parts.map((part) => part[1]).join("") };
+      return { y, parts };
     });
 }
 

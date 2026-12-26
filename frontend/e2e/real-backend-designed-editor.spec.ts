@@ -212,6 +212,8 @@ const measuredBody = (yard: string, tower: string): BodyBlock[] => [
   image(tower, 80),
   paragraph(OBJECT),
   { type: "list", style: "bulleted", align: "left", items: [{ content: text(PAYMENT) }, { content: text("Peso conferido na balança do comprador.") }] },
+  heading("Conferência", 2),
+  { type: "list", style: "numbered", align: "left", items: Array.from({ length: 11 }, (_, index) => ({ content: text(`Carga ${index + 1} pesada na chegada.`) })) },
   paragraph("Rio Verde, 26 de dezembro de 2026.", "right"),
 ];
 
@@ -325,7 +327,7 @@ test.describe("The designed editor and the real API", () => {
     await card.getByRole("button", { name: "Remover imagem do documento" }).click();
     await expect(body.getByRole("img", { name: "Pátio de silos" })).toHaveCount(0);
     await expect.poll(() => imagesIn(session, id), { timeout: 20_000 }).toEqual([]);
-    await page.getByRole("button", { name: "Desfazer" }).click();
+    await page.getByRole("toolbar", { name: "Formatação do texto" }).getByRole("button", { name: "Desfazer" }).click();
     await expect(body.getByRole("img", { name: "Pátio de silos" })).toBeVisible();
     await expect.poll(() => imagesIn(session, id), { timeout: 20_000 }).toEqual([[imageId, 40]]);
     const removed = await call(session, "delete", `/printable-forms/images/${imageId as string}`);
@@ -341,19 +343,20 @@ test.describe("The designed editor and the real API", () => {
     const refused = await send(session, "Grande", "image", large);
     expect(refused.status).toBe(422);
     expect(JSON.stringify(refused.body)).toContain("A imagem deve ter no máximo 5 MB.");
-    const heavy = [await sent(session, "Pesada um", "image", noise(1_150)), await sent(session, "Pesada dois", "image", noise(1_150))];
-    const id = await templateOf(session, "Contrato pesado", definitionOf("campo", logo, [paragraph(OBJECT), image(heavy[0], 40)]));
+    const heavy: string[] = [];
+    for (let count = 1; count <= 7; count += 1) heavy.push(await sent(session, `Pesada ${count}`, "image", noise(570)));
+    const id = await templateOf(session, "Contrato pesado", definitionOf("campo", logo, [paragraph(OBJECT), ...heavy.slice(0, 6).map((each) => image(each, 40))]));
     const { sheet, body } = await openEditor(page, id);
-    await expect.poll(drawn(sheet)).toEqual([true, true]);
+    await expect.poll(drawn(sheet)).toEqual(Array.from({ length: 7 }, () => true));
     await page.getByRole("button", { name: "Inserir", exact: true }).click();
     await page.getByRole("menuitem", { name: "Inserir imagem" }).click();
     const dialog = page.getByRole("dialog", { name: "Inserir imagem" });
     await dialog.getByLabel("Escolher arquivo").setInputFiles({ name: "Grande.png", mimeType: "image/png", buffer: large });
     await expect(dialog.getByText("A imagem deve ter no máximo 5 MB.")).toBeVisible();
     await dialog.getByRole("tab", { name: "Imagens já enviadas" }).click();
-    await dialog.getByRole("radio", { name: "Pesada dois" }).click();
+    await dialog.getByRole("radio", { name: "Pesada 7" }).click();
     await dialog.getByRole("button", { name: "Usar esta imagem" }).click();
-    await expect(body.getByRole("img", { name: "Pesada dois" })).toBeVisible();
+    await expect(body.getByRole("img", { name: "Pesada 7" })).toBeVisible();
     await expect(page.getByText("As imagens do documento passam do limite de 6 MB no total. Remova uma imagem ou use uma menor.").first()).toBeVisible();
   });
 });

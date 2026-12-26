@@ -327,16 +327,20 @@ function decorationsPlugin(): Plugin<Highlight> {
     props: {
       decorations(state) {
         const decorations: Decoration[] = [];
-        let number = 0;
-        let previousStyle: string | null = null;
+        let list: { node: PmNode; pos: number }[] = [];
+        const closeList = () => {
+          list.forEach(({ node, pos }, index) => {
+            const marker = node.attrs.style === "numbered" ? `${index + 1}.` : "•";
+            decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-marker": marker, style: `--marker-digits: ${String(list.length).length}` }));
+          });
+          list = [];
+        };
         state.doc.forEach((node, pos) => {
-          if (node.type.name === "list_item") {
-            const style = node.attrs.style as string;
-            number = previousStyle === style ? number + 1 : 1;
-            previousStyle = style;
-            decorations.push(Decoration.node(pos, pos + node.nodeSize, { "data-marker": style === "numbered" ? `${number}.` : "•" }));
-          } else previousStyle = null;
+          if (node.type.name !== "list_item") return closeList();
+          if (list.length > 0 && list[0].node.attrs.style !== node.attrs.style) closeList();
+          list.push({ node, pos });
         });
+        closeList();
         state.doc.forEach((node, pos) => {
           if (node.type.name !== "table" || !node.attrs.header_row) return;
           node.child(0).forEach((cell, offset) => {
