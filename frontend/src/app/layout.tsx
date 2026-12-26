@@ -3,6 +3,7 @@ import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { Suspense } from "react";
 
 import { AddressWatcher } from "@/components/shared/address-watcher";
+import { BackClosesDialog } from "@/components/shared/back-closes-dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_NAME, PAGE_COLORS } from "@/lib/brand";
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={cn(plexSans.variable, plexMono.variable, "antialiased")}
     >
       <body className="min-h-svh">
+        <BackClosesDialog />
         <NuqsAdapter>
           <Suspense>
             <AddressWatcher />

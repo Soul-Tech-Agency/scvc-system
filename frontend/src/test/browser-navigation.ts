@@ -1,0 +1,19 @@
+import { onTestFinished, vi } from "vitest";
+
+export function fakeNavigation() {
+  const navigation = Object.assign(new EventTarget(), { traverseTo: vi.fn() });
+  vi.stubGlobal("navigation", navigation);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  return {
+    traverseTo: navigation.traverseTo,
+    back: (key = "previous", { cancelable = true, userInitiated = true } = {}): Event => {
+      const event = Object.assign(new Event("navigate", { cancelable }), {
+        navigationType: "traverse",
+        userInitiated,
+        destination: { key },
+      });
+      navigation.dispatchEvent(event);
+      return event;
+    },
+  };
+}

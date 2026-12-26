@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { KEY_CATALOG, SCALE_KEY_SECRET } from "@/features/auth/test/integration-key-factories";
 import { anIntegrationKey, pageOf } from "@/test/factories";
 
+import { pressBack } from "./support/back";
 import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
@@ -134,9 +135,11 @@ test.describe("The full key of an integration key in the browser", () => {
     await startCreating(page, "/chaves-de-integracao");
     await page.getByRole("link", { name: "Nova chave" }).click();
     await expect(page).toHaveURL(/\/chaves-de-integracao\/nova$/);
-    await submitNewKey(page);
+    const shown = await submitNewKey(page);
 
-    await page.goBack();
+    await pressBack(page);
+    await expect(shown).toBeVisible();
+    await pressBack(page);
 
     await expect(page).toHaveURL(/\/chaves-de-integracao$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
