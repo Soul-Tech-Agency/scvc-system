@@ -120,7 +120,7 @@ describe("the gallery of Editar", () => {
     expect(card("Estoque")).toBeInTheDocument();
   });
 
-  it("asks in the panel too before nothing would be left", async () => {
+  it("asks nothing when the panel removes the last element", async () => {
     const { user } = await openGallery();
     await user.click(await screen.findByRole("button", { name: /^Estoque/ }));
     await user.click(button("Ações do card Saldo"));
@@ -128,14 +128,7 @@ describe("the gallery of Editar", () => {
     await user.click(within(menu).getByRole("button", { name: "Remover" }));
     expect(screen.queryByRole("region", { name: "Saldo" })).not.toBeInTheDocument();
     await user.click(button("Remover"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Remover o card Estoque?" });
-    expect(dialog).toHaveTextContent("Este é o último card.");
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Título" })).toHaveFocus());
-    expect(card("Estoque")).toBeInTheDocument();
-    await user.click(button("Remover"));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remover" }));
-    await waitFor(() => expect(button("Adicionar")).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Estoque" })).not.toBeInTheDocument();
   });
 

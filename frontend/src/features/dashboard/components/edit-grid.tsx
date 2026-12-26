@@ -37,7 +37,7 @@ import { MAX_CARDS } from "../lib/limits";
 import { scrollToCard } from "../lib/motion";
 import { hasPastValues, numberModel, numberModelSizes, readsOnlyPastFigures } from "../lib/number-model";
 import { cardsUsing } from "../lib/references";
-import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, REMOVE, SIZES } from "../lib/texts";
+import { CARD_MENU, CATALOG_FAILED, EDIT_GRID, EDITOR, MODELS, ORDER, PANEL, SIZES } from "../lib/texts";
 import type { ChartRead } from "../lib/use-chart-queue";
 import { useDraftValues } from "../lib/use-draft-values";
 import { useLeaveGuard } from "../lib/use-leave-guard";
@@ -96,7 +96,6 @@ export function EditGrid({
   fetching,
   failed,
   saving,
-  refills,
   error,
   onSave,
   onLeave,
@@ -109,7 +108,6 @@ export function EditGrid({
   fetching: boolean;
   failed: boolean;
   saving: boolean;
-  refills: boolean;
   error: { message: string; canRetry: boolean } | null;
   onSave: (cards: LayoutInput["cards"], values: ReadonlyMap<string, CardValue | null>) => void;
   onLeave: () => void;
@@ -313,7 +311,7 @@ export function EditGrid({
   };
 
   const asksBeforeRemoving = (card: LayoutCard, askedFrom = ASIDE_ID) => {
-    if (!(refills && ordered.length === 1) && cardsUsing(card.id, ordered).length === 0) return false;
+    if (cardsUsing(card.id, ordered).length === 0) return false;
     setRemoving({ card, cards: ordered, open: true, focusId: card.id, askedFrom });
     return true;
   };
@@ -790,7 +788,6 @@ export function EditGrid({
           onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
           card={removing.card}
           cards={removing.cards}
-          description={REMOVE.lastDescription(true)}
           canUndo
           onConfirm={() => setRemoving({ ...removing, focusId: removeCard(removing.card) })}
           onCloseAutoFocus={(event) => {

@@ -42,23 +42,24 @@ beforeEach(() => {
 });
 
 describe("who lands on the home (#80 AC-1)", () => {
-  it("shows an owner only the cards section, even when nothing has a value yet", async () => {
+  it("shows an owner with no card the empty dashboard", async () => {
     fakeDashboard();
     renderInCompany(<HomePage />, { membership: OWNER });
 
     expect(await findPage()).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Seu dashboard está vazio." })).toBeInTheDocument();
     expect(sections()).toEqual(["Cards"]);
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("fills the empty dashboard of whoever lands on it, and tries again when that fails", async () => {
+  it("uses the ready-made cards by the button, and tries again when that fails", async () => {
     const fake = fakeDashboard();
     fake.suggested = { cards: [aCard(1, { title: "Saldo" })], truncated: false };
     fake.fail("suggest", { status: 500, code: "internal", message: "Erro interno.", times: 1 });
     const user = userEvent.setup();
     renderInCompany(<HomePage />, { membership: OWNER });
 
+    await user.click(await screen.findByRole("button", { name: "Usar cards prontos" }));
     await screen.findByText("Não foi possível montar o seu dashboard.");
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("region", { name: "Saldo" })).toBeInTheDocument();
@@ -127,7 +128,7 @@ describe("who lands on the home (#80 AC-1)", () => {
   it("waits for the panel to be read again when the one it remembers is empty", async () => {
     const first = fakeDashboard();
     const { queryClient, unmount } = renderInCompany(<PanelRoute />, { membership: restrictedTo("account:read") });
-    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Seu dashboard está vazio." })).toBeInTheDocument();
     expect(first.callsTo("layout")).not.toHaveLength(0);
     unmount();
 
@@ -150,7 +151,7 @@ describe("who lands on the home (#80 AC-1)", () => {
     await user.click(await screen.findByRole("button", { name: "Remover" }));
 
     expect(
-      await screen.findByText("Na próxima vez que você abrir, o dashboard pronto volta."),
+      await screen.findByText("Seu dashboard está vazio."),
     ).toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
   });
@@ -173,7 +174,7 @@ describe("/painel (#80)", () => {
     fakeDashboard();
     renderInCompany(<PanelRoute />, { membership: OWNER });
 
-    expect(await screen.findByRole("heading", { name: "Ainda não há números para mostrar." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Seu dashboard está vazio." })).toBeInTheDocument();
     expect(sections()).toEqual(["Cards"]);
   });
 });

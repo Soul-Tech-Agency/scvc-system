@@ -8,14 +8,14 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { Button } from "@/components/ui/button";
 
 import { NEW_CARD_PATH } from "../lib/paths";
-import { ADD_CARD, NOTHING_TO_READ, PANEL, READY } from "../lib/texts";
+import { ADD_CARD, NOTHING_TO_READ, READY } from "../lib/texts";
 import { DashboardGridSkeleton } from "./dashboard-grid";
 
-export type EmptyPanelState = "no_permission" | "preparing" | "failed" | "no_values" | "removed";
+export type EmptyPanelState = "no_permission" | "preparing" | "failed" | "no_values" | "empty";
 
 function AddCard() {
   return (
-    <Button asChild variant="outline">
+    <Button asChild>
       <Link href={NEW_CARD_PATH}>{ADD_CARD}</Link>
     </Button>
   );
@@ -44,17 +44,15 @@ export function EmptyPanel({ state, onPrepare }: { state: EmptyPanelState; onPre
   return (
     <EmptyState
       icon={LayoutDashboard}
-      {...(state === "removed" ? READY.removed : READY.noValues)}
+      {...(state === "empty" ? READY.empty : READY.noValues)}
       headingLevel={3}
       className="surface"
       action={
         <div className="flex w-full flex-col justify-center gap-2 sm:flex-row">
-          {state === "removed" ? (
-            <Button type="button" onClick={onPrepare}>
-              {PANEL.restore}
-            </Button>
-          ) : null}
           <AddCard />
+          <Button type="button" variant="outline" onClick={onPrepare}>
+            {READY.use}
+          </Button>
         </div>
       }
     />

@@ -91,12 +91,8 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const restore = useRestoreDashboard();
 
   const [isOpen, setIsOpen] = useState(false);
-  const [fillFrom, setFillFrom] = useState<number | null>(null);
-  if (!isOpen && !layout.isFetching && (hasCards || layout.isSuccess)) {
-    setIsOpen(true);
-    if (!hasCards) setFillFrom(layout.data?.version ?? null);
-  }
-  const ready = useReadyDashboard(canRead ? fillFrom : null);
+  if (!isOpen && !layout.isFetching && (hasCards || layout.isSuccess)) setIsOpen(true);
+  const ready = useReadyDashboard();
 
   const [editError, setEditError] = useState<{ message: string; canRetry: boolean } | null>(null);
   const [removing, setRemoving] = useState<{ card: LayoutCard; cards: readonly LayoutCard[]; open: boolean } | null>(null);
@@ -127,7 +123,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
   const reload = async () => {
     const current = await cache.reloadLayout();
     if (current.cards.length > 0) void values.refetch();
-    else setFillFrom(null);
+    else ready.reset();
   };
   const reloadGone = () => void reload().catch(() => notify.error(LAYOUT_FAILED));
 
@@ -200,7 +196,6 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     for (const user of users) cache.storeValue(user.id, null);
     if (users.length > 0) void values.refetch();
     if (rest.length === 0) {
-      setFillFrom(null);
       afterDialog.current = findEmptyHeading;
     } else if (next) afterDialog.current = () => findCardMenu(next.id);
     else afterDialog.current = () => document.getElementById(ADD_CARD_ID);
@@ -237,17 +232,15 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
     if (!layout.data) return;
     restore.reset();
     setIsNoticeClosed(false);
-    if (fillFrom === layout.data.version) void ready.refetch();
-    else setFillFrom(layout.data.version);
+    ready.mutate(layout.data.version);
     focusNext(findHeading);
   };
 
   const emptyState = (): EmptyPanelState => {
     if (!canRead) return "no_permission";
-    if (fillFrom === null) return "removed";
-    if (ready.isPending || ready.isFetching) return "preparing";
+    if (ready.isPending) return "preparing";
     if (ready.isError) return "failed";
-    return ready.data.filled ? "removed" : "no_values";
+    return ready.data?.filled === false ? "no_values" : "empty";
   };
 
   const leaveEditing = () => {
@@ -271,7 +264,7 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
       if ([...asked.values()].includes(null)) void values.refetch();
       leaveEditing();
       if (saved.cards.length === 0) {
-        setFillFrom(null);
+        ready.reset();
         focusNext(findEmptyHeading);
       } else if (saved.cards.some((card) => removed.some(({ id }) => id === card.id))) {
         setConflict({ message: CONFLICT.message });
@@ -315,7 +308,6 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           fetching={values.isFetching}
           failed={valuesFailed}
           saving={save.isPending}
-          refills={canRead}
           error={editError}
           onSave={(edited, asked) => void saveEdit(edited, asked)}
           onLeave={leaveEditing}
@@ -415,7 +407,6 @@ export function DashboardSection({ onForbidden }: { onForbidden: () => void }) {
           onOpenChange={(open) => setRemoving((current) => (current ? { ...current, open } : null))}
           card={removing.card}
           cards={removing.cards}
-          description={canRead && removing.cards.length === 1 ? REMOVE.lastDescription() : undefined}
           onConfirm={() => removeCard(removing.card)}
           onCloseAutoFocus={focusAfterDialog}
         />

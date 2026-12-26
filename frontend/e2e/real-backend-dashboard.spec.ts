@@ -220,10 +220,11 @@ test.describe("#80 the custom dashboard against the real API", () => {
     });
   });
 
-  test("fills the empty dashboard by itself, once", async ({ page }) => {
+  test("opens empty, and fills once by the button", async ({ page }) => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
     await open(page, "/painel");
+    await page.getByRole("button", { name: "Usar cards prontos" }).click();
     await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
     const filled = await stored(session);
     expect(filled.cards.length).toBeGreaterThan(0);
@@ -236,6 +237,7 @@ test.describe("#80 the custom dashboard against the real API", () => {
     test.setTimeout(90_000);
     const session = await ownerWithAccount(page);
     await open(page, "/painel");
+    await page.getByRole("button", { name: "Usar cards prontos" }).click();
     await expect(page.getByRole("button", { name: "Ações do card Saldo das contas" })).toBeVisible();
     const { cards } = await stored(session);
     for (const { id } of cards) {

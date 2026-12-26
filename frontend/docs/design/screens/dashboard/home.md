@@ -12,7 +12,7 @@ The files of this folder:
 | `card.md` | one card on the page: its anatomy, formats, units warning, one line per harvest, and every card state |
 | `card-editor.md` | the page that creates and edits a card: title, size, format, preview, saving, conflict |
 | `formula-bar.md` | "Fórmula": the formula as text, with its list, its messages and the filters of each figure |
-| `suggestions.md` | the ready-made dashboard: how an empty one fills itself |
+| `suggestions.md` | the ready-made cards: how "Usar cards prontos" fills an empty dashboard |
 | `texts.md` | every pt-BR text of #80 in one table, with the ones that need the user's approval marked |
 | `wiring.md` | the plan to put the parts of the grid, the charts and the formula bar on the page, slice by slice |
 
@@ -29,11 +29,11 @@ One page with the member's figures: the cards. The page is read-first: values ar
 | Has at least one card, or has `contract:read` | shows this page |
 | Has neither | redirects to the first menu entry, as today (`navigation.md`, Q144); nobody lands on an empty page |
 
-The contracts' permission still counts, as it did with the notices: an owner with no card yet lands here and the dashboard fills itself. Nothing is read to decide it but the layout.
+The contracts' permission still counts, as it did with the notices: an owner with no card yet lands here and sees the empty dashboard. Nothing is read to decide it but the layout.
 
 The sidebar entry **"Dashboard"** (group "Geral", `LayoutDashboard`) is visible only to who may read some figure of the catalog (AC-66): owner or any of `account:read`, `title:read`, `stock_balance:read`, `contract:read`, and in a cerealista also `finance_report:read`, `receiving_capacity:read`, `board_price:read`. **A figure added to the catalog with another permission changes this list** (`src/lib/navigation.ts`). It opens `/painel`, which always renders this page and never redirects (Q-H1). `/` keeps the landing rule above. `alsoActiveFor: ['/']` so the entry is current on both addresses.
 
-Opening "Dashboard" once fills it, so from then on `/` lands there for a member who has cards. `/` itself never fills the dashboard of a member it redirects.
+Opening the page writes nothing: `/` lands here for a member without `contract:read` only after they have a card.
 
 ## Layout
 
@@ -93,17 +93,17 @@ The cards sit on 12 columns, each one in its own cells (AC-70, `lib/grid/`). Row
 
 The card itself is specified in `card.md`.
 
-## No card: the ready-made dashboard (AC-61 to AC-68)
+## No card (AC-61 to AC-68)
 
-The page is never empty. When it opens and the layout just read has no card, it fills itself once (`suggestions.md`); a dashboard that holds only cards this version does not know is not empty. What the section shows while it has no card:
+A dashboard with no card opens empty and writes nothing (user, 2026-12-26: "não, pode manter vazio"). The ready-made cards come only by click (`suggestions.md`). A dashboard that holds only cards this version does not know is not empty.
 
 | Case | What the member sees |
 |---|---|
+| No card: new member, or the last one was removed | `Empty`, icon `LayoutDashboard`, "Seu dashboard está vazio." / "Adicione cards e arrume do seu jeito.", with "Adicionar card" (`default`) and "Usar cards prontos" (`outline`) |
 | Filling | "Montando seu dashboard…" (a polite status says it too) and 3 skeleton cards |
-| It failed | `Alert` `destructive` "Não foi possível montar o seu dashboard." with "Tentar de novo", and "Adicionar card" (`outline`) below. The page never repeats the attempt by itself |
-| Nothing has a value yet | `Empty`, icon `LayoutDashboard`, "Ainda não há números para mostrar." / "Eles aparecem quando a companhia tiver registros." and "Adicionar card". The next opening tries again |
-| The member removed the last card, or another screen did | `Empty`, icon `LayoutDashboard`, "Na próxima vez que você abrir, o dashboard pronto volta." / "Se preferir, volte a ele agora ou adicione um card.", with "Voltar ao dashboard pronto" (`default`) and "Adicionar card" (`outline`) |
-| The member may read no figure | `Empty`, icon `Lock`, "Você ainda não pode ver dados no dashboard." / "Peça a um dono da companhia para liberar o acesso.", **no buttons**, and no call that fills |
+| It failed | `Alert` `destructive` "Não foi possível montar o seu dashboard." with "Tentar de novo", and "Adicionar card" below. The page never repeats the attempt by itself |
+| Nothing has a value yet | `Empty`, icon `LayoutDashboard`, "Ainda não há números para mostrar." / "Eles aparecem quando a companhia tiver registros.", with the same two buttons |
+| The member may read no figure | `Empty`, icon `Lock`, "Você ainda não pode ver dados no dashboard." / "Peça a um dono da companhia para liberar o acesso.", **no buttons** |
 
 "May read" is the same rule as the menu entry (Who lands here), so the two never disagree. The buttons are 44 px on phones, stacked.
 
@@ -128,9 +128,9 @@ Values are read when the page opens and on "Atualizar" only. **No automatic refr
 Each card has a ⋯ `DropdownMenu` (`Button` `ghost` `icon`, name "Ações do card {título}"): **"Editar"** (goes to `/painel/{id}`) and **"Remover"** (`ConfirmDialog` `simple`):
 
 - Title: "Remover o card {título}?" (the member's own title, cut at 40 characters with "…" in the dialog title).
-- Body: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita."
+- Body: "Ele sai do seu dashboard. Os outros cards não mudam. Esta ação não pode ser desfeita."
 - When other cards use it (AC-105): "Ele sai do seu dashboard. 1 card usa este na fórmula e vai parar de mostrar o valor: {título}. Esta ação não pode ser desfeita.", or "{n} cards usam este na fórmula e vão parar de mostrar o valor: {títulos}." It is the same dialog for a card of a newer version.
-- Body for the last card: "Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta. Esta ação não pode ser desfeita.", without the last sentence in "Editar". A member who may read nothing gets the usual body.
+- The last card gets the same body.
 - Buttons: "Cancelar", "Remover" (`destructive`). Pending "Removendo…".
 - Call: `PUT /dashboard` with the current `version` and the cards without it. Success: toast "Card removido."; the layout takes the answer's `version`; the values already read stay (no new evaluation). Focus goes to the next card's ⋯ button, or to "Adicionar card" when it was the last, or to the heading of the state with no card when none is left.
 - A card this version does not know also goes in `remove_unsupported` (`card.md`).
@@ -169,7 +169,7 @@ A member sees the ⋯ menu on every card, including cards in `no_permission`, `u
 - **"Salvar":** one `PUT /dashboard` with every card in reading order, each with its `grid`; everything else goes as it came. Then the normal mode, with focus on "Editar".
 - **"Cancelar"** with changes, a link to another page, the browser's Back, the company menu (another company, "Criar companhia", "Companhias removidas"), or "Sair": `ConfirmDialog` "Descartar as alterações?". Closing the tab uses the browser's warning. **Limit:** Back asks only where the browser lets a page hold it (`patterns-dialogs.md`, "Back"); elsewhere, and in the other forms of the project, an edit not saved is lost there. Without changes, nothing is asked and nothing is written.
 - **409:** the dialog of Conflict adds "Se você recarregar, esta edição será perdida.", with "Voltar" (the edit stays on the screen, focus on "Salvar") and "Recarregar". **422:** an `Alert` with the API's message. **Any other failure:** an `Alert` with "Tentar de novo", and the edit stays.
-- **"Remover"** in the ⋯ button takes the card out of the edit, with no question, because "Desfazer" brings it back and only "Salvar" writes. A `ConfirmDialog` asks first when other cards use it (it names them) and for the last card (the ready-made dashboard comes back); the "Remover" of the panel asks the same. "Cancelar" gives the focus back to where it was asked. The cards that used it show "O card usado nesta fórmula foi removido." at once. A card of a newer version also goes in `remove_unsupported`.
+- **"Remover"** in the ⋯ button takes the card out of the edit, with no question, because "Desfazer" brings it back and only "Salvar" writes. A `ConfirmDialog` asks first when other cards use it (it names them) only; the "Remover" of the panel does the same. "Cancelar" gives the focus back to where it was asked. The cards that used it show "O card usado nesta fórmula foi removido." at once. A card of a newer version also goes in `remove_unsupported`.
 - **On the phone, below 1024 px** (AC-85, AC-86): each card has "Subir" (`ChevronUp`), "Descer" (`ChevronDown`) and ⋯, 44 px, in a row under the title; ⋯ has only the details and "Remover". The line "O tamanho se muda no computador." takes the place of the keyboard's. No handle, no drag, no size.
   - "Subir" and "Descer" change **only** the order of the phone: "Salvar" writes `phone`, 0, 1, 2…, on every card, and the same `grid` each one had on the screen. Going back step by step to the order before leaves nothing to save.
   - Without a press of them, no `phone` is written. A new card gets none: it is last on the phone when the phone has its own order, and at the end of the grid in any case.
@@ -208,7 +208,7 @@ The same member opened the dashboard in two tabs or on two devices, and the othe
 - The body is the API's `message`, as it comes (6.8), plus, for the reorder mode, the line "A nova ordem não foi salva." and, for a removal or a clear, nothing more.
 - "Recarregar dashboard" reads `GET /dashboard` and `GET /dashboard/values` again, leaves the reorder mode, closes the dialog, and moves focus to the section heading. A removal or clear the member wanted is **not repeated** by itself: they look at the current panel and do it again if it still makes sense.
 - The editor's conflict is different (the typed card is kept): `card-editor.md`.
-- A 409 while the page fills itself opens no dialog: `suggestions.md`.
+- A 409 while "Usar cards prontos" runs opens no dialog: `suggestions.md`.
 
 ```mermaid
 flowchart TD
@@ -237,7 +237,7 @@ flowchart TD
 | Remover (confirmed) | removes the card | `PUT /dashboard` (`version`, cards without it) |
 | Salvar ordem | saves the order | `PUT /dashboard` |
 | Voltar ao dashboard pronto (confirmed) | replaces every card | `POST /dashboard/suggestions` (`version`, `replace: true`) |
-| Open the page with no card, or "Tentar de novo" after it failed | fills the dashboard | `POST /dashboard/suggestions` (`version`) |
+| "Usar cards prontos", or "Tentar de novo" after it failed | fills the dashboard | `POST /dashboard/suggestions` (`version`) |
 
 The page keeps the layout's `version` of its last read or write and sends it on every write. The catalog (`GET /dashboard/catalog`) is read when a card's filters, the editor, or the card menu's "Editar" needs it, not on every open of a populated page.
 

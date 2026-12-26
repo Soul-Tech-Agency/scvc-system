@@ -44,10 +44,11 @@ export const READY = {
     title: "Ainda não há números para mostrar.",
     description: "Eles aparecem quando a companhia tiver registros.",
   },
-  removed: {
-    title: "Na próxima vez que você abrir, o dashboard pronto volta.",
-    description: "Se preferir, volte a ele agora ou adicione um card.",
+  empty: {
+    title: "Seu dashboard está vazio.",
+    description: "Adicione cards e arrume do seu jeito.",
   },
+  use: "Usar cards prontos",
   truncated: `Nem todas as sugestões couberam: o dashboard aceita até ${MAX_CARDS} cards. Remova alguns cards para adicionar outros.`,
   dismiss: "Entendi",
 };
@@ -60,9 +61,7 @@ export const CARD_MENU = {
 
 export const REMOVE = {
   title: (title: string) => `Remover o card ${title}?`,
-  description: "Ele sai do seu dashboard. Os outros cards e os avisos não mudam. Esta ação não pode ser desfeita.",
-  lastDescription: (canUndo = false) =>
-    `Este é o último card. Na próxima vez que você abrir, o dashboard pronto volta.${canUndo ? "" : " Esta ação não pode ser desfeita."}`,
+  description: "Ele sai do seu dashboard. Os outros cards não mudam. Esta ação não pode ser desfeita.",
   inUse: (names: readonly string[], canUndo = false) =>
     `Ele sai do seu dashboard. ${
       names.length === 1
