@@ -94,7 +94,7 @@ export type TemplateSummary = {
 };
 
 export type VersionBody = { number: number; definition: Definition; layout_revision: number };
-export type DraftBody = { number: number; definition: Definition; row_version: number; updated_at: string };
+export type DraftBody = { number: number; definition: Definition; row_version: number; updated_at: string; edited_by_assistant?: boolean };
 
 export type Template = TemplateSummary & {
   published?: VersionBody | null;

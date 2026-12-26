@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { Node as PmNode } from "prosemirror-model";
 import { Selection, type Command } from "prosemirror-state";
 import { ToggleGroup } from "radix-ui";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -95,6 +95,7 @@ import {
 } from "../../lib/editor/tables";
 import { TEMPLATES_PATH } from "../../lib/paths";
 import { TEXTS, thousands } from "../../lib/texts";
+import { AskClaudePopover, AssistantMarkAlert, CLAUDE_TEXTS } from "../assistant/ask-claude";
 import { CopyTemplateDialog, DeleteTemplateDialog, DiscardDraftDialog, RenameTemplateDialog } from "../template-dialogs";
 import { EditorToolbar, TOOLBAR_TEXTS, type ToolbarActions } from "../editor/editor-toolbar";
 import { IMAGE_TEXTS, ProseEditor, type EditorSnapshot, type ProseEditorHandle } from "../editor/prose-editor";
@@ -157,7 +158,7 @@ export const EDITOR_TEXTS = {
   saveInvalid: "Corrija os campos marcados para salvar o rascunho.",
   tooLong: "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.",
   phoneNotice: "O construtor é mais confortável no computador. Você pode editar daqui, mas a página fica pequena.",
-  archived: "Este modelo está arquivado. Reative-o para editar.",
+  archived: TEXTS.archivedForEdit,
   conflictTitle: "Este rascunho mudou",
   conflictBody:
     "Este rascunho foi alterado por outra pessoa. Recarregue para ver a versão atual. O que você mudou depois do último salvamento será perdido.",
@@ -271,6 +272,8 @@ export function DocumentWorkbench({
   designedLimits = null,
   grainMerchant,
   readOnly: closed,
+  seePrintRef,
+  onFresh,
   onReload,
 }: {
   template: Template;
@@ -283,6 +286,8 @@ export function DocumentWorkbench({
   designedLimits?: DesignedLimits | null;
   grainMerchant: boolean;
   readOnly: boolean;
+  seePrintRef: RefObject<(() => void) | null>;
+  onFresh: (fresh: Template) => void;
   onReload: () => void;
 }) {
   const router = useRouter();
@@ -338,6 +343,7 @@ export function DocumentWorkbench({
   const [tableDialog, setTableDialog] = useState(false);
   const [imageDialog, setImageDialog] = useState<{ purpose: ImagePurpose; tab: LibraryTab; current: string | null; used: string[] } | null>(null);
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const [, setCardRequests] = useState(0);
   const [look, setLook] = useState<PageLook | null>(null);
   const [seen, setSeen] = useState<{ status: string; data: unknown; signed: boolean } | null>(null);
@@ -431,31 +437,58 @@ export function DocumentWorkbench({
     editor.current?.focus();
   };
 
-  useEffect(
-    () => () => {
-      if (previewTimer.current) clearTimeout(previewTimer.current);
-      if (undoToast.current !== null) notify.dismiss(undoToast.current);
-    },
-    [],
-  );
+  const left = useRef(false);
 
   useEffect(() => {
-    if (!designed || readOnly) return;
+    left.current = false;
+    return () => {
+      left.current = true;
+      if (previewTimer.current) clearTimeout(previewTimer.current);
+      if (undoToast.current !== null) notify.dismiss(undoToast.current);
+    };
+  }, []);
+
+  const typingElsewhere =
+    freeFieldDialog !== null || dialog !== null || tableDialog || imageDialogOpen || converting !== null || convertingDraft;
+  const holding = useRef(typingElsewhere);
+  const missedFocus = useRef(false);
+  const comparing = useRef(false);
+  const saveState = useRef(autosave.state);
+  const conflicting = conflict || autosave.state.kind === "conflict";
+
+  useEffect(() => {
+    holding.current = typingElsewhere;
+    saveState.current = autosave.state;
+    if (!designed || readOnly || conflicting) return;
     const compare = async () => {
-      if (document.visibilityState !== "visible" || autosave.isSaving()) return;
+      if (holding.current) {
+        missedFocus.current = true;
+        return;
+      }
+      if (comparing.current || document.visibilityState !== "visible" || autosave.isSaving()) return;
+      comparing.current = true;
       const fresh = await fetchTemplate(template.id).catch(() => null);
-      if (!fresh?.draft || autosave.isSaving() || fresh.draft.row_version <= autosave.rowVersion()) return;
-      if (autosave.hasPending() || autosave.state.kind === "failed") {
+      comparing.current = false;
+      if (left.current || !fresh?.draft || autosave.isSaving() || fresh.draft.row_version <= autosave.rowVersion()) return;
+      if (holding.current) {
+        missedFocus.current = true;
+        return;
+      }
+      if (autosave.hasPending() || saveState.current.kind === "failed" || saveState.current.kind === "conflict") {
         setConflict(true);
         return;
       }
-      notify.info(EDITOR_TEXTS.refreshed);
-      onReload();
+      left.current = true;
+      onFresh(fresh);
     };
     const onFocus = () => void compare();
+    if (missedFocus.current && !typingElsewhere) {
+      missedFocus.current = false;
+      onFocus();
+    }
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [autosave, designed, onReload, readOnly, template.id]);
+  }, [autosave, conflicting, designed, onFresh, readOnly, template.id, typingElsewhere]);
 
   const changed = (next: Partial<{ dataSource: DataSource; partnerRole: PartnerRole | null; freeFields: FreeField[]; signatures: { lines: SignatureLine[] } | null }>) => {
     if (readOnly) return;
@@ -563,6 +596,18 @@ export function DocumentWorkbench({
       if (focusText && !phone) editor.current?.focus();
     }, 0);
   };
+
+  const seePrint = () => {
+    showTab("preview");
+    region.current?.scrollIntoView({ block: "start" });
+  };
+
+  useEffect(() => {
+    seePrintRef.current = seePrint;
+    return () => {
+      seePrintRef.current = null;
+    };
+  });
 
   const focusBodyRange = (range: { from: number; to: number } | null) => {
     showTab("text");
@@ -859,7 +904,7 @@ export function DocumentWorkbench({
     }
   };
 
-  const showConflict = !detached && (conflict || autosave.state.kind === "conflict");
+  const showConflict = !detached && conflicting;
 
   const problemsResolved = hadProblems && problems !== null && problems.length === 0;
 
@@ -1348,7 +1393,23 @@ export function DocumentWorkbench({
   );
 
   const neverPublished = template.published_version === null;
+  const canAsk = designed && !readOnly && company?.assistant_enabled === true;
+  const changeAskOpen = (open: boolean) => {
+    if (open) void autosave.flush();
+    setAskOpen(open);
+  };
+  const askClaude = canAsk ? (
+    <AskClaudePopover
+      open={askOpen}
+      onOpenChange={changeAskOpen}
+      phone={phone}
+      templateName={name}
+      saving={autosave.state.kind === "saving" ? "saving" : autosave.state.kind === "failed" || autosave.state.kind === "conflict" ? "failed" : "saved"}
+    />
+  ) : null;
+  const marked = template.draft?.edited_by_assistant === true;
   const menuEntries: MenuEntry[] = [
+    ...(canAsk && phone ? [{ kind: "action" as const, label: CLAUDE_TEXTS.ask, onSelect: () => changeAskOpen(true) }] : []),
     { kind: "action", label: EDITOR_TEXTS.rename, onSelect: () => setDialog("rename") },
     { kind: "action", label: EDITOR_TEXTS.copy, onSelect: () => setDialog("copy") },
     neverPublished
@@ -1403,6 +1464,7 @@ export function DocumentWorkbench({
             phone ? undefined : (
               <>
                 {saveStatus}
+                {askClaude}
                 {actionsMenu}
               </>
             )
@@ -1430,6 +1492,7 @@ export function DocumentWorkbench({
           <AlertDescription>{EDITOR_TEXTS.archived}</AlertDescription>
         </Alert>
       ) : null}
+      {marked ? <AssistantMarkAlert action={{ label: EDITOR_TEXTS.seePrint, onClick: seePrint }} /> : null}
       {detached ? (
         <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
@@ -1582,6 +1645,7 @@ export function DocumentWorkbench({
         }
         confirmLabel={EDITOR_TEXTS.publish}
         pendingLabel={EDITOR_TEXTS.publishing}
+        notice={marked ? <AssistantMarkAlert /> : undefined}
         onConfirm={confirmPublish}
         onCloseAutoFocus={(event) => {
           if (!focusProblems.current) return;
@@ -1633,6 +1697,7 @@ export function DocumentWorkbench({
           onCloseAutoFocus={focusTextOnClose}
         />
       ) : null}
+      {phone ? askClaude : null}
       <AlertDialog open={showConflict}>
         <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
           <AlertDialogHeader>

@@ -13,6 +13,7 @@ export const TEXTS = {
   backToTemplates: "Voltar para Modelos",
   templateGone: "Este modelo não existe mais.",
   documentGone: "Este documento não existe mais.",
+  archivedForEdit: "Este modelo está arquivado. Reative-o para editar.",
   archivedForIssue: "Este modelo está arquivado. Reative-o para emitir.",
   retry: "Tentar de novo",
   refreshPreview: "Atualizar a prévia",

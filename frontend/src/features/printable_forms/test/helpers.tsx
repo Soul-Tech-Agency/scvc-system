@@ -36,13 +36,14 @@ export function renderForms(
     searchParams,
     kind = "grain_merchant",
     logo = null,
-  }: { membership?: ActiveCompany["membership"]; searchParams?: string; kind?: "farm" | "grain_merchant"; logo?: Company["logo"] } = {},
+    assistant = false,
+  }: { membership?: ActiveCompany["membership"]; searchParams?: string; kind?: "farm" | "grain_merchant"; logo?: Company["logo"]; assistant?: boolean } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter hasMemory searchParams={searchParams}>
       {ui}
     </NuqsTestingAdapter>,
-    { company: aCompany({ kind, logo }), ...(membership ? { membership } : {}) },
+    { company: aCompany({ kind, logo, assistant_enabled: assistant }), ...(membership ? { membership } : {}) },
   );
 }
 

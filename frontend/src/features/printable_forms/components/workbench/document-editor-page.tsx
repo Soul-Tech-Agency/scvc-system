@@ -1,9 +1,10 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { FilePen } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -15,13 +16,15 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { notify } from "@/lib/notify";
+import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 
+import { formsKeys } from "../../api/keys";
 import { useCatalog, useLimits, useStartDraft, useTemplate } from "../../api/templates";
-import type { DocumentDefinition } from "../../api/types";
+import type { DocumentDefinition, Template } from "../../api/types";
 import { TEMPLATES_PATH } from "../../lib/paths";
 import { TEXTS } from "../../lib/texts";
-import { DocumentWorkbench } from "./document-workbench";
+import { CLAUDE_TEXTS } from "../assistant/ask-claude";
+import { DocumentWorkbench, EDITOR_TEXTS } from "./document-workbench";
 
 export const EDITOR_PAGE_TEXTS = {
   publishedTitle: "Este modelo está publicado",
@@ -61,6 +64,21 @@ function Editor({ id }: { id: string }) {
   const startDraft = useStartDraft();
   const company = useActiveCompany()?.company;
   const [reloads, setReloads] = useState(0);
+  const queryClient = useQueryClient();
+  const seePrint = useRef<(() => void) | null>(null);
+
+  const showFresh = (fresh: Template) => {
+    queryClient.setQueryData(formsKeys.template(id), fresh);
+    setReloads((value) => value + 1);
+    if (!fresh.draft?.edited_by_assistant) {
+      notify.info(EDITOR_TEXTS.refreshed);
+      return;
+    }
+    notify.success(CLAUDE_TEXTS.changed, {
+      duration: LONG_TOAST_DURATION,
+      action: { label: EDITOR_TEXTS.seePrint, onClick: () => seePrint.current?.() },
+    });
+  };
 
   const error = template.error ?? limits.error ?? catalog.error;
   if (isApiError(error) && error.status === 404) return <NotFoundState listName={TEXTS.templates} listHref={TEMPLATES_PATH} />;
@@ -141,6 +159,8 @@ function Editor({ id }: { id: string }) {
       designedLimits={limits.data.designed ?? null}
       grainMerchant={company?.kind === "grain_merchant"}
       readOnly={data.archived || !draft}
+      seePrintRef={seePrint}
+      onFresh={showFresh}
       onReload={() => {
         void template.refetch().then(() => setReloads((value) => value + 1));
         router.refresh();

@@ -44,7 +44,7 @@ function refreshImages(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: formsKeys.imageLists() });
 }
 
-export function useSendImage(purpose: ImagePurpose) {
+export function useSendImage(purpose: ImagePurpose, companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ file, name, signal, onProgress }: SentImage) => {
@@ -55,10 +55,12 @@ export function useSendImage(purpose: ImagePurpose) {
         ],
         signal,
         onProgress,
+        companyId,
       });
       return body.data;
     },
     onSuccess: (image) => {
+      if (companyId) return;
       queryClient.setQueryData<TemplateImage[]>(formsKeys.imageList(purpose), (images) => images && [image, ...images.filter(({ id }) => id !== image.id)]);
       void refreshImages(queryClient);
     },

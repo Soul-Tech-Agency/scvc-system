@@ -72,3 +72,10 @@ Fields, validation and upload call as "Enviar imagem" in `designed-editor-blocks
 | Success | "Imagem enviada. Volte à conversa e diga ao Claude onde colocar." with the name (and "Copiar nome") and "Enviar outra imagem". Focus on the message |
 
 **Reuse:** the attach page's frame and "Link incompleto" state, `FileInput`, `upload-file-row`, `leave-upload-dialog`, `ForbiddenState`, the shell's "Abrir o Claude". New, local: `AskClaudePopover`, `AssistantMarkAlert`.
+
+## As built
+
+- "Pedir ao Claude" is drawn only in the designed editor: while the new layout is off, the server refuses Claude's changes.
+- The draft doesn't say who saved it last. "O Claude mudou este rascunho." shows whenever a draft with Claude's mark was changed elsewhere, even when a person made the last change; without the mark, "Rascunho atualizado."
+- While a window with something typed is open (rename, copy, free field, table, image), the draft isn't read on focus: it is read when the window closes.
+- The page of the image answers "Modelo não encontrado." for a company the person isn't in, and asks the server nothing.

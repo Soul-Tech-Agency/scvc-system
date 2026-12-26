@@ -10,6 +10,7 @@ export const formsKeys = {
   templateLists: () => [...formsKeys.templates(), "list"] as const,
   templateList: (query: TemplateListQuery) => [...formsKeys.templateLists(), query] as const,
   template: (id: string) => [...formsKeys.templates(), "detail", id] as const,
+  imageTarget: (companyId: string, id: string) => [...ROOT, "image-target", companyId, id] as const,
   contracts: (templateId: string, search: string) => [...ROOT, "contracts", templateId, search] as const,
   contract: (id: string) => [...ROOT, "contract", id] as const,
   anyRecord: (templateId: string, source: string) => [...ROOT, "any-record", templateId, source] as const,

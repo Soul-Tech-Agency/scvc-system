@@ -117,25 +117,29 @@ function nameOf(file: File): string {
   return limited(extension ? file.name.slice(0, -extension.length) : file.name, NAME_MAX).trim();
 }
 
-function SendForm({
+export function SendForm({
   purpose,
+  companyId,
   texts,
-  replacing,
+  replacing = false,
   full,
   onFull,
   onSent,
+  onSending,
   onCancel,
 }: {
   purpose: ImagePurpose;
+  companyId?: string;
   texts: Texts;
-  replacing: boolean;
+  replacing?: boolean;
   full: string | null;
   onFull: (message: string) => void;
   onSent: (image: TemplateImage) => void;
-  onCancel: () => void;
+  onSending?: (sending: boolean) => void;
+  onCancel?: () => void;
 }) {
   const id = useId();
-  const send = useSendImage(purpose);
+  const send = useSendImage(purpose, companyId);
   const input = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
@@ -148,6 +152,8 @@ function SendForm({
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => onSending?.(send.isPending), [onSending, send.isPending]);
 
   useEffect(() => {
     if (chosen) return () => URL.revokeObjectURL(chosen.url);
@@ -180,7 +186,6 @@ function SendForm({
         onProgress: ({ loaded, total }) => setPercent(total > 0 ? Math.floor((loaded / total) * 100) : 0),
       });
       if (controller.signal.aborted) return;
-      notify.success(texts.sent);
       onSent(image);
     } catch (error) {
       if (controller.signal.aborted || isHandledByTheShell(error)) return;
@@ -275,10 +280,12 @@ function SendForm({
         {announcement}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {CANCEL_LABEL}
-        </Button>
-        <PendingButton type="submit" pending={send.isPending} pendingLabel={percent < 100 ? texts.sending(percent) : texts.saving} disabled={full !== null}>
+        {onCancel ? (
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {CANCEL_LABEL}
+          </Button>
+        ) : null}
+        <PendingButton type="submit" className={onCancel ? undefined : "w-full max-md:h-11"} pending={send.isPending} pendingLabel={percent < 100 ? texts.sending(percent) : texts.saving} disabled={full !== null}>
           {failure ? texts.retry : replacing ? texts.replaceSubmit : texts.submit}
         </PendingButton>
       </DialogFooter>
@@ -485,6 +492,10 @@ export function ImageLibraryDialog({
     }
   }
   const cancel = () => onOpenChange(false);
+  const sent = (image: TemplateImage) => {
+    notify.success(texts.sent);
+    onChoose(image);
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent {...returnFocus} className="sm:max-w-2xl">
@@ -502,7 +513,7 @@ export function ImageLibraryDialog({
             </TabsTrigger>
           </TabsList>
           <TabsContent value="send" forceMount className="pt-2 data-[state=inactive]:hidden">
-            <SendForm purpose={purpose} texts={texts} replacing={current !== null} full={full} onFull={setFull} onSent={onChoose} onCancel={cancel} />
+            <SendForm purpose={purpose} texts={texts} replacing={current !== null} full={full} onFull={setFull} onSent={sent} onCancel={cancel} />
           </TabsContent>
           <TabsContent value="library" className="pt-2">
             <Library
