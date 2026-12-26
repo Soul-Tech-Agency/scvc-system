@@ -3237,14 +3237,14 @@ async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(p
             .collect();
         json!(reads)
     };
-    assert_eq!(reads(&["account:read"]).await, json!([["now"]]));
+    assert_eq!(reads(&["account:read"]).await, json!([["now"], ["now"]]));
     assert_eq!(
         reads(&["account:read", "transaction:read", "board_price:read"]).await,
-        json!([["now", "month_end"], ["now", "month_end"]])
+        json!([["now", "month_end"], ["now"], ["now", "month_end"]])
     );
     assert_eq!(
         reads(&["account:read", "stock_balance:read"]).await,
-        json!([["now"], ["now", "month_end"], ["now"]])
+        json!([["now"], ["now"], ["now", "month_end"], ["now"]])
     );
     let member = api.world.member(&["account:read"]);
     let uri = "/dashboard/values";
