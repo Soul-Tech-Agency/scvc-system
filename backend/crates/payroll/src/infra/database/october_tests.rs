@@ -121,6 +121,20 @@ impl Farm {
             .id()
     }
 
+    async fn reverse(&self, run_id: Uuid) {
+        ReverseRunUseCase::new(Arc::new(PgRunRepository::new(self.pool.clone())))
+            .handle(
+                &self.actor,
+                ReverseRunRequest {
+                    run_id,
+                    base_number: 1,
+                    reason: "Lançada em dobro".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
     async fn profiles(&self) -> Vec<ChargeProfile> {
         PgChargeProfileRepository::new(self.pool.clone())
             .list(self.company)
@@ -384,22 +398,31 @@ async fn the_average_spans_the_recorded_months_and_ignores_void_runs(pool: PgPoo
     );
 
     let november = farm.record("2026-11-01", only_first(2), REPORTED_NET).await;
-    ReverseRunUseCase::new(Arc::new(PgRunRepository::new(farm.pool.clone())))
-        .handle(
-            &farm.actor,
-            ReverseRunRequest {
-                run_id: november,
-                base_number: 1,
-                reason: "Lançada em dobro".to_string(),
-            },
-        )
-        .await
-        .unwrap();
+    farm.reverse(november).await;
     assert_eq!(
         provision_bases(&farm.pool, farm.company, "2026-11-01").await,
         []
     );
     assert!(run_totals(&farm.pool, farm.company, november).await.void);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_monthly_history_leaves_out_the_months_of_void_runs(pool: PgPool) {
+    let farm = Farm::new(pool, CompanyKind::Farm).await;
+    let september = farm
+        .record("2026-09-01", farm.inputs.clone(), REPORTED_NET)
+        .await;
+    farm.record("2026-10-01", farm.inputs.clone(), REPORTED_NET)
+        .await;
+    farm.reverse(september).await;
+
+    let history = PgRunRepository::new(farm.pool.clone())
+        .monthly_history(farm.company)
+        .await
+        .unwrap();
+
+    assert_eq!(history.first_run, Competence::of(2026, 9).ok());
+    assert_eq!(history.recorded_monthly, [october()].into());
 }
 
 #[sqlx::test(migrations = false)]

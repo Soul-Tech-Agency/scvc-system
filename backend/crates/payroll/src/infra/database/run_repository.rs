@@ -506,8 +506,10 @@ impl RunRepository for PgRunRepository {
                 .fetch_one(&self.pool)
                 .await?;
         let recorded: Vec<NaiveDate> = sqlx::query_scalar(
-            "SELECT DISTINCT competence FROM payroll.run_totals
-             WHERE company_id = $1 AND run_type = 'monthly' AND NOT void",
+            "SELECT DISTINCT r.competence
+             FROM payroll.runs r
+             JOIN payroll.current_run_versions v ON v.company_id = r.company_id AND v.run_id = r.id
+             WHERE r.company_id = $1 AND r.run_type = 'monthly' AND v.kind <> 'reversal'",
         )
         .bind(company_id)
         .fetch_all(&self.pool)
