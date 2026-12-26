@@ -581,10 +581,14 @@ async fn a_company_that_never_used_forms_exports_an_empty_table_page_and_no_file
         .await
         .unwrap();
     assert!(!more);
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].path(), "formularios/emitidos.csv");
-    let lines = csv_lines(tables[0].bytes());
-    assert_eq!(lines.len(), 1, "the header only");
+    let paths: Vec<&str> = tables.iter().map(|entry| entry.path()).collect();
+    assert_eq!(
+        paths,
+        ["formularios/emitidos.csv", "formularios/imagens.csv"]
+    );
+    for table in &tables {
+        assert_eq!(csv_lines(table.bytes()).len(), 1, "the header only");
+    }
     let (files, more) = export_company_page(&pool, &members, nobody, 2)
         .await
         .unwrap();

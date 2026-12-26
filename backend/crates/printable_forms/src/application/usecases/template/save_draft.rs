@@ -115,6 +115,7 @@ impl SaveTemplateDraftUseCase {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use shared_kernel::print_image::ImagePurpose;
     use shared_kernel::value_objects::CompanyKind;
 
     use super::*;
@@ -123,8 +124,8 @@ mod tests {
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
     use crate::application::usecases::template::testing::*;
-    use crate::enterprise::services::document_validation::FREE_FIELD_IN_TEXT;
-    use crate::enterprise::services::fixtures::{ac_71, ac_72};
+    use crate::enterprise::services::document_validation::{FREE_FIELD_IN_TEXT, IMAGE_NOT_FOUND};
+    use crate::enterprise::services::fixtures::{ac_71, ac_72, designed};
     use crate::enterprise::value_objects::document_definition::{DataSource, DocumentDefinition};
 
     fn usecase(
@@ -209,6 +210,40 @@ mod tests {
             let stored = repository.find(company(), id).await.unwrap().unwrap();
             assert_eq!(stored.draft.unwrap().definition, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn an_image_the_company_does_not_have_is_refused_with_its_path() {
+        let repository = Arc::new(FakeTemplateRepository::default());
+        let id = seed(
+            &repository,
+            company(),
+            "Contrato",
+            vec![draft(1, DocumentDefinition::empty())],
+            false,
+        );
+        let (image, logo) = (Uuid::from_u128(11), Uuid::from_u128(12));
+        repository.seed_image(company(), image, ImagePurpose::Image);
+        repository.seed_image(other_company(), logo, ImagePurpose::Logo);
+        let usecase = usecase(&repository, CompanyKind::GrainMerchant);
+
+        let refused = usecase
+            .handle(&manager(), save(id, &designed(), 1))
+            .await
+            .unwrap_err();
+        repository.seed_image(company(), logo, ImagePurpose::Logo);
+        let saved = usecase.handle(&manager(), save(id, &designed(), 1)).await;
+
+        let UseCaseError::Detailed(refused) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(
+            (refused.code, refused.message.as_str()),
+            ("invalid", IMAGE_NOT_FOUND)
+        );
+        assert_eq!(refused.details[0].path, "header.logo.logo_id");
+        assert_eq!(refused.details.len(), 1);
+        assert!(saved.is_ok());
     }
 
     #[tokio::test]

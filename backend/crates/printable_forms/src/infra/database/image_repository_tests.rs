@@ -365,7 +365,7 @@ async fn deletes_an_unused_image_with_its_event(pool: PgPool) {
     );
 
     let published: Vec<serde_json::Value> = sqlx::query_scalar(
-        "SELECT payload FROM outbox.events WHERE event_type = 'PrintImageDeleted'",
+        "SELECT payload->'payload' FROM outbox.events WHERE event_type = 'PrintImageDeleted'",
     )
     .fetch_all(&pool)
     .await

@@ -1676,8 +1676,8 @@ async fn the_purge_deletes_the_pdfs_then_the_rows_once_and_only_of_that_company(
     let seen = world.pdfs.rows_seen_at_delete.lock().unwrap().clone();
     assert_eq!(
         seen,
-        [2, 2],
-        "the PDFs are deleted while the rows still exist"
+        [2, 2, 0],
+        "the PDFs are deleted while the rows still exist, and once more after them"
     );
     let templates: i64 =
         sqlx::query_scalar("SELECT count(*) FROM printable_forms.templates WHERE company_id = $1")
