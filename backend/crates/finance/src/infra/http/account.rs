@@ -256,6 +256,15 @@ pub struct TransferResultBody {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+pub struct RemovedAccountListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct AccountListQuery {
     /// Only the accounts of this kind: `bank`, `cash` or `card`. The totals stay of the whole company
     #[param(example = "card")]
@@ -471,7 +480,7 @@ pub async fn remove(
     operation_id = "finance_account_removed_list",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(AccountListQuery),
+    params(RemovedAccountListQuery),
     responses(
         (status = 200, description = "The company's removed accounts, the latest removed first, each with its balance and the version its restore expects", body = RemovedAccountListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -484,7 +493,7 @@ pub async fn remove(
 pub async fn list_removed(
     State(finance): FinanceState,
     actor: Actor,
-    ApiQuery(query): ApiQuery<AccountListQuery>,
+    ApiQuery(query): ApiQuery<RemovedAccountListQuery>,
 ) -> Result<Json<RemovedAccountListBody>, UseCaseError> {
     let response = ListRemovedAccountsUseCase::new(finance.repositories.clone())
         .handle(

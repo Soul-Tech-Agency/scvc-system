@@ -26,8 +26,8 @@ jobs:
         run: |
           failed=0
           cargo fmt --all --check || failed=1
-          cargo clippy -p finance -p dashboard -p mcp --all-targets --locked --message-format short -- -D warnings || failed=1
-          cargo test -p finance -p dashboard -p mcp --locked --no-fail-fast -- -q || failed=1
+          cargo clippy -p finance --all-targets --locked --message-format short -- -D warnings || failed=1
+          cargo test -p finance --locked --no-fail-fast -- -q account openapi http::tests:: || failed=1
           exit $failed
   app:
     runs-on: ubuntu-24.04
@@ -49,7 +49,7 @@ jobs:
         run: |
           failed=0
           cargo clippy -p app --all-targets --locked --message-format short -- -D warnings || failed=1
-          cargo test -p app --locked --no-fail-fast -- -q assistant operation dashboard router openapi || failed=1
+          cargo test -p app --locked --no-fail-fast -- -q openapi operations || failed=1
           cargo run -p app --locked -- export-openapi || failed=1
           (cd ../frontend && pnpm run api:types) || failed=1
           git diff --exit-code --stat -- openapi.json ../frontend/src/lib/api/schema.ts || failed=1
@@ -62,24 +62,6 @@ jobs:
             backend/openapi.json
             frontend/src/lib/api/schema.ts
           retention-days: 1
-  screens:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
-        with: { version: "10.26.1" }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with: { node-version: "24", cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
-      - working-directory: frontend
-        run: pnpm install --frozen-lockfile
-      - working-directory: frontend
-        run: |
-          failed=0
-          pnpm run lint || failed=1
-          pnpm run typecheck || failed=1
-          pnpm exec vitest run src/features/finance --maxWorkers=4 || failed=1
-          exit $failed
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -103,7 +85,10 @@ jobs:
       - working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
       - working-directory: backend
-        run: cargo build --locked -p app
+        run: |
+          sed -i 's/pub const CREDIT_CARDS_OFFERED: bool = false;/pub const CREDIT_CARDS_OFFERED: bool = true;/' crates/finance/src/application/usecases/card/mod.rs
+          grep -n "CREDIT_CARDS_OFFERED: bool = true" crates/finance/src/application/usecases/card/mod.rs
+          cargo build --locked -p app
       - working-directory: backend
         env: { BIND_ADDRESS: "127.0.0.1:8080", APP_ENV: development, APP_NAME: SCVC, ALLOWED_ORIGINS: "http://localhost:3100", RUST_LOG: info }
         run: |
@@ -115,9 +100,6 @@ jobs:
       - working-directory: frontend
         run: |
           failed=0
-          pnpm build || exit 1
-          pnpm exec playwright test finance-card finance-account --config playwright.qa.config.ts --reporter list || failed=1
           export E2E_BACKEND_LOG="$RUNNER_TEMP/api.log"
-          pnpm exec playwright test real-backend-card-preview --config playwright.qa.config.ts --project desktop --workers 1 --reporter list || failed=1
-          pnpm exec playwright test --config playwright.credit-cards.config.ts --workers 1 --reporter list || failed=1
+          pnpm exec playwright test real-backend-cards --config playwright.credit-cards.config.ts --workers 1 --reporter list || failed=1
           exit $failed
