@@ -212,6 +212,26 @@ describe("SettlementDialog: sending again", () => {
     expect(world.saved.size).toBe(1);
   });
 
+  it("keeps the version the form was opened with", async () => {
+    const world = serveSettlements();
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openDialog();
+    await typeAmount(dialog, "50000");
+    world.version = 7;
+    world.paid = 50_000;
+    await act(() => queryClient.invalidateQueries());
+    await give(dialog);
+
+    expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
+    expect(world.sent.map((each) => each.body.version)).toEqual([3]);
+    expect(world.saved.size).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    expect(await within(dialog).findByText(/falta R\$\s1\.340,00/)).toBeInTheDocument();
+    await give(dialog);
+    await closed();
+    expect(world.sent.at(-1)?.body.version).toBe(7);
+  });
+
   it("registers two equal parts, each with its own key", async () => {
     const world = serveSettlements();
     renderPage(<Page />);
