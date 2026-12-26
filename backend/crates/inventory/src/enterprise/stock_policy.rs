@@ -28,7 +28,7 @@ pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
     let Some(line) = movement.lines().get(number) else {
         return NegativePolicy::Never;
     };
-    if line.quantity() >= 0 {
+    if line.quantity() >= 0 || movement.within_balance() {
         return NegativePolicy::Never;
     }
     let reversed = (movement.kind() == MovementKind::Reversal)

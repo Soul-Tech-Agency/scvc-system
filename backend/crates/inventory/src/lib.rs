@@ -17,6 +17,7 @@ pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, Partner
 pub use application::queries::harvest::HarvestSummary;
 pub use application::queries::product::ProductSummary;
 pub use application::usecases::movement::register::BatchLimits;
+pub use enterprise::outbound_harvest::OutboundHarvest;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
@@ -24,7 +25,7 @@ pub use infra::database::queries::{
     search_product_ids,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
-pub use infra::events::subscribers;
+pub use infra::events::{subscribers, subscribers_with};
 pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};
 
 pub use infra::database::dashboard_queries::{

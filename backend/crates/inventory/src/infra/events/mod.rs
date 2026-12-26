@@ -22,6 +22,7 @@ use crate::application::usecases::movement::register_input_purchase_entries::Reg
 use crate::application::usecases::movement::register_purchase_transfer::RegisterPurchaseTransferUseCase;
 use crate::application::usecases::movement::reverse_field_application_stock::ReverseFieldApplicationStockUseCase;
 use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
+use crate::enterprise::outbound_harvest::OutboundHarvest;
 use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
@@ -49,6 +50,16 @@ pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
+    subscribers_with(pool, partners, OutboundHarvest::MostRecent)
+}
+
+/// ADR 0055 D5: `OldestFirst` is turned on only when `weighing` keeps the
+/// harvests of a ticket it reposts by itself.
+pub fn subscribers_with(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    outbound_harvest: OutboundHarvest,
+) -> Vec<Arc<dyn EventSubscriber>> {
     let movements = Arc::new(PgMovementRepository::new(pool.clone()));
     let products = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
@@ -63,6 +74,7 @@ pub fn subscribers(
                 harvests.clone(),
                 balances.clone(),
                 partners.clone(),
+                outbound_harvest,
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
@@ -190,13 +202,15 @@ mod tests {
         use uuid::Uuid;
 
         use super::*;
+        use crate::application::repositories::traits::harvest_repository::HarvestRepository;
         use crate::application::repositories::traits::movement_repository::{
             MovementFilter, MovementRepository,
         };
         use crate::application::repositories::traits::product_repository::ProductRepository;
-        use crate::application::usecases::fixtures::{diesel, soybean};
+        use crate::application::usecases::fixtures::{diesel, harvest, soybean};
         use crate::enterprise::entities::movement::Movement;
         use crate::enterprise::entities::product::Product;
+        use crate::enterprise::value_objects::crop::Crop;
         use crate::infra::database::testing::{action, migrate};
 
         struct World {
@@ -439,6 +453,98 @@ mod tests {
             assert_eq!(registered[1].reverses_id, Some(posted.movement_id));
             assert_eq!(registered[1].source_ticket_id, Some(entry.ticket_id));
             assert_eq!(registered[1].changes[0].delta, -5_000);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_ticket_over_three_harvests_makes_one_exit_each_and_its_reversal_undoes_them_all(
+            pool: PgPool,
+        ) {
+            let mut world = world(pool).await;
+            let harvests = PgHarvestRepository::new(world.pool.clone());
+            let [oldest, middle, current] = [
+                ("Soja 2023/24", "2023-09-01", "2024-04-30"),
+                ("Soja 2024/25", "2024-09-01", "2025-04-30"),
+                ("Soja 2025/26", "2025-09-01", "2026-04-30"),
+            ]
+            .map(|(name, from, to)| harvest(world.company_id, name, Crop::Soybean, from, to));
+            for harvest in [&oldest, &middle, &current] {
+                harvests
+                    .register(harvest, &action(harvest.id()))
+                    .await
+                    .unwrap();
+            }
+            let entry = |harvest_id, grams| TicketStockRequested {
+                harvest_id: Some(harvest_id),
+                ..world.ticket(TicketStockKind::Entry, grams)
+            };
+            for entry in [
+                entry(oldest.id(), 100),
+                entry(middle.id(), 200),
+                entry(current.id(), 50),
+            ] {
+                world.deliver(&entry).await;
+            }
+            let partners =
+                FakePartnerDirectory::default().with(world.company_id, world.joao, "João da Silva");
+            world.subscribers = subscribers_with(
+                world.pool.clone(),
+                Arc::new(partners),
+                OutboundHarvest::OldestFirst,
+            );
+            let left = || async {
+                sqlx::query_as::<_, (Option<Uuid>, i64)>(
+                    "SELECT harvest_id, quantity FROM inventory.stock_balances
+                     WHERE company_id = $1 AND quantity <> 0 ORDER BY quantity",
+                )
+                .bind(world.company_id)
+                .fetch_all(&world.pool)
+                .await
+                .unwrap()
+            };
+            let exit = world.ticket(TicketStockKind::Exit, 400);
+
+            world.deliver(&exit).await;
+
+            assert_eq!(left().await, [(Some(current.id()), -50)]);
+            let posted = world.published::<TicketStockPosted>().await.pop().unwrap();
+            assert_eq!(posted.ticket_id, exit.ticket_id);
+            assert_eq!(posted.harvest_id, Some(current.id()));
+            assert_eq!(posted.negative_balance.unwrap().quantity, -50);
+            let changes: Vec<_> = world
+                .published::<MovementRegistered>()
+                .await
+                .into_iter()
+                .filter(|event| event.source_ticket_id == Some(exit.ticket_id))
+                .map(|event| (event.changes[0].harvest_id, event.changes[0].delta))
+                .collect();
+            assert_eq!(
+                changes,
+                [
+                    (Some(oldest.id()), -100),
+                    (Some(middle.id()), -200),
+                    (Some(current.id()), -100),
+                ]
+            );
+
+            world
+                .deliver(&TicketStockReversalRequested {
+                    residue_movement_id: None,
+                    ticket_id: exit.ticket_id,
+                    company_id: world.company_id,
+                    movement_id: posted.movement_id,
+                })
+                .await;
+
+            assert_eq!(
+                left().await,
+                [
+                    (Some(current.id()), 50),
+                    (Some(oldest.id()), 100),
+                    (Some(middle.id()), 200),
+                ]
+            );
+            assert_eq!(world.published::<TicketStockReversed>().await.len(), 1);
+            assert_eq!(world.movements().await.total, 9);
         }
 
         #[sqlx::test(migrations = false)]

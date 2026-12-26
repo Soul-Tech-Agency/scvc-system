@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
     PRODUCT_UNIT_NOT_KILOGRAM, brasilia_date, movement_action, movement_registered, not_after_now,
-    unavailable_code,
+    unavailable_code, unexpected,
 };
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -23,6 +23,7 @@ use crate::application::repositories::traits::stock_balance_repository::StockBal
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::entities::product::Product;
+use crate::enterprise::outbound_harvest::{self, OutboundHarvest, Portion};
 use crate::enterprise::stock_policy;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
@@ -50,10 +51,15 @@ pub struct PostTicketStockUseCase {
     harvest_repository: Arc<dyn HarvestRepository>,
     stock_balance_repository: Arc<dyn StockBalanceRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
+    outbound_harvest: OutboundHarvest,
 }
 
+/// Tries of a split whose balances changed between the read and the write; past
+/// them the event fails and the outbox delivers it again.
+const SPLIT_TRIES: usize = 3;
+
 enum Harvest {
-    Chosen(Option<Uuid>),
+    Chosen(Vec<Portion>),
     NotFound,
     InsufficientStock,
 }
@@ -65,6 +71,7 @@ impl PostTicketStockUseCase {
         harvest_repository: Arc<dyn HarvestRepository>,
         stock_balance_repository: Arc<dyn StockBalanceRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
+        outbound_harvest: OutboundHarvest,
     ) -> Self {
         Self {
             movement_repository,
@@ -72,6 +79,7 @@ impl PostTicketStockUseCase {
             harvest_repository,
             stock_balance_repository,
             partner_directory,
+            outbound_harvest,
         }
     }
 
@@ -104,47 +112,52 @@ impl PostTicketStockUseCase {
             return self.reject(actor, &request, OWNER_NOT_FOUND).await;
         }
         let occurred_at = not_after_now(request.occurred_at);
-        let harvest_id = match self.harvest(actor, &product, &request, occurred_at).await? {
-            Harvest::Chosen(harvest_id) => harvest_id,
-            Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
-            Harvest::InsufficientStock => {
-                return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
+        for _ in 0..SPLIT_TRIES {
+            let portions = match self.harvest(actor, &product, &request, occurred_at).await? {
+                Harvest::Chosen(portions) => portions,
+                Harvest::NotFound => return self.reject(actor, &request, HARVEST_NOT_FOUND).await,
+                Harvest::InsufficientStock => {
+                    return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
+                }
+            };
+            let Some(movements) = movements(company_id, &product, &request, occurred_at, &portions)
+            else {
+                return self.reject(actor, &request, INVALID).await;
+            };
+            match self.register(actor, &product, &request, &movements).await? {
+                Registration::Registered(saved, _) => {
+                    return Ok(PostTicketStockResponse {
+                        data: Outcome::Registered(saved),
+                    });
+                }
+                Registration::Unavailable(entity) => {
+                    return self.reject(actor, &request, unavailable_code(entity)).await;
+                }
+                Registration::InsufficientStock(shortfall)
+                    if movements[shortfall.index].within_balance() => {}
+                Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+                    return self.reject(actor, &request, INSUFFICIENT_STOCK).await;
+                }
+                Registration::Overflow(..) => return self.reject(actor, &request, INVALID).await,
+                Registration::AlreadyProcessed => {
+                    return Ok(PostTicketStockResponse {
+                        data: Outcome::Duplicate,
+                    });
+                }
             }
-        };
+        }
+        Err(unexpected(
+            "the balances kept changing while the ticket was split over the harvests",
+        ))
+    }
 
-        let (kind, sign, counterparty_id) = match request.kind {
-            TicketStockKind::Entry => (MovementKind::Entry, 1, None),
-            TicketStockKind::Exit => (MovementKind::Exit, -1, request.counterparty_id),
-        };
-        let cost = if product.is_grain() || sign > 0 {
-            LineCost::Known(0)
-        } else {
-            LineCost::Average
-        };
-        let Some(quantity) = request.quantity_grams.checked_mul(sign) else {
-            return self.reject(actor, &request, INVALID).await;
-        };
-        let Ok(movement) = Movement::new(MovementDraft {
-            company_id,
-            kind,
-            origin: MovementOrigin::Ticket(request.ticket_id),
-            transfer_purpose: None,
-            reason: None,
-            counterparty_id,
-            used_in_harvest_id: None,
-            occurred_at,
-            lines: vec![MovementLine::new(
-                company_id,
-                product.id(),
-                request.owner_id,
-                harvest_id,
-                quantity,
-                cost,
-            )],
-        }) else {
-            return self.reject(actor, &request, INVALID).await;
-        };
-
+    async fn register(
+        &self,
+        actor: &Actor,
+        product: &Product,
+        request: &PostTicketStockRequest,
+        movements: &[Movement],
+    ) -> Result<Registration, UseCaseError> {
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
@@ -153,53 +166,32 @@ impl PostTicketStockUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .flat_map(|movement| {
-                    [
-                        movement_registered(actor, movement, category, None),
-                        EventEnvelope::new(
-                            actor,
-                            &TicketStockPosted {
-                                residue: None,
-                                residue_skipped: None,
-                                ticket_id: request.ticket_id,
-                                company_id,
-                                movement_id: movement.id(),
-                                negative_balance: NegativeBalance::of(negatives, movement.id())
-                                    .first()
-                                    .map(|negative| TicketNegativeBalance {
-                                        harvest_id: negative.harvest_id,
-                                        quantity: negative.quantity,
-                                    }),
-                                harvest_id,
-                            },
-                        ),
-                    ]
-                })
+                .map(|movement| movement_registered(actor, movement, category, None))
+                .chain(saved.last().map(|movement| {
+                    EventEnvelope::new(
+                        actor,
+                        &TicketStockPosted {
+                            residue: None,
+                            residue_skipped: None,
+                            ticket_id: request.ticket_id,
+                            company_id: actor.company_id(),
+                            movement_id: movement.id(),
+                            negative_balance: NegativeBalance::of(negatives, movement.id())
+                                .first()
+                                .map(|negative| TicketNegativeBalance {
+                                    harvest_id: negative.harvest_id,
+                                    quantity: negative.quantity,
+                                }),
+                            harvest_id: movement.first_line().harvest_id(),
+                        },
+                    )
+                }))
                 .collect(),
         };
-        match self
+        Ok(self
             .movement_repository
-            .register(
-                std::slice::from_ref(&movement),
-                Some(&request.inbox),
-                &records,
-            )
-            .await?
-        {
-            Registration::Registered(saved, _) => Ok(PostTicketStockResponse {
-                data: Outcome::Registered(saved),
-            }),
-            Registration::Unavailable(entity) => {
-                self.reject(actor, &request, unavailable_code(entity)).await
-            }
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
-                self.reject(actor, &request, INSUFFICIENT_STOCK).await
-            }
-            Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
-            Registration::AlreadyProcessed => Ok(PostTicketStockResponse {
-                data: Outcome::Duplicate,
-            }),
-        }
+            .register(movements, Some(&request.inbox), &records)
+            .await?)
     }
 
     async fn harvest(
@@ -209,8 +201,15 @@ impl PostTicketStockUseCase {
         request: &PostTicketStockRequest,
         occurred_at: DateTime<Utc>,
     ) -> Result<Harvest, UseCaseError> {
+        let whole = |harvest_id| {
+            Harvest::Chosen(vec![Portion {
+                harvest_id,
+                quantity: request.quantity_grams,
+                covered: false,
+            }])
+        };
         let Some(crop) = product.category().grain_crop() else {
-            return Ok(Harvest::Chosen(None));
+            return Ok(whole(None));
         };
         let company_id = actor.company_id();
         if let Some(harvest_id) = request.harvest_id {
@@ -220,7 +219,7 @@ impl PostTicketStockUseCase {
                 .await?
                 .filter(|harvest| harvest.crop() == crop);
             return Ok(match found {
-                Some(harvest) => Harvest::Chosen(Some(harvest.id())),
+                Some(harvest) => whole(Some(harvest.id())),
                 None => Harvest::NotFound,
             });
         }
@@ -228,7 +227,7 @@ impl PostTicketStockUseCase {
         let date = brasilia_date(occurred_at);
         let harvests = self.harvest_repository.of_crop(company_id, crop).await?;
         if request.kind == TicketStockKind::Entry {
-            return Ok(Harvest::Chosen(
+            return Ok(whole(
                 harvests
                     .iter()
                     .find(|harvest| harvest.contains(date))
@@ -240,6 +239,7 @@ impl PostTicketStockUseCase {
             .stock_balance_repository
             .quantities_by_harvest(company_id, product.id(), request.owner_id)
             .await?;
+        let may_go_negative = stock_policy::balance_may_go_negative(request.owner_id);
         let has_enough = |harvest_id: Option<Uuid>| {
             balances.get(&harvest_id).copied().unwrap_or_default() >= request.quantity_grams
         };
@@ -248,27 +248,44 @@ impl PostTicketStockUseCase {
             .filter(|harvest| harvest.starts_on() <= date)
             .collect();
         started.sort_by_key(|harvest| std::cmp::Reverse((harvest.starts_on(), harvest.id())));
+        if self.outbound_harvest == OutboundHarvest::OldestFirst {
+            let in_order: Vec<_> = std::iter::once(None)
+                .chain(started.iter().rev().map(|harvest| Some(harvest.id())))
+                .map(|harvest_id| {
+                    let balance = balances.get(&harvest_id).copied().unwrap_or_default();
+                    (harvest_id, balance)
+                })
+                .collect();
+            let current = started.first().map(|harvest| harvest.id());
+            return Ok(outbound_harvest::oldest_first(
+                request.quantity_grams,
+                &in_order,
+                current,
+                may_go_negative,
+            )
+            .map_or(Harvest::InsufficientStock, Harvest::Chosen));
+        }
         if let Some(harvest) = started
             .iter()
             .find(|harvest| has_enough(Some(harvest.id())))
         {
-            return Ok(Harvest::Chosen(Some(harvest.id())));
+            return Ok(whole(Some(harvest.id())));
         }
         if has_enough(None) {
-            return Ok(Harvest::Chosen(None));
+            return Ok(whole(None));
         }
-        if !stock_policy::balance_may_go_negative(request.owner_id) {
+        if !may_go_negative {
             return Ok(Harvest::InsufficientStock);
         }
         let has_some =
             |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;
         if let Some(harvest) = started.iter().find(|harvest| has_some(Some(harvest.id()))) {
-            return Ok(Harvest::Chosen(Some(harvest.id())));
+            return Ok(whole(Some(harvest.id())));
         }
         if has_some(None) {
-            return Ok(Harvest::Chosen(None));
+            return Ok(whole(None));
         }
-        Ok(Harvest::Chosen(started.first().map(|harvest| harvest.id())))
+        Ok(whole(started.first().map(|harvest| harvest.id())))
     }
 
     async fn reject(
@@ -299,20 +316,67 @@ impl PostTicketStockUseCase {
     }
 }
 
+fn movements(
+    company_id: Uuid,
+    product: &Product,
+    request: &PostTicketStockRequest,
+    occurred_at: DateTime<Utc>,
+    portions: &[Portion],
+) -> Option<Vec<Movement>> {
+    let (kind, sign, counterparty_id) = match request.kind {
+        TicketStockKind::Entry => (MovementKind::Entry, 1, None),
+        TicketStockKind::Exit => (MovementKind::Exit, -1, request.counterparty_id),
+    };
+    let cost = if product.is_grain() || sign > 0 {
+        LineCost::Known(0)
+    } else {
+        LineCost::Average
+    };
+    portions
+        .iter()
+        .map(|portion| {
+            Movement::new(MovementDraft {
+                company_id,
+                kind,
+                origin: MovementOrigin::Ticket(request.ticket_id),
+                transfer_purpose: None,
+                reason: None,
+                counterparty_id,
+                used_in_harvest_id: None,
+                occurred_at,
+                lines: vec![MovementLine::new(
+                    company_id,
+                    product.id(),
+                    request.owner_id,
+                    portion.harvest_id,
+                    portion.quantity.checked_mul(sign)?,
+                    cost,
+                )],
+            })
+            .ok()
+            .map(|movement| movement.keeping_within_balance(portion.covered))
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(Movement::posted_together)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::{Duration, TimeZone};
     use shared_kernel::events::MovementRegistered;
+    use shared_kernel::{Page, PageRequest, RepositoryError};
 
     use super::*;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
+    use crate::application::repositories::traits::stock_balance_repository::StockBalanceFilter;
     use crate::application::usecases::fixtures::{
         decode, diesel, harvest, inbox, member, soybean, system, urea,
     };
     use crate::enterprise::entities::harvest::Harvest as HarvestEntity;
+    use crate::enterprise::entities::stock_balance::StockBalance;
     use crate::enterprise::value_objects::crop::Crop;
 
     struct Scale {
@@ -329,6 +393,10 @@ mod tests {
     }
 
     fn scale(balances: &[(Option<&str>, i64)]) -> Scale {
+        scale_with(balances, OutboundHarvest::MostRecent)
+    }
+
+    fn scale_with(balances: &[(Option<&str>, i64)], outbound_harvest: OutboundHarvest) -> Scale {
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
         let urea = urea(company_id);
@@ -384,6 +452,7 @@ mod tests {
             ])),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
+            outbound_harvest,
         );
         Scale {
             company_id,
@@ -606,6 +675,279 @@ mod tests {
 
         assert_eq!(posted(&scale).harvest_id, harvest_of(&outcome));
         assert_eq!(posted(&scale).harvest_id, Some(scale.old.id()));
+    }
+
+    fn portions(outcome: &Outcome) -> Vec<(Option<Uuid>, i64)> {
+        let Outcome::Registered(movements) = outcome else {
+            panic!("expected the exits, got {outcome:?}")
+        };
+        movements
+            .iter()
+            .map(|movement| {
+                assert_eq!(movement.lines().len(), 1);
+                let line = movement.first_line();
+                (line.harvest_id(), -line.quantity())
+            })
+            .collect()
+    }
+
+    fn own(scale: &Scale, quantity: i64) -> PostTicketStockRequest {
+        PostTicketStockRequest {
+            owner_id: None,
+            ..exit(scale, quantity)
+        }
+    }
+
+    fn with_own_stock(old: i64, current: i64) -> Scale {
+        let mut scale = scale_with(&[], OutboundHarvest::OldestFirst);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_balance(
+                    (
+                        scale.company_id,
+                        scale.soybean.id(),
+                        None,
+                        Some(scale.old.id()),
+                    ),
+                    old,
+                    0,
+                )
+                .with_balance(
+                    (
+                        scale.company_id,
+                        scale.soybean.id(),
+                        None,
+                        Some(scale.current.id()),
+                    ),
+                    current,
+                    0,
+                ),
+        );
+        scale.usecase.movement_repository = movements.clone();
+        scale.usecase.stock_balance_repository = movements.clone();
+        scale.movements = movements;
+        scale
+    }
+
+    #[tokio::test]
+    async fn the_oldest_harvest_goes_out_first_and_the_next_one_gives_the_rest() {
+        let scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 300)],
+            OutboundHarvest::OldestFirst,
+        );
+        let request = exit(&scale, 250);
+        let ticket_id = request.ticket_id;
+
+        let outcome = post(&scale, request).await;
+
+        let (old, current) = (Some(scale.old.id()), Some(scale.current.id()));
+        assert_eq!(portions(&outcome), [(old, 100), (current, 150)]);
+        let Outcome::Registered(movements) = &outcome else {
+            unreachable!()
+        };
+        assert_eq!(movements[0].created_at(), movements[1].created_at());
+        let events = scale.movements.events();
+        assert_eq!(events.len(), 3);
+        for (event, movement) in events.iter().zip(movements) {
+            let registered: MovementRegistered = decode(event);
+            assert_eq!(registered.movement_id, movement.id());
+            assert_eq!(registered.source_ticket_id, Some(ticket_id));
+            assert_eq!(registered.changes.len(), 1);
+        }
+        let posted = posted(&scale);
+        assert_eq!(posted.movement_id, movements[1].id());
+        assert_eq!(posted.harvest_id, current);
+        assert_eq!(posted.negative_balance, None);
+        assert_eq!(scale.movements.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn what_no_harvest_covers_leaves_the_current_one_below_zero() {
+        let scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 50)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        let outcome = post(&scale, exit(&scale, 200)).await;
+
+        let current = Some(scale.current.id());
+        assert_eq!(
+            portions(&outcome),
+            [(Some(scale.old.id()), 100), (current, 100)]
+        );
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: current,
+                quantity: -50,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn grain_without_harvest_goes_out_before_the_oldest_harvest() {
+        let scale = scale_with(
+            &[(None, 30), (Some("old"), 100)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        let outcome = post(&scale, exit(&scale, 50)).await;
+
+        assert_eq!(portions(&outcome), [(None, 30), (Some(scale.old.id()), 20)]);
+    }
+
+    #[tokio::test]
+    async fn every_exit_of_a_split_ticket_has_exactly_one_line() {
+        let scale = scale_with(
+            &[(None, 30), (Some("old"), 100), (Some("current"), 50)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        let outcome = post(&scale, exit(&scale, 200)).await;
+
+        let Outcome::Registered(movements) = outcome else {
+            panic!("expected the exits, got {outcome:?}")
+        };
+        let lines: Vec<_> = movements.iter().map(|exit| exit.lines().len()).collect();
+        assert_eq!(lines, [1, 1, 1]);
+        let changes: Vec<_> = scale.movements.events()[..3]
+            .iter()
+            .map(|event| decode::<MovementRegistered>(event).changes.len())
+            .collect();
+        assert_eq!(changes, [1, 1, 1]);
+    }
+
+    #[tokio::test]
+    async fn oldest_first_leaves_out_a_harvest_that_starts_after_the_ticket() {
+        let scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 300)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        let outcome = post(
+            &scale,
+            request(
+                &scale,
+                TicketStockKind::Exit,
+                150,
+                at("2025-08-01T12:00:00Z"),
+            ),
+        )
+        .await;
+
+        assert_eq!(portions(&outcome), [(Some(scale.old.id()), 150)]);
+        assert_eq!(posted(&scale).negative_balance.unwrap().quantity, -50);
+    }
+
+    #[tokio::test]
+    async fn the_companys_own_stock_goes_oldest_first_and_never_below_zero() {
+        let scale = with_own_stock(40, 200);
+
+        let outcome = post(&scale, own(&scale, 100)).await;
+        let beyond = post(&scale, own(&scale, 141)).await;
+
+        assert_eq!(
+            portions(&outcome),
+            [(Some(scale.old.id()), 40), (Some(scale.current.id()), 60)]
+        );
+        assert_eq!(beyond, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(scale.movements.stored().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_harvest_the_request_names_is_kept_under_oldest_first() {
+        let scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 300)],
+            OutboundHarvest::OldestFirst,
+        );
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                harvest_id: Some(scale.current.id()),
+                ..exit(&scale, 250)
+            },
+        )
+        .await;
+
+        assert_eq!(portions(&outcome), [(Some(scale.current.id()), 250)]);
+    }
+
+    struct StaleBalances {
+        fresh: Arc<FakeMovementRepository>,
+        stale: std::sync::Mutex<Vec<std::collections::HashMap<Option<Uuid>, i64>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl StockBalanceRepository for StaleBalances {
+        async fn list(
+            &self,
+            company_id: Uuid,
+            filter: &StockBalanceFilter,
+            page: &PageRequest,
+        ) -> Result<Page<StockBalance>, RepositoryError> {
+            StockBalanceRepository::list(&*self.fresh, company_id, filter, page).await
+        }
+
+        async fn quantities_by_harvest(
+            &self,
+            company_id: Uuid,
+            product_id: Uuid,
+            owner_id: Option<Uuid>,
+        ) -> Result<std::collections::HashMap<Option<Uuid>, i64>, RepositoryError> {
+            let stale = self.stale.lock().unwrap().pop();
+            match stale {
+                Some(balances) => Ok(balances),
+                None => {
+                    self.fresh
+                        .quantities_by_harvest(company_id, product_id, owner_id)
+                        .await
+                }
+            }
+        }
+    }
+
+    fn reading_stale(scale: &mut Scale, times: usize) {
+        let stale = std::collections::HashMap::from([(Some(scale.old.id()), 500)]);
+        scale.usecase.stock_balance_repository = Arc::new(StaleBalances {
+            fresh: scale.movements.clone(),
+            stale: std::sync::Mutex::new(vec![stale; times]),
+        });
+    }
+
+    #[tokio::test]
+    async fn a_balance_taken_meanwhile_splits_the_ticket_again() {
+        let mut scale = scale_with(
+            &[(Some("old"), 100), (Some("current"), 300)],
+            OutboundHarvest::OldestFirst,
+        );
+        reading_stale(&mut scale, 2);
+
+        let outcome = post(&scale, exit(&scale, 250)).await;
+
+        assert_eq!(
+            portions(&outcome),
+            [(Some(scale.old.id()), 100), (Some(scale.current.id()), 150)]
+        );
+        assert_eq!(scale.movements.events().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn balances_that_keep_changing_fail_the_event_and_write_nothing() {
+        let mut scale = scale_with(&[(Some("old"), 100)], OutboundHarvest::OldestFirst);
+        reading_stale(&mut scale, 3);
+        let request = exit(&scale, 250);
+        let entry = request.inbox;
+
+        let result = scale
+            .usecase
+            .handle(&system(scale.company_id), request)
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Repository(_))));
+        assert!(!scale.movements.recorded(&entry));
+        assert!(scale.movements.stored().is_empty());
+        assert!(scale.movements.events().is_empty());
     }
 
     #[tokio::test]
@@ -1008,6 +1350,7 @@ mod tests {
             Arc::new(FakeHarvestRepository::default()),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
+            OutboundHarvest::MostRecent,
         );
 
         let outcome = usecase
@@ -1047,6 +1390,7 @@ mod tests {
             Arc::new(FakeHarvestRepository::with(vec![scale.current.clone()])),
             movements.clone(),
             Arc::new(FakePartnerDirectory::default().with(scale.company_id, scale.joao, "João")),
+            OutboundHarvest::MostRecent,
         );
         (movements, usecase)
     }
@@ -1134,6 +1478,7 @@ mod tests {
                     scale.joao,
                     "João",
                 )),
+                OutboundHarvest::MostRecent,
             );
             let request = PostTicketStockRequest {
                 harvest_id: Some(scale.current.id()),

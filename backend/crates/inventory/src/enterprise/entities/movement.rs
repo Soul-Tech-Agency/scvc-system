@@ -158,6 +158,9 @@ pub struct Movement {
     /// reversal is registered; never stored, so `false` on a restored movement.
     reverses_manual: bool,
     reversed_origin: Option<OriginKind>,
+    /// ADR 0055 D3: a covered portion of a ticket's exit, which may not leave
+    /// its balance below zero. Never stored, so `false` on a restored movement.
+    within_balance: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -185,6 +188,7 @@ impl Movement {
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
+            within_balance: false,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -210,6 +214,7 @@ impl Movement {
             negative_balance_confirmed: false,
             reverses_manual: false,
             reversed_origin: None,
+            within_balance: false,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -323,6 +328,26 @@ impl Movement {
     pub fn confirming_negative_balance(mut self, confirmed: bool) -> Self {
         self.negative_balance_confirmed = confirmed;
         self
+    }
+
+    pub fn keeping_within_balance(mut self, within: bool) -> Self {
+        self.within_balance = within;
+        self
+    }
+
+    pub fn within_balance(&self) -> bool {
+        self.within_balance
+    }
+
+    /// ADR 0055 D2: the exits of one posting of a ticket share `created_at`,
+    /// which tells them from the ticket's other postings.
+    pub fn posted_together(mut movements: Vec<Self>) -> Vec<Self> {
+        if let Some(created_at) = movements.first().map(Self::created_at) {
+            for movement in &mut movements {
+                movement.created_at = created_at;
+            }
+        }
+        movements
     }
 
     pub fn negative_balance_confirmed(&self) -> bool {

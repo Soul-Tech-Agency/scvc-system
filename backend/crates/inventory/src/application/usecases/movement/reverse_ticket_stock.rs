@@ -88,7 +88,24 @@ impl ReverseTicketStockUseCase {
             return self.reject(actor, &request, PRODUCT_NOT_FOUND).await;
         };
 
-        let Ok(reversal) = Movement::reversal(&movement, Utc::now()) else {
+        let siblings = self
+            .movement_repository
+            .find_by_origin(company_id, movement.origin())
+            .await?
+            .into_iter()
+            .filter(|posted| {
+                posted.id() != movement.id()
+                    && posted.kind() == movement.kind()
+                    && posted.created_at() == movement.created_at()
+                    && posted.reversed_by_id().is_none()
+            });
+        let posting: Vec<Movement> = std::iter::once(movement.clone()).chain(siblings).collect();
+        let now = Utc::now();
+        let Ok(reversals) = posting
+            .iter()
+            .map(|posted| Movement::reversal(posted, now))
+            .collect::<Result<Vec<_>, _>>()
+        else {
             return self.reject(actor, &request, INVALID).await;
         };
         let category = product.category().category();
@@ -99,21 +116,20 @@ impl ReverseTicketStockUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .flat_map(|reversal| {
-                    [
-                        movement_registered(actor, reversal, category, Some(&movement)),
-                        self.reversed(actor, &request, reversal.id()),
-                    ]
+                .zip(&posting)
+                .map(|(reversal, posted)| {
+                    movement_registered(actor, reversal, category, Some(posted))
                 })
+                .chain(
+                    saved
+                        .first()
+                        .map(|reversal| self.reversed(actor, &request, reversal.id())),
+                )
                 .collect(),
         };
         match self
             .movement_repository
-            .register(
-                std::slice::from_ref(&reversal),
-                Some(&request.inbox),
-                &records,
-            )
+            .register(&reversals, Some(&request.inbox), &records)
             .await?
         {
             Registration::Registered(saved, _) => Ok(ReverseTicketStockResponse {
@@ -183,8 +199,9 @@ mod tests {
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
     use crate::application::usecases::fixtures::{decode, entry, inbox, member, soybean, system};
-    use crate::enterprise::entities::movement::MovementDraft;
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
+    use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
     fn ticket_entry(product: &Product, ticket_id: Uuid, quantity: i64) -> Movement {
         let manual = entry(product, None, None, quantity, 0);
@@ -223,6 +240,92 @@ mod tests {
             movement_id,
             inbox: inbox("inventory.TicketStockReversalRequested"),
         }
+    }
+
+    #[tokio::test]
+    async fn reverses_every_exit_of_the_posting_and_none_of_another_one() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let ticket_id = Uuid::now_v7();
+        let (old, current) = (Some(Uuid::now_v7()), Some(Uuid::now_v7()));
+        let exit = |harvest_id, quantity: i64| {
+            Movement::new(MovementDraft {
+                kind: MovementKind::Exit,
+                lines: vec![MovementLine::new(
+                    company_id,
+                    product.id(),
+                    None,
+                    harvest_id,
+                    -quantity,
+                    LineCost::Known(0),
+                )],
+                ..draft_of_ticket(&product, ticket_id)
+            })
+            .unwrap()
+        };
+        let earlier = exit(old, 7);
+        let undone = Movement::reversal(&earlier, Utc::now()).unwrap();
+        let apart = exit(old, 3);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let posting = Movement::posted_together(vec![exit(old, 100), exit(current, 150)]);
+        let other_ticket = Movement::posted_together(vec![
+            posting[0].clone(),
+            ticket_entry(&product, Uuid::now_v7(), 9),
+        ])
+        .remove(1);
+        let mut movements = FakeMovementRepository::default();
+        for movement in [
+            &earlier,
+            &undone,
+            &apart,
+            &posting[0],
+            &posting[1],
+            &other_ticket,
+        ] {
+            movements = movements.with_movement(movement.clone());
+        }
+        let movements = Arc::new(movements);
+        let usecase = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+        );
+
+        let outcome = usecase
+            .handle(&system(company_id), request(ticket_id, posting[1].id()))
+            .await
+            .unwrap()
+            .data;
+
+        let Outcome::Registered(reversals) = outcome else {
+            panic!("expected the reversals")
+        };
+        assert_eq!(
+            reversals.iter().map(Movement::origin).collect::<Vec<_>>(),
+            [
+                MovementOrigin::Reversal(posting[1].id()),
+                MovementOrigin::Reversal(posting[0].id()),
+            ]
+        );
+        let balance = |harvest_id| movements.balance((company_id, product.id(), None, harvest_id));
+        assert_eq!((balance(old).0, balance(current).0), (100, 150));
+        let events = movements.events();
+        assert_eq!(events.len(), 3);
+        for (event, original) in events.iter().zip([&posting[1], &posting[0]]) {
+            let registered: MovementRegistered = decode(event);
+            assert_eq!(registered.reverses_id, Some(original.id()));
+            assert_eq!(registered.source_ticket_id, Some(ticket_id));
+        }
+        let reversed: TicketStockReversed = decode(&events[2]);
+        assert_eq!(reversed.movement_id, reversals[0].id());
+
+        assert_eq!(
+            usecase
+                .handle(&system(company_id), request(ticket_id, posting[0].id()))
+                .await
+                .unwrap()
+                .data,
+            Outcome::AlreadyReversed(reversals[1].id())
+        );
     }
 
     #[tokio::test]
