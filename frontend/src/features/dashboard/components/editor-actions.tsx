@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormState } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { watchBrowserBack } from "@/lib/browser-back";
 
 import { EDITOR } from "../lib/texts";
 
@@ -51,11 +52,27 @@ export function EditorActions({
   );
 }
 
-export function useDiscard(isDirty: boolean, onLeave: () => void) {
+export function useDiscard(isDirty: boolean, onLeave: (go?: () => void) => void) {
   const [confirming, setConfirming] = useState(false);
+  const [backTo, setBackTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    return watchBrowserBack((event) => {
+      event.preventDefault();
+      setBackTo(event.destination.key);
+      setConfirming(true);
+    });
+  }, [isDirty]);
+
   return {
     confirming,
     setConfirming,
-    cancel: () => (isDirty ? setConfirming(true) : onLeave()),
+    cancel: () => {
+      setBackTo(null);
+      if (isDirty) setConfirming(true);
+      else onLeave();
+    },
+    leave: () => onLeave(backTo === null ? undefined : () => window.navigation.traverseTo(backTo)),
   };
 }

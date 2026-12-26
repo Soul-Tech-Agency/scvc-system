@@ -431,6 +431,24 @@ test.describe("Editar on the dashboard's grid (G3b)", () => {
     await expect(page).toHaveURL(/\/estoque\/saldos$/);
   });
 
+  test("asks before the browser's Back leaves a card not saved", async ({ page }) => {
+    await open(page, PLACED);
+    await page.getByRole("link", { name: "Adicionar card", exact: true }).click();
+    await expect(page).toHaveURL(/\/painel\/novo$/);
+    const title = page.getByRole("textbox", { name: "Título" });
+    await title.fill("Caixa de hoje");
+
+    await pressBack(page);
+    const question = page.getByRole("alertdialog", { name: "Descartar as alterações?" });
+    await question.getByRole("button", { name: "Continuar editando" }).click();
+    await expect(question).toBeHidden();
+    await expect(title).toHaveValue("Caixa de hoje");
+
+    await pressBack(page);
+    await question.getByRole("button", { name: "Descartar" }).click();
+    await expect(page).toHaveURL(/\/painel$/);
+  });
+
   test("keeps 24 cards sound at every step of a resize", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const cards = Array.from({ length: 24 }, (_, index) => aCard(index + 1, { title: `Card ${index + 1}` }));

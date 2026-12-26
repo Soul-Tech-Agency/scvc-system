@@ -102,7 +102,7 @@ Phone (360 px): one column in this order: title, "Fórmula", **Prévia** (a plai
 4. Success: toast "Card salvo."; back to `/painel`; focus on the saved card's title. The home shows the new card with its value already read by the preview (it reads the values again when it opens).
 5. At 24 cards, a new card cannot be added: "Salvar card" shows the message "O dashboard tem o máximo de 24 cards. Remova um para adicionar outro." (an `Alert` `warning` at the top; the member can still edit an existing card). The API's 422 is the backup.
 
-Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. Esc and "Cancelar" leave without saving; a dirty form asks first (`ConfirmDialog` `simple`: "Descartar as alterações?" / "O que você mudou neste card não será salvo." / "Continuar editando" and "Descartar"). The browser's `beforeunload` guard also applies.
+Pending: "Salvar card" shows `Spinner` + "Salvando…", the form is `disabled`. Esc, "Cancelar" and the browser's Back (`patterns-dialogs.md`, "Back", with its limits) leave without saving; a dirty form asks first (`ConfirmDialog` `simple`: "Descartar as alterações?" / "O que você mudou neste card não será salvo." / "Continuar editando" and "Descartar"). The browser's `beforeunload` guard also applies.
 
 **The draft** is kept in `sessionStorage` per company, card id, and member while the form is dirty, as the step forms do (6.20), so a reload, the "Voltar ao dashboard" detour, or a conflict does not lose what was typed. A formula given back is read again from its text: if a card in it was renamed since, the bar says so and nothing is saved. It is cleared on a save, on "Descartar", and on sign-out.
 
