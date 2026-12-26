@@ -212,14 +212,12 @@ export function PartnerTaxProfileDialog({
               variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
-              className="max-sm:h-11"
             >
               {PARTNER_DIALOG_TEXTS.cancel}
             </Button>
             <SubmitButton
               pendingLabel={PARTNER_DIALOG_TEXTS.saving}
               disabled={!canReadProfiles || loading || !profile}
-              className="max-sm:h-11"
             >
               {PARTNER_DIALOG_TEXTS.save}
             </SubmitButton>

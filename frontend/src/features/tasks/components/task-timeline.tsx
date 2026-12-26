@@ -248,7 +248,7 @@ export function TaskTimeline({
             notify.success(TIMELINE_TEXTS.added);
           }}
         >
-          <SubmitButton variant="outline" pendingLabel="Enviando…" className="self-start max-md:h-11">
+          <SubmitButton variant="outline" pendingLabel="Enviando…" className="self-start">
             {TIMELINE_TEXTS.comment}
           </SubmitButton>
         </CommentForm>
@@ -280,7 +280,7 @@ export function TaskTimeline({
           variant="outline"
           pending={timeline.isFetchingNextPage}
           pendingLabel="Carregando…"
-          className="self-start max-md:h-11"
+          className="self-start"
           onClick={showMore}
         >
           {TIMELINE_TEXTS.more}
@@ -318,10 +318,10 @@ export function TaskTimeline({
                 </p>
               ) : null}
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setEditing(null)} className="max-sm:h-11">
+                <Button type="button" variant="outline" onClick={() => setEditing(null)}>
                   {CANCEL_LABEL}
                 </Button>
-                <SubmitButton pendingLabel="Salvando…" className="max-sm:h-11">
+                <SubmitButton pendingLabel="Salvando…">
                   Salvar
                 </SubmitButton>
               </DialogFooter>

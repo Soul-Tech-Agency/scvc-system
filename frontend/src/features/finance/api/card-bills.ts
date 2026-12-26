@@ -10,6 +10,7 @@ import { cardBillKeys, financeKeys, inCompany, type CardBillListParams, type Car
 export type CardBill = components["schemas"]["CardBillData"];
 export type CardBillDetail = components["schemas"]["CardBillDetailData"];
 export type CardBillLine = components["schemas"]["CardBillLineData"];
+export type CardBillCarry = components["schemas"]["CardBillCarryData"];
 export type PayCardBillBody = components["schemas"]["PayCardBillBody"];
 export type CardBillPayment = components["schemas"]["CardBillPaymentData"];
 

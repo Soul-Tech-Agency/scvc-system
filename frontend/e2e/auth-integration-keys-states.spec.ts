@@ -161,6 +161,7 @@ test.describe("Chaves de integração: states", () => {
     await page.goto("/chaves-de-integracao/nova");
 
     await waitForHydration(page);
+    await expect(page.getByRole("checkbox", { name: "Ver Tickets" })).toBeVisible();
     expect(await focusIndicatorProblems(page, 6)).toEqual([]);
     await page.getByRole("textbox", { name: "Nome da chave" }).fill("Automação da balança");
     await page.getByRole("checkbox", { name: "Ver Tickets" }).click();

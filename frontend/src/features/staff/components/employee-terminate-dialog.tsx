@@ -90,7 +90,7 @@ function TerminateFlow({
       }`}
       footer={
         <>
-          <Button type="button" variant="outline" className="max-sm:h-11" disabled={terminate.isPending} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={terminate.isPending} onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
           <PendingButton
@@ -98,7 +98,6 @@ function TerminateFlow({
             form={`terminate-${employee.id}`}
             pending={terminate.isPending}
             pendingLabel="Desligando…"
-            className="max-sm:h-11"
           >
             Desligar
           </PendingButton>

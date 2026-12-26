@@ -67,6 +67,7 @@ async fn register(
                 requested_by: Some("João".to_string()),
                 notes: None,
                 quote,
+                retry: None,
             },
         )
         .await
@@ -122,6 +123,7 @@ async fn quote(
                 product_unit_price: 26_000,
                 service_unit_price: 0,
                 details: Default::default(),
+                retry: None,
             },
         )
         .await
@@ -318,17 +320,21 @@ async fn a_responsible_without_permissions_does_nothing_else() {
         list(&kit, &actor, None).await.err(),
         choose(&kit, &actor, id, a, version).await.err(),
         buy(&kit, &actor, id, a, version).await.err(),
-        RemoveQuoteUseCase::new(repositories.clone(), ports.clone())
-            .handle(
-                &actor,
-                RemoveQuoteRequest {
-                    request_id: id,
-                    quote_id: a,
-                    version,
-                },
-            )
-            .await
-            .err(),
+        RemoveQuoteUseCase::new(
+            repositories.clone(),
+            ports.clone(),
+            std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+        )
+        .handle(
+            &actor,
+            RemoveQuoteRequest {
+                request_id: id,
+                quote_id: a,
+                version,
+            },
+        )
+        .await
+        .err(),
         CancelPurchaseRequestUseCase::new(repositories.clone(), ports.clone())
             .handle(
                 &actor,

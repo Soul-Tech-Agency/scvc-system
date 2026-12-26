@@ -81,6 +81,14 @@ async function search(text: string) {
 }
 
 describe("normalizeSearch and filterOptions", () => {
+  it("marks a filter only when it has a value", () => {
+    const { rerender } = render(<Filter key="all" />);
+    expect(screen.getByRole("combobox", { name: "Cultura: Todas" })).toHaveAttribute("data-active", "false");
+
+    rerender(<Filter key="corn" initial="corn" />);
+    expect(screen.getByRole("combobox", { name: "Cultura: Milho" })).toHaveAttribute("data-active", "true");
+  });
+
   it("ignores accents, case, and the spaces around", () => {
     expect(normalizeSearch("  CAFÉ Arábica ")).toBe("cafe arabica");
   });

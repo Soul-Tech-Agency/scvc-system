@@ -124,24 +124,28 @@ flowchart TD
   A[Emitir] --> B{Registro escolhido e campos obrigatórios preenchidos?}
   B -->|não| C[Marca os campos e leva o foco ao primeiro]
   B -->|sim| D[POST /issued com request_id]
-  D -->|201 ou 200| E[Vai para o documento emitido: Nº 0001 emitido]
+  D -->|201| E[Vai para o documento emitido: Nº 0001 emitido]
+  D -->|sem resposta, 200 ou 422 idempotency_key_reused| L[Envio repetido: Alert ou aviso, sem duplicar]
   D -->|422 invalid| F[Mensagem em cada campo; Corrija os campos marcados.]
   D -->|422 record_unavailable| G[Alert; o seletor volta vazio; foco no seletor]
   D -->|422 document_too_long| H[Alert das 10 páginas]
   D -->|409 versão mudou| I[Recarrega mantendo registro e campos que ainda cabem]
   D -->|403 forbidden| J[Estado sem permissão]
-  D -->|503 render_busy, 429, rede| K[Aviso; valores ficam; Emitir de novo]
+  D -->|503 render_busy, 429| K[Aviso; valores ficam; Emitir de novo]
 ```
 
 - **Client checks first** (the API stays the authority): the record is chosen, required free fields filled, masks and lengths. A failure marks the fields (`FieldError`, `aria-invalid`), focus goes to the first, and a polite status says "Corrija {n} campos para emitir." (the same sentence as `fill.md`). Nothing is sent.
-- **The request:** `POST /printable-forms/issued` `{ request_id, template_id, template_version, record_id, free_values }`. The `request_id` is a UUID made once when the page opens and kept while the person retries with the same values; renewed when the values change after a failed attempt (as `fill.md`). The button is disabled while the call runs and shows `Spinner` + "Emitindo…". **Whatever the screen shows for a variable is not sent**: the server resolves the values again at issue (AC-60), so the issued document may differ from the last preview if a register changed in between; this is correct and is told by the line "A prévia usa os dados de agora. Ao emitir, eles ficam gravados no documento." (the server's values are what is kept).
-- **201 or 200:** goes to `/formularios/emitidos/{id}?emitida=1` (`issued-document.md`), where the success `Alert` says "Documento Nº 0001 emitido." and "Imprimir" has the focus. No toast (6.22's rule: the page is the result).
+- **The request:** `POST /printable-forms/issued` `{ request_id, template_id, template_version, record_id, free_values }`. The `request_id` is the pending key of `../finance/title-form.md`, "Sending again", of the path `/printable-forms/issued` and the template: kept while the answer is unknown, also when the values change or the page is opened again. The button is disabled while the call runs and shows `Spinner` + "Emitindo…". **Whatever the screen shows for a variable is not sent**: the server resolves the values again at issue (AC-60), so the issued document may differ from the last preview if a register changed in between; this is correct and is told by the line "A prévia usa os dados de agora. Ao emitir, eles ficam gravados no documento." (the server's values are what is kept).
+- **Lost answer** (no response, a timeout, a 5xx other than `render_busy`): `Alert` `destructive` at the top, focused, "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado."; the values stay.
+- **200, in the page that lost the answer of the first try:** the info toast "Este registro já tinha sido salvo. Nada foi duplicado.", then the issued document, without `emitida=1`.
+- **200 in any other case, or 422 `idempotency_key_reused`** (issued with other data): `Alert` `destructive` at the top, focused, with that sentence or the API's message; under it the link "Ver formulários emitidos", in another tab, and the button "Registrar outro", which issues with a new `request_id`.
+- **201:** goes to `/formularios/emitidos/{id}?emitida=1` (`issued-document.md`), where the success `Alert` says "Documento Nº 0001 emitido." and "Imprimir" has the focus. No toast (6.22's rule: the page is the result).
 - **422 `invalid`** ("Corrija os campos marcados."): each `details[]` goes to its field by path; an `Alert` `destructive` at the top of the form says "Corrija os campos marcados." with the count; focus to the first. "Preencha {rótulo}." on an empty required free field; the fonts message of AC-23; a registered name the fonts can't print: `Alert` `destructive` "O nome cadastrado tem caracteres que não podem ser impressos. Corrija o cadastro." (it is the register's problem, not a field's).
 - **422 `record_unavailable`:** the `Alert` `destructive` shows the API's message ("Este contrato não está mais disponível. Escolha outro." / "Este parceiro não está mais disponível. Escolha outro."), the picker is cleared, the pages return to the empty state and focus goes to the picker. Typed free fields stay. Nothing was issued, no number taken.
 - **422 `document_too_long`:** `Alert` `destructive` "O documento passa de 10 páginas. Encurte os campos livres ou o texto do modelo.".
 - **409 `template_version_changed`:** reload the template, keep the record and the free fields that still fit by id and type, `Alert` `warning` "O modelo foi atualizado. Confira a prévia e emita de novo." and, when a field was dropped, "Mudaram no modelo e não foram mantidos: {campos}.". The preview is requested at once.
 - **403 `forbidden`** (the permission was taken away meanwhile): the no-permission state below.
-- **503 `render_busy`, 429, network:** `Alert` `warning` with the API's text ("O sistema está ocupado. Tente de novo em instantes." and the texts of `index.md`, rule 3); values stay; "Emitir" enabled again; nothing stored, no number taken. A double click issues one document (AC-26).
+- **503 `render_busy`, 429:** `Alert` `warning` with the API's text ("O sistema está ocupado. Tente de novo em instantes." and the texts of `index.md`, rule 3); values stay; "Emitir" enabled again; nothing stored, no number taken. A double click issues one document (AC-26).
 - **The number is never typed and never shown before the issue** ("Nº ____").
 
 ## States and texts

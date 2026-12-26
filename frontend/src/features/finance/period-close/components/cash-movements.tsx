@@ -39,7 +39,7 @@ export function CashMovements({ accountId, month }: { accountId: string; month: 
       ) : movements.isError ? (
         <ErrorAlert message={errorMessage(movements.error)} onRetry={() => void movements.refetch()} />
       ) : rows.length > 0 ? (
-        <div className="rounded-lg border">
+        <div className="surface">
           <Table className="max-md:block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap">
             <caption className="sr-only">{RECONCILIATION_TEXTS.movements(month, total)}</caption>
             <TableHeader>

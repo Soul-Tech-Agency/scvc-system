@@ -240,7 +240,7 @@ function SaveButton() {
         onClick={(event) => {
           if (!isDirty) event.preventDefault();
         }}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-md:h-11 max-md:w-full"
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-md:w-full"
       >
         {ISSUER_TEXTS.save}
       </SubmitButton>

@@ -101,7 +101,7 @@ export function PaidMonthsDialog({
   return (
     <Dialog open={result !== null} onOpenChange={(open) => (open ? undefined : onDone())}>
       <DialogContent
-        className="flex max-h-[calc(100svh-2rem)] flex-col max-sm:w-[calc(100%-2rem)] sm:max-w-md"
+        className="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-md"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           title.current?.focus();
@@ -130,7 +130,7 @@ export function PaidMonthsDialog({
         <p role="status" className="sr-only">
           {copied ? PAID_DIALOG.copiedStatus : ""}
         </p>
-        <DialogFooter className="max-sm:[&>*]:h-11 max-sm:[&>*]:w-full">
+        <DialogFooter className="max-sm:[&>*]:w-full">
           <Button type="button" variant="outline" onClick={() => void copy()}>
             {copied ? PAID_DIALOG.copied : PAID_DIALOG.copy}
           </Button>

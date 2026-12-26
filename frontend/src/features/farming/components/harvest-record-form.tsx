@@ -40,7 +40,6 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
-  isEarlierRecordError,
   isFirstAnswerLost,
   useRegisterKey,
 } from "@/lib/api/register-key";
@@ -300,7 +299,6 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_HARVEST_RECORD_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const [repeatAnother, setRepeatAnother] = useState(false);
   const cleared = useRef("");
   const [missing, setMissing] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -351,7 +349,6 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
       }));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
       }
@@ -359,14 +356,13 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
       throw error;
     }
     answerLost.current = false;
-    setRepeatAnother(false);
     outcome.saved(alreadySaved, HARVEST_FORM_TEXTS.done);
     const activeCompanyId = getActiveCompanyId();
     if (activeCompanyId && activeCompanyId !== companyId) {
       router.push(leavePath);
       return;
     }
-    if (!context.another && !repeatAnother) {
+    if (!context.another) {
       router.push(plantio ? plantingPath(plantio) : leavePath);
       return;
     }
@@ -423,7 +419,7 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
             label="Talhão"
             render={({ field, controlProps }) =>
               presetLoading ? (
-                <Skeleton data-testid="planting-preset-skeleton" className="h-9 w-full max-md:h-11" />
+                <Skeleton data-testid="planting-preset-skeleton" className="h-11 w-full md:h-10" />
               ) : (
                 <PlantingCombobox
                   {...controlProps}
@@ -524,7 +520,6 @@ function CreateBody({ preset, presetLoading = false }: { preset: Planting | null
           pendingLabel: HARVEST_FORM_TEXTS.pending,
           announcement: () => cleared.current,
         }}
-        restartOnSave={repeatAnother ? { announcement: () => cleared.current } : undefined}
         hasPreset={preset !== null || presetLoading}
         submitDisabled={blockers.length > 0 || presetLoading}
       />

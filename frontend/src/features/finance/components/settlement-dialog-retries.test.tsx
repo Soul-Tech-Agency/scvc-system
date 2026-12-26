@@ -212,6 +212,45 @@ describe("SettlementDialog: sending again", () => {
     expect(world.saved.size).toBe(1);
   });
 
+  it("keeps the version the form was opened with", async () => {
+    const world = serveSettlements();
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openDialog();
+    await typeAmount(dialog, "50000");
+    world.version = 7;
+    world.paid = 50_000;
+    await act(() => queryClient.invalidateQueries());
+    await give(dialog);
+
+    expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
+    expect(world.sent.map((each) => each.body.version)).toEqual([3]);
+    expect(world.saved.size).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    expect(await within(dialog).findByText(/falta R\$\s1\.340,00/)).toBeInTheDocument();
+    await give(dialog);
+    await closed();
+    expect(world.sent.at(-1)?.body.version).toBe(7);
+  });
+
+  it("keeps the version the form was opened with when Atualizar can't read the conta", async () => {
+    const world = serveSettlements();
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openDialog();
+    world.version = 7;
+    await give(dialog);
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    serveTitle(world.title);
+    await act(() => queryClient.invalidateQueries());
+    await give(dialog);
+    expect(await within(dialog).findByText(CONFLICT)).toBeInTheDocument();
+    expect(world.sent.map((each) => each.body.version)).toEqual([3, 3]);
+  });
+
   it("registers two equal parts, each with its own key", async () => {
     const world = serveSettlements();
     renderPage(<Page />);
@@ -366,30 +405,98 @@ describe("SettlementDialog: sending again", () => {
     expect(world.paid).toBe(TOTAL);
   });
 
+  const MOVED = aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" });
+
   it.each([
-    ["another card is chosen", null],
-    ["the card changed account", [aDebitCard({ bank_account_id: CASH_ID, bank_account_name: "Outro banco" })]],
-    ["the card was removed", []],
-  ])("asks after a lost answer when %s", async (_case, cardsNow) => {
+    ["changed account", [MOVED]],
+    ["was removed", []],
+  ])("sends the first body again after a lost answer when the debit card %s", async (_case, cardsNow) => {
     const world = serveSettlements();
     serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
-    serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+    serveCards([aDebitCard()]);
+    const info = vi.spyOn(notify, "info");
     const { queryClient } = renderPage(<Page />);
     const dialog = await openWithCard();
     await lose(world, dialog);
-    if (cardsNow === null) {
-      await pickPayer(dialog, /^Cartão do posto/);
-    } else {
-      serveCards(cardsNow);
-      await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
-    }
-    if (cardsNow?.length === 0) {
-      const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
-      await waitFor(() => expect(field).not.toHaveTextContent("Cartão da oficina"));
-      await give(dialog);
-      expect(world.sent).toHaveLength(1);
-      await pickPayer(dialog, /^Sicredi Principal/);
-    }
+    serveCards(cardsNow);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    expect(within(dialog).getByRole("combobox", { name: "Pagar com" })).toHaveTextContent("Cartão da oficina");
+    await give(dialog);
+    await closed();
+
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    expect(world.paid).toBe(TOTAL);
+  });
+
+  it("asks for the card again when it changed account and the first try saved nothing", async () => {
+    const message = "O cartão mudou de conta. Escolha o cartão de novo.";
+    const world = serveSettlements();
+    serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
+    serveCards([aDebitCard()]);
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog, "dropped before saving");
+    serveCards([MOVED]);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    server.use(
+      http.post(
+        "/settlements",
+        async ({ request, response }) => {
+          world.sent.push({
+            key: request.headers.get("Idempotency-Key"),
+            company: request.headers.get("X-Company-Id"),
+            body: (await request.json()) as Body,
+          });
+          return response.untyped(Response.json(errorBody("card_account_changed", message), { status: 409 }));
+        },
+        { once: true },
+      ),
+    );
+    await give(dialog);
+    const field = within(dialog).getByRole("combobox", { name: "Pagar com" });
+    await waitFor(() => expect(field).toHaveAccessibleDescription(new RegExp(message)));
+    expect(field).not.toHaveTextContent("Cartão da oficina");
+    expect(world.sent).toHaveLength(2);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    await pickPayer(dialog, /^Cartão da oficina/);
+    await give(dialog);
+    await closed();
+
+    expect(world.sent[2].key).toBe(world.sent[0].key);
+    expect(world.sent[2].body).toMatchObject({ account_id: CASH_ID, card_id: MOVED.id });
+    expect(world.paid).toBe(TOTAL);
+  });
+
+  it("sends the card as it is now with 'Registrar outro'", async () => {
+    const world = serveSettlements();
+    serveAccounts([anAccount(), aCashBox({ name: "Outro banco" })]);
+    serveCards([aDebitCard()]);
+    const { queryClient } = renderPage(<Page />);
+    const dialog = await openWithCard();
+    await typeAmount(dialog, "50000");
+    await lose(world, dialog);
+    serveCards([MOVED]);
+    await act(() => queryClient.invalidateQueries({ queryKey: cardKeys.all }));
+    await typeAmount(dialog, "60000");
+    await give(dialog);
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar outro" }));
+    await closed();
+
+    expect(world.sent).toHaveLength(3);
+    expect(world.sent[2].key).not.toBe(world.sent[0].key);
+    expect(world.sent[2].body).toMatchObject({ account_id: CASH_ID, card_id: MOVED.id });
+    expect(world.paid).toBe(110_000);
+  });
+
+  it("asks after a lost answer when another card is chosen", async () => {
+    const world = serveSettlements();
+    serveCards([aDebitCard(), aDebitCard({ id: "other-card", name: "Cartão do posto" })]);
+    renderPage(<Page />);
+    const dialog = await openWithCard();
+    await lose(world, dialog);
+    await pickPayer(dialog, /^Cartão do posto/);
     await give(dialog);
 
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(REUSED));

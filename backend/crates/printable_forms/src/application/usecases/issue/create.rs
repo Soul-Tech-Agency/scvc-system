@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::key_reused;
 use shared_kernel::{Actor, CONTENTION, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -10,7 +11,7 @@ use super::{
     IssueSources, document_too_long, fix_fields, not_found_template, template_archived,
     version_changed,
 };
-use crate::application::definition::values_json::document_values_json;
+use crate::application::definition::values_json::{document_values_json, holds_free_values};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuedPages};
 use crate::application::ports::member_names::MemberNames;
@@ -109,6 +110,12 @@ impl IssueDocumentUseCase {
                 code: "conflict",
                 message: REQUEST_USED.to_string(),
             });
+        }
+        if form.template_version != request.template_version
+            || form.record_id != request.record_id
+            || !holds_free_values(&form.field_values, &request.free_values)
+        {
+            return Err(key_reused());
         }
         let issued_by_name = self.issuer_name(&form).await;
         Ok(Some(IssueDocumentResponse {
@@ -261,7 +268,7 @@ impl IssueDocumentUseCase {
 mod tests {
     use chrono::{NaiveDate, TimeZone, Utc};
     use serde_json::json;
-    use shared_kernel::Detailed;
+    use shared_kernel::{Detailed, DomainError};
 
     use super::*;
     use crate::application::ports::fakes::clock::FakeClock;
@@ -481,6 +488,30 @@ mod tests {
         let replayed = harness.usecase.handle(&actor, again).await.unwrap();
         assert!(replayed.replayed);
         assert_eq!(replayed.data.id, issued.data.id);
+        assert_eq!(harness.world.issued.forms().len(), 1);
+        let mut other_values = ficha_values();
+        other_values["f_qtdsacas"] = json!("351");
+        for changed in [
+            request(id, Some(Uuid::from_u128(0x3B)), ficha_values()),
+            request(id, maria(), other_values),
+            IssueDocumentRequest {
+                template_version: 2,
+                ..request(id, maria(), ficha_values())
+            },
+        ] {
+            let changed = IssueDocumentRequest {
+                request_id: issued.data.request_id,
+                ..changed
+            };
+            let error = harness.usecase.handle(&actor, changed).await.unwrap_err();
+            assert!(matches!(
+                error,
+                UseCaseError::Domain(DomainError::Rule {
+                    code: "idempotency_key_reused",
+                    ..
+                })
+            ));
+        }
         assert_eq!(harness.world.issued.forms().len(), 1);
         let error = harness.usecase.handle(&actor, elsewhere).await.unwrap_err();
         assert!(matches!(

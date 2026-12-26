@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -32,24 +32,29 @@ import {
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { todayInBrasilia } from "@/lib/period";
+import { useInitialFocus } from "@/lib/use-initial-focus";
 import { plantingKeys } from "@/lib/records/plantings";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
 import { payableFrom, useAccounts, useTransfer, type Account } from "../api/accounts";
-import { categoryKeys, financeAccountKeys } from "../api/keys";
+import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
 import { REGISTER_TRANSACTION_PATH, useRegisterTransaction } from "../api/transactions";
+import { CARD_TEXTS } from "../lib/card-texts";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
+import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment } from "../lib/use-paid-with";
 import {
   TRANSACTION_KINDS,
   TRANSFER_DESCRIPTION,
-  transactionFormSchema,
+  transactionSchema,
   type TransactionFormInput,
   type TransactionFormValues,
   type TransactionKind,
 } from "../schemas/transaction-schema";
 import { AccountSelect } from "./account-select";
+import { CardInstallmentsField } from "./card-installments-field";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { PlantingField, useShowsPlanting } from "./planting-field";
@@ -98,13 +103,24 @@ export const TRANSACTION_FORM_TEXTS = {
   categoryCleared: "Categoria limpa: ela é de outro tipo.",
   negative: "A conta ficará com saldo negativo.",
   cleared: "Formulário limpo.",
+  cardCleared: "Cartão limpo: só uma saída é paga com cartão",
   seeList: "Ver lançamentos",
 };
 
 const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
-  codes: { category_kind_mismatch: "category", not_found: "alert", forbidden: "alert", ...REGISTER_KEY_ERRORS },
+  codes: {
+    category_kind_mismatch: "category",
+    card_account_changed: "account",
+    card_has_bills: "account",
+    card_before_start: "date",
+    not_found: "alert",
+    forbidden: "alert",
+    ...REGISTER_KEY_ERRORS,
+  },
   fields: {
     account_id: "account",
+    card_id: "account",
+    installments: "cardInstallments",
     to_account_id: "toAccount",
     occurred_on: "date",
     category_id: "category",
@@ -166,7 +182,7 @@ function MoreDetails({
   return (
     <Collapsible open={open} onOpenChange={setOpened}>
       <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
           <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
           {MORE_DETAILS}
         </Button>
@@ -198,6 +214,7 @@ function TransactionForm() {
     description: defaultDescription(url.tipo),
     category: null,
     planting: null,
+    cardInstallments: "1",
   }));
   const canReadAccounts = useCan("account:read");
   const canReadCategories = useCan("category:read");
@@ -209,8 +226,14 @@ function TransactionForm() {
   const { renew: renewKey } = useRegisterKey(REGISTER_TRANSACTION_PATH);
   const outcome = useRegisterOutcome();
   const transfer = useTransfer();
+  const sentPayment = useSentPayment();
+  const cards = usePayingCards(sentPayment.card);
+  const schema = useMemo(
+    () => transactionSchema({ withCards: cards.rows.length > 0, isCreditCard: cards.isCredit }),
+    [cards.rows.length, cards.isCredit],
+  );
   const form = useForm<TransactionFormInput, unknown, TransactionFormValues>({
-    resolver: zodResolver(transactionFormSchema),
+    resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: initial,
   });
@@ -218,31 +241,49 @@ function TransactionForm() {
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
-  const autofocused = useRef(false);
   const accountTouched = useRef(initial.account !== null);
+  const filledAccount = useRef<string | null>(null);
   const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const values = useWatch({ control: form.control });
   const kind = values.kind ?? null;
   const accountId = values.account ?? null;
+  const card = kind === "saida" ? cards.find(accountId) : null;
+  useClearGoneCard(kind === "saida" ? accountId : null, cards, () => form.setValue("account", null));
   const amount = typeof values.amount === "number" ? values.amount : null;
   const { rows: list, count: accountCount, only: onlyAccount } = payableFrom(accounts.data);
-  const account = accountId ? list.find((each) => each.id === accountId) : undefined;
+  const moves = card ? (card.credit ? null : card.bank_account_id) : accountId;
+  const account = moves ? list.find((each) => each.id === moves) : undefined;
   const transferring = kind === "transferencia";
   const { isSubmitting } = form.formState;
 
-  useEffect(() => {
-    if (accountTouched.current || onlyAccount === null) return;
-    if (form.getValues("account") === null) form.setValue("account", onlyAccount);
+  const fillAccount = useCallback(
+    (only: string | null) => {
+      form.setValue("account", only);
+      filledAccount.current = only;
+    },
+    [form],
+  );
+
+  const accountPicked = () => {
     accountTouched.current = true;
-  }, [onlyAccount, form]);
+    filledAccount.current = null;
+  };
 
   useEffect(() => {
-    if (autofocused.current || initial.kind === null) return;
-    if (canReadAccounts && accountCount === null) return;
-    autofocused.current = true;
-    form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
-  }, [accountCount, canReadAccounts, initial.kind, form]);
+    if (kind === "saida" && cards.rows.length > 0 && filledAccount.current !== null) {
+      fillAccount(null);
+      accountTouched.current = false;
+    }
+    if (accountTouched.current || onlyAccount === null || kind === null) return;
+    if (kind === "saida" && (cards.isPending || cards.rows.length > 0)) return;
+    if (form.getValues("account") === null) fillAccount(onlyAccount);
+    accountTouched.current = true;
+  }, [onlyAccount, kind, cards.isPending, cards.rows.length, form, fillAccount]);
+
+  useInitialFocus(initial.kind !== null && (!canReadAccounts || (accountCount !== null && !cards.isPending)), () =>
+    form.setFocus(canReadAccounts && (accountCount ?? 0) + cards.rows.length > 1 ? "account" : "amount"),
+  );
 
   useEffect(() => {
     if (isSubmitting || !focusAfterSave.current) return;
@@ -270,6 +311,10 @@ function TransactionForm() {
     if (description === defaultDescription(previous) || description === "") {
       form.setValue("description", defaultDescription(chosen));
     }
+    if (card) {
+      fillAccount(onlyAccount);
+      messages.push(TRANSACTION_FORM_TEXTS.cardCleared);
+    }
     if (chosen !== "transferencia") form.setValue("toAccount", null);
     if (chosen !== "saida") form.setValue("planting", null);
     form.clearErrors();
@@ -280,6 +325,7 @@ function TransactionForm() {
   const refreshPickers = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+      queryClient.invalidateQueries({ queryKey: cardKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
     ]);
@@ -291,6 +337,10 @@ function TransactionForm() {
     lastAnother.current = again;
     if (blockers.length > 0) return;
     let alreadySaved: boolean;
+    const paid = sentPayment.of(
+      valid.account,
+      paidWithOf(valid.account, card, valid.kind === "saida" ? valid.cardInstallments : undefined),
+    );
     try {
       if (valid.kind === "transferencia") {
         ({ alreadySaved } = await transfer.mutateAsync({
@@ -306,7 +356,7 @@ function TransactionForm() {
       } else {
         ({ alreadySaved } = await register.mutateAsync({
           answerLost: answerLost.current,
-          account_id: valid.account,
+          ...paid,
           direction: valid.kind === "entrada" ? "in" : "out",
           amount: valid.amount,
           occurred_on: valid.date,
@@ -317,6 +367,8 @@ function TransactionForm() {
       }
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      sentPayment.refused(error, valid.account, paid, card);
+      if (isApiError(error) && error.code === "card_account_changed") form.setValue("account", null);
       if (
         isApiError(error) &&
         (error.status === 404 || error.code === "conflict" || error.code === "category_kind_mismatch")
@@ -327,12 +379,13 @@ function TransactionForm() {
       throw error;
     }
     answerLost.current = false;
+    sentPayment.forget();
     const done = KIND_TEXT[valid.kind].done;
     outcome.saved(alreadySaved, done);
     if (outcome.hasLeft()) return;
     if (!again) {
       const period = monthPeriodQuery(valid.date, today);
-      router.push(canReadTransactions ? `${LIST_PATH}?conta=${valid.account}${period ? `&${period}` : ""}` : "/");
+      router.push(canReadTransactions ? `${LIST_PATH}?conta=${paid.account_id}${period ? `&${period}` : ""}` : "/");
       return;
     }
     form.reset({
@@ -344,6 +397,7 @@ function TransactionForm() {
       description: defaultDescription(valid.kind),
       category: null,
       planting: null,
+      cardInstallments: "1",
     });
     focusAfterSave.current = true;
     setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : done} ${TRANSACTION_FORM_TEXTS.cleared}`);
@@ -421,7 +475,7 @@ function TransactionForm() {
             <Button
               type="button"
               variant="outline"
-              className="h-11 w-full md:hidden"
+              className="w-full md:hidden"
               disabled={blockers.length > 0}
               onClick={submitAnother}
             >
@@ -442,6 +496,7 @@ function TransactionForm() {
           label={TRANSACTION_FORM_TEXTS.seeList}
           onRegisterAsNew={() => {
             renewKey();
+            sentPayment.forget();
             answerLost.current = false;
             another.current = lastAnother.current;
           }}
@@ -475,6 +530,7 @@ function TransactionForm() {
                       ref={field.ref}
                       value={field.value}
                       onChange={(next) => {
+                        accountPicked();
                         field.onChange(next);
                         if (next !== null && form.getValues("toAccount") === next) {
                           form.setValue("toAccount", null);
@@ -504,13 +560,19 @@ function TransactionForm() {
               <FormField
                 control={form.control}
                 name="account"
-                label="Conta"
+                label={kind === "saida" && cards.rows.length > 0 ? CARD_TEXTS.payWith : "Conta"}
                 render={({ field, controlProps }) => (
                   <AccountSelect
                     {...controlProps}
+                    cards={kind === "saida"}
+                    creditCards={CREDIT_CARDS_OFFERED}
+                    savedCard={card}
                     ref={field.ref}
                     value={field.value}
-                    onChange={(next) => field.onChange(next)}
+                    onChange={(next) => {
+                      accountPicked();
+                      field.onChange(next);
+                    }}
                     onBlur={field.onBlur}
                   />
                 )}
@@ -520,6 +582,14 @@ function TransactionForm() {
               {amountField}
               {dateField}
             </div>
+            <CardInstallmentsField
+              control={form.control}
+              name="cardInstallments"
+              card={card}
+              installments={values.cardInstallments}
+              amount={amount ?? 0}
+              date={values.date ?? ""}
+            />
             <FormField
               control={form.control}
               name="description"

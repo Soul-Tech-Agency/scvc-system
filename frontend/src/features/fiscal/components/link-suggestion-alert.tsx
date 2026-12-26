@@ -91,14 +91,14 @@ export function LinkSuggestionAlert({
             <PendingButton
               type="button"
               variant="outline"
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               pending={update.isPending}
               pendingLabel={LINK_SUGGESTION_TEXTS.linking}
               onClick={handleLink}
             >
               {LINK_SUGGESTION_TEXTS.link}
             </PendingButton>
-            <Button asChild type="button" variant="outline" className="max-sm:h-11 max-sm:w-full">
+            <Button asChild type="button" variant="outline" className="max-sm:w-full">
               <Link href={`${invoiceHref(invoice)}/editar`}>{LINK_SUGGESTION_TEXTS.other}</Link>
             </Button>
           </div>

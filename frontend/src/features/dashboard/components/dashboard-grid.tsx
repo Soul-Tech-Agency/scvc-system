@@ -34,7 +34,7 @@ export function DashboardGridSkeleton() {
       {Array.from({ length: SKELETON_CARDS }, (_, index) => (
         <div
           key={index}
-          className="flex min-h-36 flex-col gap-4 rounded-xl border bg-card p-4 lg:col-span-4 lg:row-span-2"
+          className="flex min-h-36 flex-col gap-4 surface p-4 lg:col-span-4 lg:row-span-2"
         >
           <Skeleton className="h-5 w-32 motion-reduce:animate-none" />
           <Skeleton className="h-9 w-40 max-w-full motion-reduce:animate-none" />

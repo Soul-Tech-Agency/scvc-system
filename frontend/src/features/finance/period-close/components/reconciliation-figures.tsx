@@ -34,7 +34,7 @@ const BALANCE_ERRORS: ApiErrorOptions<StatementBalanceInput> = {
 
 function Figure({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className={className ?? "flex flex-col gap-1 rounded-lg border p-4"}>
+    <div className={className ?? "flex flex-col gap-1 surface p-4"}>
       <span className="text-sm text-muted-foreground">{label}</span>
       {children}
     </div>
@@ -112,7 +112,7 @@ function BalanceForm({
           />
         )}
       />
-      <SubmitButton pendingLabel={RECONCILIATION_TEXTS.savingBalance} variant="outline" className="self-start max-md:h-11">
+      <SubmitButton pendingLabel={RECONCILIATION_TEXTS.savingBalance} variant="outline" className="self-start">
         {RECONCILIATION_TEXTS.saveBalance}
       </SubmitButton>
     </Form>
@@ -208,7 +208,7 @@ export function CashFigures({
         <DisplayValue value={data.balances.system_cents} />
       </Figure>
       {canCount && !closed ? (
-        <div className="flex flex-col gap-2 rounded-lg border p-4">
+        <div className="flex flex-col gap-2 surface p-4">
           <Label htmlFor="counted-balance">{RECONCILIATION_TEXTS.countedBalance(date)}</Label>
           <MoneyInput
             id="counted-balance"

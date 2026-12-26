@@ -160,6 +160,7 @@ function BuyersForm({
       ) : null}
       <ContractBuyersEditor
         value={value}
+        listClassName="rounded-lg border"
         principal={principal}
         known={known}
         onChange={(next) => {
@@ -172,10 +173,10 @@ function BuyersForm({
       {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
       {refreshed ? <p className="text-sm text-muted-foreground">{BUYERS_DIALOG_TEXTS.refreshed}</p> : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={cancel}>
           {CANCEL_LABEL}
         </Button>
-        <Button type="button" onClick={() => void save()} disabled={update.isPending} className="max-sm:h-11">
+        <Button type="button" onClick={() => void save()} disabled={update.isPending}>
           {update.isPending ? BUYERS_DIALOG_TEXTS.pending : BUYERS_DIALOG_TEXTS.submit}
         </Button>
       </DialogFooter>

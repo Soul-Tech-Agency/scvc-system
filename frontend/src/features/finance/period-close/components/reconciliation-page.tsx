@@ -453,7 +453,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
       <Button
         type="button"
         variant={hasStatement ? "outline" : "default"}
-        className="max-sm:h-11"
         onClick={() => openDialog("upload")}
       >
         <Upload aria-hidden="true" data-icon="inline-start" />
@@ -469,7 +468,6 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
           variant={withStatement && !hasStatement ? "outline" : "default"}
           disabled={!canClose}
           aria-describedby={reason ? closeReasonId : undefined}
-          className="max-sm:h-11"
           onClick={() => openDialog("close")}
         >
           <Lock aria-hidden="true" data-icon="inline-start" />
@@ -495,7 +493,7 @@ function ReconciliationView({ accountId, month }: { accountId: string; month: st
 
   const reopenButton =
     closed && isOwner ? (
-      <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => openDialog("reopen")}>
+      <Button type="button" variant="outline" onClick={() => openDialog("reopen")}>
         <LockOpen aria-hidden="true" data-icon="inline-start" />
         {RECONCILIATION_TEXTS.reopen}
       </Button>

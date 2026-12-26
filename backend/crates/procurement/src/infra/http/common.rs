@@ -4,16 +4,21 @@ use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::PageMeta;
+use shared_kernel::storage::{FileStorage, StagedUploads};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::application::ports::expense_payment_directory::ExpensePayment;
+use crate::application::usecases::quote_file::QuoteFiles;
 use crate::application::usecases::{Labels, Ports, Repositories};
 use crate::enterprise::entities::purchase_request::PurchaseRequest;
 
 pub struct Procurement {
     pub repositories: Repositories,
     pub ports: Ports,
+    pub quote_files: QuoteFiles,
+    pub file_storage: Arc<dyn FileStorage>,
+    pub uploads: Arc<dyn StagedUploads>,
 }
 
 pub type ProcurementState = State<Arc<Procurement>>;

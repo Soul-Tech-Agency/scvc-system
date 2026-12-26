@@ -219,15 +219,21 @@ test.describe("Chaves de integração: the form at every width", () => {
     await expectFits(page);
   });
 
-  test("gives the dialog 16 px margins and full-width 44 px buttons on a phone", async ({ page }) => {
+  test("opens the dialog from edge to edge at the bottom, with full-width 44 px buttons, on a phone", async ({ page }) => {
     test.skip(!isPhone(page), "the full-width dialog is for a phone");
     await open(page, "/chaves-de-integracao/nova");
 
     const dialog = await createKey(page, "Automação da balança");
 
     const box = await dialog.boundingBox();
-    expect(Math.abs((box?.x ?? 0) - 16)).toBeLessThanOrEqual(1);
-    expect(Math.abs(width(page) - ((box?.x ?? 0) + (box?.width ?? 0)) - 16)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box?.x ?? 16)).toBeLessThanOrEqual(1);
+    expect(Math.abs(width(page) - (box?.width ?? 0))).toBeLessThanOrEqual(1);
+    await expect
+      .poll(async () => {
+        const settled = await dialog.boundingBox();
+        return Math.abs((page.viewportSize()?.height ?? 0) - ((settled?.y ?? 0) + (settled?.height ?? 0)));
+      })
+      .toBeLessThanOrEqual(1);
     for (const name of ["Copiar chave", "Concluir"]) {
       const button = await dialog.getByRole("button", { name }).boundingBox();
       expect(button?.height).toBeGreaterThanOrEqual(43.99);

@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
+use rust_decimal::Decimal;
 use serde_json::{Map, Value, json};
 use shared_kernel::PathMessage;
 
 use crate::enterprise::services::document_validation::INVALID_VALUE;
-use crate::enterprise::services::free_values::FreeValueInput;
+use crate::enterprise::services::free_values::{FreeValueInput, normalize_line_feeds};
 use crate::enterprise::value_objects::document_values::{DocumentValues, FreeValue};
 
 pub fn free_value_inputs(
@@ -77,11 +79,40 @@ pub fn document_values_json(values: &DocumentValues) -> Value {
     })
 }
 
+/// Whether an issued document's snapshot was made from these free values, compared as the issue
+/// stores them: `1.50` is `1.5`, and a blank text is no value.
+pub fn holds_free_values(snapshot: &Value, sent: &Value) -> bool {
+    let empty = Map::new();
+    let stored = snapshot["free_fields"].as_object().unwrap_or(&empty);
+    let sent = sent.as_object().unwrap_or(&empty);
+    stored.keys().chain(sent.keys()).all(|id| {
+        let field = stored.get(id).unwrap_or(&Value::Null);
+        let value = sent.get(id).map_or(Value::Null, |value| {
+            stored_value(value, field["type"] == "number")
+        });
+        field["value"] == value
+    })
+}
+
+fn stored_value(sent: &Value, is_number: bool) -> Value {
+    let Value::String(text) = sent else {
+        return sent.clone();
+    };
+    if is_number && let Ok(number) = Decimal::from_str(text) {
+        return json!(number.normalize().to_string());
+    }
+    let text = normalize_line_feeds(text);
+    if text.trim().is_empty() {
+        Value::Null
+    } else {
+        json!(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use rust_decimal::Decimal;
     use uuid::Uuid;
 
     use super::*;
@@ -110,6 +141,38 @@ mod tests {
             free_value_inputs(&json!([])).unwrap_err(),
             [PathMessage::new("free_values", INVALID_VALUE)]
         );
+    }
+
+    #[test]
+    fn knows_the_free_values_a_stored_snapshot_was_made_from() {
+        let snapshot = json!({ "free_fields": {
+            "f_text": { "label": "Produto", "type": "long_text", "value": "Soja\nseca", "text": "Soja\nseca" },
+            "f_number": { "label": "Sacas", "type": "number", "value": "350.5", "text": "350,5" },
+            "f_money": { "label": "Preço", "type": "money", "value": 11850, "text": "R$ 118,50" },
+            "f_empty": { "label": "Obs.", "type": "short_text", "value": null, "text": null }
+        }});
+        let same = json!({ "f_text": "Soja\r\nseca", "f_number": "350.50", "f_money": 11850, "f_empty": " " });
+        assert!(holds_free_values(&snapshot, &same));
+        for (id, value) in [
+            ("f_text", json!("Soja")),
+            ("f_number", json!("350.51")),
+            ("f_money", json!(11851)),
+            ("f_money", Value::Null),
+            ("f_empty", json!("a")),
+            ("f_other", json!("a")),
+        ] {
+            let mut other = same.clone();
+            other[id] = value;
+            assert!(!holds_free_values(&snapshot, &other), "{id}");
+        }
+        let mut without_the_empty = same.clone();
+        without_the_empty.as_object_mut().unwrap().remove("f_empty");
+        assert!(holds_free_values(&snapshot, &without_the_empty));
+        assert!(!holds_free_values(&snapshot, &Value::Null));
+        assert!(holds_free_values(
+            &json!({ "free_fields": {} }),
+            &Value::Null
+        ));
     }
 
     #[test]

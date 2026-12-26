@@ -155,10 +155,10 @@ function NumberForm({
         )}
       />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onClose}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={NUMBER_DIALOG_TEXTS.pending} className="max-sm:h-11">
+        <SubmitButton pendingLabel={NUMBER_DIALOG_TEXTS.pending}>
           {NUMBER_DIALOG_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>

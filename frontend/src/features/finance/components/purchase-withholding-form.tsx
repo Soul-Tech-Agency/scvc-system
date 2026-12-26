@@ -150,7 +150,7 @@ function CurrentValues({ purchase }: { purchase: Purchase }) {
   const withholdings = activeWithholdings(purchase);
   const texts = PURCHASE_WITHHOLDING_TEXTS;
   return (
-    <LabeledValueList className="rounded-lg border p-3">
+    <LabeledValueList className="surface p-3">
       <LabeledValue label={texts.gross} value={priced ? <Money value={purchase.gross_value} /> : texts.unpriced} />
       <LabeledValue
         label={texts.withheldNow}
@@ -255,7 +255,7 @@ function PurchaseWithholdingForm({
       <WithholdingTaxesField control={form.control} name="withholdings" options={options} />
       {priced ? (
         <>
-          <LabeledValueList className="rounded-lg border p-3">
+          <LabeledValueList className="surface p-3">
             <LabeledValue label={texts.withheld} value={<Money value={breakdown.withheld} />} />
             <LabeledValue label={texts.net} value={<Money value={breakdown.net} className="font-semibold" />} />
           </LabeledValueList>
@@ -316,7 +316,7 @@ function LockedView({ purchase, lock }: { purchase: Purchase; lock: Lock }) {
         <Button
           type="button"
           variant="outline"
-          className="max-md:h-11 max-md:w-full"
+          className="max-md:w-full"
           onClick={() => router.push(purchasePath(purchase.id))}
         >
           {PURCHASE_WITHHOLDING_TEXTS.back}

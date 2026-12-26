@@ -136,7 +136,7 @@ function ReviewFigures({ derived, reported }: { derived: TotalsData; reported: T
   return (
     <dl className="grid gap-3 sm:grid-cols-3">
       {rows.map(([label, key]) => (
-        <div key={key} className="flex flex-col gap-1 rounded-lg border p-3">
+        <div key={key} className="flex flex-col gap-1 surface p-3">
           <dt className="text-sm text-muted-foreground">{label}</dt>
           <dd className="flex flex-col tabular-nums">
             <span>
@@ -441,7 +441,7 @@ export function RunForm({
           <h2 id="run-section-2" className="text-lg font-semibold">
             2 {RUN_FORM_TEXTS.sectionEmployees}
           </h2>
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => employees.append(blankEmployee())}>
+          <Button type="button" variant="outline" onClick={() => employees.append(blankEmployee())}>
             <Plus aria-hidden="true" />
             {RUN_FORM_TEXTS.addEmployee}
           </Button>
@@ -498,7 +498,7 @@ export function RunForm({
           </Alert>
         ) : null}
       </section>
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background p-3">
+      <div data-bottom-actions className="fixed inset-x-0 bottom-0 z-10 border-t bg-background p-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]">
         <div className="mx-auto flex max-w-screen-xl flex-wrap items-center justify-end gap-3">
           <p className="mr-auto flex flex-wrap items-center gap-x-3 text-sm tabular-nums">
             <span className="max-md:hidden">
@@ -513,10 +513,10 @@ export function RunForm({
             <span className="max-md:hidden">{RUN_FORM_TEXTS.employeesCount(employees.fields.length)}</span>
             {matches === null ? null : <TotalsBadge status={matches ? "matches" : "differs"} />}
           </p>
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={cancel}>
+          <Button type="button" variant="outline" onClick={cancel}>
             {RUN_FORM_TEXTS.cancel}
           </Button>
-          <SubmitButton pendingLabel={RUN_FORM_TEXTS.pending} className="max-md:h-11">
+          <SubmitButton pendingLabel={RUN_FORM_TEXTS.pending}>
             {correcting ? RUN_FORM_TEXTS.submitCorrection : RUN_FORM_TEXTS.submitNew}
           </SubmitButton>
         </div>

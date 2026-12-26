@@ -117,7 +117,7 @@ export function ImportStartPage() {
             <h2 id="open-batches" className="text-lg font-semibold">
               {IMPORT_TEXTS.openBatches}
             </h2>
-            <ul className="flex flex-col divide-y rounded-lg border">
+            <ul className="flex flex-col divide-y surface">
               {batches.map((batch) => (
                 <li key={batch.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                   <span className="text-sm">

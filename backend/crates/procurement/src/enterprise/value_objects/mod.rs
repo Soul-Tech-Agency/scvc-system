@@ -7,6 +7,7 @@ pub mod expense_link;
 pub mod mark;
 pub mod purchase_unit;
 pub mod quantity;
+pub mod quote_file_kind;
 pub mod quote_link;
 pub mod request_number;
 pub mod request_status;

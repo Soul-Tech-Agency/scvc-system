@@ -242,7 +242,7 @@ function Home({ employee, punching }: { employee: Employee; punching: Punching }
           </Link>
         </Button>
       </div>
-      <div className="fixed inset-x-0 bottom-0 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:static md:border-0 md:p-0">
+      <div data-bottom-actions className="fixed inset-x-0 bottom-0 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:static md:border-0 md:p-0">
         <PendingButton
           type="button"
           pending={tapping}

@@ -34,7 +34,6 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
-  isEarlierRecordError,
   isFirstAnswerLost,
   isLostAnswer,
   useRegisterKey,
@@ -488,7 +487,7 @@ function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChan
       <CircleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-3">
         <p>{message}</p>
-        <Button type="button" variant="outline" className="text-foreground max-md:h-11" onClick={onChangeDate}>
+        <Button type="button" variant="outline" className="text-foreground" onClick={onChangeDate}>
           {CHANGE_DATE_LABEL}
         </Button>
       </AlertDescription>
@@ -518,7 +517,6 @@ function ManualTicketForm() {
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_MANUAL_TICKET_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const [repeatAnother, setRepeatAnother] = useState(false);
   const confirmed = useRef<string | null>(null);
   const cleared = useRef("");
   const [closedHarvest, setClosedHarvest] = useState<string | null>(null);
@@ -631,14 +629,12 @@ function ManualTicketForm() {
           continue;
         }
         if (isFirstAnswerLost(error)) answerLost.current = true;
-        if (isApiError(error) && isEarlierRecordError(error.code)) setRepeatAnother(context.another);
         if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
         throw translate(error);
       }
     }
     answerLost.current = false;
     confirmed.current = null;
-    setRepeatAnother(false);
     const { ticket, alreadySaved } = saved;
     const done = alreadySaved ? ALREADY_SAVED_MESSAGE : `Ticket manual ${ticket.scale_code} registrado.`;
     const say = alreadySaved ? notify.info : notify.success;
@@ -649,7 +645,7 @@ function ManualTicketForm() {
       if (!outcome.hasLeft()) router.push(leavePath);
       return;
     }
-    if (!context.another && !repeatAnother && canReadTickets) {
+    if (!context.another && canReadTickets) {
       say(done);
       router.push(ticketHref(ticket.id));
       return;
@@ -916,7 +912,7 @@ function ManualTicketForm() {
               }
             : undefined
         }
-        restartOnSave={canReadTickets && !repeatAnother ? undefined : { announcement: () => cleared.current }}
+        restartOnSave={canReadTickets ? undefined : { announcement: () => cleared.current }}
         submitDisabled={blockers.length > 0}
       />
       {weight.dialog}

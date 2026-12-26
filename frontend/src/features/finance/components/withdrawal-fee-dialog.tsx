@@ -273,13 +273,12 @@ function FeeForm({
         {polite}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} className="max-sm:h-11">
+        <Button type="button" variant="outline" onClick={onCancel}>
           {CANCEL_LABEL}
         </Button>
         <SubmitButton
           pendingLabel={WITHDRAWAL_FEE_TEXTS.pending}
           disabled={blocking?.kind === "undone"}
-          className="max-sm:h-11"
         >
           {WITHDRAWAL_FEE_TEXTS.submit}
         </SubmitButton>

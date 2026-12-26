@@ -229,7 +229,7 @@ The confirm button is `destructive`; pending "Cancelando…" with `Spinner`, bot
 
 ## Responsive
 
-360 px as above. Dialogs are full width with 16 px margins and a stacked footer (6.4). The menu opens as a normal dropdown with items at least 44 px high. The primary button of the situation is full width under the title.
+360 px as above. Dialogs are full width at the bottom, with rounded top corners and a stacked footer (6.4). The menu opens as a normal dropdown with items at least 44 px high. The primary button of the situation is full width under the title.
 
 ## Accessibility
 

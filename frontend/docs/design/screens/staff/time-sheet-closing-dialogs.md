@@ -84,7 +84,7 @@ Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` `{ reason }` (`staff_t
 
 ## Responsive
 
-`sm:max-w-lg`; below 640 px the dialogs are full width with 16 px margins and the footer stacks with the confirm on top. The date and the reason are 44 px and 3 rows high.
+`sm:max-w-lg`; below 640 px the dialogs are full width at the bottom, with rounded top corners and the footer stacks with the confirm on top. The date and the reason are 44 px and 3 rows high.
 
 ## Accessibility
 

@@ -141,7 +141,7 @@ export function CameraConfigTab({ camera, onRefresh, onReload }: { camera: Camer
       <Section id="camera-key" title={CONFIG_TEXTS.key}>
         <p className="max-w-prose text-sm text-muted-foreground">{CONFIG_TEXTS.keyText}</p>
         {access.update ? (
-          <Button ref={rotateButton} type="button" variant="outline" className="self-start max-sm:h-11 max-sm:w-full" onClick={() => setRotating(true)}>
+          <Button ref={rotateButton} type="button" variant="outline" className="self-start max-sm:w-full" onClick={() => setRotating(true)}>
             <KeyRound aria-hidden="true" data-icon="inline-start" />
             {CONFIG_TEXTS.rotate}
           </Button>
@@ -168,7 +168,7 @@ export function CameraConfigTab({ camera, onRefresh, onReload }: { camera: Camer
             <Button
               type="button"
               variant="outline"
-              className="self-start border-destructive text-destructive hover:text-destructive max-sm:h-11 max-sm:w-full"
+              className="self-start border-destructive text-destructive hover:text-destructive max-sm:w-full"
               onClick={() => setRemoving(true)}
             >
               <Trash2 aria-hidden="true" data-icon="inline-start" />

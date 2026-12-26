@@ -22,36 +22,26 @@ const STEPS: &str = "tarefas/passos.csv";
 const COMMENTS: &str = "tarefas/comentarios.csv";
 const STATUS_CHANGES: &str = "tarefas/mudancas_de_situacao.csv";
 const OBSERVATIONS: &str = "tarefas/observacoes.csv";
-const TABLES_PAGE: u32 = 1;
+const ONLY_PAGE: u32 = 1;
 
+/// Everything goes in the first page, the files not removed included, from one reading: a removal
+/// during the build leaves no other file out and moves no path the CSVs name.
 pub async fn export_company_page(
     pool: &PgPool,
     company_id: Uuid,
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page {
-        TABLES_PAGE => tables(pool, company_id).await,
+        ONLY_PAGE => Ok((everything(pool, company_id).await?, false)),
         0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
         })),
-        page => {
-            let mut conn = pool.acquire().await?;
-            let rows = attachments::rows(&mut conn, company_id).await?;
-            let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            let mut files = attachments::stored(&rows);
-            files.extend(task_files::stored(
-                &task_files::rows(&mut conn, company_id).await?,
-            ));
-            attachments::files_page(files, files_page)
-        }
+        _ => Ok((Vec::new(), false)),
     }
 }
 
-async fn tables(
-    pool: &PgPool,
-    company_id: Uuid,
-) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -65,7 +55,7 @@ async fn tables(
     .await?;
     if !has_data {
         tx.commit().await?;
-        return Ok((Vec::new(), false));
+        return Ok(Vec::new());
     }
     let files = vec![
         areas(&mut tx, company_id).await?,
@@ -84,8 +74,10 @@ async fn tables(
     let of_tasks = task_files::rows(&mut tx, company_id).await?;
     files.push(task_files::csv(&of_tasks)?);
     tx.commit().await?;
-    let has_files = !paths.is_empty() || !task_files::stored(&of_tasks).is_empty();
-    Ok((files, has_files))
+    let mut stored = attachments::stored(&rows);
+    stored.extend(task_files::stored(&of_tasks));
+    files.extend(attachments::entries(stored)?);
+    Ok(files)
 }
 
 fn status_label(status: TaskStatus) -> &'static str {

@@ -1,3 +1,5 @@
+import "./process-shim";
+
 import { QueryClient, QueryClientProvider, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Users } from "lucide-react";
 import { parseAsStringLiteral } from "nuqs";

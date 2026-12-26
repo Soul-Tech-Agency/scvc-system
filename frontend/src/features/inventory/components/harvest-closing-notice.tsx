@@ -38,7 +38,7 @@ export function HarvestClosingNotice({ closing, reopened }: Pick<HarvestClosingE
         </AlertTitle>
         <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p>{HARVEST_CLOSING_ENTRY_TEXTS.kept}</p>
-          <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+          <Button asChild variant="outline" className="text-foreground">
             <Link href={harvestClosingPath(closing.id)}>{HARVEST_CLOSING_ENTRY_TEXTS.view}</Link>
           </Button>
         </AlertDescription>

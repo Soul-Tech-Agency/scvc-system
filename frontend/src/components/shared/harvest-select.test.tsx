@@ -138,10 +138,12 @@ describe("HarvestSelect", () => {
     );
 
     const trigger = await screen.findByRole("combobox", { name: "Safra: Soja 2025/26" });
+    expect(trigger).toHaveAttribute("data-active", "true");
     await userEvent.click(trigger);
     expect(screen.getAllByRole("option")[0]).toHaveTextContent("Todas as safras");
 
     await userEvent.click(screen.getByRole("option", { name: "Todas as safras" }));
+    expect(screen.getByRole("combobox")).toHaveAttribute("data-active", "false");
 
     expect(onPick).toHaveBeenLastCalledWith(null, null);
     expect(screen.getByRole("combobox", { name: "Safra: Todas" })).toHaveTextContent("Safra: Todas");

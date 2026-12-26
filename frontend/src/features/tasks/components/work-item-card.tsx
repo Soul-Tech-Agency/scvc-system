@@ -22,7 +22,7 @@ export function WorkItemCard({
   action?: { label: string; name: string; onClick: () => void };
 }) {
   return (
-    <li className="flex min-h-18 flex-col gap-2 rounded-lg border p-4">
+    <li className="flex min-h-18 flex-col gap-2 surface p-4">
       <TextLink href={href} data-work-item={id} className="line-clamp-3 self-start text-base">
         {title}
       </TextLink>
@@ -30,7 +30,7 @@ export function WorkItemCard({
       {badges ? <div className="flex flex-wrap gap-2">{badges}</div> : null}
       <p className="text-sm">{dateLine}</p>
       {action ? (
-        <Button type="button" variant="outline" aria-label={action.name} className="h-11 w-full" onClick={action.onClick}>
+        <Button type="button" variant="outline" aria-label={action.name} className="w-full" onClick={action.onClick}>
           {action.label}
         </Button>
       ) : null}

@@ -163,7 +163,7 @@ function ReverseForm({
       </form>
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
         {problem?.action === "close" ? (
-          <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={onClose}>
+          <Button type="button" variant="outline" className="max-sm:w-full" onClick={onClose}>
             {NOT_CHARGED_TEXTS.close}
           </Button>
         ) : (
@@ -172,7 +172,7 @@ function ReverseForm({
               type="button"
               variant="outline"
               disabled={reverse.isPending}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
               onClick={onClose}
             >
               {CANCEL_LABEL}
@@ -183,7 +183,7 @@ function ReverseForm({
               variant="destructive"
               pending={reverse.isPending}
               pendingLabel={NOT_CHARGED_TEXTS.reversing}
-              className="max-sm:h-11 max-sm:w-full"
+              className="max-sm:w-full"
             >
               {NOT_CHARGED_TEXTS.reverse}
             </PendingButton>
@@ -218,7 +218,7 @@ export function ReverseNotChargedDialog({
       }}
     >
       <DialogContent
-        className="max-sm:max-w-[calc(100%-2rem)] sm:max-w-md"
+        className="sm:max-w-md"
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
           const field = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("textarea");

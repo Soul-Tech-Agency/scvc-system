@@ -170,7 +170,7 @@ describe("grain debts: phone", () => {
     const user = userEvent.setup();
     renderPage(<GrainDebtsPage />);
     const cobrar = await screen.findByRole("button", { name: COBRAR });
-    expect(cobrar.className).toMatch(/h-11/);
+    expect(cobrar).toHaveClass("h-12");
     const menu = screen.getByRole("button", { name: "Ações da dívida de P1, Milho, Milho 2025/26" });
     expect(menu.className).toMatch(/size-11/);
     await user.click(cobrar);

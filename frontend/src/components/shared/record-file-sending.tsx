@@ -5,54 +5,62 @@ import { useEffect, useRef, useState } from "react";
 import { UploadFileRow } from "@/components/shared/upload-file-row";
 import { UploadQueueFooter } from "@/components/shared/upload-queue-parts";
 import { errorMessage } from "@/lib/api/api-error";
-import { isUploadError } from "@/lib/api/chunked-upload";
+import { isUploadError, type InPartsOptions } from "@/lib/api/chunked-upload";
+import type { UploadPurpose } from "@/lib/api/upload-paths";
+import { RECORD_FILE_KIND_LABELS, prepareRecordFile, recordFileKind } from "@/lib/record-file";
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { failedView, isMoving, mayBeStored, plainView, viewOfError, type UploadView } from "@/lib/upload-view";
 import { useFileUpload } from "@/lib/use-file-upload";
 import { useUploadComeback } from "@/lib/use-upload-session";
 
-import { sendTaskFile } from "../api/files";
-import { TASK_FILE_KIND_LABELS, prepareTaskFile, taskFileKind } from "../lib/task-file";
 
-export function TaskFileSending({
-  taskId,
+export function RecordFileSending({
+  purpose,
+  sendFile,
   file,
   turn,
+  savedIds,
   wasSaved,
-  onMoving,
+  onUnfinished,
   onSent,
   onStopped,
   onLeft,
 }: {
-  taskId: string;
+  purpose: UploadPurpose;
+  sendFile: (file: File, options: InPartsOptions) => Promise<{ alreadyThere: boolean }>;
   file: File;
   turn: boolean;
-  wasSaved: (sent: File) => Promise<boolean>;
-  onMoving: (moving: boolean) => void;
+  savedIds: string[];
+  wasSaved: (sent: File, known: ReadonlySet<string>) => Promise<boolean>;
+  onUnfinished: (unfinished: boolean) => void;
   onSent: (alreadyThere: boolean) => void;
   onStopped: (error: unknown) => void;
   onLeft: (mayBeSaved: boolean) => void;
 }) {
-  const upload = useFileUpload("tasks_task_file");
+  const upload = useFileUpload(purpose);
   const [stopped, setStopped] = useState<UploadView | null>(null);
   const [asking, setAsking] = useState(false);
-  const kind = taskFileKind(file);
+  const kind = recordFileKind(file);
   const view = stopped ?? upload.view ?? plainView("waiting", file.size);
 
   const moving = isMoving(view);
-  const reportMoving = useRef(onMoving);
+  const isUnfinished = moving || view.action !== null;
+  const reportUnfinished = useRef(onUnfinished);
   useEffect(() => {
-    reportMoving.current = onMoving;
+    reportUnfinished.current = onUnfinished;
   });
   useEffect(() => {
-    if (!moving) return;
-    reportMoving.current(true);
-    return () => reportMoving.current(false);
-  }, [moving]);
+    if (!isUnfinished) return;
+    reportUnfinished.current(true);
+    return () => reportUnfinished.current(false);
+  }, [isUnfinished]);
 
   const unfinished = useRef(false);
+  const known = useRef<ReadonlySet<string> | null>(null);
+  const maybeSaved = useRef(false);
   const send = async () => {
     unfinished.current = true;
+    known.current ??= new Set(savedIds);
     setStopped(null);
     const { signal } = upload.start(file.size);
     const refuse = (error: unknown, next: UploadView) => {
@@ -61,20 +69,21 @@ export function TaskFileSending({
       setStopped(next);
       onStopped(error);
     };
-    const prepared = await prepareTaskFile(file);
+    const prepared = await prepareRecordFile(file);
     if (signal.aborted) return;
     if (prepared.problem !== null) {
       refuse(null, plainView("refused", file.size, prepared.problem));
       return;
     }
     try {
-      const { alreadyThere } = await sendTaskFile(taskId, prepared.file, { signal, companyId: upload.companyId, onUpload: upload.onUpload });
+      const { alreadyThere } = await sendFile(prepared.file, { signal, companyId: upload.companyId, onUpload: upload.onUpload });
       if (signal.aborted) return;
       unfinished.current = false;
       onSent(alreadyThere);
     } catch (error) {
       if (signal.aborted) return;
-      const saved = (!isUploadError(error) || mayBeStored(viewOfError(error))) && (await wasSaved(prepared.file));
+      maybeSaved.current ||= !isUploadError(error) || mayBeStored(viewOfError(error));
+      const saved = maybeSaved.current && (await wasSaved(prepared.file, known.current));
       if (signal.aborted) return;
       if (saved) {
         unfinished.current = false;
@@ -102,7 +111,7 @@ export function TaskFileSending({
   return (
     <UploadFileRow
       name={file.name}
-      kindLabel={kind ? TASK_FILE_KIND_LABELS[kind] : "Arquivo"}
+      kindLabel={kind ? RECORD_FILE_KIND_LABELS[kind] : "Arquivo"}
       view={view}
       onRetry={() => void send()}
       onRestart={() => void send()}

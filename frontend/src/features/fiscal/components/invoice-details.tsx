@@ -231,7 +231,7 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
     <section aria-labelledby="respostas-da-sefaz" className="flex flex-col gap-4">
       <SectionHeading id="respostas-da-sefaz">{DETAIL_TEXTS.answers}</SectionHeading>
       {isWide ? (
-        <div className="rounded-lg border">
+        <div className="surface overflow-clip">
           <Table>
             <TableCaption className="sr-only">{DETAIL_TEXTS.answers}</TableCaption>
             <TableHeader>
@@ -267,7 +267,7 @@ export function SefazAnswers({ invoice }: { invoice: Invoice }) {
           </Table>
         </div>
       ) : (
-        <ul aria-label={DETAIL_TEXTS.answers} className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label={DETAIL_TEXTS.answers} className="flex flex-col divide-y surface">
           {answers.map((answer, index) => (
             <li key={key(answer, index)} className="flex flex-col gap-1 p-3 text-sm">
               <span className="flex flex-wrap gap-x-2">
@@ -304,7 +304,7 @@ function FileRow({ label, size, action }: { label: string; size?: number | null;
   );
 }
 
-const DOWNLOAD_CLASSES = "max-md:h-11 max-md:w-full";
+const DOWNLOAD_CLASSES = "max-md:w-full";
 
 export function InvoiceFiles({ invoice }: { invoice: Invoice }) {
   const issued = isIssued(invoice);

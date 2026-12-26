@@ -48,7 +48,7 @@ export function refuseUnexpectedRepeat<T extends { alreadySaved: boolean }>(save
   throw new ApiError({ status: 422, code: ALREADY_SAVED_CODE, message: ALREADY_SAVED_MESSAGE });
 }
 
-type KeptKey = { key: string; keptAt: number };
+type KeptKey = { key: string; keptAt: number; version: string };
 
 function keptText(name: string): string | null {
   try {
@@ -61,16 +61,16 @@ function keptText(name: string): string | null {
 function keptKey(name: string): KeptKey | null {
   const text = keptText(name);
   if (!text) return null;
-  const [key = "", keptAt] = text.split("@");
-  return { key, keptAt: Number(keptAt) };
+  const [key = "", keptAt, version = ""] = text.split("@");
+  return { key, keptAt: Number(keptAt), version };
 }
 
 function isOld({ keptAt }: KeptKey): boolean {
   return !(Math.abs(Date.now() - keptAt) <= KEY_LIFE_MS);
 }
 
-function keepKey(name: string, key: string): void {
-  const text = `${key}@${Date.now()}`;
+function keepKey(name: string, key: string, version: string): void {
+  const text = `${key}@${Date.now()}${version ? `@${version}` : ""}`;
   try {
     window.sessionStorage.setItem(name, text);
   } catch {
@@ -103,13 +103,15 @@ export function isLostAnswer(error: unknown): boolean {
   return !isApiError(error) || error.status === 0 || error.status === 408 || error.status >= 500;
 }
 
-async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>): Promise<T> {
+type KeyedRequest<T> = (key: string, version: string) => Promise<T>;
+
+async function sendWithKey<T>(name: string, request: KeyedRequest<T>, version: string): Promise<T> {
   const pending = keptKey(name);
   if (pending && isOld(pending)) {
     throw new ApiError({ status: 422, code: OLD_ATTEMPT_CODE, message: OLD_ATTEMPT_MESSAGE });
   }
   const key = pending?.key ?? crypto.randomUUID();
-  if (!pending) keepKey(name, key);
+  if (!pending) keepKey(name, key, version);
   const use = keysInUse.get(key) ?? { sending: 0, unresolved: 0, renewed: false };
   keysInUse.set(key, use);
   use.sending += 1;
@@ -119,7 +121,7 @@ async function sendWithKey<T>(name: string, request: (key: string) => Promise<T>
     if (alone && keptKey(name)?.key === key) forgetKey(name);
   };
   try {
-    const result = await request(key).finally(() => {
+    const result = await request(key, pending?.version || version).finally(() => {
       use.sending -= 1;
       if (use.sending === 0) keysInUse.delete(key);
     });
@@ -154,7 +156,7 @@ export function useRegisterKeys(path: string) {
     const name = `${STORAGE_PREFIX}${companyId ?? ""}:${member}:${path}${form ? `:${form}` : ""}`;
     return {
       companyId,
-      send: <T>(request: (key: string) => Promise<T>) => sendWithKey(name, request),
+      send: <T>(request: KeyedRequest<T>, version = "") => sendWithKey(name, request, version),
       renew: () => renewKey(name),
     };
   };

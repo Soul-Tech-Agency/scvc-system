@@ -122,6 +122,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Contas removidas (lista e restaurar) | `/financeiro/contas/removidas` | `screens/finance/removed-accounts.md` |
 | Cadastrar, editar ou remover cartão (#146) | `/financeiro/contas/cartoes/novo`, `/financeiro/contas/cartoes/{id}` | `screens/finance/cards.md` |
 | Ver as faturas do cartão e uma fatura (#146) | `/financeiro/contas/cartoes/{id}/faturas`, `/financeiro/contas-a-pagar/faturas/{id}` | `screens/finance/card-bills.md` |
+| Registrar uma conta paga por outra pessoa e ver os cartões de outras pessoas | a dialog of `/financeiro/contas-a-pagar/{id}` and a section of `/financeiro/contas` | `screens/finance/paid-by-other.md` |
 | Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |
 | Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |

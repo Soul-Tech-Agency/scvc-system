@@ -56,7 +56,7 @@ Conta a receber, desktop:
 +--------------------------------------------------------------+
 ```
 
-A conta a pagar says "Pagar com", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width with 16 px margins and a stacked footer, the confirm on top (6.4).
+A conta a pagar says "Pagar com", "Valor pago", "Sai da conta …". `sm:max-w-lg`; below 640 px full width at the bottom, with rounded top corners and a stacked footer, the confirm on top (6.4).
 
 ## Components
 
@@ -80,7 +80,7 @@ Every field starts with the saved value.
 - **A value below the limit** reopens the parcela; the line under the value says "Falta R$ 2.000,00 nesta parcela depois da correção." (`text-muted-foreground`, tied by `aria-describedby`; AC-14).
 - **The line "Entra na conta {nome}: R$ …"** is `valor + juros e multa − desconto`, as in `settlement-dialog.md`, including its zero-or-below error "O valor que entra na conta precisa ser maior que zero." (AC-13).
 - **Comprovantes** (AC-20): when the baixa has any, the line "Os comprovantes continuam ligados a esta baixa." (`text-muted-foreground`). After saving, the "Divergência de valor" badge of the baixa follows the new value, because the conta's documents are read again (`document-attachments.md`).
-- **What is sent:** the changed fields and the conta's `version` (AC-19) [proposal; whole body if the Architect asks].
+- **What is sent:** the changed fields and the conta's `version` (AC-19) [proposal; whole body if the Architect asks]. Both come from the conta and the baixa the dialog opened with; only "Atualizar" replaces them.
 - **Autofocus:** the value. Enter submits. The filled value, "Juros e multa" and "Desconto" are selected, on the first click or tap too, so what is typed replaces them (2026-12-24).
 
 ## Actions

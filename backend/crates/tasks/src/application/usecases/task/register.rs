@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
+use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state, visible_task};
 use crate::application::repositories::traits::unit_of_work::{Changes, TaskToNumber, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::require_active_area;
@@ -29,11 +30,14 @@ pub struct RegisterTaskRequest {
     pub responsible_ids: Option<Vec<Uuid>>,
     pub priority: Option<Priority>,
     pub deadline: Option<NaiveDate>,
+    pub retry: Option<RequestKey>,
 }
 
 pub struct RegisterTaskResponse {
     pub data: Task,
     pub labels: Labels,
+    /// The task an earlier request with the same key saved; this one saved nothing.
+    pub replayed: bool,
 }
 
 pub struct RegisterTaskUseCase {
@@ -52,10 +56,54 @@ impl RegisterTaskUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterTaskRequest,
+        mut request: RegisterTaskRequest,
     ) -> Result<RegisterTaskResponse, UseCaseError> {
         actor.require("task:create")?;
+        let attempt = request
+            .retry
+            .take()
+            .map(|retry| Attempt::new(actor, retry))
+            .transpose()?;
 
+        let outcome = once(
+            attempt.as_ref(),
+            |attempt| self.unit_of_work.saved_by(attempt),
+            self.save(actor, request, attempt.as_ref()),
+        )
+        .await?;
+        let (id, replayed) = match outcome {
+            Outcome::Saved(id) => (id, false),
+            Outcome::Replayed(id) => (id, true),
+        };
+
+        let task = self
+            .lookups
+            .tasks
+            .find(actor.company_id(), id)
+            .await?
+            .ok_or_else(record_removed)?;
+        if replayed && task.version() > 0 {
+            visible_task(&self.lookups, actor, id)
+                .await
+                .map_err(|error| match error {
+                    UseCaseError::Forbidden(_) => key_reused(),
+                    other => other,
+                })?;
+        }
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
+        Ok(RegisterTaskResponse {
+            data: task,
+            labels,
+            replayed,
+        })
+    }
+
+    async fn save(
+        &self,
+        actor: &Actor,
+        request: RegisterTaskRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<Uuid, UseCaseError> {
         let company_id = actor.company_id();
         let requester_id =
             request
@@ -132,18 +180,11 @@ impl RegisterTaskUseCase {
                     action,
                     state: task_state,
                 }],
+                attempt: attempt.map(|attempt| (attempt.clone(), id)),
                 ..Changes::default()
             })
             .await?;
-
-        let task = self
-            .lookups
-            .tasks
-            .find(company_id, id)
-            .await?
-            .ok_or(UseCaseError::NotFound("task"))?;
-        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
-        Ok(RegisterTaskResponse { data: task, labels })
+        Ok(id)
     }
 }
 
@@ -172,6 +213,7 @@ mod tests {
             responsible_ids: Some(responsibles),
             priority: Some(Priority::High),
             deadline: Some(days_from_today(3)),
+            retry: None,
         }
     }
 

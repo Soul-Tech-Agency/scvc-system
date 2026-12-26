@@ -361,10 +361,10 @@ function ConcludeDialog({ task, purchaseNotice, open, onOpenChange, ...callbacks
             )}
           </fieldset>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} className="max-sm:h-11">
+            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <PendingButton type="submit" pending={pending} pendingLabel="Concluindo…" className="max-sm:h-11">
+            <PendingButton type="submit" pending={pending} pendingLabel="Concluindo…">
               Concluir tarefa
             </PendingButton>
           </DialogFooter>
@@ -456,15 +456,15 @@ function CancelTaskDialog({ task, purchaseNotice, open, onOpenChange, ...callbac
           )}
           <DialogFooter>
             {problem?.close ? (
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="max-sm:h-11">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Fechar
               </Button>
             ) : (
               <>
-                <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)} className="max-sm:h-11">
+                <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
                   Voltar
                 </Button>
-                <PendingButton type="submit" variant="destructive" pending={pending} pendingLabel="Cancelando…" className="max-sm:h-11">
+                <PendingButton type="submit" variant="destructive" pending={pending} pendingLabel="Cancelando…">
                   Cancelar tarefa
                 </PendingButton>
               </>

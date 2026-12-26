@@ -26,12 +26,8 @@ macro_rules! entries {
         "WITH ledger AS (
            SELECT t.id, t.company_id, t.account_id, t.direction, t.amount, t.occurred_on,
                   t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.version,
-                  t.created_at, t.deleted_at,
-                  (a.opening_balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
-                     OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
-                    AS balance_after
+                  t.created_at, t.deleted_at
            FROM finance.transactions t
-           JOIN finance.accounts a ON a.id = t.account_id
            WHERE t.company_id = $1 AND t.deleted_at IS NULL
              AND ($2::uuid IS NULL OR t.account_id = $2)
          ), entries AS (
@@ -42,7 +38,8 @@ macro_rules! entries {
            LEFT JOIN finance.settlements s ON l.origin = 'settlement' AND s.id = l.origin_id
            LEFT JOIN finance.titles ti ON ti.id = s.title_id
            LEFT JOIN finance.transactions other
-             ON l.origin IN ('transfer', 'card_bill') AND other.origin = l.origin
+             ON l.origin IN ('transfer', 'card_bill') AND other.origin IN ('transfer', 'card_bill')
+            AND other.origin = l.origin
             AND other.origin_id = l.origin_id AND other.id <> l.id
          )"
     };
@@ -139,10 +136,35 @@ impl PgTransactionRepository {
         let direction = filter.direction.map(|direction| direction.as_str());
         let items = sqlx::query_as::<_, EntryRow>(concat!(
             entries!(),
-            " SELECT * FROM entries",
+            ", page AS (
+               SELECT * FROM entries",
             filter_entries!(),
-            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $9 OFFSET $10"
+            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $9 OFFSET $10
+             ), starts AS MATERIALIZED (
+               SELECT s.account_id, s.first_day, s.last_day,
+                      a.opening_balance + COALESCE((
+                        SELECT SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                        FROM finance.transactions t
+                        WHERE t.company_id = $1 AND t.account_id = s.account_id
+                          AND t.deleted_at IS NULL AND t.occurred_on < s.first_day), 0) AS balance
+               FROM (SELECT account_id, min(occurred_on) AS first_day, max(occurred_on) AS last_day
+                     FROM page GROUP BY account_id) s
+               JOIN finance.accounts a ON a.id = s.account_id
+             ), balances AS (
+               SELECT t.id,
+                      (s.balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
+                         OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
+                        AS balance_after
+               FROM starts s
+               JOIN finance.transactions t ON t.account_id = s.account_id
+                AND t.occurred_on BETWEEN s.first_day AND s.last_day
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+             )
+             SELECT page.*, balances.balance_after
+             FROM page JOIN balances ON balances.id = page.id
+             ORDER BY page.occurred_on DESC, page.created_at DESC, page.id DESC"
         ))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.account_id)
         .bind(filter.period.from())
@@ -163,6 +185,7 @@ impl PgTransactionRepository {
             " SELECT count(*) FROM entries",
             filter_entries!()
         ))
+        .persistent(false)
         .bind(company_id)
         .bind(filter.account_id)
         .bind(filter.period.from())
