@@ -10,6 +10,7 @@ use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{
     bill_touches, card_of_entry, check_not_refunded, check_unpaid,
 };
+use crate::application::usecases::paid_by_other::settlement_paid_by_other;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Repositories, rule};
 use crate::enterprise::entities::credit_card::{CardEntry, CreditCard};
@@ -61,6 +62,9 @@ impl RemoveSettlementUseCase {
                 .offsets(actor.company_id(), &[offset_id])
                 .await?
             {
+                if offset.purpose() == OffsetPurpose::PaidByOther {
+                    return Err(settlement_paid_by_other());
+                }
                 if offset.purpose() != OffsetPurpose::Barter {
                     return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));
                 }

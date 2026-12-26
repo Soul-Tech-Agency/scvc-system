@@ -116,6 +116,13 @@ impl From<&SettlementBill> for SettlementBillData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementCardLabelData {
+    id: Uuid,
+    #[schema(example = "Cartão da Pessoa Exemplo")]
+    name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
     title_id: Uuid,
@@ -139,9 +146,12 @@ pub struct SettlementData {
     #[schema(required = true)]
     offset_id: Option<Uuid>,
     /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-    /// `intercompany_not_charged`), `null` otherwise
+    /// `intercompany_not_charged`, `paid_by_other`), `null` otherwise
     #[schema(required = true, example = "not_charged")]
     offset_purpose: Option<String>,
+    /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was
+    /// removed. "Pago com cartão de outra pessoa: {rótulo}"
+    card_label: Option<SettlementCardLabelData>,
     /// A "Não cobrar" (`not_charged`, `creditor_forgave`, `intercompany_not_charged`): the screen's
     /// "Baixas" lists only the others (#140)
     not_charged: bool,
@@ -197,6 +207,13 @@ impl SettlementData {
                 .offset_id()
                 .and_then(|id| labels.offset(id))
                 .map(|offset| offset.purpose().as_str().to_string()),
+            card_label: settlement
+                .offset_id()
+                .and_then(|id| labels.offset_label(id))
+                .map(|label| SettlementCardLabelData {
+                    id: label.id,
+                    name: label.name.clone(),
+                }),
             not_charged: settlement
                 .offset_id()
                 .and_then(|id| labels.offset(id))

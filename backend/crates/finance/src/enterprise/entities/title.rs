@@ -8,12 +8,23 @@ use crate::enterprise::value_objects::text::DESCRIPTION;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
+/// ADR 0053 D9: someone paid this installment with their own card and the company will pay them
+/// back. What is open on it is owed to them, not to the title's partner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reimbursement {
+    pub id: Uuid,
+    pub partner_id: Uuid,
+    pub paid_on: NaiveDate,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Installment {
     number: i16,
     due_on: NaiveDate,
     amount: i64,
     settled: i64,
+    reimbursement: Option<Reimbursement>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +49,7 @@ impl Installment {
         due_on: NaiveDate,
         amount: i64,
         settled: i64,
+        reimbursement: Option<Reimbursement>,
     ) -> Result<Self, DomainError> {
         if amount <= 0 || settled < 0 || settled > amount {
             return Err(DomainError::Invalid {
@@ -50,7 +62,12 @@ impl Installment {
             due_on,
             amount,
             settled,
+            reimbursement,
         })
+    }
+
+    pub fn reimbursement(&self) -> Option<&Reimbursement> {
+        self.reimbursement.as_ref()
     }
 
     pub fn number(&self) -> i16 {
@@ -128,6 +145,20 @@ pub struct TitleRecord {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+fn title_removed() -> DomainError {
+    DomainError::Rule {
+        code: "title_removed",
+        message: "Esta conta foi removida.".to_string(),
+    }
+}
+
+fn installment_not_found() -> DomainError {
+    DomainError::Invalid {
+        field: "installment_number",
+        message: "Parcela não encontrada nesta conta.".to_string(),
+    }
+}
+
 fn invalid_installments(message: &str) -> DomainError {
     DomainError::Invalid {
         field: "installments",
@@ -157,6 +188,7 @@ fn number(mut drafts: Vec<InstallmentDraft>) -> Result<Vec<Installment>, DomainE
             due_on: draft.due_on,
             amount: draft.amount,
             settled: 0,
+            reimbursement: None,
         })
         .collect())
 }
@@ -176,6 +208,16 @@ pub fn title_has_settlements() -> DomainError {
     DomainError::Rule {
         code: "title_has_settlements",
         message: "A conta já tem baixas. Estorne as baixas antes.".to_string(),
+    }
+}
+
+/// Same code as [`title_has_settlements`]: every path that refuses a title with payments also
+/// refuses one whose installment is owed to who paid it.
+pub fn title_has_reimbursement() -> DomainError {
+    DomainError::Rule {
+        code: "title_has_settlements",
+        message: "Outra pessoa pagou esta conta e será reembolsada. Desfaça o reembolso antes."
+            .to_string(),
     }
 }
 
@@ -409,8 +451,90 @@ impl Title {
         self
     }
 
+    /// Something was settled, or an installment is owed to who paid it.
     pub fn has_settlements(&self) -> bool {
-        self.settled() > 0
+        self.settled() > 0 || self.is_reimbursed()
+    }
+
+    pub fn is_reimbursed(&self) -> bool {
+        self.installments
+            .iter()
+            .any(|installment| installment.reimbursement.is_some())
+    }
+
+    /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
+    pub fn settled_refusal(&self) -> DomainError {
+        if self.settled() > 0 {
+            title_has_settlements()
+        } else {
+            title_has_reimbursement()
+        }
+    }
+
+    /// An installment someone else can say they paid: of a payable of this company, with
+    /// something open, and not already owed to another person.
+    pub fn owed_installment(&self, number: i16) -> Result<&Installment, DomainError> {
+        if self.is_removed() {
+            return Err(title_removed());
+        }
+        if self.kind != TitleKind::Payable || self.origin.is_intercompany() {
+            return Err(DomainError::Rule {
+                code: "paid_by_other_title",
+                message:
+                    "Só uma conta a pagar da companhia pode ser paga com o cartão de outra pessoa."
+                        .to_string(),
+            });
+        }
+        let installment = self
+            .installments
+            .iter()
+            .find(|installment| installment.number == number)
+            .ok_or_else(installment_not_found)?;
+        if installment.reimbursement.is_some() {
+            return Err(title_has_reimbursement());
+        }
+        if installment.open() <= 0 {
+            return Err(DomainError::Rule {
+                code: "installment_settled",
+                message: "Esta parcela não tem nada em aberto.".to_string(),
+            });
+        }
+        Ok(installment)
+    }
+
+    pub fn reimburse(
+        &mut self,
+        number: i16,
+        partner_id: Uuid,
+        paid_on: NaiveDate,
+    ) -> Result<Reimbursement, DomainError> {
+        self.owed_installment(number)?;
+        if matches!(
+            self.origin,
+            TitleOrigin::MonthlyWithholding(_) | TitleOrigin::EmployeePayment(_)
+        ) {
+            return Err(DomainError::Rule {
+                code: "reimbursement_origin_excluded",
+                message:
+                    "Folha de pagamento e guia de impostos não podem ser marcadas para reembolso."
+                        .to_string(),
+            });
+        }
+        let reimbursement = Reimbursement {
+            id: Uuid::now_v7(),
+            partner_id,
+            paid_on,
+            created_at: Utc::now(),
+        };
+        self.installment_mut(number)?.reimbursement = Some(reimbursement);
+        Ok(reimbursement)
+    }
+
+    pub fn undo_reimbursement(&mut self, number: i16) -> Result<Reimbursement, DomainError> {
+        self.installment_mut(number)?
+            .reimbursement
+            .take()
+            .ok_or_else(installment_not_found)
     }
 
     pub fn is_overdue(&self, today: NaiveDate) -> bool {
@@ -447,7 +571,7 @@ impl Title {
 
     pub fn reassign(&mut self, partner_id: Uuid) -> Result<(), DomainError> {
         if Some(partner_id) != self.partner_id && self.has_settlements() {
-            return Err(title_has_settlements());
+            return Err(self.settled_refusal());
         }
         self.partner_id = Some(partner_id);
         Ok(())
@@ -463,7 +587,7 @@ impl Title {
                 message: "O parceiro desta conta não pode ser alterado.".to_string(),
             });
         }
-        if self.partner_id.is_some() && self.has_settlements() {
+        if self.partner_id.is_some() && self.settled() > 0 {
             return Err(DomainError::Invalid {
                 field: "partner_id",
                 message:
@@ -491,10 +615,10 @@ impl Title {
         &mut self,
         drafts: Vec<InstallmentDraft>,
     ) -> Result<(), DomainError> {
-        if self.has_settlements() {
+        if self.settled() > 0 {
             return Err(title_has_settlements());
         }
-        let installments = number(drafts)?;
+        let mut installments = number(drafts)?;
         let total: i64 = installments.iter().map(Installment::amount).sum();
         if self.is_generated() && total != self.amount() {
             return Err(DomainError::Rule {
@@ -502,13 +626,25 @@ impl Title {
                 message: "O total de uma conta gerada por uma operação não pode mudar.".to_string(),
             });
         }
+        if self.is_reimbursed() {
+            let same_amounts = installments
+                .iter()
+                .map(Installment::amount)
+                .eq(self.installments.iter().map(Installment::amount));
+            if !same_amounts {
+                return Err(title_has_reimbursement());
+            }
+            for (new, old) in installments.iter_mut().zip(&self.installments) {
+                new.reimbursement = old.reimbursement;
+            }
+        }
         self.installments = installments;
         Ok(())
     }
 
     pub fn revalue(&mut self, drafts: Vec<InstallmentDraft>) -> Result<(), DomainError> {
         if self.has_settlements() {
-            return Err(title_has_settlements());
+            return Err(self.settled_refusal());
         }
         self.installments = number(drafts)?;
         Ok(())
@@ -518,10 +654,7 @@ impl Title {
         self.installments
             .iter_mut()
             .find(|installment| installment.number == number)
-            .ok_or_else(|| DomainError::Invalid {
-                field: "installment_number",
-                message: "Parcela não encontrada nesta conta.".to_string(),
-            })
+            .ok_or_else(installment_not_found)
     }
 
     /// The only change past `title_total_fixed` (employee-pay AC-7, ADR 0015 C1-S3): the single
@@ -538,7 +671,7 @@ impl Title {
             });
         }
         if self.has_settlements() {
-            return Err(title_has_settlements());
+            return Err(self.settled_refusal());
         }
         let due_on = self.installments[0].due_on;
         self.installments = number(vec![InstallmentDraft { due_on, amount }])?;
@@ -547,10 +680,7 @@ impl Title {
 
     pub fn settle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
         if self.is_removed() {
-            return Err(DomainError::Rule {
-                code: "title_removed",
-                message: "Esta conta foi removida.".to_string(),
-            });
+            return Err(title_removed());
         }
         let installment = self.installment_mut(number)?;
         if amount > installment.open() {
@@ -583,6 +713,9 @@ impl Title {
     }
 
     pub fn grow(&mut self, value: i64) -> Result<(), DomainError> {
+        if self.is_reimbursed() {
+            return Err(title_has_reimbursement());
+        }
         let Some(installment) = self.installments.last_mut() else {
             return Err(invalid_installments("Informe ao menos uma parcela."));
         };
@@ -591,6 +724,9 @@ impl Title {
     }
 
     pub fn can_shrink(&self, value: i64) -> bool {
+        if self.is_reimbursed() {
+            return false;
+        }
         let Some(installment) = self.installments.last() else {
             return false;
         };
@@ -599,7 +735,11 @@ impl Title {
 
     pub fn shrink(&mut self, value: i64) -> Result<(), DomainError> {
         if !self.can_shrink(value) {
-            return Err(title_has_settlements());
+            return Err(if self.is_reimbursed() {
+                title_has_reimbursement()
+            } else {
+                title_has_settlements()
+            });
         }
         if let Some(installment) = self.installments.last_mut() {
             installment.amount -= value;
@@ -612,6 +752,9 @@ impl Title {
     }
 
     pub fn can_adjust(&self, delta: i64) -> bool {
+        if self.is_reimbursed() {
+            return delta == 0;
+        }
         delta >= 0 || self.empties(delta) || self.can_shrink(-delta)
     }
 
@@ -637,7 +780,7 @@ impl Title {
             });
         }
         if self.has_settlements() {
-            return Err(title_has_settlements());
+            return Err(self.settled_refusal());
         }
         Ok(())
     }
@@ -790,7 +933,9 @@ mod tests {
             planting_id: None,
             purchase_request_id: None,
             fiscal_invoice_id: None,
-            installments: vec![Installment::restore(1, date("2026-11-07"), 300, settled).unwrap()],
+            installments: vec![
+                Installment::restore(1, date("2026-11-07"), 300, settled, None).unwrap(),
+            ],
             version: 3,
             created_at: Utc::now(),
             deleted_at: None,
@@ -1508,5 +1653,69 @@ mod tests {
 
         assert_eq!(title_status(&partial, 400), partial.status().as_str());
         assert_ne!(title_status(&partial, 400), "not_charged");
+    }
+
+    fn code<T: std::fmt::Debug>(result: Result<T, DomainError>) -> &'static str {
+        match result.unwrap_err() {
+            DomainError::Rule { code, .. } => code,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_installment_owed_to_a_person_keeps_its_amount_and_its_title() {
+        let mut title = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![
+                installment("2026-01-10", 9_000),
+                installment("2026-02-10", 9_000),
+            ],
+        );
+        let person = Uuid::now_v7();
+        title.reimburse(1, person, date("2026-01-10")).unwrap();
+
+        assert_eq!(title.open_amount(), 18_000);
+        assert_eq!(code(title.grow(1)), "title_has_settlements");
+        assert_eq!(code(title.shrink(1)), "title_has_settlements");
+        assert!(!title.can_adjust(-1) && !title.can_adjust(1) && title.can_adjust(0));
+        assert_eq!(
+            code(title.revalue(vec![installment("2026-01-10", 1)])),
+            "title_has_settlements"
+        );
+        assert_eq!(
+            code(title.replace_installments(vec![
+                installment("2026-01-10", 10_000),
+                installment("2026-02-10", 8_000),
+            ])),
+            "title_has_settlements"
+        );
+        title
+            .replace_installments(vec![
+                installment("2026-01-15", 9_000),
+                installment("2026-02-15", 9_000),
+            ])
+            .unwrap();
+        assert_eq!(
+            title.installments()[0].reimbursement().unwrap().partner_id,
+            person
+        );
+        assert_eq!(title.installments()[1].reimbursement(), None);
+
+        title.undo_reimbursement(1).unwrap();
+        title.grow(1).unwrap();
+    }
+
+    #[test]
+    fn a_payroll_payment_and_a_tax_guide_are_never_owed_to_a_person() {
+        for origin in [
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+        ] {
+            let mut title = title(origin, vec![installment("2026-01-10", 9_000)]);
+            assert_eq!(
+                code(title.reimburse(1, Uuid::now_v7(), date("2026-01-10"))),
+                "reimbursement_origin_excluded"
+            );
+        }
     }
 }

@@ -2,6 +2,7 @@ mod contract_attachments;
 mod credit_cards;
 mod documents;
 mod labels;
+mod paid_by_other;
 mod partner_attachments;
 mod sale_allocations;
 mod service;
@@ -165,6 +166,9 @@ async fn tables(
         credit_cards::payments(&mut tx, company_id).await?,
         credit_cards::carries(&mut tx, company_id).await?,
         credit_cards::refunds(&mut tx, company_id).await?,
+        paid_by_other::labels(&mut tx, company_id).await?,
+        paid_by_other::uses(&mut tx, company_id).await?,
+        paid_by_other::reimbursements(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
@@ -680,6 +684,7 @@ enum ExportPurpose {
     Reversal,
     TransactionLink,
     Ledger,
+    PaidByOther,
 }
 
 impl ExportPurpose {
@@ -694,6 +699,7 @@ impl ExportPurpose {
             "reversal" => Self::Reversal,
             "transaction_link" => Self::TransactionLink,
             "ledger" => Self::Ledger,
+            "paid_by_other" => Self::PaidByOther,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -715,6 +721,7 @@ impl ExportPurpose {
             Self::Reversal => "Estorno",
             Self::TransactionLink => "Lançamento",
             Self::Ledger => "Conta corrente de sócios",
+            Self::PaidByOther => "Pago com cartão de outra pessoa",
         }
     }
 

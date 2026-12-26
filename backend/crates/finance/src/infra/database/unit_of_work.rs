@@ -19,6 +19,9 @@ use super::intercompany_repository::{
     insert_payment, lock_offer_use, lock_reversals, mark_reversed,
 };
 use super::monthly_withholding_repository::MonthRow;
+use super::paid_by_other_repository::{
+    purge_reimbursements, write_labels, write_reimbursements, write_uses,
+};
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
@@ -916,6 +919,7 @@ async fn purge_title(
     )
     .await?;
     super::shareholder_repository::purge_title_marks(conn, title, audited_marks).await?;
+    purge_reimbursements(conn, title).await?;
     if super::settlement_repository::has_offset_history(conn, title.company_id(), title.id())
         .await?
     {
@@ -2681,6 +2685,7 @@ impl PgUnitOfWork {
         for change in &changes.cards {
             write_card(&mut tx, change).await?;
         }
+        write_labels(&mut tx, &changes.paid_by_other).await?;
         lock_waiver_targets(&mut tx, &changes).await?;
         if !changes.purchases.is_empty() || !changes.monthly_withholdings.is_empty() {
             sqlx::query("SET LOCAL lock_timeout = '10s'")
@@ -2851,6 +2856,8 @@ impl PgUnitOfWork {
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;
         }
+        write_uses(&mut tx, &changes.paid_by_other.used).await?;
+        write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
         for change in &changes.intercompany_payments {
             if let Stored::New(payment) = change {
                 insert_payment(&mut tx, payment).await?;

@@ -269,7 +269,9 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
 );
 
 pub(super) const OPEN_BY_PARTNER: &str = concat!(
-    "SELECT t.partner_id, SUM(",
+    "SELECT COALESCE((SELECT r.partner_id FROM finance.title_reimbursements r
+                      WHERE r.title_id = t.id AND r.installment_number = i.number
+                        AND r.undone_at IS NULL), t.partner_id), SUM(",
     open_amount!(),
     ")::bigint
      ",

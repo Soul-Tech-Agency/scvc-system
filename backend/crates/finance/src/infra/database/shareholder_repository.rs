@@ -23,7 +23,8 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 
 const TITLE_LINES: &str = "WITH lines AS (
-   SELECT t.id, t.partner_id, t.kind, t.description, t.origin, t.origin_id,
+   SELECT t.id, COALESCE(r.partner_id, t.partner_id) AS partner_id,
+          t.partner_id AS store_id, t.kind, t.description, t.origin, t.origin_id,
           c.name AS category_name,
           SUM(i.amount::numeric) AS amount,
           SUM(i.settled::numeric) AS settled_amount,
@@ -31,12 +32,18 @@ const TITLE_LINES: &str = "WITH lines AS (
           MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on
    FROM finance.titles t
    JOIN finance.installments i ON i.title_id = t.id
+   LEFT JOIN finance.title_reimbursements r
+     ON r.title_id = i.title_id AND r.installment_number = i.number AND r.undone_at IS NULL
    LEFT JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
-   WHERE t.company_id = $1 AND t.partner_id = ANY($2) AND t.deleted_at IS NULL
+   WHERE t.company_id = $1 AND t.deleted_at IS NULL
+     AND (t.partner_id = ANY($2) OR t.id IN (
+            SELECT m.title_id FROM finance.title_reimbursements m
+            WHERE m.company_id = $1 AND m.partner_id = ANY($2) AND m.undone_at IS NULL))
+     AND COALESCE(r.partner_id, t.partner_id) = ANY($2)
      AND ((t.kind = 'payable' AND t.origin <> 'employee_payment')
        OR (t.kind = 'receivable'
            AND t.origin NOT IN ('withdrawal', 'service_statement', 'waiver_shortfall_charge')))
-   GROUP BY t.id, c.name
+   GROUP BY t.id, r.partner_id, c.name
    HAVING SUM(i.amount - i.settled) > 0
  )";
 
@@ -209,7 +216,8 @@ async fn title_lines(
                  WHERE pw.purchase_id = p.id AND pw.status = 'withheld') AS withheld
          FROM ranked r
          LEFT JOIN finance.purchases p
-           ON r.origin = 'purchase' AND p.id = r.origin_id AND p.company_id = $1
+           ON r.origin = 'purchase' AND r.partner_id = r.store_id
+              AND p.id = r.origin_id AND p.company_id = $1
          WHERE r.position <= $3
          ORDER BY r.partner_id, r.kind, r.position"
     );

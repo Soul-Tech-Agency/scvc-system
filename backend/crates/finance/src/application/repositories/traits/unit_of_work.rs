@@ -5,6 +5,7 @@ use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::CreditChanges;
+use crate::application::repositories::traits::paid_by_other_repository::PaidByOtherChanges;
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
@@ -259,6 +260,8 @@ pub struct Changes {
     pub card_marks: Vec<CardMark>,
     /// ADR 0053 D4: the credit cards' rows, locked at the same step.
     pub credit: CreditChanges,
+    /// ADR 0053 D9: the labels of other people's cards and what is owed to who paid.
+    pub paid_by_other: PaidByOtherChanges,
     pub transactions: Vec<Stored<Transaction>>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,

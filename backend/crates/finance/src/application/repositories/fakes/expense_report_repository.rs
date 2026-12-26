@@ -29,7 +29,7 @@ impl ExpenseReportRepository for FakeFinance {
         let state = self.state();
         let within = |date| date >= range.from && date <= range.to;
         let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
-        let mut lines: BTreeMap<Key, (i64, i64, i64, i64)> = BTreeMap::new();
+        let mut lines: BTreeMap<Key, (i64, i64, i64, i64, i64)> = BTreeMap::new();
         for title in state.titles.iter().filter(|title| {
             title.company_id() == company_id
                 && !title.is_removed()
@@ -71,6 +71,10 @@ impl ExpenseReportRepository for FakeFinance {
                 match purpose {
                     Some(OffsetPurpose::CreditorForgave) => entry.3 += settlement.net(),
                     Some(OffsetPurpose::NotCharged | OffsetPurpose::IntercompanyNotCharged) => {}
+                    Some(OffsetPurpose::PaidByOther) => {
+                        entry.0 += settlement.net();
+                        entry.4 += settlement.net();
+                    }
                     _ => {
                         entry.0 += settlement.net();
                         if matches!(settlement.kind(), SettlementKind::Offset { .. }) {
@@ -103,7 +107,10 @@ impl ExpenseReportRepository for FakeFinance {
         Ok(lines
             .into_iter()
             .map(
-                |((category_id, payroll, payee_id), (paid, offset_paid, due, forgiven))| {
+                |(
+                    (category_id, payroll, payee_id),
+                    (paid, offset_paid, due, forgiven, paid_by_other),
+                )| {
                     ExpenseLine {
                         category_id,
                         payroll,
@@ -112,6 +119,7 @@ impl ExpenseReportRepository for FakeFinance {
                         offset_paid,
                         due,
                         forgiven,
+                        paid_by_other,
                     }
                 },
             )

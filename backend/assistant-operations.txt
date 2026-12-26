@@ -137,6 +137,10 @@ finance_card_charge_register               closed     -        Lançar encargo d
 finance_card_entry_move                    closed     -        Mudar fatura de lançamento
 finance_card_entry_remove                  closed     soft     Estornar lançamento do cartão
 finance_card_get                           read       -        Consultar cartão
+finance_card_label_list                    read       -        Listar cartões de outras pessoas
+finance_card_label_register                write      -        Cadastrar cartão de outra pessoa
+finance_card_label_remove                  write      soft     Remover cartão de outra pessoa
+finance_card_label_update                  write      -        Atualizar cartão de outra pessoa
 finance_card_list                          read       -        Listar cartões
 finance_card_purchase_bills                closed     -        -
 finance_card_refund_register               closed     -        Lançar reembolso no cartão
@@ -296,6 +300,8 @@ finance_title_documents                    read       -        Listar documentos
 finance_title_list                         read       -        Listar títulos
 finance_title_not_charged_preview          full_read  -        Prévia de não cobrar
 finance_title_not_charged_register         closed     -        -
+finance_title_paid_by_other_register       closed     -        Registrar conta paga por outra pessoa
+finance_title_paid_by_other_undo           closed     soft     Desfazer conta paga por outra pessoa
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título
 finance_title_remove                       write      soft     Remover título

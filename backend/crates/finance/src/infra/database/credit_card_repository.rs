@@ -359,7 +359,8 @@ pub(super) fn payables_sql(filter: &TitleFilter, tail: &str, q: usize) -> String
         &format!(
             "{}, payable AS (
                SELECT f.id AS title_id, NULL::uuid AS bill_id, NULL::text AS card_name, f.id,
-                      f.next_due_on, t.created_at, f.open_amount, f.overdue_amount
+                      f.next_due_on, t.created_at, f.owed_amount AS open_amount,
+                      f.owed_overdue AS overdue_amount
                FROM filtered f JOIN finance.titles t ON t.id = f.id
                UNION ALL
                SELECT NULL, b.id, own.name, b.id,
