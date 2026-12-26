@@ -110,7 +110,7 @@ export function StartingDebtFields({
   const [said, setSaid] = useState(text);
   return (
     <FieldSet className="min-w-0 gap-3" onBlur={() => setSaid(text)}>
-      <FieldLegend variant="label" className="mb-0">
+      <FieldLegend variant="label">
         {startingDebtText(startsOn, debt)}
       </FieldLegend>
       {rows.fields.map((row, index) => (

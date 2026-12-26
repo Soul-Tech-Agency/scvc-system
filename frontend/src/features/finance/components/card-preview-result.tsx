@@ -32,7 +32,7 @@ export type CardPreviewOutcome = {
 
 function BlockerAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" className={cn(LINK_CLASS, "text-foreground underline max-md:min-h-11")} onClick={onClick}>
+    <button type="button" className={cn(LINK_CLASS, "text-foreground underline max-md:block max-md:min-h-11")} onClick={onClick}>
       {children}
     </button>
   );

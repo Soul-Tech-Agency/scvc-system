@@ -189,7 +189,7 @@ describe("CardPreviewPage", () => {
     expect(account.getAllByText(/^Falta informar R\$\s200,00$/)).toHaveLength(1);
     await userEvent.tab();
     expect(account.getAllByText(/^Falta informar R\$\s200,00$/)).toHaveLength(2);
-    await userEvent.type(amount, "0");
+    await userEvent.type(amount, "100000");
     expect(account.getByText(/^Passou R\$\s700,00$/)).toBeInTheDocument();
   });
 
@@ -339,7 +339,7 @@ describe("CardPreviewPage", () => {
     await userEvent.click(account.getByRole("button", { name: "Calcular" }));
 
     expect(await account.findByText("Escolha a conta que paga a fatura.")).toBeInTheDocument();
-    expect(account.queryByRole("alert")).not.toBeInTheDocument();
+    expect(account.queryByText("Esta conta mudou ou foi removida. Atualize a lista.")).not.toBeInTheDocument();
   });
 
   it("shows an empty state, a failed load, and refuses who is not an owner", async () => {

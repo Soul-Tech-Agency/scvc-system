@@ -21,9 +21,9 @@ import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 
 import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
+import { CARD_PREVIEW_NOTICE } from "../lib/card-preview-notice";
 import { CARD_PREVIEW_TEXTS } from "../lib/card-preview-texts";
 import { CARD_TEXTS } from "../lib/card-texts";
-import { CARD_PREVIEW_NOTICE } from "../lib/credit-cards";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";

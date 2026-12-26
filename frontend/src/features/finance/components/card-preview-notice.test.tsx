@@ -8,8 +8,7 @@ import { renderPage, serveAccounts, serveCards } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 
 const notice = vi.hoisted(() => ({ on: false }));
-vi.mock("../lib/credit-cards", () => ({
-  CREDIT_CARDS_OFFERED: false,
+vi.mock("../lib/card-preview-notice", () => ({
   get CARD_PREVIEW_NOTICE() {
     return notice.on;
   },
