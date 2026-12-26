@@ -101,6 +101,19 @@ impl ImageRepository for FakeImageRepository {
             .cloned())
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateImage>, RepositoryError> {
+        let images = self.images.lock().unwrap();
+        Ok(images
+            .iter()
+            .filter(|image| image.company_id == company_id && ids.contains(&image.id))
+            .cloned()
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

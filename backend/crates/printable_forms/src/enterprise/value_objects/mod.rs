@@ -4,6 +4,7 @@ pub mod document_definition;
 pub mod document_design;
 pub mod document_values;
 pub mod layout_revision;
+pub mod page_images;
 pub mod print_sources;
 pub mod render_tree;
 pub mod template_kind;

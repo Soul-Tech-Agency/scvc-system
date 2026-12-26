@@ -1,15 +1,11 @@
-use std::collections::HashMap;
-
 use serde_json::Value;
-use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Detailed, DetailedStatus, PathMessage, UseCaseError};
-use uuid::Uuid;
 
 use super::json::{document_definition_json, parse_any_definition, parse_document_definition};
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::enterprise::services::document_validation::{
-    LevelOneRefusal, check_level_one, check_level_two, images_not_found, incomplete_items,
+    LevelOneRefusal, check_level_one, check_level_two, incomplete_items,
 };
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 use crate::enterprise::value_objects::template_limits::TemplateLimits;
@@ -61,51 +57,34 @@ pub fn check_accepted_level_one(
     fonts: &dyn FontCoverage,
     designed_format: bool,
 ) -> Result<DocumentDefinition, UseCaseError> {
-    let definition = if designed_format {
-        parse_any_definition(value)
+    if designed_format {
+        check_any_level_one(value, company_kind, route, fonts)
     } else {
-        parse_document_definition(value)
+        check_document_level_one(value, company_kind, route, fonts)
     }
-    .map_err(|details| invalid_definition(details, route))?;
-    level_one(definition, company_kind, route, fonts)
 }
 
+/// Leaves the images to `DocumentImages`, which looks them up in the company.
 pub fn check_any_level_one(
     value: &Value,
     company_kind: CompanyKind,
     route: DefinitionRoute<'_>,
     fonts: &dyn FontCoverage,
-    company_images: &HashMap<Uuid, ImagePurpose>,
 ) -> Result<DocumentDefinition, UseCaseError> {
     let definition =
         parse_any_definition(value).map_err(|details| invalid_definition(details, route))?;
-    let definition = level_one(definition, company_kind, route, fonts)?;
-    let missing = images_not_found(&definition, company_images);
-    if missing.is_empty() {
-        Ok(definition)
-    } else {
-        Err(invalid_definition(missing, route))
-    }
+    level_one(definition, company_kind, route, fonts)
 }
 
 pub fn convert_to_designed(
     value: &Value,
     company_kind: CompanyKind,
     fonts: &dyn FontCoverage,
-    company_images: &HashMap<Uuid, ImagePurpose>,
-) -> Result<Value, UseCaseError> {
+) -> Result<DocumentDefinition, UseCaseError> {
     let check = |value: &Value| {
-        check_any_level_one(
-            value,
-            company_kind,
-            DefinitionRoute::BuilderPreview,
-            fonts,
-            company_images,
-        )
+        check_any_level_one(value, company_kind, DefinitionRoute::BuilderPreview, fonts)
     };
-    let converted = document_definition_json(&check(value)?.into_designed());
-    check(&converted)?;
-    Ok(converted)
+    check(&document_definition_json(&check(value)?.into_designed()))
 }
 
 fn level_one(
@@ -150,10 +129,8 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::enterprise::services::document_validation::{
-        FREE_FIELD_IN_TEXT, FREE_FIELD_REMOVED, IMAGE_NOT_FOUND, TOO_MANY_PAGES_ON_PUBLISH,
-        UNPRINTABLE_TEXT,
+        FREE_FIELD_IN_TEXT, FREE_FIELD_REMOVED, TOO_MANY_PAGES_ON_PUBLISH, UNPRINTABLE_TEXT,
     };
-    use crate::enterprise::services::fixtures::designed;
 
     fn definition(source: &str, role: Option<&str>, chip: Value) -> Value {
         json!({
@@ -500,49 +477,21 @@ mod tests {
         let mut value = with_field("f_localent");
         value["signatures"] = json!({ "lines": [
             { "label": [ { "type": "text", "text": "PRODUTOR" } ], "caption": [] } ] });
-        let converted = convert_to_designed(
-            &value,
-            CompanyKind::Farm,
-            &FakeFontCoverage::default(),
-            &HashMap::new(),
-        )
-        .unwrap();
+        let converted =
+            convert_to_designed(&value, CompanyKind::Farm, &FakeFontCoverage::default()).unwrap();
+        let converted = document_definition_json(&converted);
         let mut expected = value.clone();
         expected["format"] = json!(2);
         expected["style"] = json!({ "preset": "classico", "accent": "#111111",
             "font": "dejavu_sans", "section": "plain", "spacing": "normal" });
         assert_eq!(converted, expected);
         assert_eq!(
-            convert_to_designed(
-                &converted,
-                CompanyKind::Farm,
-                &FakeFontCoverage::default(),
-                &HashMap::new(),
-            )
-            .unwrap(),
+            document_definition_json(
+                &convert_to_designed(&converted, CompanyKind::Farm, &FakeFontCoverage::default(),)
+                    .unwrap()
+            ),
             converted
         );
-    }
-
-    #[test]
-    fn a_designed_definition_needs_the_images_of_the_company() {
-        let value = document_definition_json(&designed());
-        let check = |images: HashMap<Uuid, ImagePurpose>| {
-            check_any_level_one(
-                &value,
-                CompanyKind::GrainMerchant,
-                DefinitionRoute::BuilderPreview,
-                &FakeFontCoverage::default(),
-                &images,
-            )
-        };
-        let images = HashMap::from([
-            (Uuid::from_u128(11), ImagePurpose::Image),
-            (Uuid::from_u128(12), ImagePurpose::Logo),
-        ]);
-        assert_eq!(check(images).unwrap(), designed());
-        let refused = detailed(check(HashMap::new()).unwrap_err());
-        assert_eq!(refused.message, IMAGE_NOT_FOUND);
     }
 
     #[test]

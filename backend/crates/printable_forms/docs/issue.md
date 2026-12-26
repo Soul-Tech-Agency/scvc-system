@@ -10,11 +10,13 @@ Order (`IssueDocumentUseCase`), never changed without the ADR:
 4. The record through its port: unknown or another company's is 404, a contract of the other kind is 404, a removed one is `record_unavailable`; a contract's partner prints even when removed.
 5. Free values (`check_free_values`); empty required fields: `invalid` "Corrija os campos marcados." (warnings in the issue preview).
 6. Variables resolved and checked for the fonts; the tree bounded: over the budget or past the 9th page break, `document_too_long` without compiling.
-7. Render permit (10 s; else 503 `render_busy`), before the transaction.
+7. The images, looked up again and loaded in their turn (`docs/images.md`). Then the render permit (10 s, the wait for the turn included; else 503 `render_busy`), before the transaction.
 8. Transaction: template `FOR SHARE` and recheck; counter (`form_counters`, gap-free); `issued_at` taken after the counter; `date.*` and `document.number` resolved again with `issued_at` in Brasília.
 9. Render: over 10 pages, `document_too_long` with `page_count`, rolled back.
 10. PDF stored through `PdfStore` (10 s; failure 503 `render_busy`, rolled back).
 11. Insert, `ActionPerformed` (`printable_forms.form.issue`, ids only, `subject_ids` the printed partner and the broker), commit. A concurrent double click answers the first document.
+
+At most 60 renders of the issue per company in 10 minutes (429; an answer that took no render slot isn't counted, `app/docs/middleware.md`).
 
 ## Snapshot and search
 

@@ -9,11 +9,11 @@
 | Line | Meaning |
 |---|---|
 | `version <template_id> <number> <filled or blank> <layout_revision> <pages> <pdf> <svg>` | one published version, archived templates included, with the values of `check_values.json`; `pages` is 0 when the tree was cut at the budget |
-| `version <template_id> <number> ERROR` | it can't be read or rendered |
+| `version <template_id> <number> ERROR` | it can't be read or rendered, or it draws images and they can't be read (always with `--skip-files`) |
 | `versions <count> <hash of the lines above>` | |
 | `issued <count> <hash>` | every issued document's id and recorded hash |
 | `issued <id> ERROR` | it can't be rendered again |
-| `rerender <count> <equal> <different> <not_checked>` | each issued document rendered in memory from its snapshot and compared with its recorded hash; `not_checked` has a snapshot without a text the version prints |
+| `rerender <count> <equal> <different> <not_checked>` | each issued document rendered in memory from its snapshot and compared with its recorded hash; `not_checked` has a snapshot without a text the version prints, printed another company logo than the current one, or draws images under `--skip-files` |
 | `files <checked> <missing> <different>` | the stored PDFs, or `files skipped` |
 | `end ok <versions> <issued>` | printed only when nothing failed; without it the command ends with an error status |
 

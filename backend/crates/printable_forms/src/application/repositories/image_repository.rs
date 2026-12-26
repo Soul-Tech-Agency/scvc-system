@@ -43,6 +43,13 @@ pub trait ImageRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<TemplateImage>, RepositoryError>;
 
+    /// The ones of the company among these ids.
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<TemplateImage>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

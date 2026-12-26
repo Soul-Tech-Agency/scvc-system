@@ -1,5 +1,6 @@
 pub mod clock;
 pub mod company_directory;
+pub mod company_logo_source;
 pub mod document_issuer;
 pub mod document_pages;
 pub mod font_coverage;

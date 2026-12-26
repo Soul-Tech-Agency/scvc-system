@@ -203,10 +203,10 @@ impl Builder<'_> {
         widest
     }
 
-    fn designed_block(&self, index: usize, block: &BodyBlock) -> DesignedBlock {
-        match (self.block(block), block) {
-            (Some(text), _) => DesignedBlock::Text(text),
-            (None, BodyBlock::Table(table)) => DesignedBlock::Table(DesignedTable {
+    fn designed_block(&self, index: usize, block: &BodyBlock) -> Option<DesignedBlock> {
+        Some(match block {
+            BodyBlock::Image(image) => DesignedBlock::Image(image.clone()),
+            BodyBlock::Table(table) => DesignedBlock::Table(DesignedTable {
                 look: table.look,
                 header_row: table.header_row,
                 columns: table.columns.clone(),
@@ -220,8 +220,8 @@ impl Builder<'_> {
                     .map(|row| row.iter().map(|cell| self.inline(cell)).collect())
                     .collect(),
             }),
-            (None, _) => DesignedBlock::Image,
-        }
+            text => DesignedBlock::Text(self.block(text)?),
+        })
     }
 
     fn footer_line(
@@ -301,7 +301,7 @@ fn build_designed_tree(
         .body
         .iter()
         .enumerate()
-        .map(|(index, block)| builder.designed_block(index, block))
+        .filter_map(|(index, block)| builder.designed_block(index, block))
         .collect();
     let footer = design
         .footer
@@ -596,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn the_format_chooses_the_tree_and_what_is_not_drawn_is_not_whole() {
+    fn the_format_chooses_the_tree_and_an_image_or_a_logo_is_whole() {
         let old = build_document_tree(&ac_72(), RenderValues::Bracketed);
         let expected = build_render_tree(&ac_72(), RenderValues::Bracketed, &LIMITS);
         assert_eq!(
@@ -613,7 +613,7 @@ mod tests {
         assert_eq!(tree.blocks().len(), ac_72().body.len());
 
         let image_and_header = build_document_tree(&designed(), RenderValues::Bracketed);
-        assert_eq!(image_and_header.cut_reason(), Some(CutReason::NotDrawnYet));
+        assert_eq!(image_and_header.cut_reason(), None);
         let DocumentTree::Designed(tree) = image_and_header.tree() else {
             panic!("the first layout");
         };

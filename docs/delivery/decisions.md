@@ -1635,3 +1635,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Phone:** eleven lists gained the removable chips of the filters that were only in the sheet (Saldos, Movimentos, Tickets, Observações, Aplicações, Colheitas, Dívidas de grão, Solicitações de compra, the codes of participants and of products, Rubricas).
 - **"Solicitado por" is not remembered,** because its value is the person's name and only ids and options may be stored.
 - Rules in `frontend/docs/design/system/patterns-filters.md`, "Remembered filters".
+
+## 2026-12-26: the logo on a document (coordinator's decision, told to the user)
+
+- **A document's logo takes only its own width, up to 45 × 18 mm in proportion,** and without a logo the title starts at the left margin; fichas keep the fixed box. It is the coordinator's decision, told to the user, who can still change it. Canonical docs: [ADR 0035](../adr/0035-printable-forms.md) A3.3 and [printable-forms](../product/features/printable-forms.md) AC-8 and AC-39.

@@ -16,7 +16,7 @@ use crate::application::repositories::template_repository::{
 use crate::enterprise::entities::template::{
     Template, TemplateName, TemplateState, TemplateVersion, VersionStatus,
 };
-use crate::enterprise::services::document_validation::images_not_found;
+use crate::enterprise::services::document_validation::{LibraryImage, refused_images};
 use crate::enterprise::services::record_permissions::prints_partner_beyond_name;
 use crate::enterprise::value_objects::document_definition::DocumentDefinition;
 
@@ -51,19 +51,23 @@ impl Stored {
 pub struct FakeTemplateRepository {
     templates: Mutex<BTreeMap<Uuid, Stored>>,
     actions: Mutex<Vec<ActionPerformed>>,
-    images: Mutex<HashMap<Uuid, HashMap<Uuid, ImagePurpose>>>,
+    images: Mutex<HashMap<Uuid, HashMap<Uuid, LibraryImage>>>,
 }
 
 impl FakeTemplateRepository {
     pub fn seed_image(&self, company_id: Uuid, id: Uuid, purpose: ImagePurpose) {
         let mut images = self.images.lock().unwrap();
-        images.entry(company_id).or_default().insert(id, purpose);
+        let image = LibraryImage {
+            purpose,
+            size_bytes: 1,
+        };
+        images.entry(company_id).or_default().insert(id, image);
     }
 
     fn missing_images(&self, company_id: Uuid, draft: &TemplateVersion) -> Vec<PathMessage> {
         let images = self.images.lock().unwrap();
         let company = images.get(&company_id).cloned().unwrap_or_default();
-        images_not_found(&draft.definition, &company)
+        refused_images(&draft.definition, &company)
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -296,7 +300,7 @@ impl TemplateRepository for FakeTemplateRepository {
     ) -> Result<Written, RepositoryError> {
         let missing = self.missing_images(template.company_id(), draft);
         if !missing.is_empty() {
-            return Ok(Written::ImagesNotFound(missing));
+            return Ok(Written::ImagesRefused(missing));
         }
         if self.name_taken(template) {
             return Err(conflict(NAME_TAKEN));
@@ -391,7 +395,7 @@ impl TemplateRepository for FakeTemplateRepository {
     ) -> Result<Written, RepositoryError> {
         let missing = self.missing_images(company_id, draft);
         if !missing.is_empty() {
-            return Ok(Written::ImagesNotFound(missing));
+            return Ok(Written::ImagesRefused(missing));
         }
         let mut templates = self.templates.lock().unwrap();
         let version = templates

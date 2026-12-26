@@ -14,7 +14,7 @@ use std::time::Duration;
 use chrono::{DateTime, Datelike, FixedOffset, Timelike};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use typst::diag::{Severity, SourceDiagnostic};
-use typst::foundations::{Bytes, Datetime, Dict, Label, Selector, Smart, Str, Value};
+use typst::foundations::{Array, Bytes, Datetime, Dict, Label, Selector, Smart, Str, Value};
 use typst::introspection::{Introspector, MetadataElem};
 use typst::utils::PicoStr;
 use typst::{WorldExt, comemo};
@@ -27,10 +27,17 @@ pub use fonts::{FAMILY, FontSet, LIBERATION_NOTICE, NOTICE, covers, first_uncove
 
 use world::SandboxWorld;
 
+use crate::print_image::{PrintFormat, StoredImage};
+
 pub const DEFAULT_CONCURRENCY: usize = 2;
 pub const COMPILE_CAP: Duration = Duration::from_secs(3);
 pub const EVICT_MAX_AGE: usize = 3;
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
+pub const MAX_FILES: usize = 11;
+pub const MAX_FILE_BYTES: usize = 6 * 1024 * 1024;
+
+/// The one line where a program that draws files may use the engine's `image`.
+pub const FILE_LINE: &str = r#"#let picture(file, width, height) = image(file.data, format: if file.png { "png" } else { "jpg" }, width: width, height: height, fit: "stretch")"#;
 
 const FORBIDDEN_NAMES: [&str; 8] = [
     "eval",
@@ -50,6 +57,7 @@ pub struct Program {
     name: &'static str,
     source: &'static str,
     fonts: FontSet,
+    draws_files: bool,
 }
 
 impl Program {
@@ -58,11 +66,20 @@ impl Program {
             name,
             source,
             fonts: FontSet::DejaVuSans,
+            draws_files: false,
         }
     }
 
     pub const fn with_fonts(self, fonts: FontSet) -> Self {
         Self { fonts, ..self }
+    }
+
+    /// The permission to draw the job's files, through `FILE_LINE` only.
+    pub const fn drawing_files(self) -> Self {
+        Self {
+            draws_files: true,
+            ..self
+        }
     }
 
     pub fn name(&self) -> &'static str {
@@ -80,6 +97,7 @@ pub struct PdfMeta {
 pub struct Job {
     pub program: Program,
     pub inputs: BTreeMap<String, Vec<u8>>,
+    pub files: Vec<StoredImage>,
     pub svg_pages: usize,
     pub pdf: Option<PdfMeta>,
     pub pdf_page_limit: Option<usize>,
@@ -91,6 +109,7 @@ impl Job {
         Self {
             program,
             inputs: BTreeMap::new(),
+            files: Vec::new(),
             svg_pages: 0,
             pdf: None,
             pdf_page_limit: None,
@@ -130,7 +149,7 @@ pub enum TypesetError {
     Panicked,
     #[error("the sandbox could not be built")]
     Sandbox,
-    #[error("the inputs pass MAX_INPUT_BYTES")]
+    #[error("the inputs or the files pass their limits")]
     TooLarge,
     #[error("the render thread pool could not be built")]
     Pool,
@@ -150,8 +169,19 @@ pub struct Typesetter {
 
 pub struct RenderPermit {
     company_id: Uuid,
+    _kept: Option<Box<dyn Send + Sync>>,
     _slot: OwnedSemaphorePermit,
     _company: CompanyPermit,
+}
+
+impl RenderPermit {
+    /// Keeps something until the compile really ends, even when nobody waits for it any more.
+    pub fn keeping(self, kept: impl Send + Sync + 'static) -> Self {
+        Self {
+            _kept: Some(Box::new(kept)),
+            ..self
+        }
+    }
 }
 
 struct CompanyPermit {
@@ -237,6 +267,7 @@ impl Typesetter {
                     permit: Some(company),
                     companies: Arc::clone(&self.companies),
                 },
+                _kept: None,
             }),
             _ => {
                 let mut companies = self
@@ -257,8 +288,19 @@ impl Typesetter {
         if size.is_none_or(|size| size > MAX_INPUT_BYTES) {
             return Err(TypesetError::TooLarge);
         }
+        let file_bytes: usize = job.files.iter().map(StoredImage::len).sum();
+        if job.files.len() > MAX_FILES || file_bytes > MAX_FILE_BYTES {
+            return Err(TypesetError::TooLarge);
+        }
         let program = job.program.name();
-        self.run(permit, program, move || compile(&job)).await
+        self.run(permit, program, move || {
+            let rendered = compile(&job);
+            if !job.files.is_empty() {
+                comemo::evict(0);
+            }
+            rendered
+        })
+        .await
     }
 
     async fn run<T, F>(
@@ -298,8 +340,27 @@ impl Typesetter {
     }
 }
 
+fn file_input(file: &StoredImage) -> Value {
+    let fields: Dict = [
+        (
+            Str::from("data"),
+            Value::Bytes(Bytes::new(file.bytes().clone())),
+        ),
+        (
+            Str::from("png"),
+            Value::Bool(file.format() == PrintFormat::Png),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    Value::Dict(fields)
+}
+
 fn compile_document(job: &Job) -> Result<PagedDocument, TypesetError> {
-    let inputs: Dict = job
+    if !job.files.is_empty() && !job.program.draws_files {
+        return Err(TypesetError::Sandbox);
+    }
+    let mut inputs: Dict = job
         .inputs
         .iter()
         .map(|(name, bytes)| {
@@ -309,6 +370,10 @@ fn compile_document(job: &Job) -> Result<PagedDocument, TypesetError> {
             )
         })
         .collect();
+    if job.program.draws_files {
+        let files: Array = job.files.iter().map(file_input).collect();
+        inputs.insert(Str::from("files"), Value::Array(files));
+    }
     let world = SandboxWorld::new(job.program.source, job.program.fonts.fonts(), inputs)
         .ok_or(TypesetError::Sandbox)?;
     let document: PagedDocument = typst::compile(&world)
@@ -391,7 +456,14 @@ fn metadata(document: &PagedDocument, label: &str) -> Result<Vec<serde_json::Val
 }
 
 pub fn program_hazards(program: &Program) -> Vec<&'static str> {
-    let source = program.source;
+    let drawing = program.draws_files.then(|| {
+        let mut lines: Vec<&str> = program.source.lines().collect();
+        if let Some(line) = lines.iter().position(|line| *line == FILE_LINE) {
+            lines.remove(line);
+        }
+        lines.join("\n")
+    });
+    let source = drawing.as_deref().unwrap_or(program.source);
     let mut hazards: Vec<&'static str> = FORBIDDEN_NAMES
         .iter()
         .copied()

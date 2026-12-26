@@ -378,3 +378,66 @@ async fn a_draft_holds_its_images_by_an_id_in_any_case(pool: PgPool) {
     }
     assert_eq!(images(&api).await, 3);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_template_draws_only_images_of_its_company_made_for_that_place(pool: PgPool) {
+    let api = api(pool.clone()).await;
+    let photo = sent_image(&api, As::Manager, "Fachada", "image").await;
+    let logo = sent_image(&api, As::Manager, "Marca", "logo").await;
+    let foreign = sent_image(&api, As::OtherOwner, "Alheia", "image").await;
+    let foreign_logo = sent_image(&api, As::OtherOwner, "Marca", "logo").await;
+    let with = |image: Uuid, logo: Uuid| {
+        let mut definition =
+            document_definition_json(&crate::enterprise::services::fixtures::designed());
+        definition["body"][0]["image_id"] = json!(image);
+        definition["header"]["logo"]["logo_id"] = json!(logo);
+        definition
+    };
+
+    for route in ["document-preview", "convert-definition"] {
+        let uri = format!("/printable-forms/templates/{route}");
+        let send = |definition: Value| {
+            let body = json!({ "definition": definition });
+            api.call(As::Manager, Method::POST, &uri, Some(body))
+        };
+        let own = send(with(photo, logo)).await;
+        assert_eq!(own.status, StatusCode::OK, "{:?}", own.body);
+        for (image, logo, path) in [
+            (foreign, logo, "body.0.image_id"),
+            (photo, foreign_logo, "header.logo.logo_id"),
+            (logo, logo, "body.0.image_id"),
+            (photo, photo, "header.logo.logo_id"),
+            (Uuid::now_v7(), logo, "body.0.image_id"),
+        ] {
+            let refused = send(with(image, logo)).await;
+            assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+            let details = &refused.body["error"]["details"];
+            assert_eq!(details[0]["path"], path, "{details}");
+            assert_eq!(
+                details[0]["message"],
+                "Imagem não encontrada. Envie a imagem de novo."
+            );
+        }
+    }
+
+    let id = api.create("Contrato").await;
+    let saved = api.save(id, with(photo, logo), 1).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    let row_version = saved.data()["draft"]["row_version"].clone();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; SET LOCAL session_replication_role = replica;
+         UPDATE printable_forms.logos SET company_id = '{}' WHERE id = '{photo}'; COMMIT;",
+        api.other_company
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let uri = format!("/printable-forms/templates/{id}/publish");
+    let body = json!({ "row_version": row_version });
+    let refused = api.call(As::Manager, Method::POST, &uri, Some(body)).await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        refused.body["error"]["details"][0]["path"],
+        "body.0.image_id"
+    );
+}

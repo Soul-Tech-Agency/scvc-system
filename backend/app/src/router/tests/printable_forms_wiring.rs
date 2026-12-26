@@ -524,6 +524,64 @@ async fn the_121st_render_request_of_a_user_in_ten_minutes_is_429(pool: PgPool) 
 }
 
 #[sqlx::test]
+async fn the_issue_budget_counts_only_renders_and_the_61st_document_is_429(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    desk.fiscal_profile().await;
+    let partner = desk.joao().await;
+    let contract = desk.purchase_contract("004/2026", &partner).await;
+    let template = desk.published_template().await;
+    let (status, created) = desk
+        .call(
+            "POST",
+            "/integration-keys",
+            Some(json!({ "name": "Leitor", "permissions": ["partner:read", "contract:read"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let key = format!("Bearer {}", created["key"].as_str().unwrap());
+    let request = |free_values: Value| {
+        json!({
+            "request_id": Uuid::now_v7(), "template_id": template, "template_version": 1,
+            "record_id": contract, "free_values": free_values
+        })
+    };
+
+    for _ in 0..60 {
+        let (forbidden, _, _) = api
+            .call(
+                "POST",
+                "/printable-forms/issued",
+                Some(&key),
+                Some(&desk.company),
+                Some(request(json!({}))),
+            )
+            .await;
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        let invalid = request(json!({ "f_unknownx": "x" }));
+        let (invalid, _) = desk
+            .call("POST", "/printable-forms/issued", Some(invalid))
+            .await;
+        assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let first = request(json!({}));
+    for expected in [StatusCode::CREATED, StatusCode::OK] {
+        let (status, issued) = desk
+            .call("POST", "/printable-forms/issued", Some(first.clone()))
+            .await;
+        assert_eq!(status, expected, "{issued}");
+    }
+    for round in 1..60 {
+        let (status, issued) = desk.issue(&template, &contract).await;
+        assert_eq!(status, StatusCode::CREATED, "{round} {issued}");
+    }
+    let (status, refused) = desk.issue(&template, &contract).await;
+
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused["error"]["code"], "too_many_requests");
+}
+
+#[sqlx::test]
 async fn a_body_over_its_limit_never_spends_the_render_budget(pool: PgPool) {
     let api = Running::start(pool).await;
     let desk = desk(&api).await;

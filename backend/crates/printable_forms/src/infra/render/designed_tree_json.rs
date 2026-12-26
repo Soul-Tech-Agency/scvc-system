@@ -2,7 +2,10 @@ use serde_json::{Value, json};
 
 use crate::enterprise::value_objects::designed_tree::{DesignedBlock, DesignedTable, DesignedTree};
 use crate::enterprise::value_objects::document_definition::HeadingLevel;
-use crate::enterprise::value_objects::document_design::SectionLook;
+use crate::enterprise::value_objects::document_design::{
+    DocumentHeader, HeaderLogo, ImageBlock, SectionLook,
+};
+use crate::enterprise::value_objects::page_images::{PageImages, PageLogo};
 use crate::enterprise::value_objects::render_tree::{RenderBlock, Run};
 
 const NO_BREAK_SPACE: char = '\u{a0}';
@@ -128,6 +131,46 @@ fn runs_json(runs: &[Run], long_word: usize) -> Value {
         .collect()
 }
 
+/// A position no file has: the program can't draw it and the render fails.
+fn no_file(images: &PageImages) -> usize {
+    images.files().len()
+}
+
+fn picture_json(index: usize, block: &ImageBlock, images: &PageImages) -> Value {
+    let width = f64::from(block.width_mm);
+    let (file, height) = match images.find(block.image_id) {
+        Some((file, image)) => (
+            file,
+            width * f64::from(image.height_px) / f64::from(image.width_px),
+        ),
+        None => (no_file(images), width),
+    };
+    json!({
+        "type": "picture",
+        "index": index,
+        "align": block.align.as_str(),
+        "file": file,
+        "width": width,
+        "height": height,
+    })
+}
+
+fn header_json(header: &DocumentHeader, images: &PageImages) -> Value {
+    let logo = match (&header.logo, &images.logo) {
+        (HeaderLogo::None, _)
+        | (HeaderLogo::Company | HeaderLogo::Template(None), PageLogo::Empty) => None,
+        (_, PageLogo::Printed(logo)) => Some((0, logo.width_px, logo.height_px)),
+        (_, PageLogo::Empty | PageLogo::NotLoaded) => Some((no_file(images), 1, 1)),
+    };
+    json!({
+        "logo": logo.map(|(file, width, height)| {
+            json!({ "file": file, "width": width, "height": height })
+        }),
+        "title": plain_json(&header.title),
+        "subtitle": header.subtitle.as_deref().map(plain_json),
+    })
+}
+
 fn table_json(index: usize, table: &DesignedTable) -> Value {
     json!({
         "type": "table",
@@ -219,7 +262,7 @@ fn blocks_json(tree: &DesignedTree) -> Vec<Value> {
         let mut node = match block {
             DesignedBlock::Text(text) => block_json(index, text),
             DesignedBlock::Table(table) => table_json(index, table),
-            DesignedBlock::Image => continue,
+            DesignedBlock::Image(image) => picture_json(index, image, tree.images()),
         };
         let title = matches!(
             block,
@@ -255,12 +298,7 @@ pub fn designed_tree_json(tree: &DesignedTree) -> Value {
             "section": style.section.as_str(),
             "spacing": style.spacing.as_str(),
         },
-        "header": tree.header().map(|header| {
-            json!({
-                "title": plain_json(&header.title),
-                "subtitle": header.subtitle.as_deref().map(plain_json),
-            })
-        }),
+        "header": tree.header().map(|header| header_json(header, tree.images())),
         "blocks": blocks_json(tree),
         "footer": tree
             .footer()

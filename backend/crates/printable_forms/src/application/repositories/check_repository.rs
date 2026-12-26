@@ -37,6 +37,7 @@ pub struct StoredIssued {
     pub number: i64,
     pub issued_at: DateTime<Utc>,
     pub file_id: Uuid,
+    pub logo_sha256: Option<Vec<u8>>,
 }
 
 #[async_trait]

@@ -34,7 +34,8 @@ With "Logotipo próprio do modelo" chosen:
 - **Choosing the radio "Logotipo próprio" without a logo** leaves the block "Incompleto" ("Escolha ou envie o logotipo do modelo.", warning, saved, refused at publish) and opens nothing by itself: a dialog that opens on a radio click is a surprise for the keyboard.
 - **"Sem logotipo":** nothing else. Offered also when the company has a logo (D-28).
 - The page (the preview) updates as the choice changes (about 400 ms). A copy of the template ("Copiar modelo") keeps the choice and, with an own logo, the same logo (AC-39, AC-5).
-- Under the group, always, a short line: "O logotipo sempre cabe numa caixa fixa, sem mudar o tamanho da página." (AC-39, so nobody expects a big logo to push the page.)
+- Under the group, always, a short line. **On a ficha:** "O logotipo sempre cabe numa caixa fixa, sem mudar o tamanho da página." (AC-39, so nobody expects a big logo to push the page.) **On a document:** "O logotipo sai com no máximo 45 × 18 mm, sem perder a proporção." (new, proposed, for the user's approval).
+- **On a document** (`designed-editor.md`) the logo takes only its own width, and the title starts right after it. Without a logo ("Sem logotipo", or the company has none) the title starts at the left margin and the page shows no empty space or placeholder. The header is on the first page only. A ficha keeps the fixed header height and the empty space (ADR 0035 D3). The document rule is the coordinator's decision of 2026-12-26, awaiting the user's word (AC-8).
 
 ## Sending a logo from the header ("Enviar logotipo" and "Trocar logotipo")
 
@@ -109,4 +110,4 @@ The preview of a template on "Logotipo da companhia" shows whatever the company 
 
 ## Acceptance criteria covered
 
-AC-8 (the header and the empty logo space), AC-39 (the three choices, the hint, the picker, the cap of 50, the logo not found, the box that never changes the page), AC-46 (the file messages, as `ImageFileField`), AC-47 and D-32 (the one line on what a change reaches), D-35 (no delete, the picker).
+AC-8 (the header; without a logo, the empty space on a ficha and none on a document), AC-39 (the three choices, the hint, the picker, the cap of 50, the logo not found, the fixed box of a ficha, the maximum size on a document), AC-46 (the file messages, as `ImageFileField`), AC-47 and D-32 (the one line on what a change reaches), D-35 (no delete, the picker).

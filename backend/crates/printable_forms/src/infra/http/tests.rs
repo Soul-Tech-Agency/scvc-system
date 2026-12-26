@@ -73,6 +73,9 @@ fn ports(kind: CompanyKind) -> super::PrintableFormsPorts {
         Arc::new(crate::application::ports::fakes::print_sources::FakePrintSources::default());
     super::PrintableFormsPorts {
         company_directory: Arc::new(Directory(kind)),
+        company_logos: Arc::new(
+            crate::application::ports::fakes::company_logo_source::FakeCompanyLogoSource::default(),
+        ),
         companies: prints.clone(),
         partners: prints.clone(),
         contracts: prints.clone(),
@@ -531,6 +534,13 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
     assert_eq!(limits.data()["document"]["chips"], 300);
     assert_eq!(limits.data()["document"]["free_fields"], 30);
     assert_eq!(limits.data()["designed_format"], true);
+    assert_eq!(
+        limits.data()["designed"],
+        json!({
+            "images": 10, "image_width_mm": { "min": 10, "max": 160 }, "table_columns": 6,
+            "table_rows": 60, "table_cells": 200, "document_cells": 400
+        })
+    );
     let catalog = api
         .call(
             As::Issuer,

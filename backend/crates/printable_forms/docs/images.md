@@ -1,6 +1,6 @@
 # The templates' images (ADR 0035 A3.5, AC-81, AC-82)
 
-The company's library of images and logos for its templates, in `printable_forms.logos`: `purpose` tells an `image` (offered only in the text) from a `logo` (offered only in the header). A draft takes them (V-5b), but nothing draws them before V-6: the builder's preview, the conversion and the publication still refuse a definition with one.
+The company's library of images and logos for its templates, in `printable_forms.logos`: `purpose` tells an `image` (offered only in the text) from a `logo` (offered only in the header). A draft takes them, and the previews and the documents draw them.
 
 ## Sending: `POST /printable-forms/images`
 
@@ -49,6 +49,27 @@ Draft save and copy look the ids up in `logos` under the lock, by company and by
 - `GET /printable-forms/images/{id}/thumbnail`: the preview file, `no-store`, `nosniff`, with a fixed file name.
 - `DELETE /printable-forms/images/{id}`: for good. `printable_forms.image_in_use` searches every version of every template of the company, published or draft, archived templates included: 409 `image_in_use`. The row, the audit event and `PrintImageDeleted` go in one transaction; the module's own subscriber then deletes both files. It changes no table, so it keeps no inbox entry; a missing file counts as deleted, and one that fails for good stays in the queue for `requeue-failed`.
 - An unknown image, one already deleted and another company's answer 404, with no audit event.
+
+## Drawing (`usecases/image/draw.rs`)
+
+`DocumentImages` looks the ids up again at every render, by company and by purpose, and loads the files before the render permit:
+
+| Route | File | An image that isn't the company's or for that place, or has no file |
+|---|---|---|
+| builder preview, publish | preview | 422 `invalid` with each path, "Imagem não encontrada. Envie a imagem de novo." |
+| conversion | none, only the lookup | the same |
+| issue preview | preview | 422 `invalid`, "Uma imagem deste modelo não foi encontrada. Avise quem edita os modelos da companhia." |
+| issue, `check-printable-templates` | print | the same; the check prints an `ERROR` line |
+
+- A print file must have the hash of its row. A preview has none recorded: its type, size and pixels are checked. A file that fails counts as missing; the log has the ids.
+- **Turn:** at most 4 documents in the process, one per company, have their images in memory. The turn is taken before the first file is read and kept until the render ends, even one abandoned at its cap. Its wait counts in the render's (2 s in a preview or a publication, 10 s in an issue); past it, 503 `render_busy`. A document without images needs none.
+- All the files together take at most 10 s, or 503 `render_busy`.
+- **Memory** (measured on 2026-12-26, in release on Linux, over a process of 42 to 46 MB): the largest photos, 8 images and 5 MB, take 72 MB more for one document and 143 MB for two at once; 10 transparent images of 1,600 × 1,600 px take 125 MB and 263 MB. Two at once is the most there is (`DEFAULT_CONCURRENCY`). After the render the process goes back to where it was, because `typeset` forgets the decoded images at once; keeping them as the texts' (`EVICT_MAX_AGE`) left up to 200 MB held until 3 more renders. The system's allocator may give the freed memory back later.
+- The print files of a definition weigh at most 6 MiB together, 1 MiB of it kept for the company's logo. Both previews answer at most 8 MB of SVG.
+- An issued document keeps its images inside its PDF, so a later replacement or deletion changes nothing in it.
+- **The company's logo** comes from `CompanyLogoSource`, always the current one. With none, the title starts at the margin, nothing is refused, and the builder's preview warns on `header.logo`: "A companhia não tem logotipo. Cadastre-o nas configurações da companhia.". Its file gone: 422 `invalid`, "O logotipo da companhia não foi encontrado. Envie-o de novo nas configurações da companhia.". `issued_forms.logo_sha256` records the one printed.
+
+**Names already stored:** `ImageName::new` also runs when a row is read. A stricter rule later must apply only to new names and keep reading the stored ones, or the library, the previews and the export of a company would fail.
 
 ## Export and purge
 

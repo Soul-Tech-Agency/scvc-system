@@ -1,5 +1,6 @@
 pub mod delete;
 pub mod delete_files;
+pub mod draw;
 pub mod list;
 #[cfg(test)]
 pub(crate) mod testing;

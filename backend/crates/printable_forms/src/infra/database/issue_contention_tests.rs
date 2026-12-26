@@ -75,6 +75,7 @@ async fn a_counter_held_by_another_issue_answers_render_busy_and_takes_no_number
             partners: world.prints.clone(),
             contracts: world.prints.clone(),
             fonts: Arc::new(FakeFontCoverage::default()),
+            images: world.library.document_images(),
         },
         Arc::new(PgIssuedFormRepository::new(pool.clone()).with_lock_timeout(200)),
         Arc::new(FakeDocumentIssuer::with_pages(1)),

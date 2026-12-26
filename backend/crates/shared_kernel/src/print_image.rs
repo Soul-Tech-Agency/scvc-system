@@ -7,6 +7,7 @@ use image::codecs::png::{CompressionType, FilterType, PngDecoder, PngEncoder};
 use image::error::LimitErrorKind;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageResult, Limits};
+use sha2_v0_10::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
 use crate::photo::decode_with;
@@ -15,7 +16,9 @@ use crate::{Detailed, DetailedStatus, DomainError, UseCaseError};
 const MAX_SIDE: u32 = 4_096;
 /// What the PNG decoder may keep besides the pixels: a compressed color profile opens to this at most.
 const MAX_METADATA: u64 = 32 * 1024 * 1024;
-const PRINT_BYTES: usize = 1024 * 1024;
+/// The most a print file weighs.
+pub const PRINT_BYTES: usize = 1024 * 1024;
+const PRINT_SIDE: u32 = 1_600;
 const PREVIEW_SIDE: u32 = 400;
 const PREVIEW_BYTES: usize = 200 * 1024;
 const REDUCTIONS: u32 = 4;
@@ -70,7 +73,7 @@ impl ImagePurpose {
     fn print_side(self) -> u32 {
         match self {
             Self::Logo => 600,
-            Self::Image => 1_600,
+            Self::Image => PRINT_SIDE,
         }
     }
 }
@@ -130,6 +133,62 @@ impl PrintImage {
     pub fn preview(&self) -> &PrintFile {
         &self.preview
     }
+}
+
+/// A file `print_image` wrote, read back from the storage: the only kind of image the document
+/// engine takes (ADR 0035 A3.6).
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredImage {
+    format: PrintFormat,
+    bytes: Bytes,
+}
+
+impl std::fmt::Debug for StoredImage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "StoredImage({:?}, {})", self.format, self.len())
+    }
+}
+
+impl StoredImage {
+    /// The print file, when it is the one whose hash was recorded.
+    pub fn print(format: PrintFormat, bytes: Bytes, sha256: &[u8]) -> Option<Self> {
+        let recorded = Sha256::digest(&bytes)[..] == *sha256;
+        (recorded && bytes.len() <= PRINT_BYTES && fits(format, &bytes, PRINT_SIDE))
+            .then_some(Self { format, bytes })
+    }
+
+    /// The preview file, whose hash isn't recorded.
+    pub fn preview(format: PrintFormat, bytes: Bytes) -> Option<Self> {
+        (bytes.len() <= PREVIEW_BYTES && fits(format, &bytes, PREVIEW_SIDE))
+            .then_some(Self { format, bytes })
+    }
+
+    pub fn format(&self) -> PrintFormat {
+        self.format
+    }
+
+    pub fn bytes(&self) -> &Bytes {
+        &self.bytes
+    }
+
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+}
+
+fn fits(format: PrintFormat, bytes: &[u8], side: u32) -> bool {
+    let reader = Cursor::new(bytes);
+    let dimensions = match format {
+        PrintFormat::Png => {
+            PngDecoder::with_limits(reader, limits()).map(|decoder| decoder.dimensions())
+        }
+        PrintFormat::Jpeg => JpegDecoder::new(reader).map(|decoder| decoder.dimensions()),
+    };
+    dimensions.is_ok_and(|(width, height)| width.max(height) <= side)
 }
 
 fn refused(message: &str) -> DomainError {

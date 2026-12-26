@@ -408,9 +408,13 @@ async fn the_permit_is_released_after_an_abandoned_compile() {
     let pages: Vec<String> = (0..300).map(|page| format!("página {page}")).collect();
     let lines: Vec<&str> = pages.iter().map(String::as_str).collect();
 
+    let kept = Arc::new(());
+    let permit = permit.keeping(Arc::clone(&kept));
+
     let outcome = typesetter.render(permit, job(&lines)).await;
 
     assert_eq!(outcome, Err(TypesetError::Abandoned));
+    assert_eq!(Arc::strong_count(&kept), 2);
     assert!(
         typesetter
             .permit(Uuid::now_v7(), Duration::from_secs(120))
@@ -418,6 +422,7 @@ async fn the_permit_is_released_after_an_abandoned_compile() {
             .is_ok()
     );
     assert_eq!(typesetter.available_slots(), 1);
+    assert_eq!(Arc::strong_count(&kept), 1);
 }
 
 #[tokio::test]
@@ -664,4 +669,79 @@ fn the_prelude_and_the_order_of_the_faces_are_frozen() {
     for (index, (face, file)) in faces.iter().zip(files).enumerate() {
         assert!(face.data().as_slice() == file, "face {index}");
     }
+}
+
+fn file() -> StoredImage {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(3, 2)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    StoredImage::preview(PrintFormat::Png, png.into_inner().into()).unwrap()
+}
+
+fn drawing(rest: &str) -> Program {
+    let source = format!("{FILE_LINE}\n{rest}");
+    Program::new("test_files", Box::leak(source.into_boxed_str())).drawing_files()
+}
+
+const EVERY_FILE: &str = "#for file in sys.inputs.files { picture(file, 3mm, 2mm) }";
+
+#[test]
+fn only_the_permitted_line_of_a_permitted_program_may_draw() {
+    assert!(program_hazards(&drawing(EVERY_FILE)).is_empty());
+    let other_program = Program::new("unpermitted", drawing(EVERY_FILE).source);
+    assert_eq!(program_hazards(&other_program), ["image"]);
+    for rest in [
+        FILE_LINE,
+        "#image(sys.inputs.files.at(0).data)",
+        "#let draw = image",
+    ] {
+        assert_eq!(program_hazards(&drawing(rest)), ["image"], "{rest}");
+    }
+    let changed = FILE_LINE.replace("\"jpg\"", "\"svg\"");
+    let changed = Program::new("changed", Box::leak(changed.into_boxed_str())).drawing_files();
+    assert_eq!(program_hazards(&changed), ["image"]);
+}
+
+#[tokio::test]
+async fn the_permitted_line_draws_no_other_type_and_opens_no_path() {
+    for data in [
+        r#"bytes("<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>")"#,
+        r#"bytes("%PDF-1.7")"#,
+        r#"bytes("GIF89a")"#,
+        r#""/etc/hostname""#,
+        r#""a.png""#,
+    ] {
+        for png in ["true", "false"] {
+            let program = drawing(&format!("#picture((data: {data}, png: {png}), 3mm, 2mm)"));
+            let error = render(Job::new(program)).await.unwrap_err();
+            assert!(
+                matches!(error, TypesetError::Compile { .. }),
+                "{data} {error:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn files_reach_only_the_programs_that_draw_them_and_print_the_same_bytes() {
+    let mut other = job(&["x"]);
+    other.files = vec![file()];
+    assert_eq!(render(other).await.unwrap_err(), TypesetError::Sandbox);
+
+    let issue = async || {
+        let mut job = with_pdf(Job::new(drawing(EVERY_FILE)), "files");
+        job.files = vec![file(); MAX_FILES];
+        render(job).await.unwrap().pdf
+    };
+    let first = issue().await;
+    assert!(first.is_some());
+    assert_eq!(first, issue().await);
+}
+
+#[tokio::test]
+async fn more_files_than_the_allowance_are_too_large() {
+    let mut many = Job::new(drawing(EVERY_FILE));
+    many.files = vec![file(); MAX_FILES + 1];
+    assert_eq!(render(many).await.unwrap_err(), TypesetError::TooLarge);
 }

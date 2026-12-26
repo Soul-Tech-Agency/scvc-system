@@ -5,22 +5,24 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use shared_kernel::Actor;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::print_image::ImagePurpose;
 use shared_kernel::typeset::Typesetter;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::issued_form_repository::PgIssuedFormRepository;
 use super::template_repository::PgTemplateRepository;
+use crate::application::ports::company_logo_source::FoundLogo;
 use crate::application::ports::fakes::member_names::FakeMemberNames;
 use crate::application::ports::fakes::pdf_store::FakePdfStore;
-use crate::application::ports::pdf_store::PdfStore;
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
+use crate::application::usecases::image::testing::{Library, company_logo, printed};
 use crate::application::usecases::issue::IssueSources;
 use crate::application::usecases::issue::create::{IssueDocumentRequest, IssueDocumentUseCase};
 use crate::application::usecases::issue::testing::{World, issuing};
 use crate::application::usecases::template::testing::company;
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateVersion};
-use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t};
+use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t, with_company_logo};
 use crate::enterprise::value_objects::document_definition::{
     BodyBlock, DataSource, DocumentDefinition,
 };
@@ -35,6 +37,7 @@ struct Harness {
     templates: Arc<PgTemplateRepository>,
     pdfs: Arc<FakePdfStore>,
     issue: IssueDocumentUseCase,
+    library: Library,
 }
 
 fn typesetter() -> Typesetter {
@@ -60,6 +63,7 @@ async fn harness(pool: PgPool) -> Harness {
                 partners: world.prints.clone(),
                 contracts: world.prints.clone(),
                 fonts: Arc::new(TypesetFontCoverage),
+                images: world.library.document_images(),
             },
             Arc::new(PgIssuedFormRepository::new(pool.clone())),
             Arc::new(DocumentRenderer::new(typesetter())),
@@ -70,6 +74,7 @@ async fn harness(pool: PgPool) -> Harness {
         pool,
         templates,
         pdfs,
+        library: world.library,
     }
 }
 
@@ -128,11 +133,15 @@ impl Harness {
 
     async fn check_until(&self, until: DateTime<Utc>, files: bool) -> (bool, Vec<String>) {
         let mut lines = Vec::new();
-        let pdfs = files.then(|| self.pdfs.clone() as Arc<dyn PdfStore>);
+        let ports = files.then(|| crate::CheckPorts {
+            pdfs: self.pdfs.clone(),
+            company_logos: self.library.logos.clone(),
+            file_storage: self.library.storage.clone(),
+        });
         let ok = crate::check_published_templates(
             self.pool.clone(),
             typesetter(),
-            pdfs,
+            ports,
             until,
             &mut |line| lines.push(line),
         )
@@ -408,4 +417,29 @@ async fn a_version_too_long_with_these_values_is_not_an_error(pool: PgPool) {
     };
     assert!(pages(long) > 10);
     assert_eq!(pages(cut), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_document_is_compared_only_with_the_company_logo_it_printed(pool: PgPool) {
+    let harness = harness(pool).await;
+    let logo = async |width| {
+        let made = printed(width, 60, ImagePurpose::Logo).await;
+        harness.library.logos.set(company(), company_logo(&made));
+    };
+    logo(90).await;
+    let form = harness.publish("Ficha", with_company_logo()).await;
+    harness.issue(form, 0x3A, ficha()).await;
+
+    let (ok, lines) = harness.check().await;
+    assert!(ok, "{lines:?}");
+    assert!(lines.contains(&"rerender 1 1 0 0".to_string()), "{lines:?}");
+
+    logo(120).await;
+    let (_, lines) = harness.check().await;
+    assert!(lines.contains(&"rerender 1 0 0 1".to_string()), "{lines:?}");
+
+    harness.library.logos.set(company(), FoundLogo::WithoutFile);
+    let (ok, lines) = harness.check().await;
+    assert!(!ok);
+    assert!(lines.iter().any(|line| line.contains("ERROR")), "{lines:?}");
 }

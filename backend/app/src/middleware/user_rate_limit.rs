@@ -7,7 +7,7 @@ use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
-use shared_kernel::{Caller, CallerKind};
+use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
 use crate::middleware::assistant_confirmation::Replayed;
@@ -27,6 +27,8 @@ const UPLOAD_OPEN_LIMIT: usize = 120;
 const UPLOAD_OPEN_WINDOW: Duration = Duration::from_secs(10 * 60);
 const IMAGE_LIMIT: usize = 20;
 const IMAGE_WINDOW: Duration = Duration::from_secs(60 * 60);
+const ISSUE_LIMIT: usize = 60;
+const ISSUE_WINDOW: Duration = Duration::from_secs(10 * 60);
 const QUOTING_LIMIT: usize = 120;
 const QUOTING_WINDOW: Duration = Duration::from_secs(10 * 60);
 const OBSERVATION_LIMIT: usize = 120;
@@ -34,6 +36,8 @@ const OBSERVATION_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 enum Path {
     Exact(&'static str),
+    /// Counted for the whole company, not for the user.
+    OfCompany(&'static str),
     ScalePresence,
     TemplateAction(&'static str),
     PurchaseRequestAction(&'static str),
@@ -43,7 +47,7 @@ enum Path {
 impl Path {
     fn matches(&self, path: &str) -> bool {
         match self {
-            Path::Exact(exact) => *exact == path,
+            Path::Exact(exact) | Path::OfCompany(exact) => *exact == path,
             Path::ScalePresence => {
                 let segments: Vec<&str> = path.split('/').collect();
                 matches!(
@@ -168,6 +172,14 @@ impl UserRateLimit {
                 },
                 RouteLimit {
                     method: Method::POST,
+                    path: Path::OfCompany("/printable-forms/issued"),
+                    limiter: RateLimiter::shared(ISSUE_LIMIT, ISSUE_WINDOW),
+                    retry_after: ISSUE_WINDOW.as_secs(),
+                    refunds_no_render: true,
+                    counts_keys: true,
+                },
+                RouteLimit {
+                    method: Method::POST,
                     path: Path::Exact("/printable-forms/images"),
                     limiter: RateLimiter::shared(IMAGE_LIMIT, IMAGE_WINDOW),
                     retry_after: IMAGE_WINDOW.as_secs(),
@@ -236,6 +248,9 @@ impl UserRateLimit {
 }
 
 fn counted_caller(request: &Request, route: &RouteLimit) -> Option<Uuid> {
+    if matches!(route.path, Path::OfCompany(_)) {
+        return request.extensions().get::<Actor>().map(Actor::company_id);
+    }
     match request.extensions().get::<Caller>().map(Caller::kind) {
         Some(CallerKind::User(id)) => Some(*id),
         Some(CallerKind::Integration(id)) if route.counts_keys => Some(*id),
@@ -303,6 +318,7 @@ mod tests {
             .route("/manual-tickets/duplicate-check", post(|| async { "ok" }))
             .route("/uploads", post(|| async { StatusCode::FORBIDDEN }))
             .route("/printable-forms/images", post(|| async { "ok" }))
+            .route("/printable-forms/issued", post(|| async { "ok" }))
             .route("/company/logo", put(|| async { "ok" }))
             .route(
                 "/printable-forms/templates/document-preview",
@@ -392,6 +408,33 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_company_issues_sixty_documents_in_ten_minutes_whoever_asks() {
+        let router = router();
+        let company = Uuid::now_v7();
+        let issue = async |company_id: Uuid| {
+            let user = Uuid::now_v7();
+            let mut request = call(
+                Method::POST,
+                "/printable-forms/issued",
+                Some(CallerKind::User(user)),
+            );
+            let permissions = std::collections::BTreeSet::new();
+            let actor = Actor::user(None, user, company_id, true, permissions);
+            request.extensions_mut().insert(actor);
+            router.clone().oneshot(request).await.unwrap()
+        };
+
+        for _ in 0..60 {
+            assert_eq!(issue(company).await.status(), StatusCode::OK);
+        }
+        let refused = issue(company).await;
+
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "600");
+        assert_eq!(issue(Uuid::now_v7()).await.status(), StatusCode::OK);
     }
 
     #[tokio::test]

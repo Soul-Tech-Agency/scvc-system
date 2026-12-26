@@ -1,11 +1,16 @@
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::{TimeZone, Utc};
+use image::{ImageFormat, Rgb, RgbImage};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use shared_kernel::typeset::testing::{TextSpan, page_spans, page_texts};
-use shared_kernel::typeset::{DEFAULT_CONCURRENCY, Rendered, Typesetter, assert_program_is_safe};
+use shared_kernel::print_image::{ImagePurpose, PRINT_BYTES, PrintImage, print_image};
+use shared_kernel::typeset::testing::{TextSpan, page_spans, page_texts, render_png};
+use shared_kernel::typeset::{
+    DEFAULT_CONCURRENCY, MAX_FILE_BYTES, Rendered, Typesetter, assert_program_is_safe,
+};
 use uuid::Uuid;
 
 use super::designed_tree_json::designed_tree_json;
@@ -15,6 +20,7 @@ use super::document::{
 use crate::application::definition::json::{
     document_definition_json, parse_any_definition, parse_document_definition,
 };
+use crate::application::usecases::image::testing::{pages_of, picture, printed, see_through};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::{
@@ -23,8 +29,9 @@ use crate::enterprise::value_objects::document_definition::{
 };
 use crate::enterprise::value_objects::document_design::{
     DocumentDesign, DocumentFont, DocumentFooter, DocumentHeader, FooterCompanyItem, HeaderLogo,
-    SectionLook, Spacing, StylePreset, TableBlock, TableColumn, TableLook,
+    ImageBlock, SectionLook, Spacing, StylePreset, TableBlock, TableColumn, TableLook,
 };
+use crate::enterprise::value_objects::page_images::{PageImage, PageImages, PageLogo};
 use crate::enterprise::value_objects::render_tree::Run;
 use crate::enterprise::value_objects::variable_key::VariableKey;
 
@@ -1024,4 +1031,268 @@ async fn the_worst_cases_of_boxed_sections_render_under_the_compile_cap() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+const PIXELS_PER_PT: f64 = 2.0;
+const PHOTO_ID: Uuid = Uuid::from_u128(11);
+
+async fn magenta(width: u32, height: u32, purpose: ImagePurpose) -> PrintImage {
+    let mut png = Cursor::new(Vec::new());
+    RgbImage::from_pixel(width, height, Rgb([255, 0, 255]))
+        .write_to(&mut png, ImageFormat::Png)
+        .unwrap();
+    print_image(png.into_inner().into(), purpose).await.unwrap()
+}
+
+fn drawn(width_mm: u32, align: Align) -> BodyBlock {
+    BodyBlock::Image(ImageBlock {
+        image_id: PHOTO_ID,
+        width_mm,
+        align,
+    })
+}
+
+fn with_photo(definition: &DocumentDefinition, image: PageImage) -> DocumentTree {
+    let images = PageImages {
+        body: vec![(PHOTO_ID, image)],
+        ..PageImages::default()
+    };
+    tree(definition).with_images(images)
+}
+
+/// The left, top, right and bottom of the magenta in each page, in points.
+fn painted(tree: &DocumentTree) -> Vec<Option<[f64; 4]>> {
+    let job = document_job(tree, "Nº 0001", false);
+    let pages = render_png(job, PIXELS_PER_PT).unwrap();
+    pages
+        .iter()
+        .map(|page| {
+            let page = image::load_from_memory(page).unwrap().into_rgb8();
+            let mut found: Option<[u32; 4]> = None;
+            for (x, y, Rgb([red, green, blue])) in page.enumerate_pixels() {
+                if *red > 200 && *green < 60 && *blue > 200 {
+                    let [left, top, right, bottom] = found.unwrap_or([x, y, x, y]);
+                    found = Some([left.min(x), top.min(y), right.max(x), bottom.max(y)]);
+                }
+            }
+            found.map(|[left, top, right, bottom]| {
+                [left, top, right + 1, bottom + 1].map(|side| f64::from(side) / PIXELS_PER_PT)
+            })
+        })
+        .collect()
+}
+
+fn assert_near(value: f64, expected: f64, name: &str) {
+    assert!(
+        (value - expected).abs() < 1.6,
+        "{name}: {value}, not {expected}"
+    );
+}
+
+#[tokio::test]
+async fn an_image_has_the_width_chosen_and_the_alignment_and_never_leaves_its_section() {
+    let [print, _] = pages_of(&magenta(90, 60, ImagePurpose::Image).await);
+    let width = 60.0 / 25.4 * 72.0;
+    for (align, left) in [
+        (Align::Left, LEFT_EDGE),
+        (Align::Center, (LEFT_EDGE + RIGHT_EDGE - width) / 2.0),
+        (Align::Right, RIGHT_EDGE - width),
+    ] {
+        let definition = with_section(vec![drawn(60, align)], SectionLook::Plain);
+        let pages = painted(&with_photo(&definition, print.clone()));
+        let [x, top, right, bottom] = pages[0].unwrap();
+        assert_near(x, left, "left");
+        assert_near(right - x, width, "width");
+        assert_near(bottom - top, width * 2.0 / 3.0, "height");
+    }
+
+    let body = vec![title("CLÁUSULA"), drawn(160, Align::Center)];
+    let boxed = with_section(body, SectionLook::Boxed);
+    let [left, top, right, bottom] = painted(&with_photo(&boxed, print))[0].unwrap();
+    assert!(left > LEFT_EDGE && right < RIGHT_EDGE, "{left} {right}");
+    assert_near(bottom - top, (right - left) * 2.0 / 3.0, "height");
+}
+
+#[tokio::test]
+async fn an_image_stays_whole_on_one_page_even_when_it_is_taller_than_it() {
+    let [tall, _] = pages_of(&magenta(200, 1_600, ImagePurpose::Image).await);
+    let [wide, _] = pages_of(&magenta(90, 60, ImagePurpose::Image).await);
+    for (image, width_mm, ratio) in [(tall, 160, 8.0), (wide, 160, 2.0 / 3.0)] {
+        for before in [0, 30] {
+            let mut body = fillers(before);
+            body.push(drawn(width_mm, Align::Left));
+            let definition = with_section(body, SectionLook::Plain);
+            let pages: Vec<[f64; 4]> = painted(&with_photo(&definition, image.clone()))
+                .into_iter()
+                .flatten()
+                .collect();
+            assert_eq!(pages.len(), 1);
+            let [left, top, right, bottom] = pages[0];
+            assert!(top > 0.0 && bottom < 842.0 - 40.0, "{top} {bottom}");
+            assert_near(right - left, (bottom - top) / ratio, "width");
+        }
+    }
+}
+
+fn logo_header(logo: HeaderLogo) -> DocumentDefinition {
+    let body = vec![
+        paragraph("Primeiro parágrafo."),
+        BodyBlock::PageBreak,
+        paragraph("Outro."),
+    ];
+    styled(body, |design| {
+        design.header = Some(DocumentHeader {
+            logo,
+            title: "Contrato".to_string(),
+            subtitle: None,
+        });
+    })
+}
+
+#[tokio::test]
+async fn the_logo_keeps_its_proportions_up_to_45_by_18_mm_on_the_first_page_only() {
+    for (width, height, printed) in [
+        (600, 100, (127.56, 21.26)),
+        (300, 300, (51.02, 51.02)),
+        (300, 600, (25.51, 51.02)),
+        (60, 10, (127.56, 21.26)),
+    ] {
+        let [logo, _] = pages_of(&magenta(width, height, ImagePurpose::Logo).await);
+        let images = PageImages {
+            logo: PageLogo::Printed(logo),
+            ..PageImages::default()
+        };
+        let tree = tree(&logo_header(HeaderLogo::Company)).with_images(images);
+        let pages = painted(&tree);
+        let [left, top, right, bottom] = pages[0].unwrap();
+        assert_near(left, LEFT_EDGE, "left");
+        assert_near(right - left, printed.0, "width");
+        assert_near(bottom - top, printed.1, "height");
+        assert_eq!(pages[1..], [None]);
+    }
+}
+
+#[tokio::test]
+async fn the_title_starts_right_after_the_logo_or_at_the_margin_without_one() {
+    let place = |logo: PageLogo, source: HeaderLogo| {
+        let images = PageImages {
+            logo,
+            ..PageImages::default()
+        };
+        let tree = tree(&logo_header(source)).with_images(images);
+        let pages = page_spans(document_job(&tree, "Nº 0001", false)).unwrap();
+        let title = pages[0].iter().find(|span| span.text.contains("Contrato"));
+        title.map(|span| (span.left, span.top)).unwrap()
+    };
+    for (width, printed) in [(300, 51.02), (150, 25.51), (1_200, 127.56)] {
+        let [logo, _] = pages_of(&magenta(width, 300, ImagePurpose::Logo).await);
+        let (left, _) = place(PageLogo::Printed(logo), HeaderLogo::Company);
+        assert_near(left, LEFT_EDGE + printed + 12.0, "title");
+    }
+    let without = place(PageLogo::default(), HeaderLogo::None);
+    assert_near(without.0, LEFT_EDGE, "title");
+    for source in [HeaderLogo::Company, HeaderLogo::Template(None)] {
+        assert_eq!(place(PageLogo::Empty, source), without);
+    }
+}
+
+#[test]
+fn a_document_without_its_images_fails_instead_of_leaving_a_hole() {
+    for definition in [
+        with_section(vec![drawn(60, Align::Left)], SectionLook::Plain),
+        logo_header(HeaderLogo::Company),
+        logo_header(HeaderLogo::Template(Some(PHOTO_ID))),
+    ] {
+        assert!(page_texts(document_job(&tree(&definition), "Nº 0001", false)).is_err());
+    }
+}
+
+#[tokio::test]
+async fn the_preview_file_and_the_print_file_give_the_same_pages() {
+    let made = printed(1_500, 1_000, ImagePurpose::Image).await;
+    let mut body = fillers(20);
+    body.extend([
+        drawn(160, Align::Center),
+        paragraph("Depois."),
+        drawn(90, Align::Right),
+    ]);
+    body.extend(fillers(30));
+    let definition = with_section(body, SectionLook::Boxed);
+    let mut seen = Vec::new();
+    for image in pages_of(&made) {
+        let tree = with_photo(&definition, image);
+        let texts = page_texts(document_job(&tree, "Nº 0001", false)).unwrap();
+        seen.push((rendered(&tree).await.metadata, texts));
+    }
+    assert!(seen[0].1.len() > 1);
+    assert_eq!(seen[0], seen[1]);
+}
+
+#[tokio::test]
+async fn a_document_with_images_issues_the_same_bytes_each_time() {
+    let [print, _] = pages_of(&printed(600, 400, ImagePurpose::Image).await);
+    let definition = with_section(vec![drawn(100, Align::Left)], SectionLook::Plain);
+    let tree = with_photo(&definition, print);
+    assert_eq!(issued(&tree).await, issued(&tree).await);
+}
+
+/// The most and heaviest images a definition admits, with the company's logo.
+async fn heaviest(transparent: bool) -> DocumentTree {
+    let [logo, _] = pages_of(&printed(600, 600, ImagePurpose::Logo).await);
+    let mut images = PageImages {
+        logo: PageLogo::Printed(logo),
+        ..PageImages::default()
+    };
+    let mut body = Vec::new();
+    let mut bytes = 0;
+    for index in 0..10_u8 {
+        let file = if transparent {
+            see_through(1_600, 1_600, index)
+        } else {
+            picture(1_600, 1_600, index * 20)
+        };
+        let made = print_image(file.into(), ImagePurpose::Image).await.unwrap();
+        let [print, _] = pages_of(&made);
+        if bytes + print.file.len() > MAX_FILE_BYTES - PRINT_BYTES {
+            break;
+        }
+        bytes += print.file.len();
+        let id = Uuid::from_u128(100 + u128::from(index));
+        images.body.push((id, print));
+        body.push(BodyBlock::Image(ImageBlock {
+            image_id: id,
+            width_mm: 160,
+            align: Align::Center,
+        }));
+        body.push(paragraph(&"palavra ".repeat(100)));
+    }
+    println!("{} images of {bytes} bytes", images.body.len());
+    let mut definition = logo_header(HeaderLogo::Company);
+    definition.body = body;
+    tree(&definition).with_images(images)
+}
+
+#[tokio::test]
+#[cfg_attr(debug_assertions, ignore = "the 3 s cap holds in release builds")]
+async fn the_worst_cases_of_images_render_under_the_compile_cap() {
+    for transparent in [false, true] {
+        let tree = heaviest(transparent).await;
+        let renderer = DocumentRenderer::new(Typesetter::new(DEFAULT_CONCURRENCY).unwrap());
+        let permit = renderer
+            .permit(Uuid::now_v7(), RenderWait::Issue)
+            .await
+            .unwrap();
+        let at = Utc.with_ymd_and_hms(2026, 12, 21, 13, 0, 0).unwrap();
+        let started = std::time::Instant::now();
+        let issued = renderer
+            .issue(permit, &tree, "Nº 0001", Uuid::from_u128(71), at)
+            .await;
+        println!("transparent {transparent}: {:?}", started.elapsed());
+        let pages = match issued {
+            Ok(IssueRender::Pdf { page_count, .. }) => page_count,
+            Ok(IssueRender::TooLong { page_count }) => panic!("{page_count} pages"),
+            Err(failure) => panic!("{failure:?}"),
+        };
+        assert!(pages <= 10);
+    }
 }

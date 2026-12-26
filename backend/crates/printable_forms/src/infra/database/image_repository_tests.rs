@@ -307,7 +307,7 @@ async fn create(
 
 fn missing(written: Written) -> Vec<String> {
     match written {
-        Written::ImagesNotFound(details) => details.into_iter().map(|detail| detail.path).collect(),
+        Written::ImagesRefused(details) => details.into_iter().map(|detail| detail.path).collect(),
         Written::Saved => panic!("saved"),
     }
 }

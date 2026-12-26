@@ -18,7 +18,7 @@ use crate::enterprise::value_objects::template_kind::TemplateKind;
 const INBOX: &str = "printable_forms.inbox";
 const COLUMNS: &str = "id, company_id, template_id, template_version, kind, data_source, \
      record_id, number, template_name, field_values, search_text, file_id, file_sha256, \
-     file_size, page_count, request_id, issued_by, issued_at";
+     file_size, page_count, logo_sha256, request_id, issued_by, issued_at";
 
 fn unexpected(message: &str) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(std::io::Error::other(message.to_string())))
@@ -41,6 +41,7 @@ struct IssuedRow {
     file_sha256: Vec<u8>,
     file_size: i32,
     page_count: i16,
+    logo_sha256: Option<Vec<u8>>,
     request_id: Uuid,
     issued_by: Uuid,
     issued_at: DateTime<Utc>,
@@ -66,6 +67,7 @@ impl TryFrom<IssuedRow> for IssuedForm {
             file_sha256: row.file_sha256,
             file_size: row.file_size.into(),
             page_count: row.page_count.into(),
+            logo_sha256: row.logo_sha256,
             request_id: row.request_id,
             issued_by: row.issued_by,
             issued_at: row.issued_at,
@@ -177,9 +179,9 @@ impl PgIssueSession {
             "INSERT INTO printable_forms.issued_forms
                (id, company_id, template_id, template_version, kind, data_source, record_id,
                 number, template_name, field_values, search_text, file_id, file_sha256,
-                file_size, page_count, request_id, issued_by, issued_at)
+                file_size, page_count, request_id, issued_by, issued_at, logo_sha256)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                     $17, $18)",
+                     $17, $18, $19)",
         )
         .bind(form.id)
         .bind(form.company_id)
@@ -199,6 +201,7 @@ impl PgIssueSession {
         .bind(form.request_id)
         .bind(form.issued_by)
         .bind(form.issued_at)
+        .bind(&form.logo_sha256)
         .execute(&mut *self.tx)
         .await;
         if let Err(sqlx::Error::Database(error)) = &inserted

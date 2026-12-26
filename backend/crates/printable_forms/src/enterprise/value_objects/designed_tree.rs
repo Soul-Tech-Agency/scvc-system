@@ -1,8 +1,9 @@
 use super::document_definition::Align;
 use super::document_design::{
-    DocumentDesign, DocumentHeader, DocumentStyle, HeaderLogo, TableColumn, TableLook,
+    DocumentDesign, DocumentHeader, DocumentStyle, ImageBlock, TableColumn, TableLook,
 };
 use super::layout_revision::LayoutRevision;
+use super::page_images::PageImages;
 use super::render_tree::{
     Bounded, CutReason, RenderBlock, RenderSignature, RenderTree, Run, block_weight, cut_block,
     runs_weight, signatures_weight,
@@ -12,7 +13,7 @@ use super::template_limits::{DesignedLimits, RenderWeights, TemplateLimits};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DesignedBlock {
     Text(RenderBlock),
-    Image,
+    Image(ImageBlock),
     Table(DesignedTable),
 }
 
@@ -50,6 +51,7 @@ pub struct DesignedTree {
     blocks: Vec<DesignedBlock>,
     signatures: Option<Vec<RenderSignature>>,
     footer: Vec<Vec<Run>>,
+    images: PageImages,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +67,13 @@ impl DocumentTree {
             DocumentTree::Designed(_) => LayoutRevision::Designed,
         }
     }
+
+    pub fn with_images(self, images: PageImages) -> Self {
+        match self {
+            DocumentTree::Designed(tree) => DocumentTree::Designed(DesignedTree { images, ..tree }),
+            first => first,
+        }
+    }
 }
 
 fn row_weight(row: &[Vec<Run>], limits: &DesignedLimits) -> u64 {
@@ -77,7 +86,7 @@ impl DesignedBlock {
     fn weight(&self, limits: &DesignedLimits) -> u64 {
         match self {
             DesignedBlock::Text(block) => block_weight(block, &limits.render_budget.weights),
-            DesignedBlock::Image => limits.weights.image,
+            DesignedBlock::Image(_) => limits.weights.image,
             DesignedBlock::Table(table) => {
                 table.rows.iter().map(|row| row_weight(row, limits)).sum()
             }
@@ -90,7 +99,7 @@ impl DesignedBlock {
             DesignedBlock::Text(block) => {
                 cut_block(&block, &mut remaining, weights).map(DesignedBlock::Text)
             }
-            DesignedBlock::Image => None,
+            DesignedBlock::Image(_) => None,
             DesignedBlock::Table(table) => {
                 let rows: Vec<_> = table
                     .rows
@@ -114,13 +123,7 @@ impl DesignedTree {
         signatures: Option<Vec<RenderSignature>>,
     ) -> Bounded<DesignedTree> {
         let limits = &TemplateLimits::CURRENT.designed;
-        let no_image = !blocks.contains(&DesignedBlock::Image);
-        let no_logo = design
-            .header
-            .as_ref()
-            .is_none_or(|header| header.logo == HeaderLogo::None);
-        let drawn = no_image && no_logo;
-        let mut cut = (!drawn).then_some(CutReason::NotDrawnYet);
+        let mut cut = None;
         let mut remaining = limits.render_budget.weighted_chars;
         if design.header.is_some() {
             remaining -= limits.weights.header;
@@ -166,6 +169,7 @@ impl DesignedTree {
                 blocks: kept,
                 signatures,
                 footer: Vec::new(),
+                images: PageImages::default(),
             },
             cut,
         )
@@ -181,6 +185,10 @@ impl DesignedTree {
 
     pub fn footer(&self) -> &[Vec<Run>] {
         &self.footer
+    }
+
+    pub fn images(&self) -> &PageImages {
+        &self.images
     }
 
     pub fn style(&self) -> &DocumentStyle {
@@ -280,27 +288,21 @@ mod tests {
             header: designed().design.unwrap().header,
             ..DocumentDesign::CLASSICO
         };
-        let not_drawn = Some(CutReason::NotDrawnYet);
-        for (design, blocks, used, whole) in [
-            (
-                DocumentDesign::CLASSICO,
-                vec![table(3)],
-                3 * 2 * (60 + 40),
-                None,
-            ),
-            (
-                DocumentDesign::CLASSICO,
-                vec![DesignedBlock::Image],
-                500,
-                not_drawn,
-            ),
-            (with_header, Vec::new(), 200, not_drawn),
+        let image = DesignedBlock::Image(ImageBlock {
+            image_id: uuid::Uuid::from_u128(11),
+            width_mm: 60,
+            align: Align::Center,
+        });
+        for (design, blocks, used) in [
+            (DocumentDesign::CLASSICO, vec![table(3)], 3 * 2 * (60 + 40)),
+            (DocumentDesign::CLASSICO, vec![image], 500),
+            (with_header, Vec::new(), 200),
         ] {
             let reason = |last: DesignedBlock| {
                 let blocks = blocks.iter().cloned().chain([last]).collect();
                 DesignedTree::bound(&design, blocks, None).cut_reason()
             };
-            assert_eq!(reason(room(used)), whole);
+            assert_eq!(reason(room(used)), None);
             assert_eq!(reason(room(used - 1)), Some(CutReason::RenderBudget));
         }
     }

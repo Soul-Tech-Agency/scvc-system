@@ -54,7 +54,6 @@ pub enum CutReason {
     RenderBudget,
     PageBreaks,
     OtherFormat,
-    NotDrawnYet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

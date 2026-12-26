@@ -12,12 +12,14 @@ use super::{
 };
 use crate::application::definition::values_json::document_values_json;
 use crate::application::ports::clock::Clock;
+use crate::application::ports::company_logo_source::ImageFile;
 use crate::application::ports::document_issuer::{DocumentIssuer, IssuedPages};
 use crate::application::ports::member_names::MemberNames;
 use crate::application::ports::pdf_store::{PdfStore, pdf_key};
 use crate::application::repositories::issued_form_repository::{
     IssuedForm, IssuedFormRepository, REQUEST_REPEATED,
 };
+use crate::application::usecases::image::draw::LoadedImages;
 use crate::application::usecases::template::{ISSUE, guard, pages_error, render_busy};
 use crate::enterprise::format::{brasilia_date, document_number};
 use crate::enterprise::services::document_snapshot::search_text;
@@ -150,9 +152,18 @@ impl IssueDocumentUseCase {
         .map_err(|_| document_too_long(None))?;
 
         let company_id = actor.company_id();
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
+            .sources
+            .images
+            .for_version(company_id, &prepared.version.definition, ImageFile::Print)
+            .await?;
+        let logo_sha256 = images.company_logo_sha256.clone();
         let permit = self
             .issuer
-            .permit(company_id)
+            .permit(company_id, turn)
             .await
             .map_err(|failure| pages_error(company_id, failure))?;
         let mut session = self
@@ -178,7 +189,8 @@ impl IssueDocumentUseCase {
             RenderValues::Resolved(&values),
         )
         .into_whole()
-        .map_err(|_| document_too_long(None))?;
+        .map_err(|_| document_too_long(None))?
+        .with_images(images);
         let id = Uuid::now_v7();
         let number_text = document_number(Some(number));
         let rendered = self
@@ -186,6 +198,7 @@ impl IssueDocumentUseCase {
             .render(permit, &tree, &number_text, id, issued_at)
             .await
             .map_err(|failure| pages_error(company_id, failure))?;
+        drop(tree);
         let (pdf, page_count) = match rendered {
             IssuedPages::Pdf { pdf, page_count } => (pdf, page_count),
             IssuedPages::TooLong { page_count } => return Err(document_too_long(Some(page_count))),
@@ -220,6 +233,7 @@ impl IssueDocumentUseCase {
             file_sha256: stored.sha256,
             file_size: stored.size,
             page_count: i32::try_from(page_count).unwrap_or(i32::MAX),
+            logo_sha256,
             request_id: request.request_id,
             issued_by: actor.caller().require_user()?,
             issued_at,
@@ -264,9 +278,11 @@ mod tests {
     use crate::application::ports::fakes::document_issuer::FakeDocumentIssuer;
     use crate::application::ports::fakes::member_names::FakeMemberNames;
     use crate::application::ports::fakes::pdf_store::FakePdfStore;
+    use crate::application::usecases::image::draw::TEMPLATE_IMAGE_LOST;
     use crate::application::usecases::issue::testing::*;
-    use crate::application::usecases::template::testing::company;
+    use crate::application::usecases::template::testing::{company, other_company};
     use crate::enterprise::services::fixtures::{ac_71, ac_72, joao, paragraph, t};
+    use crate::enterprise::value_objects::designed_tree::DocumentTree;
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition,
     };
@@ -393,6 +409,34 @@ mod tests {
         assert_eq!(issued.issued_by_name, None);
         assert_eq!(issued.data.number, 1);
         assert_eq!(harness.world.issued.forms().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn issues_with_the_companys_images_and_refuses_another_companys_before_a_number() {
+        for (owner, issued) in [(company(), true), (other_company(), false)] {
+            let harness = default_harness();
+            let id = harness.world.designed_template(owner).await;
+            let answer = harness
+                .usecase
+                .handle(
+                    &issuing(&["contract:read", "partner:read"]),
+                    request(id, contract_004(), json!({})),
+                )
+                .await;
+            if issued {
+                let (tree, _) = harness.issuer.rendered().remove(0);
+                let DocumentTree::Designed(tree) = tree else {
+                    panic!("not designed");
+                };
+                assert_eq!(tree.images().files().len(), 2);
+                assert_eq!(answer.unwrap().data.logo_sha256, None);
+            } else {
+                let refused = detailed(answer.unwrap_err());
+                assert_eq!(refused.message, TEMPLATE_IMAGE_LOST);
+                assert_eq!(harness.world.issued.counter(company(), id), None);
+                assert!(harness.pdfs.keys().is_empty());
+            }
+        }
     }
 
     #[tokio::test]

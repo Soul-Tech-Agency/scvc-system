@@ -10216,6 +10216,8 @@ export interface components {
         };
         DesignedLimitsData: {
             document_cells: number;
+            image_width_mm: components["schemas"]["RangeData"];
+            images: number;
             table_cells: number;
             table_columns: number;
             table_rows: number;
@@ -54828,8 +54830,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid`, `record_unavailable`, `template_archived`, `template_newer_format` or `document_too_long` (with `page_count` when counted) */
+            /** @description `invalid` (the free values, or an image of the template or the company's logo whose file is gone), `record_unavailable`, `template_archived`, `template_newer_format` or `document_too_long` (with `page_count` when counted) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Over 60 documents of the company in 10 minutes (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -55327,7 +55338,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Up to 10 SVG pages, the page count (null when the budget cut the compile), what publish would refuse (`details`), the columns that break a CNPJ with letters (`warnings`) and the path of the first block that begins on each page */
+            /** @description Up to 10 SVG pages, the page count (null when the budget cut the compile), what publish would refuse (`details`), the columns that break a CNPJ with letters and a company without the logo the header asks for (`warnings`) and the path of the first block that begins on each page */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55381,7 +55392,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A shape, limit or character refusal (`invalid`, with `details`) */
+            /** @description A shape, limit or character refusal, an image the company doesn't have, or a preview above 8 MB (`invalid`, with `details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56294,7 +56305,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` ("Corrija os campos marcados."), `record_unavailable`, `template_archived` or `template_newer_format` */
+            /** @description `invalid` ("Corrija os campos marcados.", an image of the template or the company's logo whose file is gone, or a preview above 8 MB), `record_unavailable`, `template_archived` or `template_newer_format` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56414,7 +56425,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Every incomplete item at once, the 10-page one among them (`invalid`, "O modelo tem itens incompletos.") */
+            /** @description Every incomplete item at once, the 10-page one among them (`invalid`, "O modelo tem itens incompletos."), or an image the company doesn't have (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;

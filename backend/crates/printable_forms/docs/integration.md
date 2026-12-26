@@ -5,6 +5,7 @@
 | Port | Answers | Over |
 |---|---|---|
 | `CompanyDirectory::kind` | the company's kind | `party::find_companies` |
+| `CompanyLogoSource::current` | the company's logo now, with the preview or the print file; read again when it was replaced meanwhile | `party::find_company_logo`, the platform's storage |
 | `CompanyPrintSource::find` | `CompanyPrint` (name, document, fiscal print data) | `party::find_companies`, `fiscal::find_profile_for_print` |
 | `PartnerPrintSource::find` | `PartnerPrint`, removed included | `party::find_partners_for_print` |
 | `ContractPrintSource::find` | `ContractPrint`, removed included, with `brokerage.broker_id` and the broker's name | `finance::find_contract_for_print`, `inventory`, `party` |

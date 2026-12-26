@@ -3,7 +3,9 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
+use crate::application::ports::document_pages::{
+    DocumentPages, ImagesTurn, PagesFailure, PreviewPages,
+};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::render_tree::RenderTree;
 
@@ -38,6 +40,16 @@ impl FakeDocumentPages {
         pages
     }
 
+    /// How many files the rendered documents took.
+    pub fn files(&self) -> usize {
+        let rendered = self.rendered.lock().unwrap();
+        let designed = rendered.iter().filter_map(|tree| match tree {
+            DocumentTree::First(_) => None,
+            DocumentTree::Designed(tree) => Some(tree.images().files().len()),
+        });
+        designed.sum()
+    }
+
     pub fn rendered(&self) -> Vec<RenderTree> {
         self.rendered
             .lock()
@@ -57,6 +69,7 @@ impl DocumentPages for FakeDocumentPages {
         &self,
         _company_id: Uuid,
         tree: &DocumentTree,
+        _turn: ImagesTurn,
     ) -> Result<PreviewPages, PagesFailure> {
         if let Some(failure) = *self.failure.lock().unwrap() {
             return Err(failure);

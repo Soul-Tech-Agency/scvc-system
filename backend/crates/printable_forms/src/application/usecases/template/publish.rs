@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use shared_kernel::{Actor, PathMessage, UseCaseError};
@@ -16,11 +15,11 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::document_pages::DocumentPages;
 use crate::application::ports::font_coverage::FontCoverage;
 use crate::application::repositories::template_repository::{Publication, TemplateRepository};
+use crate::application::usecases::image::draw::{DocumentImages, LoadedImages};
 use crate::application::usecases::template::save_draft::not_a_document;
 use crate::enterprise::services::document_validation::{TOO_MANY_PAGES_ON_PUBLISH, narrow_columns};
 use crate::enterprise::services::render_tree_builder::{RenderValues, build_document_tree};
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
-use crate::enterprise::value_objects::render_tree::CutReason;
 use crate::enterprise::value_objects::template_kind::TemplateKind;
 
 pub struct PublishTemplateRequest {
@@ -38,6 +37,7 @@ pub struct PublishTemplateUseCase {
     company_directory: Arc<dyn CompanyDirectory>,
     font_coverage: Arc<dyn FontCoverage>,
     document_pages: Arc<dyn DocumentPages>,
+    images: DocumentImages,
 }
 
 fn add_too_long(details: &mut Vec<PathMessage>) {
@@ -55,12 +55,14 @@ impl PublishTemplateUseCase {
         company_directory: Arc<dyn CompanyDirectory>,
         font_coverage: Arc<dyn FontCoverage>,
         document_pages: Arc<dyn DocumentPages>,
+        images: DocumentImages,
     ) -> Self {
         Self {
             template_repository,
             company_directory,
             font_coverage,
             document_pages,
+            images,
         }
     }
 
@@ -89,8 +91,14 @@ impl PublishTemplateUseCase {
             company_kind,
             DefinitionRoute::Publish,
             self.font_coverage.as_ref(),
-            &HashMap::new(),
         )?;
+        let LoadedImages {
+            pages: images,
+            turn,
+        } = self
+            .images
+            .for_template(actor.company_id(), &definition, DefinitionRoute::Publish)
+            .await?;
         let published = repository
             .published_definitions(actor.company_id(), request.id)
             .await
@@ -98,12 +106,11 @@ impl PublishTemplateUseCase {
         let mut details = publish_problems(&definition, &published);
         let revision = LayoutRevision::of(&definition);
         match build_document_tree(&definition, RenderValues::Bracketed).into_whole() {
-            Err(CutReason::NotDrawnYet) if !details.is_empty() => {}
             Err(_) => add_too_long(&mut details),
             Ok(tree) => {
                 let pages = self
                     .document_pages
-                    .preview(actor.company_id(), &tree)
+                    .preview(actor.company_id(), &tree.with_images(images), turn)
                     .await
                     .map_err(|failure| pages_error(actor.company_id(), failure))?;
                 if pages.page_count > revision.limits().pages as usize {
@@ -146,6 +153,7 @@ impl PublishTemplateUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::print_image::ImagePurpose;
     use shared_kernel::value_objects::CompanyKind;
 
     use super::*;
@@ -155,11 +163,14 @@ mod tests {
     use crate::application::ports::fakes::document_pages::FakeDocumentPages;
     use crate::application::ports::fakes::font_coverage::FakeFontCoverage;
     use crate::application::repositories::fakes::template_repository::FakeTemplateRepository;
+    use crate::application::usecases::image::testing::Library;
     use crate::application::usecases::template::testing::*;
     use crate::enterprise::services::document_validation::{
-        COMPANY_LOGO_UNAVAILABLE, EMPTY_BODY, FREE_FIELD_REMOVED, FREE_FIELD_TYPE_CHANGED,
+        EMPTY_BODY, FREE_FIELD_REMOVED, FREE_FIELD_TYPE_CHANGED, IMAGE_NOT_FOUND,
     };
-    use crate::enterprise::services::fixtures::{ac_71, ac_72, paragraph, t, with_company_logo};
+    use crate::enterprise::services::fixtures::{
+        ac_71, ac_72, designed, paragraph, t, with_company_logo,
+    };
     use crate::enterprise::value_objects::document_definition::{
         BodyBlock, DataSource, DocumentDefinition, FreeFieldType,
     };
@@ -169,6 +180,15 @@ mod tests {
         pages: FakeDocumentPages,
         kind: CompanyKind,
     ) -> (PublishTemplateUseCase, Arc<FakeDocumentPages>) {
+        with_library(repository, pages, kind, &Library::default())
+    }
+
+    fn with_library(
+        repository: &Arc<FakeTemplateRepository>,
+        pages: FakeDocumentPages,
+        kind: CompanyKind,
+        library: &Library,
+    ) -> (PublishTemplateUseCase, Arc<FakeDocumentPages>) {
         let pages = Arc::new(pages);
         (
             PublishTemplateUseCase::new(
@@ -176,6 +196,7 @@ mod tests {
                 Arc::new(FakeCompanyDirectory::default().with(company(), kind)),
                 Arc::new(FakeFontCoverage::default()),
                 pages.clone(),
+                library.document_images(),
             ),
             pages,
         )
@@ -258,7 +279,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_company_logo_is_refused_by_its_own_message() {
+    async fn publishes_with_the_companys_images_and_refuses_another_companys() {
+        for (owner, published) in [(company(), true), (other_company(), false)] {
+            let library = Library::default();
+            library.add(owner, 11, ImagePurpose::Image).await;
+            library.add(owner, 12, ImagePurpose::Logo).await;
+            let repository = Arc::new(FakeTemplateRepository::default());
+            let id = seed(
+                &repository,
+                company(),
+                "Contrato",
+                vec![draft(1, designed())],
+                false,
+            );
+            let (usecase, pages) = with_library(
+                &repository,
+                FakeDocumentPages::with_pages(1),
+                CompanyKind::GrainMerchant,
+                &library,
+            );
+            let answer = usecase
+                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+                .await;
+            if published {
+                assert!(answer.is_ok(), "{answer:?}");
+                assert_eq!(pages.files(), 2);
+            } else {
+                assert_eq!(
+                    refusal(answer),
+                    ["header.logo.logo_id", "body.0.image_id"]
+                        .map(|path| (path.to_string(), IMAGE_NOT_FOUND.to_string()))
+                );
+                assert_eq!(pages.files(), 0);
+            }
+            assert_eq!(repository.state(id).unwrap().published.is_some(), published);
+        }
+    }
+
+    #[tokio::test]
+    async fn publishes_with_the_logo_of_a_company_that_has_none() {
         let repository = Arc::new(FakeTemplateRepository::default());
         let id = seed(
             &repository,
@@ -268,18 +327,10 @@ mod tests {
             false,
         );
         let (usecase, _) = usecase(&repository, FakeDocumentPages::default(), CompanyKind::Farm);
-        let details = refusal(
-            usecase
-                .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
-                .await,
-        );
-        assert_eq!(
-            details,
-            [(
-                "header.logo".to_string(),
-                COMPANY_LOGO_UNAVAILABLE.to_string()
-            )]
-        );
+        let answer = usecase
+            .handle(&manager(), PublishTemplateRequest { id, row_version: 1 })
+            .await;
+        assert!(answer.is_ok(), "{answer:?}");
     }
 
     #[tokio::test]

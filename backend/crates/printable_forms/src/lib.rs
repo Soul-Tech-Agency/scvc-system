@@ -9,15 +9,21 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
+use shared_kernel::storage::FileStorage;
 use shared_kernel::typeset::Typesetter;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, PgPool, Postgres};
 
-use application::usecases::check::{CheckRequest, CheckTemplatesUseCase};
+use application::usecases::check::{CheckFiles, CheckRequest, CheckTemplatesUseCase};
+use application::usecases::image::draw::DocumentImages;
 use infra::database::check_repository::PgCheckRepository;
+use infra::database::image_repository::PgImageRepository;
 use infra::render::check::TypesetCheckRenderer;
 
 pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::company_logo_source::{
+    CompanyLogo, CompanyLogoSource, FoundLogo, ImageFile,
+};
 pub use application::ports::member_names::MemberNames;
 pub use application::ports::pdf_store::{PdfStore, StoredPdf};
 pub use application::ports::print_sources::{
@@ -50,17 +56,32 @@ pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<
     Ok(())
 }
 
+/// The storage and what reads it, absent with `--skip-files`.
+pub struct CheckPorts {
+    pub pdfs: Arc<dyn PdfStore>,
+    pub company_logos: Arc<dyn CompanyLogoSource>,
+    pub file_storage: Arc<dyn FileStorage>,
+}
+
 pub async fn check_published_templates(
     pool: PgPool,
     typesetter: Typesetter,
-    pdfs: Option<Arc<dyn PdfStore>>,
+    ports: Option<CheckPorts>,
     until: DateTime<Utc>,
     report: &mut (dyn FnMut(String) + Send),
 ) -> Result<bool, UseCaseError> {
+    let files = ports.map(|ports| CheckFiles {
+        pdfs: ports.pdfs,
+        images: DocumentImages::new(
+            Arc::new(PgImageRepository::new(pool.clone())),
+            ports.company_logos,
+            ports.file_storage,
+        ),
+    });
     CheckTemplatesUseCase::new(
         Arc::new(PgCheckRepository::new(pool)),
         Arc::new(TypesetCheckRenderer::new(typesetter)),
-        pdfs,
+        files,
     )
     .handle(CheckRequest { until }, report)
     .await

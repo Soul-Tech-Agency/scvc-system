@@ -20,6 +20,7 @@ use crate::application::ports::print_sources::{
     CompanyPrintSource, ContractPrintSource, PartnerPrintSource,
 };
 use crate::application::repositories::template_repository::TemplateRepository;
+use crate::application::usecases::image::draw::DocumentImages;
 use crate::application::usecases::template::{load_to_issue, not_found, render_failed};
 use crate::enterprise::entities::template::TemplateVersion;
 use crate::enterprise::services::document_snapshot::{PrintContext, freeze, resolve_variables};
@@ -49,6 +50,7 @@ pub struct IssueSources {
     pub partners: Arc<dyn PartnerPrintSource>,
     pub contracts: Arc<dyn ContractPrintSource>,
     pub fonts: Arc<dyn FontCoverage>,
+    pub images: DocumentImages,
 }
 
 pub struct Prepared {

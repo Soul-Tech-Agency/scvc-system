@@ -3408,6 +3408,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "hex",
+ "image",
  "rust_decimal",
  "serde",
  "serde_json",

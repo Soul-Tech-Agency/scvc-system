@@ -36,6 +36,7 @@ mod party_auth_actor_directory;
 mod party_company_data;
 mod party_company_directory;
 mod party_company_document;
+mod party_company_logo_source;
 mod party_company_print_source;
 mod party_member_directory;
 mod party_membership_directory;
@@ -101,6 +102,7 @@ pub use party_auth_actor_directory::PartyAuthActorDirectory;
 pub use party_company_data::PartyCompanyData;
 pub use party_company_directory::PartyCompanyDirectory;
 pub use party_company_document::PartyCompanyDocument;
+pub use party_company_logo_source::PartyCompanyLogoSource;
 pub use party_company_print_source::PartyCompanyPrintSource;
 pub use party_member_directory::PartyMemberDirectory;
 pub use party_membership_directory::PartyMembershipDirectory;
@@ -142,12 +144,30 @@ pub fn printable_forms_pdfs(
     Arc::new(FileStoragePdfStore::new(file_storage))
 }
 
+pub fn printable_forms_check_ports(
+    pool: &PgPool,
+    file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
+) -> printable_forms::CheckPorts {
+    printable_forms::CheckPorts {
+        pdfs: printable_forms_pdfs(file_storage.clone()),
+        company_logos: Arc::new(PartyCompanyLogoSource::new(
+            pool.clone(),
+            file_storage.clone(),
+        )),
+        file_storage,
+    }
+}
+
 pub fn printable_forms_ports(
     pool: &PgPool,
     file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
 ) -> printable_forms::PrintableFormsPorts {
     printable_forms::PrintableFormsPorts {
         company_directory: Arc::new(PartyCompanyDirectory::new(pool.clone())),
+        company_logos: Arc::new(PartyCompanyLogoSource::new(
+            pool.clone(),
+            file_storage.clone(),
+        )),
         companies: Arc::new(PartyCompanyPrintSource::new(pool.clone())),
         partners: Arc::new(PartyPartnerPrintSource::new(pool.clone())),
         contracts: Arc::new(FinanceContractPrintSource::new(pool.clone())),

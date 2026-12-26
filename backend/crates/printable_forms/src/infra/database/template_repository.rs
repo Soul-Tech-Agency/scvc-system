@@ -489,10 +489,10 @@ impl TemplateRepository for PgTemplateRepository {
         action: &ActionPerformed,
     ) -> Result<Written, RepositoryError> {
         let mut tx = image_lock::begin(&self.pool, self.lock_timeout_ms).await?;
-        let missing =
-            image_lock::missing_images(&mut tx, template.company_id(), &draft.definition).await?;
-        if !missing.is_empty() {
-            return Ok(Written::ImagesNotFound(missing));
+        let refused =
+            image_lock::refused(&mut tx, template.company_id(), &draft.definition).await?;
+        if !refused.is_empty() {
+            return Ok(Written::ImagesRefused(refused));
         }
         sqlx::query(
             "INSERT INTO printable_forms.templates
@@ -634,9 +634,9 @@ impl TemplateRepository for PgTemplateRepository {
         expected_row_version: i64,
     ) -> Result<Written, RepositoryError> {
         let mut tx = image_lock::begin(&self.pool, self.lock_timeout_ms).await?;
-        let missing = image_lock::missing_images(&mut tx, company_id, &draft.definition).await?;
-        if !missing.is_empty() {
-            return Ok(Written::ImagesNotFound(missing));
+        let refused = image_lock::refused(&mut tx, company_id, &draft.definition).await?;
+        if !refused.is_empty() {
+            return Ok(Written::ImagesRefused(refused));
         }
         let updated = sqlx::query(
             "UPDATE printable_forms.template_versions

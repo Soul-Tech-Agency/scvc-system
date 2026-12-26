@@ -20,7 +20,9 @@ pub mod version;
 
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, CONTENTION, Detailed, DetailedStatus, RepositoryError, UseCaseError};
+use shared_kernel::{
+    Actor, CONTENTION, Detailed, DetailedStatus, PathMessage, RepositoryError, UseCaseError,
+};
 use uuid::Uuid;
 
 use crate::application::definition::check::{DefinitionRoute, invalid_definition};
@@ -30,7 +32,9 @@ use crate::application::repositories::template_repository::{
 };
 use crate::enterprise::entities::template::{Template, TemplateName, TemplateState};
 use crate::enterprise::services::record_permissions::required_permissions;
+use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::document_definition::DataSource;
+use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 
 pub const MANAGE: &str = "printable_form_template:manage";
 pub const ISSUE: &str = "printable_form:issue";
@@ -199,7 +203,7 @@ pub fn on_draft_conflict(error: RepositoryError) -> UseCaseError {
 pub fn saved(written: Written) -> Result<(), UseCaseError> {
     match written {
         Written::Saved => Ok(()),
-        Written::ImagesNotFound(details) => Err(invalid_definition(
+        Written::ImagesRefused(details) => Err(invalid_definition(
             details,
             DefinitionRoute::DraftSave { stored: None },
         )),
@@ -254,6 +258,22 @@ pub fn render_failed() -> UseCaseError {
 }
 
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
+
+/// The most the SVG pages of a preview weigh together; only the images can take them there.
+pub const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
+pub const PREVIEW_TOO_HEAVY: &str =
+    "A prévia ficou grande demais por causa das imagens. Use menos imagens ou imagens menores.";
+
+pub fn check_preview_size(tree: &DocumentTree, pages: &[String]) -> Result<(), UseCaseError> {
+    let bytes: usize = pages.iter().map(String::len).sum();
+    if tree.revision() == LayoutRevision::First || bytes <= MAX_PREVIEW_BYTES {
+        return Ok(());
+    }
+    Err(invalid_definition(
+        vec![PathMessage::new("body", PREVIEW_TOO_HEAVY)],
+        DefinitionRoute::BuilderPreview,
+    ))
+}
 
 pub fn render_busy() -> UseCaseError {
     Detailed::new(

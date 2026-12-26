@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
 use serde_json::Value;
 use shared_kernel::http::error_response;
+use shared_kernel::print_image::StoredImage;
 use shared_kernel::typeset::{
     FontSet, Job, PdfMeta, Program, RenderPermit, TypesetError, Typesetter,
 };
@@ -14,6 +15,7 @@ use uuid::Uuid;
 
 use super::designed_tree_json::designed_tree_json;
 use super::tree_json::{meta_json, tree_json};
+use crate::application::ports::document_pages::{ISSUE_WAIT, ImagesTurn, PREVIEW_WAIT};
 use crate::enterprise::value_objects::designed_tree::DocumentTree;
 use crate::enterprise::value_objects::layout_revision::LayoutRevision;
 use crate::enterprise::value_objects::render_tree::RenderTree;
@@ -24,9 +26,8 @@ pub const DESIGNED_PROGRAM: Program = Program::new(
     "printable_forms.document_v2",
     include_str!("document_v2.typ"),
 )
-.with_fonts(FontSet::Documents);
-pub const PREVIEW_WAIT: Duration = Duration::from_secs(2);
-pub const ISSUE_WAIT: Duration = Duration::from_secs(10);
+.with_fonts(FontSet::Documents)
+.drawing_files();
 pub const RENDER_BUSY_MESSAGE: &str = "O sistema está ocupado. Tente de novo em instantes.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +111,10 @@ pub trait Printed: Sync {
     fn revision(&self) -> LayoutRevision;
     fn program(&self) -> (Program, Value);
 
+    fn files(&self) -> Vec<StoredImage> {
+        Vec::new()
+    }
+
     fn max_pages(&self) -> usize {
         self.revision().limits().pages as usize
     }
@@ -136,6 +141,13 @@ impl Printed for DocumentTree {
             DocumentTree::Designed(tree) => (DESIGNED_PROGRAM, designed_tree_json(tree)),
         }
     }
+
+    fn files(&self) -> Vec<StoredImage> {
+        match self {
+            DocumentTree::First(_) => Vec::new(),
+            DocumentTree::Designed(tree) => tree.images().files(),
+        }
+    }
 }
 
 pub fn document_job(tree: &impl Printed, number_text: &str, preview: bool) -> Job {
@@ -149,14 +161,16 @@ pub(crate) fn job_with_markers(
     markers: bool,
 ) -> Job {
     let (program, json) = tree.program();
-    Job::new(program)
+    let mut job = Job::new(program)
         .input("tree", json.to_string().into_bytes())
         .input(
             "meta",
             meta_json(number_text, preview, markers)
                 .to_string()
                 .into_bytes(),
-        )
+        );
+    job.files = tree.files();
+    job
 }
 
 fn columns(metadata: &[Value], refused: bool) -> Vec<String> {
@@ -201,9 +215,20 @@ impl DocumentRenderer {
         company_id: Uuid,
         wait: RenderWait,
     ) -> Result<RenderPermit, RenderFailure> {
-        let permit = self.typesetter.permit(company_id, wait.duration()).await?;
+        self.permit_in_turn(company_id, wait, ImagesTurn::default())
+            .await
+    }
+
+    pub async fn permit_in_turn(
+        &self,
+        company_id: Uuid,
+        wait: RenderWait,
+        turn: ImagesTurn,
+    ) -> Result<RenderPermit, RenderFailure> {
+        let wait = wait.duration().saturating_sub(turn.waited);
+        let permit = self.typesetter.permit(company_id, wait).await?;
         super::attempts::record_render_slot();
-        Ok(permit)
+        Ok(permit.keeping(turn))
     }
 
     pub async fn preview(
