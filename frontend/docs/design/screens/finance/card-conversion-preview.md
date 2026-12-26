@@ -152,5 +152,5 @@ One column, fields stacked, 44 px targets, "Calcular" full width, not sticky (th
 ## What the server lacks
 
 1. No figure for **all** cards converted together; each block shows only its own. Enough for deciding one by one; a total needs a server field.
-2. The list of undecided movements stops at 200; the rest is seen in the extrato.
+2. The lists of undecided movements and of payments stop at 200, each with "Mostrando os 200 primeiros de {n}." under it; the rest is seen in the extrato.
 3. Nothing says which closing months are valid for the starting debt, so a wrong month is only found on "Calcular" (422 `opening`). Whether that message says which row was not checked.

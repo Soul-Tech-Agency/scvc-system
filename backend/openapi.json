@@ -24513,6 +24513,19 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per charge, sent again with every retry of the same request. For 7 days, the same key and body answer the charge the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -24527,6 +24540,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the charge the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrainDebtActionBody"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The charge, as a history entry: one `Sale` transfer of the company's own stock to the partner (same product and harvest), which `finance` prices at `price_per_sack` with no markup; the board price in effect, if any, is recorded as `reference_price_per_sack`",
             "content": {
@@ -24538,7 +24561,7 @@
             }
           },
           "400": {
-            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24588,7 +24611,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`). Nothing is written",
+            "description": "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -76839,7 +76862,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CardAccountPaymentData"
-            }
+            },
+            "description": "The first 200, by date; the account's `payments.count` has them all"
           }
         }
       },

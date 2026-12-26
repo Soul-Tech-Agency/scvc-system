@@ -111,7 +111,8 @@ describe("useChargeGrainDebt", () => {
       action = await result.current.mutateAsync(body);
     });
     expect(bodies).toEqual([body]);
-    expect(action?.quantity).toBe(6_000_000);
+    expect(action?.action.quantity).toBe(6_000_000);
+    expect(action?.alreadySaved).toBe(false);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual(
       expect.arrayContaining([

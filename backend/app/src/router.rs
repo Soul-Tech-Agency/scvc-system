@@ -4786,6 +4786,7 @@ mod tests {
         assert_eq!(kept["data"]["status"], "closed", "{kept}");
     }
 
+    mod grain_debt_charge_retries;
     mod manual_reversal;
     mod negative_manual;
     mod purchase_request_expense;
