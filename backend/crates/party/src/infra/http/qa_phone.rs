@@ -34,10 +34,14 @@ async fn send(
     let ext = request.extensions_mut();
     ext.insert(Caller::new(None, CallerKind::User(user)));
     ext.insert(Actor::user(None, user, company, true, BTreeSet::new()));
-    let response = router(pool.clone(), CATALOG.into())
-        .oneshot(request)
-        .await
-        .unwrap();
+    let response = router(
+        pool.clone(),
+        CATALOG.into(),
+        crate::application::usecases::fixtures::no_files(),
+    )
+    .oneshot(request)
+    .await
+    .unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (

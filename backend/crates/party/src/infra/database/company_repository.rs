@@ -607,6 +607,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM party.company_logos WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.companies WHERE id = $1")
             .bind(company.id())
             .execute(&mut *tx)

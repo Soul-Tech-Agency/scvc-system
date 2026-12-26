@@ -3,13 +3,17 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::events::{Event, EventEnvelope};
+use shared_kernel::print_image::PrintFormat;
+use shared_kernel::storage::InMemoryFileStorage;
 use shared_kernel::value_objects::{
     Channel, CompanyKind, Document, Email, PartnerType, Permission, Phone,
 };
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
+use crate::application::repositories::fakes::company_logo_repository::FakeCompanyLogoRepository;
 use crate::enterprise::entities::company::Company;
+use crate::enterprise::entities::company_logo::CompanyLogo;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
 use crate::enterprise::entities::user::User;
@@ -176,4 +180,31 @@ pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
 
 pub fn no_documents() -> Arc<crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository>{
     Arc::new(crate::application::repositories::fakes::partner_document_repository::FakePartnerDocumentRepository::default())
+}
+
+pub const LOGO_FILE: &[u8] = include_bytes!("../../../../shared_kernel/src/progressive.jpg");
+
+/// Transparent, 8 × 4 pixels, with "segredo" in a text block and after the image's end.
+pub const OTHER_LOGO_FILE: &[u8] = include_bytes!("logo.png");
+
+pub fn no_files() -> Arc<InMemoryFileStorage> {
+    Arc::new(InMemoryFileStorage::default())
+}
+
+pub fn no_logos() -> Arc<FakeCompanyLogoRepository> {
+    Arc::new(FakeCompanyLogoRepository::default())
+}
+
+pub fn company_logo(company_id: Uuid, seed: u8) -> CompanyLogo {
+    CompanyLogo {
+        company_id,
+        file_id: Uuid::now_v7(),
+        format: PrintFormat::Png,
+        width_px: 300,
+        height_px: 100,
+        size_bytes: 1_234,
+        sha256: vec![seed; 32],
+        updated_by: Uuid::now_v7(),
+        updated_at: Utc::now(),
+    }
 }

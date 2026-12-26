@@ -386,7 +386,11 @@ mod tests {
             assert!((uploads.applies)(&Method::POST, &path), "{path}");
             assert!(!(media.applies)(&Method::POST, &path), "{path}");
         }
+        assert!((uploads.applies)(&Method::PUT, "/company/logo"));
+        assert!(!(media.applies)(&Method::PUT, "/company/logo"));
         for (method, path) in [
+            (Method::GET, "/company/logo".to_string()),
+            (Method::DELETE, "/company/logo".to_string()),
             (Method::GET, format!("/payroll/runs/{id}/documents")),
             (Method::DELETE, format!("/payroll/runs/{id}/documents/{id}")),
             (Method::POST, format!("/payroll/runs/{id}/documents/{id}")),

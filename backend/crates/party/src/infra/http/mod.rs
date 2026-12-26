@@ -1,6 +1,7 @@
 mod common;
 mod company;
 mod company_link;
+mod company_logo;
 mod member;
 mod partner;
 mod partner_document;
@@ -10,12 +11,15 @@ mod user;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
+use crate::application::repositories::traits::company_logo_repository::CompanyLogoRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
@@ -34,6 +38,9 @@ use crate::application::usecases::company::update_assistant::UpdateCompanyAssist
 use crate::application::usecases::company_link::list::ListCompanyLinksUseCase;
 use crate::application::usecases::company_link::register::RegisterCompanyLinkUseCase;
 use crate::application::usecases::company_link::remove::RemoveCompanyLinkUseCase;
+use crate::application::usecases::company_logo::get::GetCompanyLogoUseCase;
+use crate::application::usecases::company_logo::remove::RemoveCompanyLogoUseCase;
+use crate::application::usecases::company_logo::set::SetCompanyLogoUseCase;
 use crate::application::usecases::member::get::GetMemberUseCase;
 use crate::application::usecases::member::list::ListMembersUseCase;
 use crate::application::usecases::member::list_names::ListMemberNamesUseCase;
@@ -64,6 +71,7 @@ use crate::application::usecases::user::remove::RemoveUserUseCase;
 use crate::application::usecases::user::request_contact_change::RequestContactChangeUseCase;
 use crate::application::usecases::user::update::UpdateUserUseCase;
 use crate::infra::database::company_link_repository::PgCompanyLinkRepository;
+use crate::infra::database::company_logo_repository::PgCompanyLogoRepository;
 use crate::infra::database::company_repository::PgCompanyRepository;
 use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
@@ -87,6 +95,9 @@ struct UseCases {
     remove_company: RemoveCompanyUseCase,
     request_company_purge: RequestCompanyPurgeUseCase,
     cancel_company_purge: CancelCompanyPurgeUseCase,
+    get_company_logo: GetCompanyLogoUseCase,
+    set_company_logo: SetCompanyLogoUseCase,
+    remove_company_logo: RemoveCompanyLogoUseCase,
     register_company_link: RegisterCompanyLinkUseCase,
     list_company_links: ListCompanyLinksUseCase,
     remove_company_link: RemoveCompanyLinkUseCase,
@@ -116,9 +127,15 @@ struct UseCases {
 
 type PartyState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
+pub fn router(
+    pool: PgPool,
+    permission_catalog: Arc<[&'static str]>,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
+    let company_logos: Arc<dyn CompanyLogoRepository> =
+        Arc::new(PgCompanyLogoRepository::new(pool.clone()));
     let contact_changes: Arc<dyn ContactChangeRepository> =
         Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
@@ -138,13 +155,16 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         purge_user: PurgeUserUseCase::new(users.clone(), companies.clone()),
         request_contact_change: RequestContactChangeUseCase::new(users.clone(), contact_changes),
         register_company: RegisterCompanyUseCase::new(users.clone(), companies.clone()),
-        list_companies: ListCompaniesUseCase::new(companies.clone()),
-        get_company: GetCompanyUseCase::new(companies.clone()),
+        list_companies: ListCompaniesUseCase::new(companies.clone(), company_logos.clone()),
+        get_company: GetCompanyUseCase::new(companies.clone(), company_logos.clone()),
         update_company: UpdateCompanyUseCase::new(companies.clone()),
         update_company_assistant: UpdateCompanyAssistantUseCase::new(companies.clone()),
         remove_company: RemoveCompanyUseCase::new(companies.clone()),
         request_company_purge: RequestCompanyPurgeUseCase::new(users.clone(), companies.clone()),
         cancel_company_purge: CancelCompanyPurgeUseCase::new(companies.clone()),
+        get_company_logo: GetCompanyLogoUseCase::new(company_logos.clone(), file_storage.clone()),
+        set_company_logo: SetCompanyLogoUseCase::new(company_logos.clone(), file_storage.clone()),
+        remove_company_logo: RemoveCompanyLogoUseCase::new(company_logos, file_storage),
         register_company_link: RegisterCompanyLinkUseCase::new(
             company_links.clone(),
             companies.clone(),
@@ -228,6 +248,13 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
                 .delete(company::remove),
         )
         .route("/company/assistant", put(company::update_assistant))
+        .route(
+            "/company/logo",
+            get(company_logo::get)
+                .put(company_logo::set)
+                .delete(company_logo::remove)
+                .layer(DefaultBodyLimit::max(company_logo::BODY_LIMIT)),
+        )
         .route("/company/purge", post(company::request_purge))
         .route("/company/purge/cancel", post(company::cancel_purge))
         .route(
@@ -292,6 +319,9 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::cancel_purge,
         company::request_removed_purge,
         company::cancel_removed_purge,
+        company_logo::get,
+        company_logo::set,
+        company_logo::remove,
         company_link::register,
         company_link::list,
         company_link::remove,
@@ -344,6 +374,9 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::RequestCompanyPurgeBody,
         company::CompanyPurgeRequestData,
         company::CompanyPurgeRequestBody,
+        company_logo::SetCompanyLogoForm,
+        company_logo::CompanyLogoData,
+        company_logo::CompanyLogoBody,
         company_link::RegisterCompanyLinkBody,
         company_link::CompanyLinkSideData,
         company_link::CompanyLinkData,
@@ -402,11 +435,12 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 17] = [
+const COMPANY_PATHS: [&str; 18] = [
     "/company",
     "/company-links",
     "/company-links/{id}",
     "/company/assistant",
+    "/company/logo",
     "/company/purge",
     "/company/purge/cancel",
     "/member-names",
@@ -446,6 +480,9 @@ impl Modify for ActiveCompanyHeader {
         }
     }
 }
+
+#[cfg(test)]
+mod company_logo_tests;
 
 #[cfg(test)]
 mod tests {
@@ -528,10 +565,14 @@ mod tests {
             }
         }
 
-        let response = router(pool.clone(), CATALOG.into())
-            .oneshot(request)
-            .await
-            .unwrap();
+        let response = router(
+            pool.clone(),
+            CATALOG.into(),
+            crate::application::usecases::fixtures::no_files(),
+        )
+        .oneshot(request)
+        .await
+        .unwrap();
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
@@ -2759,18 +2800,22 @@ mod tests {
             .extensions_mut()
             .insert(Caller::new(None, CallerKind::Anonymous));
 
-        router(pool, CATALOG.into())
-            .oneshot(request)
-            .await
-            .unwrap()
-            .status()
+        router(
+            pool,
+            CATALOG.into(),
+            crate::application::usecases::fixtures::no_files(),
+        )
+        .oneshot(request)
+        .await
+        .unwrap()
+        .status()
     }
 
     #[tokio::test]
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 41);
+        assert_eq!(operations.len(), 44);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -3226,7 +3271,10 @@ mod tests {
                 user_id: user.id(),
             },
         );
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            crate::application::usecases::fixtures::no_files(),
+        );
         subscribers
             .iter()
             .find(|subscriber| subscriber.name() == "party.CompanyPurgeConfirmed")

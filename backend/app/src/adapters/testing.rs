@@ -9,10 +9,14 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn call(pool: &PgPool, request: Request<Body>) -> Value {
-    let response = party::router(pool.clone(), crate::router::permission_catalog(true))
-        .oneshot(request)
-        .await
-        .unwrap();
+    let response = party::router(
+        pool.clone(),
+        crate::router::permission_catalog(true),
+        std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+    )
+    .oneshot(request)
+    .await
+    .unwrap();
     let status = response.status();
     let body: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
