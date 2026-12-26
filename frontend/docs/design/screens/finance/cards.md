@@ -102,7 +102,7 @@ The card is chosen in the account's picker, with the texts and the errors above,
 - Credit cards appear while they are offered (`CREDIT_CARDS_OFFERED`). With one, "Parcelas no cartão" and the bills of the purchase come as in `settlement-dialog.md`, "With a credit card".
 - With cards in the company nothing is chosen by itself; without them the only account is, as before. An account that Novo lançamento had filled by itself leaves the field when the kind becomes Saída; one that the member picked, or that came in the address, stays.
 - A card that leaves the list leaves the field, and the member chooses again.
-- **Sending again:** after a lost answer the three, and the baixa, send the card, its account and the rest as in the first try, also when the card was read again with another account or left the list, until another choice, a refusal `card_account_changed` or `not_found`, or "Registrar outro".
+- **Sending again:** after a lost answer the three, and the baixa, send the card, its account and the rest as in the first try, also when the card was read again with another account or left the list, until another choice, a refusal `card_account_changed` or `not_found`, or "Registrar outro". When the card is no longer in the list, "Registrar outro" sends nothing: the field is cleared and the member chooses again.
 
 ## Accessibility
 

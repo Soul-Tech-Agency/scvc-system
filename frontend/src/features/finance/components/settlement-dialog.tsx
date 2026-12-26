@@ -537,6 +537,7 @@ function SettlementForm({
             onRegisterAsNew={() => {
               keyOf(title.id, upload.companyId).renew();
               sentPayment.forget();
+              if (cardChoice && !cardRows.some((card) => card.id === cardChoice.id)) form.setValue("account", null);
               answerLost.current = false;
             }}
           />
