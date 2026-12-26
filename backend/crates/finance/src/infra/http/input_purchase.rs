@@ -34,8 +34,24 @@ pub struct InputPurchaseItemBody {
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct PaidFromBody {
     pub account_id: Uuid,
+    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    pub card_id: Option<Uuid>,
+    /// On a credit card only: in how many bills it falls, one when absent
+    #[schema(minimum = 1, maximum = 99, example = 3)]
+    pub installments: Option<i16>,
     #[schema(example = "2026-03-10")]
     pub settled_on: NaiveDate,
+}
+
+impl From<PaidFromBody> for PaidFromInput {
+    fn from(paid: PaidFromBody) -> Self {
+        Self {
+            account_id: paid.account_id,
+            card_id: paid.card_id,
+            installments: paid.installments,
+            settled_on: paid.settled_on,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -187,9 +203,9 @@ pub struct InputPurchaseListQuery {
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -218,10 +234,7 @@ pub async fn register(
                         })
                         .collect(),
                     installments: body.installments.map(inputs),
-                    paid_from: body.paid_from.map(|paid| PaidFromInput {
-                        account_id: paid.account_id,
-                        settled_on: paid.settled_on,
-                    }),
+                    paid_from: body.paid_from.map(Into::into),
                     purchase_request_id: body.purchase_request_id,
                     purchase_request_version: body.purchase_request_version,
                 },

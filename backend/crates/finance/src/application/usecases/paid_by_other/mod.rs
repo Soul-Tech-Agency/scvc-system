@@ -65,6 +65,7 @@ async fn owed_to(
     partner_id: Uuid,
 ) -> Result<String, UseCaseError> {
     if !actor.has("partner:read")
+        || !actor.has("title:read")
         || (!sees_payroll(actor) && is_payroll(repositories, actor, title).await?)
     {
         return Ok(String::new());

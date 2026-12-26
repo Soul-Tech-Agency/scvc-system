@@ -61,6 +61,14 @@ pub struct Batch {
     pub purchase_request_lines: HashMap<String, String>,
 }
 
+fn card_line(card: Option<&str>, paid: &Value) -> Option<String> {
+    let card = card?;
+    Some(match paid["installments"].as_i64() {
+        Some(parts) if parts > 1 => format!("Cartão: {card} · {parts} parcelas"),
+        _ => format!("Cartão: {card}"),
+    })
+}
+
 impl Batch {
     /// AC-3b: what earlier purchases of the batch take from one producer's
     /// balance of a product and harvest.
@@ -242,6 +250,34 @@ impl Assistant {
         Ok(name)
     }
 
+    /// The card a payment, a receipt or a lançamento names.
+    async fn card_name(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        paid: &Value,
+    ) -> Result<Option<String>, ToolFailure> {
+        match paid.get("card_id").filter(|id| !id.is_null()) {
+            Some(id) => Ok(Some(
+                self.batch_name(identity, employees, batch, "cards", id)
+                    .await?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) async fn paid_card_line(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        batch: &mut Batch,
+        paid: &Value,
+    ) -> Result<Option<String>, ToolFailure> {
+        let card = self.card_name(identity, employees, batch, paid).await?;
+        Ok(card_line(card.as_deref(), paid))
+    }
+
     async fn name_at(
         &self,
         identity: &Identity,
@@ -288,14 +324,8 @@ impl Assistant {
             brl(amount),
             date(&body["settled_on"])
         )];
-        let card = match body.get("card_id").filter(|id| !id.is_null()) {
-            Some(id) => Some(
-                self.batch_name(identity, employees, batch, "cards", id)
-                    .await?,
-            ),
-            None => None,
-        };
-        lines.extend(card.iter().map(|card| format!("Cartão: {card}")));
+        let card = self.card_name(identity, employees, batch, body).await?;
+        lines.extend(card_line(card.as_deref(), body));
         lines.extend(salary_line(SETTLEMENT_REGISTER, &title, open, open_after).map(str::to_owned));
         if body["settled_on"] == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));

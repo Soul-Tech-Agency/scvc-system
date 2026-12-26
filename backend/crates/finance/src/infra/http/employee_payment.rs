@@ -15,7 +15,6 @@ use uuid::Uuid;
 use super::common::{FinanceState, TitleSummaryData};
 use super::input_purchase::PaidFromBody;
 use crate::application::usecases::Labels;
-use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
 };
@@ -260,9 +259,9 @@ pub struct EmployeePaymentSummaryBody {
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -285,10 +284,7 @@ pub async fn register(
                     category_id: body.category_id,
                     notes: body.notes,
                     due_on: body.due_on,
-                    paid_from: body.paid_from.map(|paid| PaidFromInput {
-                        account_id: paid.account_id,
-                        settled_on: paid.settled_on,
-                    }),
+                    paid_from: body.paid_from.map(Into::into),
                 },
             )
             .await?;

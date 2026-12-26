@@ -11,6 +11,12 @@ use crate::application::usecases::{Repositories, invalid, period_lock};
 use crate::enterprise::entities::credit_card::{CardEntry, open_after};
 use crate::enterprise::value_objects::period_touch::{PeriodTouch, under_horizon};
 
+const PAYS: [&str; 3] = [
+    "transaction:create",
+    "input_purchase:create",
+    "employee_payment:create",
+];
+
 pub struct GetPurchaseBillsRequest {
     pub card_id: Uuid,
     /// What the card would pay: amount + interest − discount.
@@ -59,13 +65,15 @@ impl GetPurchaseBillsUseCase {
         Self { repositories }
     }
 
-    /// The permission of the purchase; it writes nothing.
+    /// Whoever may record one of the purchases a card pays; it writes nothing.
     pub async fn handle(
         &self,
         actor: &Actor,
         request: GetPurchaseBillsRequest,
     ) -> Result<GetPurchaseBillsResponse, UseCaseError> {
-        actor.require("settlement:create")?;
+        if !PAYS.iter().any(|permission| actor.has(permission)) {
+            actor.require("settlement:create")?;
+        }
         capped_money("amount", request.amount)?;
         if request.amount <= 0 {
             return Err(invalid("amount", "O valor deve ser maior que zero."));

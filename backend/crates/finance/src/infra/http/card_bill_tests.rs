@@ -701,16 +701,6 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
     let payable = api.bill_to_pay(100).await;
     let category = api.category("Energia").await;
     let income = api.category("Venda de grão").await;
-    let receivable = api
-        .created(
-            "/titles",
-            json!({
-                "kind": "receivable", "description": "Venda", "category_id": income,
-                "partner_id": api.buyer,
-                "installments": [{ "due_on": "2026-04-10", "amount": 100 }]
-            }),
-        )
-        .await;
     let paid = api
         .created(
             "/settlements",
@@ -737,8 +727,11 @@ async fn no_other_writer_puts_money_on_a_card_with_bills(pool: PgPool) {
         (Method::POST, "/settlements".to_string(), without_card),
         (
             Method::POST,
-            "/settlements".to_string(),
-            purchase(&receivable, &card, 100, "2026-01-20", 1),
+            "/transactions".to_string(),
+            json!({
+                "account_id": on_card, "card_id": card["id"], "direction": "in", "amount": 100,
+                "occurred_on": "2026-01-20", "description": "Entrada", "category_id": income
+            }),
         ),
         (
             Method::PATCH,

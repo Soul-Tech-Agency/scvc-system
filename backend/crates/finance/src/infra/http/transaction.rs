@@ -32,6 +32,11 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTransactionBody {
     account_id: Uuid,
+    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    card_id: Option<Uuid>,
+    /// On a credit card only: in how many bills it falls, one when absent
+    #[schema(minimum = 1, maximum = 99, example = 3)]
+    installments: Option<i16>,
     #[schema(example = "out")]
     direction: String,
     #[schema(example = 32_000)]
@@ -277,9 +282,9 @@ pub struct TransactionListQuery {
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 404, description = "The card, or: The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); money into a credit card (`card_has_bills`); An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the transaction was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -295,6 +300,8 @@ pub async fn register(
                 RegisterTransactionRequest {
                     retry,
                     account_id: body.account_id,
+                    card_id: body.card_id,
+                    installments: body.installments,
                     direction: body.direction,
                     amount: body.amount,
                     occurred_on: body.occurred_on,

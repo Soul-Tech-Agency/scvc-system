@@ -14,6 +14,7 @@ pub mod remove;
 pub mod remove_entry;
 pub mod remove_payment;
 pub mod update;
+pub mod used;
 
 use chrono::NaiveDate;
 use serde_json::json;
@@ -124,6 +125,14 @@ pub fn transaction_on_card() -> UseCaseError {
     rule(
         "transaction_on_card",
         "Este lançamento é de um cartão de crédito: estorne pela fatura para mudar ou remover.",
+    )
+}
+
+/// ADR 0053 AC-26: what comes into a credit card is a refund, a credit or a bill's payment.
+pub fn no_money_in() -> UseCaseError {
+    rule(
+        "card_has_bills",
+        "Um cartão de crédito não recebe entrada de dinheiro. Lance um reembolso na fatura ou pague a fatura.",
     )
 }
 

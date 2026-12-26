@@ -1,6 +1,6 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, ScheduledSalaryReplacedByManual};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::PartnerType;
@@ -11,10 +11,12 @@ use uuid::Uuid;
 use super::salary_month::{ROUNDS, contention, month_changed};
 use super::{employee_payment_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
+use crate::application::usecases::card::used::with_card;
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
 use crate::application::usecases::period_lock;
+use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, rule,
 };
@@ -227,12 +229,15 @@ impl RegisterEmployeePaymentUseCase {
             }],
         })?;
         let mut changes = Changes::default();
+        let mut paid_card = Value::Null;
         if let Some(paid_from) = request.paid_from {
-            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
+            paid_card =
+                settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
         let mut after = employee_payment_json(&payment);
         after["title_id"] = json!(title.id());
         after["paid"] = json!(request.paid_from.is_some());
+        with_card(&mut after, paid_card);
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -250,10 +255,13 @@ impl RegisterEmployeePaymentUseCase {
         changes.titles.push(Stored::New(title));
         let salary_duplicate = if payment.kind() == EmployeePaymentKind::Salary {
             self.commit_replacing(actor, &payment, changes)
-                .await?
+                .await
+                .map_err(card_race)?
                 .map(|duplicate| visible_to(actor, duplicate))
         } else {
-            period_lock::commit(&self.repositories, changes).await?;
+            period_lock::commit(&self.repositories, changes)
+                .await
+                .map_err(card_race)?;
             None
         };
 
@@ -457,6 +465,8 @@ mod tests {
                 retry: None,
                 due_on: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: account.id(),
                     settled_on: date("2026-10-05"),
                 }),
@@ -494,6 +504,8 @@ mod tests {
                 days: Some(Decimal::new(45, 1)),
                 due_on: None,
                 paid_from: Some(PaidFromInput {
+                    card_id: None,
+                    installments: None,
                     account_id: cash.id(),
                     settled_on: date("2026-09-12"),
                 }),
@@ -602,6 +614,8 @@ mod tests {
                 RegisterEmployeePaymentRequest {
                     retry: None,
                     paid_from: Some(PaidFromInput {
+                        card_id: None,
+                        installments: None,
                         account_id: account.id(),
                         settled_on: date("2026-10-05"),
                     }),
