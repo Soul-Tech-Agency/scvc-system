@@ -2206,9 +2206,14 @@ async fn a_card_is_taken_after_the_inter_company_rows_and_before_the_titles(pool
 
         let second = held(&pool, CARD_ROW, card).await;
         first.rollback().await.unwrap();
-        while !is_taken(&pool, row, row_id).await {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        let taken = async {
+            while !is_taken(&pool, row, row_id).await {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), taken)
+            .await
+            .unwrap();
         waiting(&pool, 1).await;
         assert!(!is_taken(&pool, TITLE_ROW, title_id).await, "{row}");
 

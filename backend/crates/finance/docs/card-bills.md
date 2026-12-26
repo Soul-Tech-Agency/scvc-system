@@ -84,7 +84,7 @@ Audit: `finance.card_bill.pay` and `finance.card_bill.undo_payment` (entity `car
 
 ## Concurrency
 
-The lock order, after the company's month keys and the names' key: the rows between companies (`intercompany-payments.md`), the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its `credit_cards` first.
+The lock order, after the company's month keys and the names' key: the rows between companies (`intercompany-payments.md`), the cards by `card_id` (`credit_cards FOR UPDATE`; a debit card `FOR SHARE`), then the salary month, titles, settlements, transactions and accounts. What a payment owes, the bills a purchase falls in, and the figure a closing compares are read again under the card's lock. The company's purge takes its inter-company payments and links, then its `credit_cards`, before the first `DELETE`.
 
 ## Export, purge, assistant
 
