@@ -495,6 +495,7 @@ mod salary_month_disjoint_tests {
             },
             net_amount: 250_000,
             settled_on: date("2026-11-07"),
+            payroll: Some(false),
             created_by: Uuid::now_v7(),
             created_at: Utc::now(),
             reversal: None,

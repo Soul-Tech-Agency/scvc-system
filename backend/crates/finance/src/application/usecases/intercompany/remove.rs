@@ -4,8 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Counterparties, account_not_offered, side_purged, title_has_settlements};
+use super::{Counterparties, OnTheirCard, account_not_offered, side_purged, title_has_settlements};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::card::{bill_touches, purchase_to_undo};
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 
@@ -98,6 +99,18 @@ impl RemoveIntercompanyPaymentUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
 
+        let on_card = repositories
+            .credit_cards
+            .entry_of(account.company_id, transaction.id())
+            .await?
+            .is_some();
+        let counterparties = Counterparties {
+            account_company_id: account.company_id,
+            account_company_name: &snapshots.account_company_name,
+            expense_company_name: &snapshots.expense_company_name,
+            card: (on_card && side == PaymentSide::Expense).then_some(OnTheirCard::Reversal),
+        };
+
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove();
         transaction.remove();
@@ -146,7 +159,7 @@ impl RemoveIntercompanyPaymentUseCase {
             PaymentSide::Account => (account_copy, expense_copy),
         };
 
-        let changes = Changes {
+        let mut changes = Changes {
             actions: both_companies(actor, other, own, theirs),
             intercompany_payments: vec![Stored::Changed(payment)],
             titles: vec![
@@ -158,11 +171,15 @@ impl RemoveIntercompanyPaymentUseCase {
             transactions: vec![Stored::Changed(transaction)],
             ..Changes::default()
         };
-        let counterparties = Counterparties {
-            account_company_id: account.company_id,
-            account_company_name: &snapshots.account_company_name,
-            expense_company_name: &snapshots.expense_company_name,
-        };
+        let purchase = purchase_to_undo(repositories, account.company_id, account.transaction_id)
+            .await
+            .map_err(|refused| counterparties.on_card(refused))?;
+        if let Some((lock, card, mut entry)) = purchase {
+            changes.periods.extend(bill_touches(&card, &entry));
+            changes.credit.locks.push(lock);
+            entry.reverse();
+            changes.credit.entries.push(Stored::Changed(entry));
+        }
         counterparties.check(repositories, &changes).await?;
         repositories
             .unit_of_work

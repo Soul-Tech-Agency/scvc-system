@@ -265,6 +265,24 @@ pub fn check_not_refunded(view: &EntryView) -> Result<(), UseCaseError> {
     Ok(())
 }
 
+/// The entry a purchase with a credit card left on its bills, none of them with a payment.
+pub async fn purchase_to_undo(
+    repositories: &Repositories,
+    company_id: Uuid,
+    transaction_id: Uuid,
+) -> Result<Option<(CreditCardLock, CreditCard, CardEntry)>, UseCaseError> {
+    let credit_cards = &repositories.credit_cards;
+    let Some(entry) = credit_cards.entry_of(company_id, transaction_id).await? else {
+        return Ok(None);
+    };
+    if let Some(view) = credit_cards.entry(company_id, entry.id).await? {
+        check_not_refunded(&view)?;
+    }
+    check_unpaid(repositories, &entry).await?;
+    let (lock, card) = card_of_entry(repositories, company_id, entry.card_id).await?;
+    Ok(Some((lock, card, entry)))
+}
+
 fn moves_money(before: Option<&Transaction>, after: &Transaction) -> bool {
     before.is_none_or(|before| {
         before.account_id() != after.account_id()

@@ -9,6 +9,7 @@ use super::{SHARED_ACCOUNT_USE, Sharing};
 pub struct OfferedToCompany {
     pub account_id: Uuid,
     pub account_name: String,
+    pub credit_card: bool,
     pub company_name: String,
 }
 
@@ -61,6 +62,7 @@ impl ListOfferedAccountsUseCase {
             .map(|offer| OfferedToCompany {
                 account_id: offer.offer.account_id(),
                 account_name: offer.account_name,
+                credit_card: offer.credit_card,
                 company_name: names
                     .get(&offer.offer.account_company_id())
                     .cloned()

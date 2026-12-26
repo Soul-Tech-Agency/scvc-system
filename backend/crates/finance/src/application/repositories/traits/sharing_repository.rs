@@ -74,6 +74,8 @@ pub struct PaymentFilter {
 pub struct NamedOffer {
     pub offer: AccountOffer,
     pub account_name: String,
+    /// The account of a credit card, whose payment may fall in more than one bill.
+    pub credit_card: bool,
 }
 
 /// Reads of sharing links and account offers (ADR 0025 Decision 1). Every read is scoped by the

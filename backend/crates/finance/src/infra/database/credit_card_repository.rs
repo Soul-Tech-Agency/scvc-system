@@ -400,6 +400,7 @@ macro_rules! select_bill_lines {
                 (SELECT count(*) FROM finance.card_installments n WHERE n.entry_id = e.id)
                   AS installments,
                 i.amount, s.title_id, s.id AS settlement_id,
+                pay.id AS intercompany_payment_id, pay.expense_company_name,
                 (EXISTS (SELECT 1 FROM finance.payroll_titles p
                          WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
                  OR EXISTS (SELECT 1 FROM finance.categories c
@@ -417,6 +418,8 @@ macro_rules! select_bill_lines {
          LEFT JOIN finance.expense_refunds f ON t.origin = 'card_refund' AND f.id = t.origin_id
          LEFT JOIN finance.settlements fs ON f.origin = 'settlement' AND fs.id = f.origin_id
          LEFT JOIN finance.transactions ft ON f.origin = 'transaction' AND ft.id = f.origin_id
+         LEFT JOIN finance.intercompany_payments pay
+           ON t.origin = 'intercompany' AND pay.id = t.origin_id AND pay.account_company_id = $1
          LEFT JOIN finance.card_carries r ON r.entry_id = e.id
          LEFT JOIN finance.card_bills origin ON origin.id = r.from_bill_id
          WHERE i.company_id = $1"
@@ -436,6 +439,8 @@ struct LineRow {
     amount: i64,
     title_id: Option<Uuid>,
     settlement_id: Option<Uuid>,
+    intercompany_payment_id: Option<Uuid>,
+    expense_company_name: Option<String>,
     payroll: bool,
     reversed: bool,
     due_on: NaiveDate,
@@ -456,6 +461,7 @@ impl LineRow {
                 amount: self.amount,
                 title_id: self.title_id,
                 settlement_id: self.settlement_id,
+                intercompany: self.intercompany_payment_id.zip(self.expense_company_name),
                 payroll: self.payroll,
                 reversed: self.reversed,
             },

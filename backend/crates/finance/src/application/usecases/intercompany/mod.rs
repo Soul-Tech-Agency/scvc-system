@@ -51,6 +51,27 @@ fn before_opening() -> UseCaseError {
     invalid("settled_on", BEFORE_OPENING)
 }
 
+/// What A's credit card refuses, in one text per operation: never the reason, a month or a bill
+/// (ADR 0053 D10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OnTheirCard {
+    Payment,
+    Reversal,
+}
+
+impl OnTheirCard {
+    fn refusal(self, account_company_name: &str) -> UseCaseError {
+        let refused = match self {
+            OnTheirCard::Payment => "Este cartão não pode ser usado agora",
+            OnTheirCard::Reversal => "Este pagamento não pode ser estornado agora",
+        };
+        rule(
+            "card_unavailable_in_other_company",
+            &format!("{refused}. Fale com um dono da {account_company_name}."),
+        )
+    }
+}
+
 fn title_has_settlements() -> UseCaseError {
     rule("intercompany_title_has_settlements", TITLE_HAS_SETTLEMENTS)
 }
@@ -76,11 +97,24 @@ pub(crate) struct Counterparties<'a> {
     pub account_company_id: uuid::Uuid,
     pub account_company_name: &'a str,
     pub expense_company_name: &'a str,
+    /// Set when B writes on a credit card of A.
+    pub card: Option<OnTheirCard>,
 }
 
 impl Counterparties<'_> {
     fn refusal(&self, closed: ClosedPeriod) -> UseCaseError {
-        intercompany_closed(self.account_company_name, closed.month())
+        match self.card {
+            Some(card) => card.refusal(self.account_company_name),
+            None => intercompany_closed(self.account_company_name, closed.month()),
+        }
+    }
+
+    /// What A's card refused, without its reason to B.
+    pub(crate) fn on_card(&self, refused: UseCaseError) -> UseCaseError {
+        match (refused, self.card) {
+            (UseCaseError::Domain(_), Some(card)) => card.refusal(self.account_company_name),
+            (refused, _) => refused,
+        }
     }
 
     /// The pre-check, last of every check of the flow (R8.4 b).
@@ -96,16 +130,7 @@ impl Counterparties<'_> {
         )
         .await
         {
-            return Err(match refused {
-                UseCaseError::Domain(_) => rule(
-                    "card_has_bills",
-                    &format!(
-                        "Este cartão não pode ser usado agora. Fale com um dono da {}.",
-                        self.account_company_name
-                    ),
-                ),
-                other => other,
-            });
+            return Err(self.on_card(refused));
         }
         match first_closed(repositories, changes).await? {
             Some((company_id, closed)) if company_id == self.account_company_id => {

@@ -44,6 +44,8 @@ use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 
+mod credit_card;
+
 const NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 const PAY: &str = "/intercompany-payments";
 
@@ -1149,7 +1151,7 @@ async fn ac12_the_picker_lists_the_offered_account_by_name_for_holders_of_the_pe
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["data"],
-        json!([{ "account_id": api.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos" }])
+        json!([{ "account_id": api.card, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos", "credit_card": false }])
     );
     let (status, _) = api
         .call(

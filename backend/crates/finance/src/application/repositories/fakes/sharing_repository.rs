@@ -69,6 +69,7 @@ impl FakeFinance {
                     .map(|account| NamedOffer {
                         offer,
                         account_name: account.name().to_string(),
+                        credit_card: false,
                     })
             })
             .collect();

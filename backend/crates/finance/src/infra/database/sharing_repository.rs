@@ -18,7 +18,8 @@ const SELECT_LINKS: &str = "SELECT id, low_company_id, high_company_id, created_
  FROM finance.sharing_links";
 
 const SELECT_OFFERS: &str = "SELECT o.id, o.link_id, o.account_id, o.account_company_id,
-        o.offered_to_company_id, o.created_by, o.created_at, o.withdrawn_at, o.withdrawn_by, a.name
+        o.offered_to_company_id, o.created_by, o.created_at, o.withdrawn_at, o.withdrawn_by, a.name,
+        EXISTS (SELECT 1 FROM finance.credit_cards k WHERE k.account_id = o.account_id)
  FROM finance.account_offers o
  JOIN finance.accounts a ON a.id = o.account_id AND a.company_id = o.account_company_id";
 
@@ -43,6 +44,7 @@ type OfferRow = (
     Option<DateTime<Utc>>,
     Option<Uuid>,
     String,
+    bool,
 );
 
 fn link_of(row: LinkRow) -> SharingLink {
@@ -74,6 +76,7 @@ fn offer_of(row: OfferRow) -> NamedOffer {
         withdrawn_at,
         withdrawn_by,
         account_name,
+        credit_card,
     ) = row;
     NamedOffer {
         offer: AccountOffer::restore(AccountOfferData {
@@ -92,6 +95,7 @@ fn offer_of(row: OfferRow) -> NamedOffer {
                 }),
         }),
         account_name,
+        credit_card,
     }
 }
 

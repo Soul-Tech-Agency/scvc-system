@@ -67,6 +67,7 @@ struct PaymentRow {
     description: String,
     net_amount: i64,
     settled_on: NaiveDate,
+    payroll: Option<bool>,
     created_by: Uuid,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -115,6 +116,7 @@ fn payment_of(row: PaymentRow) -> IntercompanyPayment {
         },
         net_amount: row.net_amount,
         settled_on: row.settled_on,
+        payroll: row.payroll,
         created_by: row.created_by,
         created_at: row.created_at,
         reversal: row
@@ -136,7 +138,7 @@ pub(super) async fn find_payment(
         "SELECT id, link_id, expense_company_id, settlement_id, payable_title_id,
                 account_company_id, account_id, transaction_id, receivable_title_id,
                 expense_company_name, account_company_name, account_name, description,
-                net_amount, settled_on, created_by, created_at, deleted_at, deleted_by
+                net_amount, settled_on, payroll, created_by, created_at, deleted_at, deleted_by
          FROM finance.intercompany_payments
          WHERE id = $2 AND (expense_company_id = $1 OR account_company_id = $1)",
     )
@@ -428,8 +430,8 @@ pub(super) async fn insert_payment(
            (id, link_id, expense_company_id, settlement_id, payable_title_id, account_company_id,
             account_id, transaction_id, receivable_title_id, expense_company_name,
             account_company_name, account_name, description, net_amount, settled_on, created_by,
-            created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+            created_at, payroll)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(payment.id())
     .bind(payment.link_id())
@@ -448,6 +450,7 @@ pub(super) async fn insert_payment(
     .bind(payment.settled_on())
     .bind(payment.created_by())
     .bind(payment.created_at())
+    .bind(payment.payroll())
     .execute(&mut *conn)
     .await?;
     Ok(())

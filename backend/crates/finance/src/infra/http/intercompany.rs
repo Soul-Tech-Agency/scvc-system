@@ -36,6 +36,9 @@ pub struct RegisterIntercompanyPaymentBody {
     installment_number: i16,
     /// An account offered to the active company (`GET /offered-accounts`)
     account_id: Uuid,
+    /// Only on a credit card (`credit_card` in `GET /offered-accounts`): how many bills the payment falls in, one when absent
+    #[schema(example = 3, minimum = 1)]
+    installments: Option<i16>,
     #[schema(example = 125_000, minimum = 1)]
     amount: i64,
     #[serde(default)]
@@ -191,7 +194,7 @@ pub struct IntercompanyPaymentListQuery {
         (status = 403, description = "Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title's version changed: another settlement of the same installment (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`); `installments` on an account that isn't a credit card, or out of range (`invalid`); what the other company's credit card refuses, whatever the reason (`card_unavailable_in_other_company`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the payment was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -208,6 +211,7 @@ pub async fn register(
                 title_id: body.title_id,
                 installment_number: body.installment_number,
                 account_id: body.account_id,
+                installments: body.installments,
                 amount: body.amount,
                 interest: body.interest,
                 discount: body.discount,
@@ -313,7 +317,7 @@ pub async fn get(
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`)", body = ErrorBody),
+        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); paid with a credit card, side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

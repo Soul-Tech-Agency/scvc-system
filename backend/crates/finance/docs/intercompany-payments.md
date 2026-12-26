@@ -25,7 +25,7 @@ The inter-company titles are ordinary titles otherwise: each company settles its
 | `GET /intercompany-payments/{id}` (`_get`) | `settlement:read` | the active company's view; 404 when it is neither side |
 | `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204 |
 
-Body of the register: `{ title_id, installment_number, account_id, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
+Body of the register: `{ title_id, installment_number, account_id, installments?, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
 
 The register takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): the same key and body again answers the payment in B's view and writes nothing in either company, even after the offer ended or a month closed. A reversed payment answers `idempotency_record_removed`, and `other_company_purged` is `true` only for a caller with `settlement:read`. The key is B's caller's, in B.
 
@@ -52,6 +52,14 @@ No refusal carries A's balance, kind, ids or other entries.
 | A | 403 (an owner only; no permission grants it) → 404 → 422 side purged → 422 settled debt. **No shared-owner check** |
 
 One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
+
+## With a credit card of the other company (ADR 0053 D10)
+
+The offered account may be a credit card's. The commit above also writes a `purchase` entry on A's transaction, in `installments` bills (one when absent; only on a credit card, 422 `invalid` otherwise); the two inter-company titles keep one installment. The reversal also reverses the entry. `GET /offered-accounts` says only `credit_card`, so B can choose the installments: B never reads the bills, their dates or the limit. A's bill line carries `intercompany { payment_id, company_name }`.
+
+Whatever A's card refuses (its month or a bill's month closed, a date before `controlled_from`, a bill with a payment, the card removed) answers B with one code, `card_unavailable_in_other_company`, one text for the payment and one for the reversal, and no month, scope or account. It is checked last, in place of step 6. A, reversing as the owner, reads the card's own refusal.
+
+`intercompany_payments.payroll` keeps whether the title paid was a payroll one at the payment. Null, on a payment without a known mark, follows the payroll rule.
 
 ## Audit (Decision 7)
 
