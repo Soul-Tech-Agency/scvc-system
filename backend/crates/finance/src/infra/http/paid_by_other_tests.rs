@@ -157,6 +157,16 @@ async fn ac_28_what_the_company_will_not_pay_back_is_an_expense_with_no_account(
     assert_eq!(api.undo_other(&title).await, not_found());
     let again = api.created(&route(&title), by_label(&label)).await;
     assert_ne!(again["id"], saved["id"]);
+    let paid = api.store_bill().await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": paid["id"], "installment_number": 1, "account_id": bank["id"],
+            "amount": 9_000, "settled_on": "2026-01-10"
+        }),
+    )
+    .await;
+    assert_eq!(api.january().await, (18_000, 9_000));
 }
 
 #[sqlx::test(migrations = false)]
