@@ -290,7 +290,7 @@ pub async fn check_undone_accounts(
     changes: &Changes,
 ) -> Result<(), UseCaseError> {
     for transaction in changes.transactions.iter().map(Stored::entity) {
-        if transaction.is_removed()
+        if transaction.deleted_at().is_some()
             && let Some(account) = repositories
                 .accounts
                 .find_any(transaction.company_id(), transaction.account_id())
