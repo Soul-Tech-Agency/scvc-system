@@ -1,10 +1,15 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use futures_util::{Stream, StreamExt, stream};
 use shared_kernel::http::error_response;
+use tokio::time::Instant;
 
 const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
@@ -12,6 +17,8 @@ const SEFAZ: Duration = Duration::from_secs(3 * 60);
 const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
 const PART: Duration = Duration::from_secs(50);
 const INTERNAL: Duration = Duration::from_secs(5);
+const BODY_WAIT: Duration = Duration::from_secs(30);
+const BODY_BYTES_PER_SECOND: u64 = 18 * 1024;
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
@@ -168,11 +175,50 @@ fn is_invoice_action(path: &str, action: &str) -> bool {
 
 pub async fn limit(State(timeouts): State<Timeouts>, request: Request, next: Next) -> Response {
     let timeout = timeouts.for_request(request.method(), request.uri().path());
+    let late = Arc::new(AtomicBool::new(false));
+    let request = if is_upload(request.method(), request.uri().path()) {
+        request.map(|body| Body::from_stream(paced(body, Arc::clone(&late))))
+    } else {
+        request
+    };
 
     match tokio::time::timeout(timeout, next.run(request)).await {
+        Ok(_) if late.load(Ordering::Relaxed) => timeout_response(),
         Ok(response) => response,
         Err(_) => timed_out(timeout),
     }
+}
+
+/// An upload's body, ended with an error when no byte comes for `BODY_WAIT`, or when the time
+/// spent waiting for it passes `BODY_WAIT` plus what its bytes take at `BODY_BYTES_PER_SECOND`.
+/// Only the wait for the client counts, never the time the handler takes between two reads.
+fn paced(body: Body, late: Arc<AtomicBool>) -> impl Stream<Item = Result<Bytes, axum::Error>> {
+    stream::try_unfold(
+        (body.into_data_stream(), 0_u64, Duration::ZERO),
+        move |(mut chunks, received, waited)| {
+            let late = Arc::clone(&late);
+            async move {
+                let earned = Duration::from_millis(received * 1000 / BODY_BYTES_PER_SECOND);
+                let left = (BODY_WAIT + earned).saturating_sub(waited).min(BODY_WAIT);
+                let asked = Instant::now();
+                match tokio::time::timeout(left, chunks.next()).await {
+                    Ok(None) => Ok(None),
+                    Ok(Some(chunk)) => {
+                        let chunk = chunk?;
+                        let received = received + chunk.len() as u64;
+                        Ok(Some((chunk, (chunks, received, waited + asked.elapsed()))))
+                    }
+                    Err(_) => {
+                        late.store(true, Ordering::Relaxed);
+                        tracing::warn!(received, "the upload's body stopped or came too slowly");
+                        Err(axum::Error::new(std::io::Error::from(
+                            std::io::ErrorKind::TimedOut,
+                        )))
+                    }
+                }
+            }
+        },
+    )
 }
 
 pub(super) fn timed_out(timeout: Duration) -> Response {
@@ -180,6 +226,10 @@ pub(super) fn timed_out(timeout: Duration) -> Response {
         timeout_seconds = timeout.as_secs(),
         "the request took longer than its timeout"
     );
+    timeout_response()
+}
+
+fn timeout_response() -> Response {
     error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "timeout",
@@ -295,6 +345,174 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    const PACE: usize = BODY_BYTES_PER_SECOND as usize;
+
+    fn sent(chunks: usize, bytes: usize, every: Duration, then_stalls: bool) -> Body {
+        Body::from_stream(stream::unfold(0, move |sent| async move {
+            if sent == chunks {
+                if then_stalls {
+                    std::future::pending::<()>().await;
+                }
+                return None;
+            }
+            tokio::time::sleep(every).await;
+            Some((Ok::<_, std::io::Error>(vec![0_u8; bytes]), sent + 1))
+        }))
+    }
+
+    async fn whole(body: Body) -> StatusCode {
+        match to_bytes(body, usize::MAX).await {
+            Ok(_) => StatusCode::CREATED,
+            Err(_) => StatusCode::BAD_REQUEST,
+        }
+    }
+
+    async fn slow_reader(body: Body) -> StatusCode {
+        let mut chunks = body.into_data_stream();
+        while let Some(chunk) = chunks.next().await {
+            if chunk.is_err() {
+                return StatusCode::BAD_REQUEST;
+            }
+            tokio::time::sleep(Duration::from_secs(40)).await;
+        }
+        StatusCode::CREATED
+    }
+
+    fn uploads(timeouts: Timeouts) -> Router {
+        Router::new()
+            .route("/invoices", post(whole))
+            .route("/payroll/imports", post(whole))
+            .route("/invoice-imports/{id}/files", post(whole))
+            .route("/fiscal-profile/certificate", post(slow_reader))
+            .route("/partners", post(whole))
+            .layer(axum::middleware::from_fn_with_state(
+                crate::middleware::upload_limit::UploadLimit::new(),
+                crate::middleware::upload_limit::limit,
+            ))
+            .layer(axum::middleware::from_fn_with_state(timeouts, limit))
+    }
+
+    async fn upload(router: &Router, path: &str, body: Body) -> (StatusCode, Duration) {
+        let started = Instant::now();
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .body(body)
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        (response.status(), started.elapsed())
+    }
+
+    fn seconds(count: u64) -> Duration {
+        Duration::from_secs(count)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_that_stops_ends_after_thirty_seconds_with_the_timeout_error() {
+        for path in [
+            "/invoices",
+            "/payroll/imports",
+            "/invoice-imports/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/files",
+        ] {
+            let router = uploads(Timeouts::new());
+            let (status, took) = upload(&router, path, sent(5, 1 << 20, seconds(1), true)).await;
+
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+            assert!(
+                took >= seconds(35) && took < seconds(36),
+                "{path}: {took:?}"
+            );
+        }
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/invoices")
+            .body(sent(0, 0, seconds(1), true))
+            .unwrap();
+        let response = uploads(Timeouts::new()).oneshot(request).await.unwrap();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["error"]["code"],
+            "timeout"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_places_of_uploads_that_stopped_are_free_again() {
+        let router = uploads(Timeouts::new());
+        let stopped = (0..8).map(|_| {
+            let router = router.clone();
+            async move { upload(&router, "/invoices", sent(1, 10, seconds(1), true)).await }
+        });
+        let (ended, (busy, _)) = tokio::join!(futures_util::future::join_all(stopped), async {
+            tokio::time::sleep(seconds(5)).await;
+            upload(&router, "/invoices", Body::empty()).await
+        });
+
+        assert_eq!(busy, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(ended.iter().all(|(_, took)| *took < seconds(32)));
+        let (status, _) = upload(&router, "/invoices", Body::from("file")).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_below_the_minimum_pace_ends_early() {
+        let router = uploads(Timeouts::new());
+        let (status, took) = upload(
+            &router,
+            "/invoices",
+            sent(300, PACE / 10, seconds(1), false),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(took >= seconds(30) && took <= seconds(35), "{took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_at_the_minimum_pace_arrives_whole() {
+        let router = uploads(Timeouts::new());
+        for megabytes in [1_usize, 5] {
+            let chunks = (megabytes << 20).div_ceil(PACE);
+            let (status, took) =
+                upload(&router, "/invoices", sent(chunks, PACE, seconds(1), false)).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{megabytes} MB");
+            assert!(took >= seconds(chunks as u64), "{megabytes} MB: {took:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_with_a_pause_under_thirty_seconds_arrives_whole() {
+        let router = uploads(Timeouts::new());
+        let (status, _) =
+            upload(&router, "/invoices", sent(4, PACE * 30, seconds(29), false)).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_time_the_server_takes_between_two_reads_never_ends_an_upload() {
+        let router = uploads(Timeouts::new());
+        let (status, took) = upload(
+            &router,
+            "/fiscal-profile/certificate",
+            sent(4, 100, seconds(1), false),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(took >= seconds(160), "{took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_route_that_is_not_an_upload_keeps_only_its_own_timeout() {
+        let router = uploads(Timeouts::with_default(seconds(100)));
+        let (status, took) = upload(&router, "/partners", sent(2, 10, seconds(40), false)).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(took >= seconds(80), "{took:?}");
     }
 
     #[test]
