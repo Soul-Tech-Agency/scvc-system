@@ -162,7 +162,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
           <Skeleton className="h-18 w-3/5" />
           <Skeleton className="h-18 w-2/5" />
         </div>
-      ) : query.isError ? (
+      ) : query.isLoadingError ? (
         <ErrorAlert message={DOCUMENT_TEXTS.loadError} onRetry={() => void query.refetch()} />
       ) : total === 0 ? (
         <p className="text-sm text-muted-foreground">{DOCUMENT_TEXTS.none}</p>

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 
 import { useFinanceSettings } from "../api/settings";
 import { withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
@@ -560,6 +561,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
 
 function WithdrawalLoader({ id }: { id: string }) {
   const withdrawal = useQuery(withdrawalQueryOptions(id));
+  const withdrawalError = usePageError(withdrawal);
   const breadcrumb = (
     <PageBreadcrumb
       trail={[{ label: WITHDRAWAL_TEXTS.list, href: COMMERCIAL_PATHS.withdrawals }]}
@@ -575,8 +577,8 @@ function WithdrawalLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(withdrawal.error)) return <ForbiddenState />;
-  if (isNotFound(withdrawal.error)) {
+  if (isForbidden(withdrawalError)) return <ForbiddenState />;
+  if (isNotFound(withdrawalError)) {
     return <NotFoundState listName={WITHDRAWAL_TEXTS.listLower} listHref={COMMERCIAL_PATHS.withdrawals} />;
   }
   if (!withdrawal.data) {

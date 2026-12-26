@@ -28,6 +28,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { useProductChipName } from "@/lib/record-chip-names";
 
@@ -275,6 +276,7 @@ function RequestsList() {
     ...(filters.produto ? { product_id: filters.produto } : {}),
   };
   const requests = usePurchaseRequests(params);
+  const requestsError = usePageError(requests);
   const productName = useProductChipName(filters.produto);
   const awaiting = usePurchaseRequestCount({ status: "awaiting_approval" }, canApprove);
   const approved = usePurchaseRequestCount({ status: "approved" }, canBuy);
@@ -293,7 +295,7 @@ function RequestsList() {
   const total = requests.data?.meta.total;
   const anyRequest = usePurchaseRequestCount({}, isDefault && total === 0);
 
-  if (isApiError(requests.error) && requests.error.status === 403) return <ForbiddenState />;
+  if (isApiError(requestsError) && requestsError.status === 403) return <ForbiddenState />;
 
   const isFiltered = !isDefault;
   const clearAll = () => {

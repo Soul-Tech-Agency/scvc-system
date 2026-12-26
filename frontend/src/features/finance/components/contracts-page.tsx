@@ -26,6 +26,7 @@ import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
+import { usePageError } from "@/lib/page-hold";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
@@ -372,6 +373,7 @@ function ContractsList() {
   };
   const params: ContractListParams = { ...pagination.apiParams, ...filterParams };
   const contracts = useContracts(params);
+  const contractsError = usePageError(contracts);
   const partnerMissing = useMissingPartner(filters.parceiro);
   const brokerMissing = useMissingPartner(filters.corretor);
   const productMissing = useMissingProduct(filters.produto);
@@ -396,7 +398,7 @@ function ContractsList() {
   const [confirming, setConfirming] = useState(false);
   const [finished, setFinished] = useState(false);
 
-  if (isForbidden(contracts.error)) return <ForbiddenState />;
+  if (isForbidden(contractsError)) return <ForbiddenState />;
 
   const isFiltered = activeKeys.length > 0;
   const total = contracts.data?.meta.total;

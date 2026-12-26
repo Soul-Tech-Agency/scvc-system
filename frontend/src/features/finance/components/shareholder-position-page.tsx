@@ -23,6 +23,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { saveBlob } from "@/lib/files";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
 import {
@@ -387,9 +388,10 @@ function DetailSkeleton() {
 
 function PositionLoader({ partnerId }: { partnerId: string }) {
   const query = useShareholderPosition(partnerId);
+  const queryError = usePageError(query);
 
-  if (isForbidden(query.error)) return <ForbiddenState />;
-  if (isNotFound(query.error)) {
+  if (isForbidden(queryError)) return <ForbiddenState />;
+  if (isNotFound(queryError)) {
     return (
       <EmptyState
         icon={SearchX}

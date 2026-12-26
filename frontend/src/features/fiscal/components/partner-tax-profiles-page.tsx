@@ -19,6 +19,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { normalizeSearch } from "@/lib/normalize-search";
 import { notify } from "@/lib/notify";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 
 import {
   partnerTaxProfileQueryOptions,
@@ -100,6 +101,7 @@ function PartnerTaxProfilesList() {
     per_page: TAX_PROFILE_PAGE_SIZE,
     ...(values.perfil ? { profile_id: values.perfil } : {}),
   });
+  const listError = usePageError(list);
   const profiles = useTaxProfiles({ enabled: canReadProfiles });
   const update = useUpdatePartnerTaxProfile();
   const [pickedPartner, setPickedPartner] = useState<string | null>(null);
@@ -114,7 +116,7 @@ function PartnerTaxProfilesList() {
     staleTime: 0,
   });
 
-  if (isForbidden(list.error)) return <ForbiddenState />;
+  if (isForbidden(listError)) return <ForbiddenState />;
 
   const openDialog = (profile: PartnerTaxProfile) => {
     setPickedPartner(null);

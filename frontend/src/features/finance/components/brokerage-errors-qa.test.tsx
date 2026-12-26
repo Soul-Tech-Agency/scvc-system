@@ -9,6 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import {
   SALE_CONTRACT_ID,
@@ -250,14 +251,26 @@ describe("Editing a contract: what the API answers", () => {
 describe("The number's dialog: what the API answers", () => {
   async function openDialog() {
     serveContractPage();
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    const { queryClient } = renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Mudar o número" }));
     const dialog = await screen.findByRole("dialog", { name: "Mudar o número do contrato" });
     const field = within(dialog).getByRole("textbox", { name: "Número do contrato" });
     await userEvent.clear(field);
     await userEvent.type(field, "CT-7781");
-    return { dialog, field };
+    return { dialog, field, queryClient };
   }
+
+  it.each([
+    [404, "Registro não encontrado"],
+    [403, "Sem permissão para ver esta página"],
+  ])("keeps the typed number while the dialog is open when reading the contract again answers %i", async (status, state) => {
+    const { dialog, field, queryClient } = await openDialog();
+    await failTheReread(queryClient, "/contracts/:id", status);
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue("CT-7781");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(await screen.findByRole("heading", { name: state })).toBeInTheDocument();
+  });
 
   it("toasts a lost connection and a 403, and keeps the dialog open with what was typed", async () => {
     const error = vi.spyOn(notify, "error");

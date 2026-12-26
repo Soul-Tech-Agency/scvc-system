@@ -28,6 +28,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 
 import {
   useEmployee,
@@ -476,9 +477,10 @@ function EmployeeSkeleton() {
 
 function EmployeeView({ id }: { id: string }) {
   const employee = useEmployee(id);
+  const employeeError = usePageError(employee);
   if (employee.isPending) return <EmployeeSkeleton />;
-  if (isForbidden(employee.error)) return <ForbiddenState />;
-  if (isNotFound(employee.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
+  if (isForbidden(employeeError)) return <ForbiddenState />;
+  if (isNotFound(employeeError)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
   if (!employee.data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

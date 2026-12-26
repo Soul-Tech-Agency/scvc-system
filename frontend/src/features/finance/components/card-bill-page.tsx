@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
+import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
 import {
@@ -688,6 +689,7 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
 function BillLoader({ id }: { id: string }) {
   const companyId = useCompanyWhileOpen(true) ?? undefined;
   const bill = useCardBill(id, companyId);
+  const billError = usePageError(bill);
   if (bill.isPending) {
     return (
       <div className="mx-auto w-full max-w-3xl">
@@ -699,8 +701,8 @@ function BillLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(bill.error)) return <ForbiddenState />;
-  if (isNotFound(bill.error)) {
+  if (isForbidden(billError)) return <ForbiddenState />;
+  if (isNotFound(billError)) {
     return <NotFoundState listName={CARD_BILL_TEXTS.listName} listHref={FINANCE_PATHS.payables} />;
   }
   if (!bill.data) {

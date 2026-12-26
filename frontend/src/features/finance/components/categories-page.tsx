@@ -18,6 +18,7 @@ import { FilterField } from "@/components/shared/filter-field";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 
 import { CATEGORY_PAGE_SIZE, useCategories, type Category } from "../api/categories";
 import {
@@ -94,6 +95,7 @@ function CategoriesList() {
     per_page: CATEGORY_PAGE_SIZE,
     ...(filters.tipo ? { kind: filters.tipo } : {}),
   });
+  const categoriesError = usePageError(categories);
   const actionsFor = useCategoryActions();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
@@ -101,7 +103,7 @@ function CategoriesList() {
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  if (isForbidden(categories.error)) return <ForbiddenState />;
+  if (isForbidden(categoriesError)) return <ForbiddenState />;
 
   const openCreate = () => {
     setEditing(null);

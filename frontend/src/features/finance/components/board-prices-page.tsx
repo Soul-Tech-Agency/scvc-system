@@ -21,6 +21,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { periodApiParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -244,14 +245,16 @@ function BoardPricesView() {
     ...(filters.produto ? { product_id: filters.produto } : {}),
   };
   const history = useBoardPrices(params);
+  const historyError = usePageError(history);
   const current = useBoardPricesInEffectNow();
+  const currentError = usePageError(current);
   const actionsFor = useBoardPriceActions();
   const [posting, setPosting] = useState<{ product: string | null } | null>(null);
   const [removing, setRemoving] = useState<BoardPrice | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
 
-  if (isForbidden(history.error) || isForbidden(current.error)) return <ForbiddenState />;
+  if (isForbidden(historyError) || isForbidden(currentError)) return <ForbiddenState />;
 
   const periodChanged = period.value.preset !== DEFAULT_BOARD_PRICE_PERIOD;
   const isFiltered = activeKeys.length > 0 || periodChanged;

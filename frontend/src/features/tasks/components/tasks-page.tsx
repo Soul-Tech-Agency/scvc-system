@@ -19,6 +19,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
+import { usePageError } from "@/lib/page-hold";
 import { periodDateParams, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
 import {
@@ -132,13 +133,14 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
 
   const params = { ...pagination.apiParams, ...taskListParams(filters, periodDateParams(period.value, today)) };
   const tasks = useTasks(params);
+  const tasksError = usePageError(tasks);
   const isFiltered = activeKeys.length > 0 || period.value.preset !== "todos";
   const onlyStatus = activeKeys.every((key) => key === "status") && period.value.preset === "todos";
   const total = tasks.data?.meta.total;
   const askAny = filters.status === "open" && !isFiltered && total === 0;
   const anyTask = useQuery({ ...taskListQueryOptions({ per_page: 1 }), enabled: askAny });
 
-  if (isForbidden(tasks.error)) return <ForbiddenState />;
+  if (isForbidden(tasksError)) return <ForbiddenState />;
 
   const clearAll = () => {
     clearFilters();

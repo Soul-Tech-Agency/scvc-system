@@ -25,6 +25,7 @@ import { formatMoney } from "@/lib/formatters";
 import { currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { monthRange, useMonthPeriodParams, type MonthPeriodValue } from "@/lib/month-period";
 import { usePaginationParams } from "@/lib/list-params";
+import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useRuns, type RunSummary } from "../api/runs";
@@ -123,11 +124,12 @@ function RunsList() {
     ...(filters.tipo ? { run_type: filters.tipo } : {}),
   };
   const runs = useRuns(query);
+  const runsError = usePageError(runs);
   const isFiltered = filters.tipo !== null || monthsValue.preset !== DEFAULT_PRESET;
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const isTablet = useMediaQuery(TABLET_QUERY);
 
-  if (isApiError(runs.error) && runs.error.status === 403) return <ForbiddenState />;
+  if (isApiError(runsError) && runsError.status === 403) return <ForbiddenState />;
 
   const clearFilters = () => {
     void setFilters({ tipo: null, competencia: null });

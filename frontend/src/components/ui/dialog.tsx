@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
+import { HoldsPage } from "@/lib/page-hold"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -66,6 +67,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <HoldsPage />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>

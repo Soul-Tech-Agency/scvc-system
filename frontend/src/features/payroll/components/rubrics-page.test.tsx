@@ -9,6 +9,7 @@ import { aRubric } from "@/test/payroll/factories";
 import { anError, serveRubrics } from "@/test/payroll/handlers";
 import { renderPayrollPage } from "@/test/payroll/render";
 import { restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { RubricsPage } from "./rubrics-page";
 
@@ -310,5 +311,16 @@ describe("RubricsPage", () => {
     expect(await screen.findByText("Entra nas bases: INSS, FGTS, IRRF")).toBeInTheDocument();
     expect(screen.getByText("Hora extra · 3 folhas")).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("keeps the typed code while the dialog is open when reading the list again answers 403", async () => {
+    serveRubrics([overtime]);
+    const { queryClient } = renderPayrollPage(<RubricsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Nova rubrica" }));
+    const code = within(await screen.findByRole("dialog", { name: "Nova rubrica" })).getByRole("textbox", { name: "Código" });
+    await userEvent.type(code, "250");
+    await failTheReread(queryClient, "/payroll/rubrics", 403);
+    expect(code).toBeInTheDocument();
+    expect(code).toHaveValue("250");
   });
 });

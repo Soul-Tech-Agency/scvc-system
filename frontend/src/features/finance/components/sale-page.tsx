@@ -29,6 +29,7 @@ import {
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useWaitWindow, type WaitWindow } from "@/lib/wait-window";
 
@@ -764,6 +765,7 @@ function SaleLoader({ id }: { id: string }) {
       watching === "board-price" ? data.status === "pending" : watching === "reversal" ? data.status === "priced" : false,
     ),
   });
+  const saleError = usePageError(sale);
   const data = sale.data;
 
   if (data && data.status !== track.status) {
@@ -789,8 +791,8 @@ function SaleLoader({ id }: { id: string }) {
       </div>
     );
   }
-  if (isForbidden(sale.error)) return <ForbiddenState />;
-  if (isNotFound(sale.error)) return <NotFoundState listName={SALE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.sales} />;
+  if (isForbidden(saleError)) return <ForbiddenState />;
+  if (isNotFound(saleError)) return <NotFoundState listName={SALE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.sales} />;
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

@@ -19,6 +19,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
+import { usePageError } from "@/lib/page-hold";
 import { isCalendarDate } from "@/lib/validators";
 
 import { EMPLOYEES_PAGE_SIZE, useEmployees, type Employee } from "../api/employees";
@@ -170,6 +171,7 @@ function DayView() {
   const [clientToday] = useState(() => todayIn());
   const requested = param && isCalendarDate(param) && param <= clientToday ? param : clientToday;
   const day = useTimeSheetDay(requested);
+  const dayError = usePageError(day);
   const today = day.data ? todayIn(day.data.meta.server_time) : clientToday;
   const date = requested > today ? today : requested;
   const isToday = date === today;
@@ -181,7 +183,7 @@ function DayView() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [action, setAction] = useState<{ selected: Selected; action: PunchAction } | null>(null);
 
-  if (isForbidden(day.error)) return <ForbiddenState />;
+  if (isForbidden(dayError)) return <ForbiddenState />;
 
   const changeDate = (next: string) => void setParam(next === today ? null : next);
   const rows = day.data?.data.employees ?? [];
