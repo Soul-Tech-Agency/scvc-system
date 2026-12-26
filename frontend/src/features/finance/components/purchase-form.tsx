@@ -331,7 +331,7 @@ function QuantityNote({
       {loading ? (
         <span className="flex items-center gap-2">
           {PURCHASE_FORM_TEXTS.available}
-          <Skeleton className="h-4 w-20" />
+          <span data-slot="skeleton" className="block h-4 w-20 animate-pulse rounded-md bg-muted" />
         </span>
       ) : null}
       {available !== null ? (
